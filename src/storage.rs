@@ -17,24 +17,29 @@ pub fn detect_os_language() -> String {
         let lang_id = unsafe { GetUserDefaultUILanguage() };
         let primary = lang_id & 0x03FF;
         let code = match primary {
-            0x19 => "ru",
-            0x09 => "en",
-            0x07 => "de",
-            0x0C => "fr",
+            0x01 => "ar",
             0x04 => "zh",
-            0x12 => "ko",
-            0x11 => "ja",
+            0x07 => "de",
+            0x09 => "en",
             0x0A => "es",
+            0x0C => "fr",
             0x10 => "it",
-            0x16 => "pt",
+            0x11 => "ja",
+            0x16 => "pt-BR",
+            0x19 => "ru",
+            0x20 => "ur",
+            0x22 => "uk",
+            0x23 => "be",
+            0x2A => "vi",
             0x39 => "hi",
+            0x45 => "bn",
             _ => "en",
         };
         return code.to_string();
     }
     #[cfg(not(target_os = "windows"))]
     {
-        "ru".to_string()
+        "en".to_string()
     }
 }
 
@@ -84,14 +89,19 @@ pub fn runtime_port_path() -> PathBuf {
     data_dir().join("runtime_port.txt")
 }
 
-pub fn write_runtime_port(port: u16) {
-    let _ = fs::write(runtime_port_path(), port.to_string());
+pub fn write_runtime_endpoint(port: u16, token: &str) {
+    let _ = fs::write(runtime_port_path(), format!("{port}:{token}"));
 }
 
-pub fn read_runtime_port() -> Option<u16> {
-    fs::read_to_string(runtime_port_path())
-        .ok()
-        .and_then(|s| s.trim().parse::<u16>().ok())
+pub fn read_runtime_endpoint() -> Option<(u16, String)> {
+    let raw = fs::read_to_string(runtime_port_path()).ok()?;
+    let trimmed = raw.trim();
+    if let Some((p, tok)) = trimmed.split_once(':') {
+        let port = p.parse::<u16>().ok()?;
+        return Some((port, tok.to_string()));
+    }
+    let port = trimmed.parse::<u16>().ok()?;
+    Some((port, String::new()))
 }
 
 pub fn clear_runtime_port() {
@@ -443,7 +453,16 @@ pub fn export_backup_zip(out_path: &Path, root_dir: &Path) -> Result<u64, String
     Ok(bytes)
 }
 
+pub fn updates_dir() -> PathBuf {
+    let d = data_dir().join("updates");
+    let _ = fs::create_dir_all(&d);
+    d
+}
+
 fn is_safe_rel_path(name: &str) -> bool {
+    if name.contains(':') || name.contains('\0') {
+        return false;
+    }
     let p = Path::new(name);
     if p.is_absolute() {
         return false;
@@ -465,7 +484,7 @@ pub fn import_backup_zip(zip_path: &Path, root_dir: &Path) -> Result<usize, Stri
 
     let mut restored = 0usize;
     for i in 0..za.len() {
-        let mut entry = za.by_index(i).map_err(|e| e.to_string())?;
+        let entry = za.by_index(i).map_err(|e| e.to_string())?;
         if entry.is_dir() {
             continue;
         }
@@ -490,7 +509,14 @@ pub fn import_backup_zip(zip_path: &Path, root_dir: &Path) -> Result<usize, Stri
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let mut data = Vec::new();
-        entry.read_to_end(&mut data).map_err(|e| e.to_string())?;
+        const MAX_BAK_ENTRY: u64 = 32 * 1024 * 1024;
+        entry
+            .take(MAX_BAK_ENTRY + 1)
+            .read_to_end(&mut data)
+            .map_err(|e| e.to_string())?;
+        if data.len() as u64 > MAX_BAK_ENTRY {
+            continue;
+        }
         write_atomic_bytes(&target, &data)?;
         restored += 1;
     }

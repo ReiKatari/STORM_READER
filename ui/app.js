@@ -1,15 +1,113 @@
-/* STORM READER - Main Application Controller (Library, Collections, Stats, SelfPub, Settings) */
+/* STORM READER - Main Application Controller (Library, Collections, Stats, SelfPub, Guide, Settings) */
 (function () {
   "use strict";
 
+  const INITIAL_CHUNK = 120;
+  const CHUNK_STEP = 120;
+
+  function localDateKey(d) {
+    const dt = d || new Date();
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const day = String(dt.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function detectInitialLang() {
+    try {
+      if (window.detectBrowserLang) return window.detectBrowserLang();
+    } catch {}
+    return "en";
+  }
+
+  function selectLocalizedReleaseNotes(notes, lang) {
+    const raw = String(notes || "").trim();
+    if (!raw) return "";
+    const norm = lang === "pt" ? "pt-BR" : (lang || "en");
+    const langMeta = (window.STORM_LANGS || []).find((l) => l.code === norm);
+    const enMeta = (window.STORM_LANGS || []).find((l) => l.code === "en");
+    const candidates = [
+      langMeta ? langMeta.label : "",
+      norm,
+      norm.toLowerCase(),
+      norm.split("-")[0],
+    ].filter(Boolean);
+    const fallbackCandidates = [enMeta ? enMeta.label : "English", "en", "english"];
+
+    const matchDetails = (targets) => {
+      const re = /<details[^>]*>\s*<summary[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi;
+      let m;
+      while ((m = re.exec(raw)) !== null) {
+        const sum = m[1].replace(/<[^>]+>/g, "").trim().toLowerCase();
+        for (const t of targets) {
+          if (sum === t.toLowerCase() || sum.includes(t.toLowerCase())) {
+            return m[2].trim();
+          }
+        }
+      }
+      return "";
+    };
+
+    const hit = matchDetails(candidates);
+    if (hit) return hit;
+
+    const markerRe = new RegExp(`<!--\\s*lang:${norm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*-->([\\s\\S]*?)(?=<!--\\s*lang:|$)`, "i");
+    const mm = raw.match(markerRe);
+    if (mm && mm[1].trim()) return mm[1].trim();
+
+    const fb = matchDetails(fallbackCandidates);
+    if (fb) return fb;
+    return raw;
+  }
+
+  function renderReleaseMd(md, esc) {
+    const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+    const out = [];
+    let inList = false;
+    const inline = (txt) => {
+      let s = esc(txt);
+      s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+      return s;
+    };
+    const closeList = () => {
+      if (inList) {
+        out.push("</ul>");
+        inList = false;
+      }
+    };
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        closeList();
+        continue;
+      }
+      if (/^#{1,4}\s+/.test(line)) {
+        closeList();
+        out.push(`<h4>${inline(line.replace(/^#{1,4}\s+/, ""))}</h4>`);
+      } else if (/^[-*]\s+/.test(line)) {
+        if (!inList) {
+          out.push("<ul>");
+          inList = true;
+        }
+        out.push(`<li>${inline(line.replace(/^[-*]\s+/, ""))}</li>`);
+      } else {
+        closeList();
+        out.push(`<p style="margin:4px 0">${inline(line)}</p>`);
+      }
+    }
+    closeList();
+    return out.join("");
+  }
+
   const APP = {
     state: {
-      version: "1.0.1",
+      version: "1.0.2",
       settings: {
         theme: "midnight",
         accent: "#8b5cf6",
         font: "inter",
-        language: "ru",
+        language: detectInitialLang(),
         ui_scale: 1.0,
         library_view: "grid",
         sort_by: "last_opened_at",
@@ -19,6 +117,7 @@
         skip_duplicates: true,
         auto_scan_on_start: false,
         auto_check_updates: true,
+        close_to_tray: true,
         settings_modal_w: 780,
         settings_modal_h: 540,
         reader: {
@@ -52,32 +151,42 @@
       data_dir: "",
       is_portable: false,
     },
-    nav: "all", // all | reading | favorites | to_read | finished | trash | authors | series | folders | quotes | stats | publish | col:<id>
+    nav: "all", // all | reading | favorites | to_read | finished | trash | authors | series | folders | quotes | stats | publish | guide | col:<id>
     search: "",
     formatFilter: "all",
     selectedIds: new Set(),
     settingsTab: "appearance",
+    _searchTimer: 0,
+    _renderLimit: INITIAL_CHUNK,
+    _modalResizeCleanup: null,
+    _modalKeyCleanup: null,
     pub: {
       bookId: "",
       editorUrl: "",
       remoteState: "unpublished",
       remoteBooks: [],
       preview: null,
+      autoMeta: null,
       selectedChapters: null,
       opts: {
         skip_cover_and_titlepage: true,
         include_images: true,
-        include_captions: false,
         include_footnotes: true,
         normalize_hyphens: true,
         update_title_block: false,
         insert_trial_end_after_chapter: null,
+        sync_cover: true,
+        sync_annotation: true,
+        sync_genres_tags: true,
+        sync_ratings_flags: true,
       },
       showCookieBox: false,
       pushing: false,
+      metaSyncing: false,
       progressPct: 0,
       progressMsg: "",
       lastResult: null,
+      lastMetaSync: null,
     },
 
     ipc(cmd, payload) {
@@ -87,15 +196,16 @@
     },
 
     lang() {
-      return this.state.settings.language || "ru";
+      const code = (this.state.settings && this.state.settings.language) || detectInitialLang();
+      return code === "pt" ? "pt-BR" : code;
     },
 
     t(key) {
-      return window.stormT(this.lang(), key);
+      return window.t ? window.t(this.lang(), key) : key;
     },
 
     esc(s) {
-      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     },
 
     fmtSize(bytes) {
@@ -105,35 +215,66 @@
       return (bytes / (1024 * 1024)).toFixed(1) + " MB";
     },
 
+    parseSelfPubId(url) {
+      const m = String(url || "").match(/(?:selfpub\.ru\/books(?:\/new-master)?\/(\d+)|^(\d+)$)/i);
+      return m ? (m[1] || m[2]) : null;
+    },
+
     applyTheme() {
       const s = this.state.settings;
+      const lang = this.lang();
+      const isRtl = lang === "ar" || lang === "ur";
+      document.documentElement.lang = lang;
+      document.documentElement.dir = isRtl ? "rtl" : "ltr";
+
       document.body.className = "theme-" + (s.theme || "midnight");
-      const acc = (window.STORM_ACCENTS || []).find((a) => a.hex.toLowerCase() === (s.accent || "").toLowerCase()) || window.STORM_ACCENTS[0];
+      const accList = window.STORM_ACCENTS || [];
+      const acc = accList.find((a) => a.hex.toLowerCase() === (s.accent || "").toLowerCase()) || accList[0] || { hex: "#8b5cf6", rgb: "139, 92, 246" };
       document.documentElement.style.setProperty("--accent", acc.hex);
       document.documentElement.style.setProperty("--accent-rgb", acc.rgb);
       const [ar, ag, ab] = acc.rgb.split(",").map((x) => Number(x.trim()));
       const accFg = (0.299 * ar + 0.587 * ag + 0.114 * ab) > 175 ? "#0f172a" : "#ffffff";
       document.documentElement.style.setProperty("--accent-fg", accFg);
-      const font = (window.STORM_UI_FONTS || []).find((f) => f.id === s.font) || window.STORM_UI_FONTS[0];
-      document.documentElement.style.setProperty("--font-family", font.css);
-      document.body.style.fontFamily = font.css;
+      const fontList = window.STORM_UI_FONTS || [];
+      const font = fontList.find((f) => f.id === s.font) || fontList[0];
+      if (font) {
+        document.documentElement.style.setProperty("--font-family", font.css);
+        document.body.style.fontFamily = font.css;
+      }
       document.documentElement.style.setProperty("--ui-scale", String(s.ui_scale || 1));
 
-      document.getElementById("titleText").textContent = `STORM READER ${this.state.version}`;
-      document.title = `STORM READER ${this.state.version}`;
+      // Clean OS/header product name without version or underscore (Law #44)
+      const tt = document.getElementById("titleText");
+      if (tt) tt.textContent = "STORM READER";
+      document.title = "STORM READER";
+
       document.querySelectorAll("[data-i18n]").forEach((el) => {
         el.textContent = this.t(el.dataset.i18n);
       });
-      if (s.sidebar_collapsed) {
-        document.getElementById("sidebar").classList.add("collapsed");
-      } else {
-        document.getElementById("sidebar").classList.remove("collapsed");
+      document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+        const val = this.t(el.dataset.i18nTitle);
+        el.setAttribute("title", val);
+      });
+      document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+        const val = this.t(el.dataset.i18nAria);
+        el.setAttribute("aria-label", val);
+      });
+
+      const closeBtn = document.getElementById("btnWinClose");
+      if (closeBtn) {
+        const closeTip = this.t(s.close_to_tray === false ? "close" : "tip_close_tray");
+        closeBtn.setAttribute("title", closeTip);
+        closeBtn.setAttribute("aria-label", closeTip);
       }
+
+      const sb = document.getElementById("sidebar");
+      if (sb) sb.classList.toggle("collapsed", Boolean(s.sidebar_collapsed));
+
       if (window.STORM_READER) window.STORM_READER.applyVisualSettings();
     },
 
     updateSidebar() {
-      const books = this.state.books;
+      const books = this.state.books || [];
       const alive = books.filter((b) => b.status !== "trash");
       document.getElementById("headerBookCount").textContent = String(alive.length);
       document.getElementById("badgeAll").textContent = String(alive.length);
@@ -145,8 +286,11 @@
       document.getElementById("badgeQuotes").textContent = String((this.state.annotations || []).length);
 
       const upd = this.state.update_info;
+      const skipped = (() => {
+        try { return localStorage.getItem("storm_skipped_ver") || ""; } catch { return ""; }
+      })();
       const pill = document.getElementById("btnUpdatePill");
-      if (upd && upd.has_update) {
+      if (upd && upd.has_update && upd.latest_version !== skipped) {
         pill.classList.remove("hidden");
         pill.textContent = `${this.t("update_available")} ${upd.latest_version}`;
       } else {
@@ -169,8 +313,8 @@
               <span class="nav-badge">${cnt}</span>
             </button>
             <div class="col-actions">
-              <button class="col-act-btn" data-edit-col="${c.id}" type="button" title="${this.t("edit")}">*</button>
-              <button class="col-act-btn danger" data-del-col="${c.id}" type="button" title="${this.t("delete")}">x</button>
+              <button class="col-act-btn" data-edit-col="${c.id}" type="button" title="${this.esc(this.t("edit"))}">*</button>
+              <button class="col-act-btn danger" data-del-col="${c.id}" type="button" title="${this.esc(this.t("delete"))}">x</button>
             </div>
           </div>`;
         })
@@ -180,6 +324,7 @@
         btn.onclick = () => {
           this.nav = btn.dataset.nav;
           this.selectedIds.clear();
+          this._renderLimit = INITIAL_CHUNK;
           this.render();
         };
       });
@@ -194,16 +339,16 @@
         btn.onclick = (e) => {
           e.stopPropagation();
           const cid = btn.dataset.delCol;
-          if (confirm(this.t("delete") + "?")) {
+          this.stormConfirm(this.t("delete") + "?", () => {
             this.ipc("delete_collection", { id: cid });
             if (this.nav === "col:" + cid) this.nav = "all";
-          }
+          }, true);
         };
       });
     },
 
     filteredBooks() {
-      let list = this.state.books.slice();
+      let list = (this.state.books || []).slice();
       if (this.nav === "trash") list = list.filter((b) => b.status === "trash");
       else list = list.filter((b) => b.status !== "trash");
 
@@ -266,14 +411,17 @@
       else if (this.nav === "quotes") this.renderQuotes(root);
       else if (this.nav === "stats") this.renderStats(root);
       else if (this.nav === "publish") this.renderPublish(root);
+      else if (this.nav === "guide" && window.STORM_GUIDE) window.STORM_GUIDE.render(root, this);
       else this.renderLibrary(root);
-      window.stormSyncAllRanges && window.stormSyncAllRanges(document);
+      if (window.stormSyncAllRanges) window.stormSyncAllRanges(document);
     },
 
     renderLibrary(root) {
-      const books = this.filteredBooks();
-      const formatsPresent = Array.from(new Set(this.state.books.filter((b) => b.status !== "trash").map((b) => b.format))).sort();
-      const lastRead = this.state.books
+      const allBooks = this.filteredBooks();
+      const visibleBooks = allBooks.slice(0, this._renderLimit);
+      const hasMore = allBooks.length > visibleBooks.length;
+      const formatsPresent = Array.from(new Set((this.state.books || []).filter((b) => b.status !== "trash").map((b) => b.format))).sort();
+      const lastRead = (this.state.books || [])
         .filter((b) => b.status !== "trash" && b.last_opened_at)
         .sort((a, b) => String(b.last_opened_at).localeCompare(String(a.last_opened_at)))[0];
       const view = this.state.settings.library_view || "grid";
@@ -282,22 +430,22 @@
       let html = "";
       if (showHero) {
         const pct = Math.round((lastRead.progress || 0) * 100);
-        html += `<section class="card hero-resume">
+        html += `<section class="card hero-resume" data-hero-id="${this.esc(lastRead.id)}">
           <div class="hero-cover" style="background:${this.esc(lastRead.cover_color)}">${lastRead.has_cover ? this.coverHtml(lastRead) : `<span style="font-size:26px;font-weight:900">${this.esc((lastRead.title || "B").trim().charAt(0).toUpperCase())}</span>`}</div>
           <div class="hero-body">
-            <div class="hero-kicker">${this.t("continue_reading")}</div>
+            <div class="hero-kicker">${this.esc(this.t("continue_reading"))}</div>
             <div class="hero-title">${this.esc(lastRead.title)}</div>
-            <div class="hero-meta">${this.esc((lastRead.authors || []).join(", ") || lastRead.format.toUpperCase())} - ${pct}%</div>
+            <div class="hero-meta"><span class="hero-author">${this.esc((lastRead.authors || []).join(", ") || lastRead.format.toUpperCase())}</span> - <span class="hero-pct">${pct}%</span></div>
             <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
           </div>
-          <button class="btn-3d btn-primary" id="btnResumeHero" type="button">${this.t("resume_btn")}</button>
+          <button class="btn-3d btn-primary" id="btnResumeHero" type="button">${this.esc(this.t("resume_btn"))}</button>
         </section>`;
       }
 
       html += `<div class="lib-toolbar">
         <div class="search-box">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input class="storm-input" id="libSearch" value="${this.esc(this.search)}" placeholder="${this.t("search_ph")}"/>
+          <input class="storm-input" id="libSearch" value="${this.esc(this.search)}" placeholder="${this.esc(this.t("search_ph"))}"/>
         </div>
         <select class="storm-select" id="libSort">
           ${[
@@ -311,70 +459,70 @@
             ["file_size", "sort_size"],
             ["format", "sort_format"],
           ]
-            .map(([k, lk]) => `<option value="${k}" ${this.state.settings.sort_by === k ? "selected" : ""}>${this.t(lk)}</option>`)
+            .map(([k, lk]) => `<option value="${k}" ${this.state.settings.sort_by === k ? "selected" : ""}>${this.esc(this.t(lk))}</option>`)
             .join("")}
         </select>
         <div class="view-toggle">
-          <button class="view-btn ${view === "grid" ? "active" : ""}" data-view="grid" title="${this.t("view_grid")}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></button>
-          <button class="view-btn ${view === "table" ? "active" : ""}" data-view="table" title="${this.t("view_table")}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="21"/></svg></button>
-          <button class="view-btn ${view === "compact" ? "active" : ""}" data-view="compact" title="${this.t("view_compact")}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg></button>
-          <button class="view-btn ${view === "shelf" ? "active" : ""}" data-view="shelf" title="${this.t("view_shelf")}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M5 19V7h3v12M10 19V5h4v14M16 19V8h3v11"/></svg></button>
+          <button class="view-btn ${view === "grid" ? "active" : ""}" data-view="grid" title="${this.esc(this.t("view_grid"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></button>
+          <button class="view-btn ${view === "table" ? "active" : ""}" data-view="table" title="${this.esc(this.t("view_table"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="21"/></svg></button>
+          <button class="view-btn ${view === "compact" ? "active" : ""}" data-view="compact" title="${this.esc(this.t("view_compact"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg></button>
+          <button class="view-btn ${view === "shelf" ? "active" : ""}" data-view="shelf" title="${this.esc(this.t("view_shelf"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M5 19V7h3v12M10 19V5h4v14M16 19V8h3v11"/></svg></button>
         </div>
       </div>`;
 
       if (formatsPresent.length > 0) {
         html += `<div class="chip-strip">
-          <button class="chip ${this.formatFilter === "all" ? "active" : ""}" data-fmt="all" type="button">${this.t("filter_all")}</button>
+          <button class="chip ${this.formatFilter === "all" ? "active" : ""}" data-fmt="all" type="button">${this.esc(this.t("filter_all"))}</button>
           ${formatsPresent.map((f) => `<button class="chip ${this.formatFilter === f ? "active" : ""}" data-fmt="${f}" type="button">${f.toUpperCase()}</button>`).join("")}
         </div>`;
       }
 
       if (this.selectedIds.size > 0) {
         html += `<div class="batch-bar">
-          <strong>${this.t("batch_selected")}: ${this.selectedIds.size}</strong>
-          <select class="storm-select" id="batchColSel" style="height:30px"><option value="">${this.t("batch_add_col")}...</option>${this.state.collections.map((c) => `<option value="${c.id}">${this.esc(c.name)}</option>`).join("")}</select>
+          <strong>${this.esc(this.t("batch_selected"))}: ${this.selectedIds.size}</strong>
+          <select class="storm-select" id="batchColSel" style="height:30px"><option value="">${this.esc(this.t("batch_add_col"))}...</option>${this.state.collections.map((c) => `<option value="${c.id}">${this.esc(c.name)}</option>`).join("")}</select>
           ${this.nav === "trash"
-            ? `<button class="btn-3d btn-sm btn-emerald" id="btnBatchRestore" type="button">${this.t("batch_restore")}</button>
-               <button class="btn-3d btn-sm btn-danger" id="btnBatchPermDel" type="button">${this.t("batch_perm_delete")}</button>`
-            : `<button class="btn-3d btn-sm btn-danger" id="btnBatchDel" type="button">${this.t("batch_delete")}</button>`}
-          <button class="btn-3d btn-sm btn-ghost" id="btnBatchClear" type="button">${this.t("batch_clear")}</button>
+            ? `<button class="btn-3d btn-sm btn-emerald" id="btnBatchRestore" type="button">${this.esc(this.t("batch_restore"))}</button>
+               <button class="btn-3d btn-sm btn-danger" id="btnBatchPermDel" type="button">${this.esc(this.t("batch_perm_delete"))}</button>`
+            : `<button class="btn-3d btn-sm btn-danger" id="btnBatchDel" type="button">${this.esc(this.t("batch_delete"))}</button>`}
+          <button class="btn-3d btn-sm btn-ghost" id="btnBatchClear" type="button">${this.esc(this.t("batch_clear"))}</button>
         </div>`;
       }
 
-      if (books.length === 0) {
+      if (allBooks.length === 0) {
         html += `<div class="empty-state">
-          <h2>${this.t("empty_title")}</h2>
-          <p>${this.t("empty_desc")}</p>
+          <h2>${this.esc(this.t("empty_title"))}</h2>
+          <p>${this.esc(this.t("empty_desc"))}</p>
           <div style="display:flex;gap:10px;margin-top:6px">
-            <button class="btn-3d btn-primary" id="btnEmptyAdd" type="button">${this.t("add_books")}</button>
-            <button class="btn-3d btn-ghost" id="btnEmptyScan" type="button">${this.t("scan_folder")}</button>
+            <button class="btn-3d btn-primary" id="btnEmptyAdd" type="button">${this.esc(this.t("add_books"))}</button>
+            <button class="btn-3d btn-ghost" id="btnEmptyScan" type="button">${this.esc(this.t("scan_folder"))}</button>
           </div>
         </div>`;
       } else if (view === "table") {
         html += `<div class="table-wrap"><table class="storm-table">
           <thead><tr>
             <th></th>
-            <th>${this.t("col_cover")}</th>
-            <th>${this.t("col_title")}</th>
-            <th>${this.t("col_author")}</th>
-            <th>${this.t("col_series")}</th>
-            <th>${this.t("col_format")}</th>
-            <th>${this.t("col_progress")}</th>
-            <th>${this.t("col_rating")}</th>
-            <th>${this.t("col_size")}</th>
-            <th>${this.t("col_actions")}</th>
+            <th>${this.esc(this.t("col_cover"))}</th>
+            <th>${this.esc(this.t("col_title"))}</th>
+            <th>${this.esc(this.t("col_author"))}</th>
+            <th>${this.esc(this.t("col_series"))}</th>
+            <th>${this.esc(this.t("col_format"))}</th>
+            <th>${this.esc(this.t("col_progress"))}</th>
+            <th>${this.esc(this.t("col_rating"))}</th>
+            <th>${this.esc(this.t("col_size"))}</th>
+            <th>${this.esc(this.t("col_actions"))}</th>
           </tr></thead>
-          <tbody>${books
+          <tbody>${visibleBooks
             .map((b) => {
               const pct = Math.round((b.progress || 0) * 100);
               return `<tr data-open-id="${b.id}">
                 <td><input type="checkbox" class="row-sel" data-sel-id="${b.id}" ${this.selectedIds.has(b.id) ? "checked" : ""}/></td>
-                <td>${b.has_cover ? `<img class="tbl-cover" src="/api/cover/${encodeURIComponent(b.id)}"/>` : `<div class="tbl-cover" style="background:${this.esc(b.cover_color)}"></div>`}</td>
+                <td>${b.has_cover ? `<img class="tbl-cover" src="/api/cover/${encodeURIComponent(b.id)}" loading="lazy"/>` : `<div class="tbl-cover" style="background:${this.esc(b.cover_color)}"></div>`}</td>
                 <td><strong>${this.esc(b.title)}</strong></td>
                 <td>${this.esc((b.authors || []).join(", "))}</td>
                 <td>${this.esc(b.series ? b.series + (b.series_index ? " #" + b.series_index : "") : "-")}</td>
                 <td>${b.format.toUpperCase()}</td>
-                <td class="tabular">${pct}%</td>
+                <td class="tabular book-pct-cell">${pct}%</td>
                 <td>${"*".repeat(b.rating || 0) || "-"}</td>
                 <td class="tabular">${this.fmtSize(b.file_size)}</td>
                 <td><button class="btn-3d btn-sm btn-ghost" data-menu-id="${b.id}" type="button">...</button></td>
@@ -383,7 +531,7 @@
             .join("")}</tbody>
         </table></div>`;
       } else if (view === "compact") {
-        html += `<div class="books-compact">${books
+        html += `<div class="books-compact">${visibleBooks
           .map((b) => {
             const pct = Math.round((b.progress || 0) * 100);
             return `<div class="compact-row" data-open-id="${b.id}">
@@ -391,13 +539,13 @@
               <span class="chip" style="height:22px;font-size:10px">${b.format.toUpperCase()}</span>
               <strong style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${this.esc(b.title)}</strong>
               <span style="color:var(--muted);font-size:11.8px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${this.esc((b.authors || []).join(", "))}</span>
-              <span class="tabular" style="width:44px;text-align:right;font-size:11.8px">${pct}%</span>
+              <span class="tabular book-pct-cell" style="width:44px;text-align:right;font-size:11.8px">${pct}%</span>
               <button class="book-menu-btn" data-menu-id="${b.id}" type="button">...</button>
             </div>`;
           })
           .join("")}</div>`;
       } else if (view === "shelf") {
-        html += `<div class="books-shelf">${books
+        html += `<div class="books-shelf">${visibleBooks
           .map(
             (b) => `<div class="shelf-item" data-open-id="${b.id}">
               <div class="book-cover-wrap">${this.coverHtml(b)}<span class="fmt-badge">${b.format}</span></div>
@@ -405,7 +553,7 @@
           )
           .join("")}</div>`;
       } else {
-        html += `<div class="books-grid">${books
+        html += `<div class="books-grid">${visibleBooks
           .map((b) => {
             const pct = Math.round((b.progress || 0) * 100);
             const dots = (b.collection_ids || [])
@@ -420,7 +568,7 @@
                 <span class="fmt-badge">${b.format}</span>
                 <button class="fav-star-btn ${b.favorite ? "active" : ""}" data-fav-id="${b.id}" type="button">${b.favorite ? "&#9733;" : "&#9734;"}</button>
                 <input type="checkbox" class="sel-check row-sel" data-sel-id="${b.id}" ${this.selectedIds.has(b.id) ? "checked" : ""}/>
-                ${pct > 0 ? `<span class="pct-ribbon tabular">${pct}%</span>` : ""}
+                ${pct > 0 ? `<span class="pct-ribbon tabular book-pct-cell">${pct}%</span>` : ""}
               </div>
               <div class="book-info">
                 <div class="book-title" title="${this.esc(b.title)}">${this.esc(b.title)}</div>
@@ -435,6 +583,12 @@
           .join("")}</div>`;
       }
 
+      if (hasMore) {
+        html += `<div style="display:flex;justify-content:center;padding:8px 0">
+          <button class="btn-3d btn-ghost" id="btnLoadMoreBooks" type="button">${this.esc(this.t("loading"))} (${visibleBooks.length} / ${allBooks.length})</button>
+        </div>`;
+      }
+
       root.innerHTML = html;
 
       const heroBtn = document.getElementById("btnResumeHero");
@@ -443,14 +597,20 @@
       if (ea) ea.onclick = () => this.ipc("pick_books");
       const es = document.getElementById("btnEmptyScan");
       if (es) es.onclick = () => this.ipc("pick_folder", { watch: false });
+      const lm = document.getElementById("btnLoadMoreBooks");
+      if (lm) lm.onclick = () => { this._renderLimit += CHUNK_STEP; this.renderLibrary(root); };
 
       const sInp = document.getElementById("libSearch");
       if (sInp) {
         sInp.oninput = (e) => {
           this.search = e.target.value;
-          this.renderLibrary(root);
-          const n = document.getElementById("libSearch");
-          if (n) { n.focus(); n.setSelectionRange(this.search.length, this.search.length); }
+          this._renderLimit = INITIAL_CHUNK;
+          if (this._searchTimer) clearTimeout(this._searchTimer);
+          this._searchTimer = setTimeout(() => {
+            this.renderLibrary(root);
+            const n = document.getElementById("libSearch");
+            if (n) { n.focus(); n.setSelectionRange(this.search.length, this.search.length); }
+          }, 120);
         };
       }
       const sortSel = document.getElementById("libSort");
@@ -471,6 +631,7 @@
       root.querySelectorAll("[data-fmt]").forEach((btn) => {
         btn.onclick = () => {
           this.formatFilter = btn.dataset.fmt;
+          this._renderLimit = INITIAL_CHUNK;
           this.render();
         };
       });
@@ -521,14 +682,19 @@
       const br = document.getElementById("btnBatchRestore");
       if (br) br.onclick = () => { this.ipc("restore_books", { ids: Array.from(this.selectedIds) }); this.selectedIds.clear(); };
       const bp = document.getElementById("btnBatchPermDel");
-      if (bp) bp.onclick = () => { if (confirm(this.t("batch_perm_delete") + "?")) { this.ipc("delete_books", { ids: Array.from(this.selectedIds), permanent: true, delete_disk: false }); this.selectedIds.clear(); } };
+      if (bp) bp.onclick = () => {
+        this.stormConfirm(this.t("batch_perm_delete") + "?", () => {
+          this.ipc("delete_books", { ids: Array.from(this.selectedIds), permanent: true, delete_disk: false });
+          this.selectedIds.clear();
+        }, true);
+      };
       const bcl = document.getElementById("btnBatchClear");
       if (bcl) bcl.onclick = () => { this.selectedIds.clear(); this.render(); };
     },
 
     renderAuthors(root) {
       const map = {};
-      for (const b of this.state.books.filter((x) => x.status !== "trash")) {
+      for (const b of (this.state.books || []).filter((x) => x.status !== "trash")) {
         const authors = b.authors && b.authors.length ? b.authors : ["-"];
         for (const a of authors) {
           map[a] = map[a] || [];
@@ -536,12 +702,16 @@
         }
       }
       const entries = Object.entries(map).sort((a, b) => b[1].length - a[1].length);
-      root.innerHTML = `<h2 style="font-size:20px">${this.t("nav_authors")}</h2>
+      const countLabel = (n) => {
+        if (this.lang() === "ru" && window.pluralRu) return `${n} ${window.pluralRu(n, "книга", "книги", "книг")}`;
+        return `${n} ${this.t("books_word")}`;
+      };
+      root.innerHTML = `<h2 style="font-size:20px">${this.esc(this.t("nav_authors"))}</h2>
         <div class="group-grid">${entries
           .map(
             ([author, list]) => `<div class="card group-card" data-filter-author="${this.esc(author)}">
               <strong style="font-size:15px">${this.esc(author)}</strong>
-              <span style="color:var(--muted);font-size:12px">${list.length} ${this.lang() === "ru" ? window.pluralRu(list.length, "книга", "книги", "книг") : "books"}</span>
+              <span style="color:var(--muted);font-size:12px">${this.esc(countLabel(list.length))}</span>
             </div>`
           )
           .join("")}</div>`;
@@ -549,6 +719,7 @@
         card.onclick = () => {
           this.search = card.dataset.filterAuthor === "-" ? "" : card.dataset.filterAuthor;
           this.nav = "all";
+          this._renderLimit = INITIAL_CHUNK;
           this.render();
         };
       });
@@ -556,12 +727,12 @@
 
     renderSeries(root) {
       const map = {};
-      for (const b of this.state.books.filter((x) => x.status !== "trash" && x.series)) {
+      for (const b of (this.state.books || []).filter((x) => x.status !== "trash" && x.series)) {
         map[b.series] = map[b.series] || [];
         map[b.series].push(b);
       }
       const entries = Object.entries(map).sort((a, b) => a[0].localeCompare(b[0]));
-      root.innerHTML = `<h2 style="font-size:20px">${this.t("nav_series")}</h2>
+      root.innerHTML = `<h2 style="font-size:20px">${this.esc(this.t("nav_series"))}</h2>
         ${entries.length ? `<div class="group-grid">${entries
           .map(([ser, list]) => {
             list.sort((a, b) => (a.series_index || 0) - (b.series_index || 0));
@@ -577,6 +748,7 @@
         c.onclick = () => {
           this.search = c.dataset.filterSer;
           this.nav = "all";
+          this._renderLimit = INITIAL_CHUNK;
           this.render();
         };
       });
@@ -585,16 +757,16 @@
     renderFolders(root) {
       const wf = this.state.settings.watch_folders || [];
       root.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-        <h2 style="font-size:20px">${this.t("watch_folders_title")}</h2>
+        <h2 style="font-size:20px">${this.esc(this.t("watch_folders_title"))}</h2>
         <div style="display:flex;gap:8px">
-          <button class="btn-3d btn-primary" id="btnAddWatch" type="button">${this.t("add_watch_folder")}</button>
-          <button class="btn-3d btn-ghost" id="btnRescanWatch" type="button">${this.t("rescan_all")}</button>
+          <button class="btn-3d btn-primary" id="btnAddWatch" type="button">${this.esc(this.t("add_watch_folder"))}</button>
+          <button class="btn-3d btn-ghost" id="btnRescanWatch" type="button">${this.esc(this.t("rescan_all"))}</button>
         </div>
       </div>
       <div class="books-compact">${wf.length ? wf.map((f) => `<div class="compact-row" style="cursor:default">
         <span style="flex:1;font-family:var(--mono-family);font-size:12px">${this.esc(f)}</span>
-        <button class="btn-3d btn-sm btn-danger" data-rm-wf="${this.esc(f)}" type="button">${this.t("delete")}</button>
-      </div>`).join("") : `<div class="empty-state"><p>${this.t("empty_desc")}</p></div>`}</div>`;
+        <button class="btn-3d btn-sm btn-danger" data-rm-wf="${this.esc(f)}" type="button">${this.esc(this.t("delete"))}</button>
+      </div>`).join("") : `<div class="empty-state"><p>${this.esc(this.t("empty_desc"))}</p></div>`}</div>`;
       document.getElementById("btnAddWatch").onclick = () => this.ipc("pick_folder", { watch: true });
       document.getElementById("btnRescanWatch").onclick = () => this.ipc("rescan_watch_folders");
       root.querySelectorAll("[data-rm-wf]").forEach((btn) => {
@@ -605,8 +777,8 @@
     renderQuotes(root) {
       const anns = this.state.annotations || [];
       root.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-        <h2 style="font-size:20px">${this.t("nav_quotes")}</h2>
-        <button class="btn-3d btn-primary" id="btnExportMd" type="button">${this.t("export_md")}</button>
+        <h2 style="font-size:20px">${this.esc(this.t("nav_quotes"))}</h2>
+        <button class="btn-3d btn-primary" id="btnExportMd" type="button">${this.esc(this.t("export_md"))}</button>
       </div>
       ${anns.length ? `<div class="group-grid">${anns
         .map((a) => {
@@ -618,7 +790,7 @@
             </div>
             ${a.quote_text ? `<div class="quote-text">"${this.esc(a.quote_text)}"</div>` : ""}
             ${a.note_text ? `<div class="quote-note">${this.esc(a.note_text)}</div>` : ""}
-            <div style="font-size:11px;color:var(--muted)">${this.esc(a.chapter_title || "p. " + a.page_number)}</div>
+            <div style="font-size:11px;color:var(--muted)">${this.esc(a.chapter_title || `${this.t("reader_page")} ${a.page_number}`)}</div>
           </div>`;
         })
         .join("")}</div>` : `<div class="empty-state"><p>-</p></div>`}`;
@@ -632,16 +804,15 @@
       const st = this.state.stats || {};
       const log = st.daily_log || {};
       const goalMin = Math.max(1, this.state.settings.daily_goal_minutes || 30);
-      const todayKey = new Date().toISOString().slice(0, 10);
+      const todayKey = localDateKey(new Date());
       const todayMin = Math.round(((log[todayKey] && log[todayKey].seconds) || 0) / 60);
       const goalPct = Math.min(100, Math.round((todayMin / goalMin) * 100));
 
-      // Build 14-day series
       const days = [];
       for (let i = 13; i >= 0; i--) {
         const d = new Date();
         d.setDate(d.getDate() - i);
-        const key = d.toISOString().slice(0, 10);
+        const key = localDateKey(d);
         const mins = Math.round(((log[key] && log[key].seconds) || 0) / 60);
         days.push({ label: key.slice(5), mins });
       }
@@ -660,9 +831,8 @@
       }
       const areaD = `${lineD} L ${pts[pts.length - 1].x} ${padT + plotH} L ${pts[0].x} ${padT + plotH} Z`;
 
-      // Format distribution
       const fmtCounts = {};
-      const alive = this.state.books.filter((b) => b.status !== "trash");
+      const alive = (this.state.books || []).filter((b) => b.status !== "trash");
       for (const b of alive) fmtCounts[b.format] = (fmtCounts[b.format] || 0) + 1;
       const fmtArr = Object.entries(fmtCounts).sort((a, b) => b[1] - a[1]);
       const fmtMax = Math.max(1, ...fmtArr.map((x) => x[1]));
@@ -670,18 +840,18 @@
       const totalHrs = ((st.total_read_secs || 0) / 3600).toFixed(1);
       const r = 62, circ = 2 * Math.PI * r, dash = (goalPct / 100) * circ;
 
-      root.innerHTML = `<div><h2 style="font-size:20px">${this.t("stats_title")}</h2><p style="color:var(--muted);font-size:12.5px">${this.t("stats_sub")}</p></div>
+      root.innerHTML = `<div><h2 style="font-size:20px">${this.esc(this.t("stats_title"))}</h2><p style="color:var(--muted);font-size:12.5px">${this.esc(this.t("stats_sub"))}</p></div>
         <div class="stats-kpis">
-          <div class="card kpi-card"><span class="kpi-label">${this.t("stats_today")}</span><span class="kpi-val tabular">${todayMin} ${this.t("min_short")}</span></div>
-          <div class="card kpi-card"><span class="kpi-label">${this.t("stats_streak")}</span><span class="kpi-val tabular">${st.current_streak_days || 0} ${this.t("days_short")}</span></div>
-          <div class="card kpi-card"><span class="kpi-label">${this.t("stats_best_streak")}</span><span class="kpi-val tabular">${st.best_streak_days || 0} ${this.t("days_short")}</span></div>
-          <div class="card kpi-card"><span class="kpi-label">${this.t("stats_total_time")}</span><span class="kpi-val tabular">${totalHrs} ${this.t("hr_short")}</span></div>
-          <div class="card kpi-card"><span class="kpi-label">${this.t("stats_pages")}</span><span class="kpi-val tabular">${st.total_pages_read || 0}</span></div>
-          <div class="card kpi-card"><span class="kpi-label">${this.t("stats_finished")}</span><span class="kpi-val tabular">${alive.filter((b) => b.status === "finished").length}</span></div>
+          <div class="card kpi-card"><span class="kpi-label">${this.esc(this.t("stats_today"))}</span><span class="kpi-val tabular">${todayMin} ${this.esc(this.t("min_short"))}</span></div>
+          <div class="card kpi-card"><span class="kpi-label">${this.esc(this.t("stats_streak"))}</span><span class="kpi-val tabular">${st.current_streak_days || 0} ${this.esc(this.t("days_short"))}</span></div>
+          <div class="card kpi-card"><span class="kpi-label">${this.esc(this.t("stats_best_streak"))}</span><span class="kpi-val tabular">${st.best_streak_days || 0} ${this.esc(this.t("days_short"))}</span></div>
+          <div class="card kpi-card"><span class="kpi-label">${this.esc(this.t("stats_total_time"))}</span><span class="kpi-val tabular">${totalHrs} ${this.esc(this.t("hr_short"))}</span></div>
+          <div class="card kpi-card"><span class="kpi-label">${this.esc(this.t("stats_pages"))}</span><span class="kpi-val tabular">${st.total_pages_read || 0}</span></div>
+          <div class="card kpi-card"><span class="kpi-label">${this.esc(this.t("stats_finished"))}</span><span class="kpi-val tabular">${alive.filter((b) => b.status === "finished").length}</span></div>
         </div>
         <div class="stats-row">
           <div class="card" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px">
-            <strong>${this.t("stats_goal")} (${goalMin} ${this.t("min_short")})</strong>
+            <strong>${this.esc(this.t("stats_goal"))} (${goalMin} ${this.esc(this.t("min_short"))})</strong>
             <svg width="160" height="160" viewBox="0 0 160 160">
               <circle cx="80" cy="80" r="${r}" fill="none" stroke="rgba(148,163,184,0.2)" stroke-width="12"/>
               <circle cx="80" cy="80" r="${r}" fill="none" stroke="var(--accent)" stroke-width="12" stroke-linecap="round"
@@ -690,18 +860,18 @@
             </svg>
           </div>
           <div class="card">
-            <strong style="display:block;margin-bottom:8px">${this.t("stats_chart_14d")}</strong>
+            <strong style="display:block;margin-bottom:8px">${this.esc(this.t("stats_chart_14d"))}</strong>
             <svg class="chart-svg" viewBox="0 0 ${W} ${H}">
               <defs><linearGradient id="spGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--accent)" stop-opacity="0.45"/><stop offset="100%" stop-color="var(--accent)" stop-opacity="0.02"/></linearGradient></defs>
               <path d="${areaD}" fill="url(#spGrad)"/>
               <path d="${lineD}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
-              ${pts.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="3.5" fill="#fff" stroke="var(--accent)" stroke-width="2"><title>${p.label}: ${p.mins} ${this.t("min_short")}</title></circle>
+              ${pts.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="3.5" fill="#fff" stroke="var(--accent)" stroke-width="2"><title>${p.label}: ${p.mins} ${this.esc(this.t("min_short"))}</title></circle>
                 <text x="${p.x}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="9.5">${p.label}</text>`).join("")}
             </svg>
           </div>
         </div>
         <div class="card">
-          <strong style="display:block;margin-bottom:12px">${this.t("stats_formats")}</strong>
+          <strong style="display:block;margin-bottom:12px">${this.esc(this.t("stats_formats"))}</strong>
           ${fmtArr.map(([fmt, cnt]) => `<div class="fmt-bar-row">
             <span class="fmt-bar-label">${fmt}</span>
             <div class="fmt-bar-track"><div class="fmt-bar-fill" style="width:${Math.round((cnt / fmtMax) * 100)}%"></div></div>
@@ -710,47 +880,117 @@
         </div>`;
     },
 
+    renderVerifyHtml(report) {
+      if (!report || !Array.isArray(report.items) || !report.items.length) return "";
+      const headCls = report.all_verified ? "ok" : "warn";
+      const labelFor = (f) => {
+        const k = String(f || "").toLowerCase();
+        if (k === "cover") return this.t("pub_meta_cover");
+        if (k === "proof_choice") return this.t("pub_proof_value").split(":")[0];
+        if (k === "annotation") return this.t("pub_meta_ann");
+        if (k.startsWith("genres")) return this.t("pub_meta_genres_tags").replace(/\s*\([^)]*\)\s*/g, " ").trim().split(/\s+/)[0] + " (3)";
+        if (k.startsWith("tags")) return this.t("field_tags").replace(/\s*\([^)]*\)\s*/g, " ").split(/[,/]/)[0].trim() + " (5)";
+        if (k === "age") return this.t("pub_age_label");
+        if (k === "obscene_language") return this.t("pub_obscene_label");
+        if (k === "lgbt_mark") return this.t("pub_lgbt_label");
+        if (k === "audiobook_type") return this.t("pub_audio_value").split(":")[0];
+        return f;
+      };
+      return `<div class="pub-meta-box" style="margin-top:8px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <strong>${this.esc(this.t("pub_verify_title"))}</strong>
+          <span class="pub-chip ${headCls}">${this.esc(this.t(report.all_verified ? "pub_verify_ok" : "pub_verify_fail"))}</span>
+        </div>
+        <div class="pub-verify-list">${report.items.map((it) => `
+          <div class="pub-verify-item ${it.ok ? "ok" : "fail"}" title="${this.esc(it.expected)} -> ${this.esc(it.actual)}">
+            <span>${this.esc(labelFor(it.field))}</span>
+            <span class="pub-verify-badge">${this.esc(it.ok ? this.t("pub_verify_ok") : this.t("pub_verify_fail"))}</span>
+          </div>`).join("")}
+        </div>
+      </div>`;
+    },
+
+    renderAutoMetaHtml(meta) {
+      if (!meta) return "";
+      const genres = Array.isArray(meta.genres) ? meta.genres : [];
+      const tags = (Array.isArray(meta.tags) && meta.tags.length)
+        ? meta.tags.map((x) => x.name || x)
+        : (Array.isArray(meta.tag_candidates) ? meta.tag_candidates : []);
+      const annLen = (meta.annotation || "").length;
+      const annPreview = (meta.annotation || "").length > 260 ? (meta.annotation || "").slice(0, 260) + "..." : (meta.annotation || "-");
+      return `<section class="card" style="display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <strong>${this.esc(this.t("pub_meta_title"))}</strong>
+          <div class="pub-chip-row">
+            <span class="pub-chip ${meta.cover_available ? "ok" : "warn"}">${this.esc(this.t("pub_meta_cover"))}: ${this.esc(this.t(meta.cover_available ? "pub_cover_ready" : "pub_cover_missing"))}</span>
+            <span class="pub-chip ok">${this.esc(this.t("pub_proof_value"))}</span>
+            <span class="pub-chip ok">${this.esc(this.t("pub_audio_value"))}</span>
+          </div>
+        </div>
+        <div class="pub-meta-grid">
+          <div class="pub-meta-box">
+            <strong style="font-size:12px">${this.esc(this.t("pub_meta_ann"))} (${annLen})</strong>
+            <div style="font-size:12px;color:var(--muted);line-height:1.45">${this.esc(annPreview)}</div>
+          </div>
+          <div class="pub-meta-box">
+            <strong style="font-size:12px">${this.esc(this.t("pub_meta_genres_tags"))}</strong>
+            <div class="pub-chip-row">${genres.map((g) => `<span class="pub-chip">${this.esc(g.name || g)}</span>`).join("")}</div>
+            <div class="pub-chip-row">${tags.map((tg) => `<span class="pub-chip ok">${this.esc(tg)}</span>`).join("")}</div>
+          </div>
+          <div class="pub-meta-box">
+            <strong style="font-size:12px">${this.esc(this.t("pub_meta_ratings"))}</strong>
+            <div class="pub-chip-row">
+              <span class="pub-chip">${this.esc(this.t("pub_age_label"))}: ${meta.age}+</span>
+              <span class="pub-chip ${meta.obscene_language ? "warn" : "ok"}">${this.esc(this.t("pub_obscene_label"))}: ${this.esc(this.t(meta.obscene_language ? "pub_yes" : "pub_no"))}</span>
+              <span class="pub-chip ${meta.lgbt_mark ? "warn" : "ok"}">${this.esc(this.t("pub_lgbt_label"))}: ${this.esc(this.t(meta.lgbt_mark ? "pub_yes" : "pub_no"))}</span>
+            </div>
+            ${meta.age_reason ? `<div style="font-size:11.2px;color:var(--muted)">${this.esc(meta.age_reason)}</div>` : ""}
+          </div>
+        </div>
+      </section>`;
+    },
+
     renderPublish(root) {
       const sp = this.state.selfpub || { authenticated: false };
-      const books = this.state.books.filter((b) => b.status !== "trash");
+      const books = (this.state.books || []).filter((b) => b.status !== "trash");
       if (!this.pub.bookId && books.length) this.pub.bookId = books[0].id;
       const pv = this.pub.preview;
-      const parsedMatch = this.pub.editorUrl.match(/(?:selfpub\.ru\/books(?:\/new-master)?\/(\d+)|^(\d+)$)/i);
-      const parsedId = parsedMatch ? (parsedMatch[1] || parsedMatch[2]) : null;
+      const parsedId = this.parseSelfPubId(this.pub.editorUrl);
       const o = this.pub.opts;
+      const busy = this.pub.pushing || this.pub.metaSyncing;
 
       root.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">
           <div>
-            <h2 style="font-size:21px">${this.t("pub_title")}</h2>
-            <p style="color:var(--muted);font-size:12.5px;margin-top:2px">${this.t("pub_sub")}</p>
+            <h2 style="font-size:21px">${this.esc(this.t("pub_title"))}</h2>
+            <p style="color:var(--muted);font-size:12.5px;margin-top:2px">${this.esc(this.t("pub_sub"))}</p>
           </div>
           <span class="pub-status-badge ${sp.authenticated ? "ok" : ""}">
-            ${sp.authenticated ? `${this.t("pub_connected")}: ${this.esc(sp.author_name || sp.email)}` : this.t("pub_disconnected")}
+            ${sp.authenticated ? `${this.esc(this.t("pub_connected"))}: ${this.esc(sp.author_name || sp.email)}` : this.esc(this.t("pub_disconnected"))}
           </span>
         </div>
 
         <!-- Auth Card -->
         <section class="card" style="display:flex;flex-direction:column;gap:10px">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-            <strong>${this.t("pub_auth_title")}</strong>
+            <strong>${this.esc(this.t("pub_auth_title"))}</strong>
             <div style="display:flex;gap:6px">
-              <button class="btn-3d btn-sm btn-ghost" id="btnPubOpenSite" type="button">${this.t("pub_open_site_login")}</button>
-              ${sp.authenticated ? `<button class="btn-3d btn-sm btn-danger" id="btnPubLogout" type="button">${this.t("pub_logout_btn")}</button>` : ""}
+              <button class="btn-3d btn-sm btn-ghost" id="btnPubOpenSite" type="button">${this.esc(this.t("pub_open_site_login"))}</button>
+              ${sp.authenticated ? `<button class="btn-3d btn-sm btn-danger" id="btnPubLogout" type="button">${this.esc(this.t("pub_logout_btn"))}</button>` : ""}
             </div>
           </div>
-          ${sp.authenticated ? `<div style="font-size:12px;color:var(--muted)">${this.esc(sp.email)} - ${this.t("pub_security_note")}</div>` : `
+          ${sp.authenticated ? `<div style="font-size:12px;color:var(--muted)">${this.esc(sp.email)} - ${this.esc(this.t("pub_security_note"))}</div>` : `
             <div class="form-grid-2">
-              <input class="storm-input" id="pubEmail" type="email" placeholder="${this.t("pub_email_ph")}"/>
-              <input class="storm-input" id="pubPass" type="password" placeholder="${this.t("pub_pass_ph")}"/>
+              <input class="storm-input" id="pubEmail" type="email" placeholder="${this.esc(this.t("pub_email_ph"))}"/>
+              <input class="storm-input" id="pubPass" type="password" placeholder="${this.esc(this.t("pub_pass_ph"))}"/>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <button class="btn-3d btn-primary btn-sm pub-auth-btn" id="btnPubLogin" type="button">${this.t("pub_login_btn")}</button>
-              <button class="btn-3d btn-ghost btn-sm" id="btnToggleCookie" type="button">${this.t("pub_cookie_toggle")}</button>
-              <span style="font-size:11.2px;color:var(--muted)">${this.t("pub_security_note")}</span>
+              <button class="btn-3d btn-primary btn-sm pub-auth-btn" id="btnPubLogin" type="button">${this.esc(this.t("pub_login_btn"))}</button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnToggleCookie" type="button">${this.esc(this.t("pub_cookie_toggle"))}</button>
+              <span style="font-size:11.2px;color:var(--muted)">${this.esc(this.t("pub_security_note"))}</span>
             </div>
             ${this.pub.showCookieBox ? `<div style="display:flex;gap:8px;align-items:center">
-              <input class="storm-input" id="pubCookieInp" style="flex:1;font-family:var(--mono-family);font-size:11.5px" placeholder="${this.t("pub_cookie_ph")}"/>
-              <button class="btn-3d btn-sm btn-emerald" id="btnPubCookieApply" type="button">${this.t("pub_cookie_btn")}</button>
+              <input class="storm-input" id="pubCookieInp" style="flex:1;font-family:var(--mono-family);font-size:11.5px" placeholder="${this.esc(this.t("pub_cookie_ph"))}"/>
+              <button class="btn-3d btn-sm btn-emerald" id="btnPubCookieApply" type="button">${this.esc(this.t("pub_cookie_btn"))}</button>
             </div>` : ""}
           `}
         </section>
@@ -758,16 +998,16 @@
         <div class="pub-grid">
           <!-- Step 1: Select Local Book -->
           <section class="card" style="display:flex;flex-direction:column;gap:10px">
-            <strong>${this.t("pub_step_book")}</strong>
+            <strong>${this.esc(this.t("pub_step_book"))}</strong>
             <select class="storm-select" id="pubBookSelect">
-              <option value="">${this.t("pub_select_book")}...</option>
+              <option value="">${this.esc(this.t("pub_select_book"))}...</option>
               ${books.map((b) => `<option value="${b.id}" ${b.id === this.pub.bookId ? "selected" : ""}>[${b.format.toUpperCase()}] ${this.esc(b.title)}</option>`).join("")}
             </select>
             ${pv ? `<div style="font-size:12px;color:var(--muted)">
-              ${this.t("pub_preview_title")}: <strong style="color:var(--text)">${pv.total_chapters}</strong> ${this.t("pub_chapters")},
-              <strong style="color:var(--text)">${pv.total_paragraphs}</strong> ${this.t("pub_paragraphs")},
-              <strong style="color:var(--text)">${pv.total_images}</strong> ${this.t("pub_images")},
-              <strong style="color:var(--text)">${pv.total_chars.toLocaleString()}</strong> ${this.t("pub_chars")}
+              ${this.esc(this.t("pub_preview_title"))}: <strong style="color:var(--text)">${pv.total_chapters}</strong> ${this.esc(this.t("pub_chapters"))},
+              <strong style="color:var(--text)">${pv.total_paragraphs}</strong> ${this.esc(this.t("pub_paragraphs"))},
+              <strong style="color:var(--text)">${pv.total_images}</strong> ${this.esc(this.t("pub_images"))},
+              <strong style="color:var(--text)">${pv.total_chars.toLocaleString()}</strong> ${this.esc(this.t("pub_chars"))}
             </div>
             ${pv.warnings && pv.warnings.length ? `<div class="pub-warn">${pv.warnings.map((w) => this.esc(w)).join("<br/>")}</div>` : ""}
             <div class="pub-ch-list">${pv.chapters.map((ch) => {
@@ -777,71 +1017,85 @@
               return `<div class="pub-ch-item">
                 <input type="checkbox" id="pubCh_${ch.index}" data-pub-ch="${ch.index}" ${checked ? "checked" : ""}/>
                 <label for="pubCh_${ch.index}">${this.esc(ch.title)}</label>
-                <span class="pub-ch-meta tabular">${ch.paragraphs}p / ${ch.images}img</span>
+                <span class="pub-ch-meta tabular">${ch.paragraphs} ${this.esc(this.t("pub_p_short"))} / ${ch.images} ${this.esc(this.t("pub_img_short"))}</span>
               </div>`;
-            }).join("")}</div>` : `<button class="btn-3d btn-sm btn-ghost" id="btnPubLoadPreview" type="button">${this.t("pub_preview_title")}</button>`}
+            }).join("")}</div>` : `<button class="btn-3d btn-sm btn-ghost" id="btnPubLoadPreview" type="button">${this.esc(this.t("pub_preview_title"))}</button>`}
           </section>
 
           <!-- Step 2: Target SelfPub Editor -->
           <section class="card" style="display:flex;flex-direction:column;gap:10px">
-            <strong>${this.t("pub_step_target")}</strong>
-            <input class="storm-input" id="pubEditorUrl" value="${this.esc(this.pub.editorUrl)}" placeholder="${this.t("pub_url_ph")}"/>
-            <div style="font-size:11.8px;color:${parsedId ? "#34d399" : "var(--muted)"}">
-              ${parsedId ? `${this.t("pub_parse_ok")}: <strong>${parsedId}</strong>` : this.t("pub_url_ph")}
+            <strong>${this.esc(this.t("pub_step_target"))}</strong>
+            <input class="storm-input" id="pubEditorUrl" value="${this.esc(this.pub.editorUrl)}" placeholder="${this.esc(this.t("pub_url_ph"))}"/>
+            <div id="pubParseHint" style="font-size:11.8px;color:${parsedId ? "var(--ok-color)" : "var(--muted)"}">
+              ${parsedId ? `${this.esc(this.t("pub_parse_ok"))}: <strong>${parsedId}</strong>` : this.esc(this.t("pub_url_ph"))}
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
               <select class="storm-select" id="pubRemoteState" style="height:30px">
-                <option value="unpublished" ${this.pub.remoteState === "unpublished" ? "selected" : ""}>${this.t("pub_state_unpub")}</option>
-                <option value="moderation" ${this.pub.remoteState === "moderation" ? "selected" : ""}>${this.t("pub_state_mod")}</option>
-                <option value="published" ${this.pub.remoteState === "published" ? "selected" : ""}>${this.t("pub_state_pub")}</option>
+                <option value="unpublished" ${this.pub.remoteState === "unpublished" ? "selected" : ""}>${this.esc(this.t("pub_state_unpub"))}</option>
+                <option value="moderation" ${this.pub.remoteState === "moderation" ? "selected" : ""}>${this.esc(this.t("pub_state_mod"))}</option>
+                <option value="published" ${this.pub.remoteState === "published" ? "selected" : ""}>${this.esc(this.t("pub_state_pub"))}</option>
               </select>
-              <button class="btn-3d btn-sm btn-ghost" id="btnPubLoadRemote" type="button" ${sp.authenticated ? "" : "disabled"}>${this.t("pub_load_books")}</button>
-              <button class="btn-3d btn-sm btn-emerald" id="btnPubCreateNew" type="button" ${sp.authenticated ? "" : "disabled"}>+ ${this.t("pub_create_new")}</button>
+              <button class="btn-3d btn-sm btn-ghost" id="btnPubLoadRemote" type="button" ${sp.authenticated ? "" : "disabled"}>${this.esc(this.t("pub_load_books"))}</button>
+              <button class="btn-3d btn-sm btn-emerald" id="btnPubCreateNew" type="button" ${sp.authenticated ? "" : "disabled"}>+ ${this.esc(this.t("pub_create_new"))}</button>
             </div>
             <div class="pub-remote-list">${this.pub.remoteBooks
               .map((rb) => `<div class="pub-remote-item" data-pick-remote="${this.esc(rb.editor_url)}">
-                <div style="min-width:0"><strong style="font-size:12.4px">${this.esc(rb.name)}</strong><div style="font-size:11px;color:var(--muted)">ID ${rb.id} ${rb.is_chapter_draft ? "(Draft)" : ""}</div></div>
-                <span class="chip" style="height:22px;font-size:10px">${this.t("open_book")}</span>
+                <div style="min-width:0"><strong style="font-size:12.4px">${this.esc(rb.name)}</strong><div style="font-size:11px;color:var(--muted)">ID ${rb.id} ${rb.is_chapter_draft ? `(${this.esc(this.t("pub_draft"))})` : ""}</div></div>
+                <span class="chip" style="height:22px;font-size:10px">${this.esc(this.t("open_book"))}</span>
               </div>`)
               .join("")}</div>
           </section>
         </div>
 
+        ${this.renderAutoMetaHtml(this.pub.autoMeta)}
+
         <!-- Step 3: Options & Execute -->
         <section class="card" style="display:flex;flex-direction:column;gap:12px">
-          <strong>${this.t("pub_step_opts")}</strong>
+          <strong>${this.esc(this.t("pub_step_opts"))}</strong>
           <div class="pub-check-grid">
-            <label class="pub-check"><input type="checkbox" id="optSkipFm" ${o.skip_cover_and_titlepage ? "checked" : ""}/> ${this.t("pub_opt_skip_fm")}</label>
-            <label class="pub-check"><input type="checkbox" id="optImages" ${o.include_images ? "checked" : ""}/> ${this.t("pub_opt_images")}</label>
-            <label class="pub-check"><input type="checkbox" id="optFootnotes" ${o.include_footnotes ? "checked" : ""}/> ${this.t("pub_opt_footnotes")}</label>
-            <label class="pub-check"><input type="checkbox" id="optHyphens" ${o.normalize_hyphens ? "checked" : ""}/> ${this.t("pub_opt_hyphens")}</label>
-            <label class="pub-check"><input type="checkbox" id="optTitle" ${o.update_title_block ? "checked" : ""}/> ${this.t("pub_opt_title")}</label>
+            <label class="pub-check"><input type="checkbox" id="optSkipFm" ${o.skip_cover_and_titlepage ? "checked" : ""}/> ${this.esc(this.t("pub_opt_skip_fm"))}</label>
+            <label class="pub-check"><input type="checkbox" id="optImages" ${o.include_images ? "checked" : ""}/> ${this.esc(this.t("pub_opt_images"))}</label>
+            <label class="pub-check"><input type="checkbox" id="optFootnotes" ${o.include_footnotes ? "checked" : ""}/> ${this.esc(this.t("pub_opt_footnotes"))}</label>
+            <label class="pub-check"><input type="checkbox" id="optHyphens" ${o.normalize_hyphens ? "checked" : ""}/> ${this.esc(this.t("pub_opt_hyphens"))}</label>
+            <label class="pub-check"><input type="checkbox" id="optTitle" ${o.update_title_block ? "checked" : ""}/> ${this.esc(this.t("pub_opt_title"))}</label>
+            <label class="pub-check"><input type="checkbox" id="optSyncCover" ${o.sync_cover !== false ? "checked" : ""}/> ${this.esc(this.t("pub_opt_sync_cover"))}</label>
+            <label class="pub-check"><input type="checkbox" id="optSyncAnn" ${o.sync_annotation !== false ? "checked" : ""}/> ${this.esc(this.t("pub_opt_sync_ann"))}</label>
+            <label class="pub-check"><input type="checkbox" id="optSyncGt" ${o.sync_genres_tags !== false ? "checked" : ""}/> ${this.esc(this.t("pub_opt_sync_gt"))}</label>
+            <label class="pub-check"><input type="checkbox" id="optSyncFlags" ${o.sync_ratings_flags !== false ? "checked" : ""}/> ${this.esc(this.t("pub_opt_sync_flags"))}</label>
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <label style="font-size:12px;color:var(--muted)">${this.t("pub_trial_label")}</label>
+            <label style="font-size:12px;color:var(--muted)">${this.esc(this.t("pub_trial_label"))}</label>
             <select class="storm-select" id="optTrialEnd" style="height:30px">
-              <option value="">${this.t("pub_trial_none")}</option>
+              <option value="">${this.esc(this.t("pub_trial_none"))}</option>
               ${pv ? pv.chapters.map((c) => `<option value="${c.index}" ${o.insert_trial_end_after_chapter === c.index ? "selected" : ""}>${this.esc(c.title)}</option>`).join("") : ""}
             </select>
           </div>
-          <div class="pub-warn">${this.t("pub_overwrite_warn")}</div>
+          <div class="pub-warn">${this.esc(this.t("pub_overwrite_warn"))}</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button class="btn-3d btn-primary" id="btnPubPush" type="button" ${this.pub.pushing || !sp.authenticated || !parsedId || !this.pub.bookId ? "disabled" : ""}>
-              ${this.t("pub_push_btn")}
+            <button class="btn-3d btn-primary" id="btnPubPush" type="button" ${busy || !sp.authenticated || !parsedId || !this.pub.bookId ? "disabled" : ""}>
+              ${this.esc(this.t("pub_push_btn"))}
+            </button>
+            <button class="btn-3d btn-emerald" id="btnPubSyncMeta" type="button" ${busy || !sp.authenticated || !parsedId || !this.pub.bookId ? "disabled" : ""}>
+              ${this.esc(this.t("pub_sync_meta_btn"))}
             </button>
           </div>
-          ${this.pub.pushing ? `<div class="pub-progress-box">
-            <div style="font-size:12.5px;font-weight:700">${this.esc(this.pub.progressMsg)}</div>
-            <div class="progress-track"><div class="progress-fill" style="width:${this.pub.progressPct}%"></div></div>
+          ${busy ? `<div class="pub-progress-box" id="pubProgBox">
+            <div id="pubProgTxt" style="font-size:12.5px;font-weight:700">${this.esc(this.pub.progressMsg || this.t("pub_preparing"))}</div>
+            <div class="progress-track"><div class="progress-fill" id="pubProgFill" style="width:${this.pub.progressPct}%"></div></div>
           </div>` : ""}
           ${this.pub.lastResult ? `<div class="pub-result-box">
-            <strong>${this.t("pub_done_title")}</strong>
-            <div style="font-size:12.4px">${this.pub.lastResult.chapters_count} ${this.t("pub_chapters")}, ${this.pub.lastResult.paragraphs_count} ${this.t("pub_paragraphs")}, ${this.pub.lastResult.images_uploaded} ${this.t("pub_images")}, ${this.pub.lastResult.total_blocks} blocks</div>
+            <strong>${this.esc(this.t("pub_done_title"))}</strong>
+            <div style="font-size:12.4px">${this.pub.lastResult.chapters_count} ${this.esc(this.t("pub_chapters"))}, ${this.pub.lastResult.paragraphs_count} ${this.esc(this.t("pub_paragraphs"))}, ${this.pub.lastResult.images_uploaded} ${this.esc(this.t("pub_images"))}, ${this.pub.lastResult.total_blocks} ${this.esc(this.t("pub_blocks"))}</div>
+            ${this.renderVerifyHtml(this.pub.lastResult.verification)}
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button class="btn-3d btn-sm btn-primary" id="btnResOpenEditor" type="button">${this.t("pub_open_editor")}</button>
-              <button class="btn-3d btn-sm btn-ghost" id="btnResOpenMaster" type="button">${this.t("pub_open_master")}</button>
-              <button class="btn-3d btn-sm btn-emerald" id="btnResPublish" type="button">${this.t("pub_submit_pub")}</button>
+              <button class="btn-3d btn-sm btn-primary" id="btnResOpenEditor" type="button">${this.esc(this.t("pub_open_editor"))}</button>
+              <button class="btn-3d btn-sm btn-ghost" id="btnResOpenMaster" type="button">${this.esc(this.t("pub_open_master"))}</button>
+              <button class="btn-3d btn-sm btn-emerald" id="btnResPublish" type="button">${this.esc(this.t("pub_submit_pub"))}</button>
             </div>
+          </div>` : ""}
+          ${this.pub.lastMetaSync && !this.pub.lastResult ? `<div class="pub-result-box">
+            <strong>${this.esc(this.t("toast_meta_synced"))}</strong>
+            ${this.renderVerifyHtml(this.pub.lastMetaSync.verification)}
           </div>` : ""}
         </section>`;
 
@@ -859,6 +1113,9 @@
         this.pub.bookId = e.target.value;
         this.pub.selectedChapters = null;
         this.pub.preview = null;
+        this.pub.autoMeta = null;
+        this.pub.lastResult = null;
+        this.pub.lastMetaSync = null;
         if (this.pub.bookId) this.requestSelfPubPreview();
         else this.render();
       };
@@ -869,14 +1126,25 @@
       const uInp = document.getElementById("pubEditorUrl");
       uInp.oninput = (e) => {
         this.pub.editorUrl = e.target.value;
+        const pid = this.parseSelfPubId(this.pub.editorUrl);
+        const hint = document.getElementById("pubParseHint");
+        if (hint) {
+          hint.style.color = pid ? "var(--ok-color)" : "var(--muted)";
+          hint.innerHTML = pid ? `${this.esc(this.t("pub_parse_ok"))}: <strong>${pid}</strong>` : this.esc(this.t("pub_url_ph"));
+        }
+        const canRun = !busy && sp.authenticated && Boolean(pid) && Boolean(this.pub.bookId);
+        const pushBtn = document.getElementById("btnPubPush");
+        const syncBtn = document.getElementById("btnPubSyncMeta");
+        if (pushBtn) pushBtn.disabled = !canRun;
+        if (syncBtn) syncBtn.disabled = !canRun;
       };
-      uInp.onchange = () => this.render();
       document.getElementById("pubRemoteState").onchange = (e) => { this.pub.remoteState = e.target.value; };
       document.getElementById("btnPubLoadRemote").onclick = () => this.ipc("selfpub_list_books", { state: this.pub.remoteState });
       document.getElementById("btnPubCreateNew").onclick = () => {
         const b = this.state.books.find((x) => x.id === this.pub.bookId);
-        const title = prompt(this.t("field_title"), b ? b.title : "");
-        if (title && title.trim()) this.ipc("selfpub_create_book", { title: title.trim(), is_draft: false });
+        this.stormPrompt(this.t("field_title"), b ? b.title : "", (title) => {
+          if (title && title.trim()) this.ipc("selfpub_create_book", { title: title.trim(), is_draft: false });
+        });
       };
       root.querySelectorAll("[data-pick-remote]").forEach((el) => {
         el.onclick = () => {
@@ -903,6 +1171,10 @@
       syncOpt("optFootnotes", "include_footnotes", false);
       syncOpt("optHyphens", "normalize_hyphens", false);
       syncOpt("optTitle", "update_title_block", false);
+      syncOpt("optSyncCover", "sync_cover", false);
+      syncOpt("optSyncAnn", "sync_annotation", false);
+      syncOpt("optSyncGt", "sync_genres_tags", false);
+      syncOpt("optSyncFlags", "sync_ratings_flags", false);
       document.getElementById("optTrialEnd").onchange = (e) => {
         this.pub.opts.insert_trial_end_after_chapter = e.target.value === "" ? null : Number(e.target.value);
       };
@@ -910,10 +1182,21 @@
         const opts = Object.assign({}, this.pub.opts, { selected_chapters: this.pub.selectedChapters });
         this.pub.pushing = true;
         this.pub.lastResult = null;
+        this.pub.lastMetaSync = null;
         this.pub.progressPct = 5;
-        this.pub.progressMsg = "Preparing...";
+        this.pub.progressMsg = this.t("pub_preparing");
         this.render();
         this.ipc("selfpub_push", { book_id: this.pub.bookId, editor_url: this.pub.editorUrl, options: opts });
+      };
+      document.getElementById("btnPubSyncMeta").onclick = () => {
+        const opts = Object.assign({}, this.pub.opts, { selected_chapters: this.pub.selectedChapters });
+        this.pub.metaSyncing = true;
+        this.pub.lastResult = null;
+        this.pub.lastMetaSync = null;
+        this.pub.progressPct = 10;
+        this.pub.progressMsg = this.t("pub_preparing");
+        this.render();
+        this.ipc("selfpub_sync_meta", { book_id: this.pub.bookId, editor_url: this.pub.editorUrl, options: opts });
       };
 
       const reBtn = document.getElementById("btnResOpenEditor");
@@ -922,7 +1205,9 @@
       if (rmBtn) rmBtn.onclick = () => this.ipc("open_url", { url: this.pub.lastResult.master_url });
       const rpBtn = document.getElementById("btnResPublish");
       if (rpBtn) rpBtn.onclick = () => {
-        if (confirm(this.t("pub_confirm_pub"))) this.ipc("selfpub_publish", { book_id: this.pub.lastResult.book_id });
+        this.stormConfirm(this.t("pub_confirm_pub"), () => {
+          this.ipc("selfpub_publish", { book_id: this.pub.lastResult.book_id });
+        }, false);
       };
     },
 
@@ -933,21 +1218,21 @@
 
     showBookMenu(b, x, y) {
       const m = document.getElementById("ctxMenu");
-      m.innerHTML = `<button class="ctx-item" data-act="open">${this.t("open_book")}</button>
-        <button class="ctx-item" data-act="details">${this.t("book_details")}</button>
-        <button class="ctx-item" data-act="fav">${b.favorite ? "- " : "+ "}${this.t("nav_favorites")}</button>
-        <button class="ctx-item" data-act="publish">${this.t("publish_this_book")}</button>
-        <button class="ctx-item" data-act="explorer">${this.t("show_in_folder")}</button>
+      m.innerHTML = `<button class="ctx-item" data-act="open">${this.esc(this.t("open_book"))}</button>
+        <button class="ctx-item" data-act="details">${this.esc(this.t("book_details"))}</button>
+        <button class="ctx-item" data-act="fav">${b.favorite ? "- " : "+ "}${this.esc(this.t("nav_favorites"))}</button>
+        <button class="ctx-item" data-act="publish">${this.esc(this.t("publish_this_book"))}</button>
+        <button class="ctx-item" data-act="explorer">${this.esc(this.t("show_in_folder"))}</button>
         <div class="ctx-sep"></div>
-        ${this.state.collections.map((c) => {
+        ${(this.state.collections || []).map((c) => {
           const has = (b.collection_ids || []).includes(c.id);
           return `<button class="ctx-item" data-col="${c.id}"><span class="ctx-sq ${has ? "on" : ""}"></span>${this.esc(c.name)}</button>`;
         }).join("")}
         <div class="ctx-sep"></div>
         ${b.status === "trash"
-          ? `<button class="ctx-item" data-act="restore">${this.t("batch_restore")}</button>
-             <button class="ctx-item danger" data-act="perm_del">${this.t("batch_perm_delete")}</button>`
-          : `<button class="ctx-item danger" data-act="trash">${this.t("batch_delete")}</button>`}`;
+          ? `<button class="ctx-item" data-act="restore">${this.esc(this.t("batch_restore"))}</button>
+             <button class="ctx-item danger" data-act="perm_del">${this.esc(this.t("batch_perm_delete"))}</button>`
+          : `<button class="ctx-item danger" data-act="trash">${this.esc(this.t("batch_delete"))}</button>`}`;
       m.style.left = Math.min(window.innerWidth - 230, x) + "px";
       m.style.top = Math.min(window.innerHeight - 300, y) + "px";
       m.classList.remove("hidden");
@@ -962,12 +1247,17 @@
           else if (act === "publish") {
             this.pub.bookId = b.id;
             this.pub.preview = null;
+            this.pub.autoMeta = null;
             this.nav = "publish";
             this.render();
           } else if (act === "explorer") this.ipc("show_in_explorer", { path: b.file_path });
           else if (act === "restore") this.ipc("restore_books", { ids: [b.id] });
           else if (act === "trash") this.ipc("delete_books", { ids: [b.id], permanent: false });
-          else if (act === "perm_del" && confirm(this.t("batch_perm_delete") + "?")) this.ipc("delete_books", { ids: [b.id], permanent: true });
+          else if (act === "perm_del") {
+            this.stormConfirm(this.t("batch_perm_delete") + "?", () => {
+              this.ipc("delete_books", { ids: [b.id], permanent: true });
+            }, true);
+          }
         };
       });
       m.querySelectorAll("[data-col]").forEach((btn) => {
@@ -981,6 +1271,7 @@
     },
 
     openModal(html, sizeClass) {
+      this.cleanupModalListeners();
       const bd = document.getElementById("modalBackdrop");
       const card = document.getElementById("modalCard");
       card.className = "modal-card " + (sizeClass || "");
@@ -988,27 +1279,83 @@
       bd.classList.remove("hidden");
     },
 
+    cleanupModalListeners() {
+      if (this._modalResizeCleanup) {
+        this._modalResizeCleanup();
+        this._modalResizeCleanup = null;
+      }
+      if (this._modalKeyCleanup) {
+        this._modalKeyCleanup();
+        this._modalKeyCleanup = null;
+      }
+    },
+
     closeModal() {
+      this.cleanupModalListeners();
       const card = document.getElementById("modalCard");
       card.style.width = "";
       card.style.height = "";
       document.getElementById("modalBackdrop").classList.add("hidden");
     },
 
+    stormConfirm(message, onYes, isDanger) {
+      this.openModal(`<div class="modal-head"><h3>STORM READER</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+        <div class="modal-body"><p style="font-size:13.2px;line-height:1.5;color:var(--text)">${this.esc(message)}</p></div>
+        <div class="modal-foot">
+          <button class="btn-3d btn-ghost" id="mNo" type="button">${this.esc(this.t("cancel"))}</button>
+          <button class="btn-3d ${isDanger ? "btn-danger" : "btn-primary"}" id="mYes" type="button">${this.esc(this.t("pub_yes"))}</button>
+        </div>`, "modal-sm");
+      const finish = (ok) => {
+        this.closeModal();
+        if (ok && onYes) onYes();
+      };
+      document.getElementById("mClose").onclick = () => finish(false);
+      document.getElementById("mNo").onclick = () => finish(false);
+      document.getElementById("mYes").onclick = () => finish(true);
+      const onKey = (e) => {
+        if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      };
+      window.addEventListener("keydown", onKey);
+      this._modalKeyCleanup = () => window.removeEventListener("keydown", onKey);
+      document.getElementById("mYes").focus();
+    },
+
+    stormPrompt(title, defaultVal, onSubmit) {
+      this.openModal(`<div class="modal-head"><h3>${this.esc(title)}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+        <div class="modal-body"><input class="storm-input" id="mPromptInp" value="${this.esc(defaultVal || "")}"/></div>
+        <div class="modal-foot">
+          <button class="btn-3d btn-ghost" id="mCancel" type="button">${this.esc(this.t("cancel"))}</button>
+          <button class="btn-3d btn-primary" id="mOk" type="button">${this.esc(this.t("save"))}</button>
+        </div>`, "modal-sm");
+      const inp = document.getElementById("mPromptInp");
+      const submit = () => {
+        const val = inp.value;
+        this.closeModal();
+        if (onSubmit) onSubmit(val);
+      };
+      document.getElementById("mClose").onclick = () => this.closeModal();
+      document.getElementById("mCancel").onclick = () => this.closeModal();
+      document.getElementById("mOk").onclick = submit;
+      inp.onkeydown = (e) => {
+        if (e.key === "Enter") { e.preventDefault(); submit(); }
+      };
+      setTimeout(() => { inp.focus(); inp.select(); }, 20);
+    },
+
     openCollectionModal(existing) {
       const palette = ["#8b5cf6", "#06b6d4", "#3b82f6", "#10b981", "#f59e0b", "#f97316", "#ef4444", "#ec4899"];
       const selColor = existing ? existing.color : palette[0];
-      this.openModal(`<div class="modal-head"><h3>${this.t("col_modal_title")}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("col_modal_title"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
         <div class="modal-body">
-          <div class="field-block"><label>${this.t("col_name")}</label><input class="storm-input" id="colName" value="${this.esc(existing ? existing.name : "")}"/></div>
-          <div class="field-block"><label>${this.t("col_desc")}</label><textarea class="storm-textarea" id="colDesc">${this.esc(existing ? existing.description : "")}</textarea></div>
-          <div class="field-block"><label>${this.t("col_color")}</label>
+          <div class="field-block"><label>${this.esc(this.t("col_name"))}</label><input class="storm-input" id="colName" value="${this.esc(existing ? existing.name : "")}"/></div>
+          <div class="field-block"><label>${this.esc(this.t("col_desc"))}</label><textarea class="storm-textarea" id="colDesc">${this.esc(existing ? existing.description : "")}</textarea></div>
+          <div class="field-block"><label>${this.esc(this.t("col_color"))}</label>
             <div class="color-swatches">${palette.map((c) => `<button class="swatch ${c === selColor ? "active" : ""}" data-sc="${c}" style="background:${c}" type="button"></button>`).join("")}</div>
           </div>
         </div>
         <div class="modal-foot">
-          <button class="btn-3d btn-ghost" id="mCancel" type="button">${this.t("cancel")}</button>
-          <button class="btn-3d btn-primary" id="mSave" type="button">${existing ? this.t("save") : this.t("create")}</button>
+          <button class="btn-3d btn-ghost" id="mCancel" type="button">${this.esc(this.t("cancel"))}</button>
+          <button class="btn-3d btn-primary" id="mSave" type="button">${this.esc(existing ? this.t("save") : this.t("create"))}</button>
         </div>`, "modal-sm");
       let picked = selColor;
       document.querySelectorAll("[data-sc]").forEach((s) => {
@@ -1032,42 +1379,42 @@
     openBookDetailsModal(b) {
       let rating = b.rating || 0;
       const selCols = new Set(b.collection_ids || []);
-      this.openModal(`<div class="modal-head"><h3>${this.t("book_details")}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("book_details"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
         <div class="modal-body">
           <div class="form-grid-2">
-            <div class="field-block"><label>${this.t("field_title")}</label><input class="storm-input" id="bdTitle" value="${this.esc(b.title)}"/></div>
-            <div class="field-block"><label>${this.t("field_authors")}</label><input class="storm-input" id="bdAuthors" value="${this.esc((b.authors || []).join(", "))}"/></div>
+            <div class="field-block"><label>${this.esc(this.t("field_title"))}</label><input class="storm-input" id="bdTitle" value="${this.esc(b.title)}"/></div>
+            <div class="field-block"><label>${this.esc(this.t("field_authors"))}</label><input class="storm-input" id="bdAuthors" value="${this.esc((b.authors || []).join(", "))}"/></div>
           </div>
           <div class="form-grid-2">
-            <div class="field-block"><label>${this.t("field_series")}</label><input class="storm-input" id="bdSeries" value="${this.esc(b.series || "")}"/></div>
-            <div class="field-block"><label>${this.t("field_series_idx")}</label><input class="storm-input" id="bdSeriesIdx" type="number" step="0.5" value="${b.series_index ?? ""}"/></div>
+            <div class="field-block"><label>${this.esc(this.t("field_series"))}</label><input class="storm-input" id="bdSeries" value="${this.esc(b.series || "")}"/></div>
+            <div class="field-block"><label>${this.esc(this.t("field_series_idx"))}</label><input class="storm-input" id="bdSeriesIdx" type="number" step="0.5" value="${b.series_index ?? ""}"/></div>
           </div>
           <div class="form-grid-2">
-            <div class="field-block"><label>${this.t("field_status")}</label>
+            <div class="field-block"><label>${this.esc(this.t("field_status"))}</label>
               <select class="storm-select" id="bdStatus">
-                ${["unread", "reading", "to_read", "finished"].map((st) => `<option value="${st}" ${b.status === st ? "selected" : ""}>${this.t("status_" + st)}</option>`).join("")}
+                ${["unread", "reading", "to_read", "finished"].map((st) => `<option value="${st}" ${b.status === st ? "selected" : ""}>${this.esc(this.t("status_" + st))}</option>`).join("")}
               </select>
             </div>
-            <div class="field-block"><label>${this.t("field_rating")}</label>
+            <div class="field-block"><label>${this.esc(this.t("field_rating"))}</label>
               <div class="star-picker" id="bdStars">${[1, 2, 3, 4, 5].map((i) => `<button class="star-btn ${i <= rating ? "on" : ""}" data-st="${i}" type="button">&#9733;</button>`).join("")}</div>
             </div>
           </div>
-          <div class="field-block"><label>${this.t("field_tags")}</label><input class="storm-input" id="bdTags" value="${this.esc((b.tags || []).join(", "))}"/></div>
-          <div class="field-block"><label>${this.t("field_desc")}</label><textarea class="storm-textarea" id="bdDesc">${this.esc(b.description || "")}</textarea></div>
-          <div class="field-block"><label>${this.t("field_collections")}</label>
-            <div class="col-checklist">${this.state.collections.map((c) => `<label class="col-check-pill"><input type="checkbox" data-bdc="${c.id}" ${selCols.has(c.id) ? "checked" : ""}/> ${this.esc(c.name)}</label>`).join("")}</div>
+          <div class="field-block"><label>${this.esc(this.t("field_tags"))}</label><input class="storm-input" id="bdTags" value="${this.esc((b.tags || []).join(", "))}"/></div>
+          <div class="field-block"><label>${this.esc(this.t("field_desc"))}</label><textarea class="storm-textarea" id="bdDesc">${this.esc(b.description || "")}</textarea></div>
+          <div class="field-block"><label>${this.esc(this.t("field_collections"))}</label>
+            <div class="col-checklist">${(this.state.collections || []).map((c) => `<label class="col-check-pill"><input type="checkbox" data-bdc="${c.id}" ${selCols.has(c.id) ? "checked" : ""}/> ${this.esc(c.name)}</label>`).join("")}</div>
             <div style="display:flex;gap:6px;margin-top:6px">
-              <input class="storm-input" id="bdNewCol" style="flex:1;height:32px" placeholder="${this.t("new_col_inline_ph")}"/>
-              <button class="btn-3d btn-sm btn-emerald" id="bdAddColBtn" type="button">+ ${this.t("create")}</button>
+              <input class="storm-input" id="bdNewCol" style="flex:1;height:32px" placeholder="${this.esc(this.t("new_col_inline_ph"))}"/>
+              <button class="btn-3d btn-sm btn-emerald" id="bdAddColBtn" type="button">+ ${this.esc(this.t("create"))}</button>
             </div>
           </div>
           <div style="font-size:11px;color:var(--muted);font-family:var(--mono-family);word-break:break-all">${this.esc(b.file_path)}</div>
         </div>
         <div class="modal-foot" style="justify-content:space-between">
-          <button class="btn-3d btn-sm btn-ghost" id="bdCoverBtn" type="button">${this.t("change_cover")}</button>
+          <button class="btn-3d btn-sm btn-ghost" id="bdCoverBtn" type="button">${this.esc(this.t("change_cover"))}</button>
           <div style="display:flex;gap:8px">
-            <button class="btn-3d btn-ghost" id="mCancel" type="button">${this.t("cancel")}</button>
-            <button class="btn-3d btn-primary" id="mSave" type="button">${this.t("save")}</button>
+            <button class="btn-3d btn-ghost" id="mCancel" type="button">${this.esc(this.t("cancel"))}</button>
+            <button class="btn-3d btn-primary" id="mSave" type="button">${this.esc(this.t("save"))}</button>
           </div>
         </div>`, "modal-lg");
 
@@ -1112,61 +1459,67 @@
       let body = "";
       if (tab === "appearance") {
         body = `<div class="form-grid-2">
-          <div class="field-block"><label>${this.t("set_theme")}</label>
-            <select class="storm-select" id="setTheme">${window.STORM_THEMES.map((th) => `<option value="${th.id}" ${s.theme === th.id ? "selected" : ""}>${th.label}</option>`).join("")}</select>
+          <div class="field-block"><label>${this.esc(this.t("set_theme"))}</label>
+            <select class="storm-select" id="setTheme">${(window.STORM_THEMES || []).map((th) => `<option value="${th.id}" ${s.theme === th.id ? "selected" : ""}>${this.esc(th.label)}</option>`).join("")}</select>
           </div>
-          <div class="field-block"><label>${this.t("set_language")}</label>
-            <select class="storm-select" id="setLang">${window.STORM_LANGS.map((l) => `<option value="${l.code}" ${s.language === l.code ? "selected" : ""}>${l.label}</option>`).join("")}</select>
+          <div class="field-block"><label>${this.esc(this.t("set_language"))}</label>
+            <select class="storm-select" id="setLang">${(window.STORM_LANGS || []).map((l) => `<option value="${l.code}" ${this.lang() === l.code ? "selected" : ""}>${this.esc(l.label)}</option>`).join("")}</select>
           </div>
         </div>
-        <div class="field-block"><label>${this.t("set_accent")}</label>
-          <div class="color-swatches">${window.STORM_ACCENTS.map((a) => `<button class="swatch ${a.hex.toLowerCase() === (s.accent || "").toLowerCase() ? "active" : ""}" data-set-acc="${a.hex}" style="background:${a.hex}" title="${a.label}" type="button"></button>`).join("")}</div>
+        <div class="field-block"><label>${this.esc(this.t("set_accent"))}</label>
+          <div class="color-swatches">${(window.STORM_ACCENTS || []).map((a) => `<button class="swatch ${a.hex.toLowerCase() === (s.accent || "").toLowerCase() ? "active" : ""}" data-set-acc="${a.hex}" style="background:${a.hex}" title="${this.esc(a.label)}" type="button"></button>`).join("")}</div>
         </div>
         <div class="form-grid-2">
-          <div class="field-block"><label>${this.t("set_font")}</label>
-            <select class="storm-select" id="setFont">${window.STORM_UI_FONTS.map((f) => `<option value="${f.id}" ${s.font === f.id ? "selected" : ""}>${f.label}</option>`).join("")}</select>
+          <div class="field-block"><label>${this.esc(this.t("set_font"))}</label>
+            <select class="storm-select" id="setFont">${(window.STORM_UI_FONTS || []).map((f) => `<option value="${f.id}" ${s.font === f.id ? "selected" : ""}>${this.esc(f.label)}</option>`).join("")}</select>
           </div>
-          <div class="field-block"><label>${this.t("set_scale")}: <span id="setScaleVal">${Math.round((s.ui_scale || 1) * 100)}%</span></label>
+          <div class="field-block"><label>${this.esc(this.t("set_scale"))}: <span id="setScaleVal">${Math.round((s.ui_scale || 1) * 100)}%</span></label>
             <input type="range" id="setScale" min="0.8" max="1.6" step="0.05" value="${s.ui_scale || 1}"/>
           </div>
         </div>`;
       } else if (tab === "reading") {
         body = `<div class="form-grid-2">
-          <div class="field-block"><label>${this.t("reader_paper")}</label>
-            <select class="storm-select" id="setPaper">${["sync", "day", "sepia", "twilight", "oled"].map((p) => `<option value="${p}" ${s.reader.paper_theme === p ? "selected" : ""}>${this.t("paper_" + p)}</option>`).join("")}</select>
+          <div class="field-block"><label>${this.esc(this.t("reader_paper"))}</label>
+            <select class="storm-select" id="setPaper">${["sync", "day", "sepia", "twilight", "oled"].map((p) => `<option value="${p}" ${s.reader.paper_theme === p ? "selected" : ""}>${this.esc(this.t("paper_" + p))}</option>`).join("")}</select>
           </div>
-          <div class="field-block"><label>${this.t("reader_layout")}</label>
-            <select class="storm-select" id="setLayout">${["paginated", "spread", "scroll"].map((m) => `<option value="${m}" ${s.reader.layout_mode === m ? "selected" : ""}>${this.t("layout_" + m)}</option>`).join("")}</select>
+          <div class="field-block"><label>${this.esc(this.t("reader_layout"))}</label>
+            <select class="storm-select" id="setLayout">${["paginated", "spread", "scroll"].map((m) => `<option value="${m}" ${s.reader.layout_mode === m ? "selected" : ""}>${this.esc(this.t("layout_" + m))}</option>`).join("")}</select>
           </div>
         </div>
-        <div class="field-block"><label>${this.t("set_daily_goal")}</label><input class="storm-input" id="setGoal" type="number" min="5" max="600" value="${s.daily_goal_minutes || 30}"/></div>`;
+        <div class="field-block"><label>${this.esc(this.t("set_daily_goal"))}</label><input class="storm-input" id="setGoal" type="number" min="5" max="600" value="${s.daily_goal_minutes || 30}"/></div>`;
       } else if (tab === "library") {
-        body = `<label class="pub-check"><input type="checkbox" id="setSkipDup" ${s.skip_duplicates ? "checked" : ""}/> ${this.t("set_skip_dup")}</label>
-          <label class="pub-check"><input type="checkbox" id="setAutoScan" ${s.auto_scan_on_start ? "checked" : ""}/> ${this.t("set_autoscan")}</label>`;
+        body = `<label class="pub-check"><input type="checkbox" id="setSkipDup" ${s.skip_duplicates ? "checked" : ""}/> ${this.esc(this.t("set_skip_dup"))}</label>
+          <label class="pub-check"><input type="checkbox" id="setAutoScan" ${s.auto_scan_on_start ? "checked" : ""}/> ${this.esc(this.t("set_autoscan"))}</label>`;
       } else if (tab === "system") {
-        body = `<label class="pub-check"><input type="checkbox" id="setAutoUpd" ${s.auto_check_updates ? "checked" : ""}/> ${this.t("set_autoupdate")}</label>
-          <div style="display:flex;gap:8px;align-items:center"><button class="btn-3d btn-primary" id="btnSetCheckUpd" type="button">${this.t("check_updates")}</button></div>
-          <div style="font-size:12px;color:var(--muted)">${this.t("data_folder")}: <span style="font-family:var(--mono-family)">${this.esc(this.state.data_dir)}</span> ${this.state.is_portable ? "(" + this.t("portable_mode") + ")" : ""}</div>`;
+        body = `<label class="pub-check"><input type="checkbox" id="setCloseToTray" ${s.close_to_tray !== false ? "checked" : ""}/> ${this.esc(this.t("set_close_to_tray"))}</label>
+          <label class="pub-check"><input type="checkbox" id="setAutoUpd" ${s.auto_check_updates ? "checked" : ""}/> ${this.esc(this.t("set_autoupdate"))}</label>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn-3d btn-primary" id="btnSetCheckUpd" type="button">${this.esc(this.t("check_updates"))}</button>
+            <button class="btn-3d btn-ghost" id="btnSetAssoc" type="button">${this.esc(this.t("set_assoc_btn"))}</button>
+          </div>
+          <div style="font-size:11.6px;color:var(--muted)">${this.esc(this.t("set_assoc_desc"))}</div>
+          <div style="font-size:12px;color:var(--muted)">${this.esc(this.t("data_folder"))}: <span style="font-family:var(--mono-family)">${this.esc(this.state.data_dir)}</span> ${this.state.is_portable ? "(" + this.esc(this.t("portable_mode")) + ")" : ""}</div>`;
       } else if (tab === "backup") {
         body = `<div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="btn-3d btn-primary" id="btnExpBak" type="button">${this.t("export_backup")}</button>
-          <button class="btn-3d btn-emerald" id="btnImpBak" type="button">${this.t("import_backup")}</button>
+          <button class="btn-3d btn-primary" id="btnExpBak" type="button">${this.esc(this.t("export_backup"))}</button>
+          <button class="btn-3d btn-emerald" id="btnImpBak" type="button">${this.esc(this.t("import_backup"))}</button>
         </div>`;
       } else if (tab === "about") {
         body = `<div style="display:flex;align-items:center;gap:14px">
           <img src="/icon.png" style="width:64px;height:64px;border-radius:14px"/>
           <div>
-            <div style="font-size:20px;font-weight:900"><span class="brand-storm">STORM</span> READER ${this.state.version}</div>
-            <p style="font-size:12.5px;color:var(--muted);margin-top:4px">${this.t("about_desc")}</p>
+            <div style="font-size:20px;font-weight:900"><span class="brand-storm">STORM</span> READER</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px">${this.esc(this.state.version)}</div>
+            <p style="font-size:12.5px;color:var(--muted);margin-top:4px">${this.esc(this.t("about_desc"))}</p>
           </div>
         </div>
         <div class="card" style="background:var(--bg-2);font-size:12.2px;line-height:1.6">
-          <strong style="display:block;margin-bottom:4px">${this.t("ack_title")}</strong>
-          <div>ReadEra, Calibre, Foliate, KOReader - UX inspiration</div>
-          <div>Mozilla PDF.js &amp; DjVu.js - offline document rendering</div>
-          <div>Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image</div>
-          <div>SelfPub (LitRes Authors) - editor-concept integration</div>
-          <div>STORM LIMITS &amp; STORM TORRENT - STORM AURORA FLUID design system</div>
+          <strong style="display:block;margin-bottom:4px">${this.esc(this.t("ack_title"))}</strong>
+          <div>ReadEra, Calibre, Foliate, KOReader - UX</div>
+          <div>Mozilla PDF.js, DjVu.js - PDF / DjVu</div>
+          <div>Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest</div>
+          <div>SelfPub (LitRes Authors) - editor-concept</div>
+          <div>STORM LIMITS, STORM TORRENT - STORM AURORA FLUID</div>
         </div>`;
       }
 
@@ -1175,10 +1528,10 @@
         <div class="m-resize mrg-w" data-mdir="w"></div>
         <div class="m-resize mrg-e" data-mdir="e"></div>
         <div class="m-resize mrg-se" data-mdir="se"></div>
-        <div class="modal-head"><h3>${this.t("settings_title")}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
-        <div class="modal-tabs">${["appearance", "reading", "library", "system", "backup", "about"].map((k) => `<button class="modal-tab ${tab === k ? "active" : ""}" data-stab="${k}" type="button">${this.t("tab_" + k)}</button>`).join("")}</div>
+        <div class="modal-head"><h3>${this.esc(this.t("settings_title"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+        <div class="modal-tabs">${["appearance", "reading", "library", "system", "backup", "about"].map((k) => `<button class="modal-tab ${tab === k ? "active" : ""}" data-stab="${k}" type="button">${this.esc(this.t("tab_" + k))}</button>`).join("")}</div>
         <div class="modal-body">${body}</div>
-        <div class="modal-foot"><button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.t("close")}</button></div>`, "modal-settings");
+        <div class="modal-foot"><button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`, "modal-settings");
 
       const card = document.getElementById("modalCard");
       const maxW = Math.max(540, window.innerWidth - 32);
@@ -1192,6 +1545,7 @@
         handle.onmousedown = (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
+          this.cleanupModalListeners();
           const dir = handle.dataset.mdir || "se";
           const startX = ev.clientX;
           const startY = ev.clientY;
@@ -1217,14 +1571,17 @@
             card.style.height = Math.round(finalH) + "px";
           };
           const onUp = () => {
-            window.removeEventListener("mousemove", onMove);
-            window.removeEventListener("mouseup", onUp);
+            this.cleanupModalListeners();
             this.state.settings.settings_modal_w = Math.round(finalW);
             this.state.settings.settings_modal_h = Math.round(finalH);
             this.ipc("update_settings", this.state.settings);
           };
           window.addEventListener("mousemove", onMove);
           window.addEventListener("mouseup", onUp);
+          this._modalResizeCleanup = () => {
+            window.removeEventListener("mousemove", onMove);
+            window.removeEventListener("mouseup", onUp);
+          };
         };
       });
 
@@ -1248,11 +1605,11 @@
           const lbl = document.getElementById("setScaleVal");
           if (lbl) lbl.textContent = Math.round(val * 100) + "%";
           this.applyTheme();
-          window.stormSyncRange && window.stormSyncRange(sc);
+          if (window.stormSyncRange) window.stormSyncRange(sc);
         };
         sc.onchange = () => this.ipc("update_settings", this.state.settings);
       }
-      window.stormSyncAllRanges && window.stormSyncAllRanges(card);
+      if (window.stormSyncAllRanges) window.stormSyncAllRanges(card);
       document.querySelectorAll("[data-set-acc]").forEach((sw) => {
         sw.onclick = () => { this.state.settings.accent = sw.dataset.setAcc; save(); this.openSettingsModal(); };
       });
@@ -1266,10 +1623,14 @@
       if (sd) sd.onchange = (e) => { this.state.settings.skip_duplicates = e.target.checked; save(); };
       const as = document.getElementById("setAutoScan");
       if (as) as.onchange = (e) => { this.state.settings.auto_scan_on_start = e.target.checked; save(); };
+      const ct = document.getElementById("setCloseToTray");
+      if (ct) ct.onchange = (e) => { this.state.settings.close_to_tray = e.target.checked; save(); };
       const au = document.getElementById("setAutoUpd");
       if (au) au.onchange = (e) => { this.state.settings.auto_check_updates = e.target.checked; save(); };
       const cu = document.getElementById("btnSetCheckUpd");
       if (cu) cu.onclick = () => this.ipc("check_updates");
+      const ba = document.getElementById("btnSetAssoc");
+      if (ba) ba.onclick = () => this.ipc("associate_book_formats");
       const eb = document.getElementById("btnExpBak");
       if (eb) eb.onclick = () => this.ipc("export_backup");
       const ib = document.getElementById("btnImpBak");
@@ -1277,21 +1638,46 @@
     },
 
     openUpdateModal(info) {
-      this.openModal(`<div class="modal-head"><h3>${this.t("update_available")} - STORM READER ${this.esc(info.latest_version)}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+      const lang = this.lang();
+      const locNotes = selectLocalizedReleaseNotes(info.notes || "", lang);
+      const mdHtml = renderReleaseMd(locNotes, (x) => this.esc(x));
+      const mirror = info.source || (info.download_url && info.download_url.includes("github") ? "GitHub" : "stormgamesworld.ru");
+      const sizeStr = info.asset_size ? this.fmtSize(info.asset_size) : "";
+      const releasePage = info.release_url || "https://stormgamesworld.ru/programs?repo=STORM_READER";
+      const curVer = String(this.state.version || "").replace(/^[vV]/, "");
+      const newVer = String(info.latest_version || "").replace(/^[vV]/, "");
+
+      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("update_available"))} - STORM READER ${this.esc(newVer)}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
         <div class="modal-body">
-          <div style="font-size:13px">${this.state.version} -&gt; <strong>${this.esc(info.latest_version)}</strong></div>
-          <pre style="white-space:pre-wrap;font-family:inherit;font-size:12px;background:var(--bg-2);padding:12px;border-radius:10px;max-height:260px;overflow-y:auto">${this.esc(info.notes || "")}</pre>
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <div style="font-size:13.5px;font-weight:700">${this.esc(curVer)} -> <strong>${this.esc(newVer)}</strong></div>
+            <div class="upd-meta-chips">
+              <span class="pub-chip">${this.esc(this.t("update_mirror"))}: ${this.esc(mirror)}</span>
+              ${sizeStr ? `<span class="pub-chip">${this.esc(this.t("update_size"))}: ${this.esc(sizeStr)}</span>` : ""}
+            </div>
+          </div>
+          <div class="upd-md">${mdHtml || "-"}</div>
+          <a class="upd-link" id="mOpenRelPage">${this.esc(this.t("update_open_page"))}</a>
           <div id="updProgWrap" class="hidden"><div class="progress-track"><div class="progress-fill" id="updProgBar" style="width:0%"></div></div><div id="updProgTxt" style="font-size:12px;margin-top:4px"></div></div>
         </div>
-        <div class="modal-foot">
-          <button class="btn-3d btn-ghost" id="mLater" type="button">${this.t("update_later")}</button>
-          <button class="btn-3d btn-primary" id="mUpdateNow" type="button">${this.t("update_now")}</button>
-        </div>`, "modal-sm");
+        <div class="modal-foot" style="justify-content:space-between">
+          <button class="btn-3d btn-sm btn-ghost" id="mSkipVer" type="button">${this.esc(this.t("update_skip"))}</button>
+          <div style="display:flex;gap:8px">
+            <button class="btn-3d btn-ghost" id="mLater" type="button">${this.esc(this.t("update_later"))}</button>
+            <button class="btn-3d btn-primary" id="mUpdateNow" type="button">${this.esc(this.t("update_now"))}</button>
+          </div>
+        </div>`, "modal-lg");
       document.getElementById("mClose").onclick = () => this.closeModal();
       document.getElementById("mLater").onclick = () => this.closeModal();
+      document.getElementById("mSkipVer").onclick = () => {
+        try { localStorage.setItem("storm_skipped_ver", newVer); } catch {}
+        this.updateSidebar();
+        this.closeModal();
+      };
+      document.getElementById("mOpenRelPage").onclick = () => this.ipc("open_url", { url: releasePage });
       document.getElementById("mUpdateNow").onclick = () => {
         if (!info.download_url) {
-          this.ipc("open_url", { url: "https://stormgamesworld.ru/programs?repo=STORM_READER" });
+          this.ipc("open_url", { url: releasePage });
           return;
         }
         document.getElementById("updProgWrap").classList.remove("hidden");
@@ -1301,7 +1687,6 @@
     },
 
     init() {
-      // Titlebar & resize grips
       ["titleDragLeft", "titleDragMid"].forEach((id) => {
         document.getElementById(id).addEventListener("mousedown", (e) => {
           if (e.button === 0 && !e.target.closest("button")) this.ipc("win_drag");
@@ -1322,6 +1707,14 @@
         this.applyTheme();
       };
       document.getElementById("btnCompactMode").onclick = () => this.ipc("win_compact");
+      const guideBtn = document.getElementById("btnOpenGuide");
+      if (guideBtn) {
+        guideBtn.onclick = () => {
+          if (window.STORM_READER) window.STORM_READER.closeShell();
+          this.nav = "guide";
+          this.render();
+        };
+      }
       document.getElementById("btnOpenSettings").onclick = () => this.openSettingsModal();
       document.getElementById("btnUpdatePill").onclick = () => {
         if (this.state.update_info) this.openUpdateModal(this.state.update_info);
@@ -1334,6 +1727,7 @@
         btn.onclick = () => {
           this.nav = btn.dataset.nav;
           this.selectedIds.clear();
+          this._renderLimit = INITIAL_CHUNK;
           this.render();
         };
       });
@@ -1362,16 +1756,25 @@
             return;
           }
         }
+        if (e.key === "F1") {
+          e.preventDefault();
+          if (window.STORM_READER) window.STORM_READER.closeShell();
+          this.nav = "guide";
+          this.render();
+          return;
+        }
         const inInput = ["INPUT", "TEXTAREA", "SELECT"].includes((document.activeElement && document.activeElement.tagName) || "");
+        const readerOpen = !document.getElementById("readerShell").classList.contains("hidden");
+        const modalOpen = !document.getElementById("modalBackdrop").classList.contains("hidden");
         if (e.ctrlKey && e.key.toLowerCase() === "o") {
           e.preventDefault();
           this.ipc("pick_books");
         }
-        if (e.key === "F11" && !document.getElementById("readerShell").classList.contains("hidden")) {
+        if (e.key === "F11" && readerOpen) {
           e.preventDefault();
           window.STORM_READER.setZen(!window.STORM_READER.zenMode);
         }
-        if (!inInput && !document.getElementById("readerShell").classList.contains("hidden")) {
+        if (!inInput && !modalOpen && readerOpen) {
           if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") {
             e.preventDefault();
             window.STORM_READER.nextPage();
@@ -1381,6 +1784,14 @@
           } else if (e.ctrlKey && e.key.toLowerCase() === "d") {
             e.preventDefault();
             window.STORM_READER.addBookmark();
+          }
+        } else if (!inInput && !modalOpen && !readerOpen && this.nav === "guide" && window.STORM_GUIDE) {
+          if (e.key === "ArrowRight") {
+            e.preventDefault();
+            window.STORM_GUIDE.step(1, this);
+          } else if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            window.STORM_GUIDE.step(-1, this);
           }
         }
       });
@@ -1417,13 +1828,43 @@
       window.STORM_READER.renderDrawer();
     }
   };
+  window.__stormOnBookProgress = function (bookId, progress, chapter, page, totalPages, scrollRatio, stats) {
+    const b = (APP.state.books || []).find((x) => x.id === bookId);
+    if (b) {
+      b.progress = progress;
+      b.current_chapter = chapter;
+      b.current_page = page;
+      b.total_pages = totalPages;
+      b.scroll_ratio = scrollRatio;
+      b.last_opened_at = new Date().toISOString();
+      if (progress >= 0.995) b.status = "finished";
+      else if (b.status === "unread" || b.status === "to_read") b.status = "reading";
+    }
+    if (stats) APP.state.stats = stats;
+    const pct = Math.round((progress || 0) * 100);
+    const hero = document.querySelector(`[data-hero-id="${bookId}"]`);
+    if (hero) {
+      const pEl = hero.querySelector(".hero-pct");
+      const fEl = hero.querySelector(".progress-fill");
+      if (pEl) pEl.textContent = pct + "%";
+      if (fEl) fEl.style.width = pct + "%";
+    }
+    const card = document.querySelector(`[data-open-id="${bookId}"] .book-pct-cell`);
+    if (card) card.textContent = pct + "%";
+  };
   window.__stormToast = function (kind, text) {
     const stack = document.getElementById("toastStack");
+    if (!stack) return;
     const el = document.createElement("div");
     el.className = "toast " + (kind || "info");
     el.textContent = text;
     stack.appendChild(el);
     setTimeout(() => el.remove(), 3800);
+  };
+  window.__stormToastKey = function (kind, key, arg) {
+    const base = APP.t(key);
+    const txt = arg ? `${base}: ${arg}` : base;
+    window.__stormToast(kind, txt);
   };
   window.__stormDragOverlay = function (on) {
     document.getElementById("dragOverlay").classList.toggle("hidden", !on);
@@ -1434,7 +1875,7 @@
       : `<rect x="3.5" y="3.5" width="9" height="9" rx="1.4"/>`;
   };
   window.__stormOpenBook = function (bookId) {
-    const b = APP.state.books.find((x) => x.id === bookId);
+    const b = (APP.state.books || []).find((x) => x.id === bookId);
     if (b) window.STORM_READER.openBook(b);
   };
   window.__stormOnImportDone = function (summary, openFirst) {
@@ -1445,6 +1886,8 @@
   window.__stormImportProgress = function () {};
   window.__stormOnUpdateChecked = function (info) {
     if (info && info.has_update) {
+      APP.state.update_info = info;
+      APP.updateSidebar();
       APP.openUpdateModal(info);
     } else {
       window.__stormToast("info", `${APP.t("update_current_ok")} (${APP.state.version})`);
@@ -1480,15 +1923,27 @@
     APP.pub.preview = pv;
     APP.render();
   };
+  window.__stormSelfPubAutoMeta = function (meta) {
+    APP.pub.autoMeta = meta;
+    if (APP.nav === "publish") APP.render();
+  };
   window.__stormSelfPubProgress = function (stage, done, total, msg) {
     APP.pub.progressPct = total > 0 ? Math.min(96, Math.round((done / total) * 90) + 5) : 50;
     APP.pub.progressMsg = msg || stage;
-    APP.render();
+    const fill = document.getElementById("pubProgFill");
+    const txt = document.getElementById("pubProgTxt");
+    if (fill && txt) {
+      fill.style.width = APP.pub.progressPct + "%";
+      txt.textContent = APP.pub.progressMsg;
+    } else if (APP.nav === "publish") {
+      APP.render();
+    }
   };
   window.__stormSelfPubDone = function (ok, res) {
     APP.pub.pushing = false;
     if (ok) {
       APP.pub.lastResult = res;
+      if (res && res.meta_summary) APP.pub.autoMeta = res.meta_summary;
       APP.pub.progressPct = 100;
       window.__stormToast("success", APP.t("pub_done_title"));
     } else {
@@ -1496,8 +1951,19 @@
     }
     APP.render();
   };
+  window.__stormSelfPubMetaSyncDone = function (ok, meta, verify) {
+    APP.pub.metaSyncing = false;
+    if (ok) {
+      if (meta) APP.pub.autoMeta = meta;
+      APP.pub.lastMetaSync = { meta, verification: verify };
+      window.__stormToast("success", APP.t("toast_meta_synced"));
+    } else {
+      window.__stormToast("error", String(meta));
+    }
+    APP.render();
+  };
   window.__stormSelfPubPublished = function (ok, info) {
-    if (ok) window.__stormToast("success", `Published ID ${info}`);
+    if (ok) window.__stormToast("success", `${APP.t("pub_done_title")} (ID ${info})`);
     else window.__stormToast("error", String(info));
   };
 

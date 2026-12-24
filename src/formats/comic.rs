@@ -1,14 +1,39 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
-use std::io::Read;
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 
 use zip::ZipArchive;
 
-use crate::formats::{fallback_title_from_path, is_image_filename, mime_for_path, natural_cmp};
+use crate::formats::{
+    fallback_title_from_path, is_image_filename, mime_for_path, natural_cmp, read_bounded,
+    MAX_ZIP_ENTRY_BYTES,
+};
 use crate::models::{BookContent, ComicPageInfo, ParsedMeta};
 
+const MAX_CACHE_ARCHIVES: usize = 8;
+
+#[derive(Default)]
+struct ComicIndexCache {
+    order: VecDeque<String>,
+    map: BTreeMap<String, Vec<String>>,
+}
+
+fn page_cache() -> &'static Mutex<ComicIndexCache> {
+    static CACHE: OnceLock<Mutex<ComicIndexCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(ComicIndexCache::default()))
+}
+
 fn list_sorted_pages(path: &Path) -> Result<Vec<String>, String> {
+    let key = path.to_string_lossy().to_ascii_lowercase();
+    {
+        let mut g = page_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pages) = g.map.get(&key) {
+            return Ok(pages.clone());
+        }
+        let _ = &mut g.order;
+    }
+
     let file = fs::File::open(path).map_err(|e| format!("Cannot open comic archive: {e}"))?;
     let mut za = ZipArchive::new(file).map_err(|e| format!("Invalid CBZ/ZIP archive: {e}"))?;
     let mut pages = Vec::new();
@@ -27,6 +52,17 @@ fn list_sorted_pages(path: &Path) -> Result<Vec<String>, String> {
         }
     }
     pages.sort_by(|a, b| natural_cmp(a, b));
+
+    let mut g = page_cache().lock().unwrap_or_else(|e| e.into_inner());
+    if !g.map.contains_key(&key) {
+        if g.order.len() >= MAX_CACHE_ARCHIVES {
+            if let Some(old) = g.order.pop_front() {
+                g.map.remove(&old);
+            }
+        }
+        g.order.push_back(key.clone());
+        g.map.insert(key, pages.clone());
+    }
     Ok(pages)
 }
 
@@ -35,9 +71,8 @@ pub fn load_comic_page(path: &Path, idx: usize) -> Option<(String, Vec<u8>)> {
     let target = pages.get(idx)?;
     let file = fs::File::open(path).ok()?;
     let mut za = ZipArchive::new(file).ok()?;
-    let mut entry = za.by_name(target).ok()?;
-    let mut bytes = Vec::new();
-    entry.read_to_end(&mut bytes).ok()?;
+    let entry = za.by_name(target).ok()?;
+    let bytes = read_bounded(entry, MAX_ZIP_ENTRY_BYTES)?;
     Some((mime_for_path(target).to_string(), bytes))
 }
 

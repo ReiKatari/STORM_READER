@@ -10,11 +10,23 @@ pub mod text_md_html;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use regex::Regex;
 use zip::ZipArchive;
 
 use crate::models::{BookContent, ParsedMeta, SearchHit};
+
+pub const MAX_ZIP_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
+
+pub fn read_bounded<R: Read>(reader: R, max_bytes: u64) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    reader.take(max_bytes.saturating_add(1)).read_to_end(&mut out).ok()?;
+    if out.len() as u64 > max_bytes {
+        return None;
+    }
+    Some(out)
+}
 
 pub fn detect_format(path: &Path) -> Option<String> {
     let fname = path
@@ -234,13 +246,34 @@ pub fn strip_html_tags(html: &str) -> String {
 }
 
 pub fn decode_basic_entities(s: &str) -> String {
-    s.replace("&nbsp;", " ")
-        .replace("&amp;", "&")
+    html_unescape(s)
+}
+
+pub fn html_unescape(s: &str) -> String {
+    static RE_NUM_ENT: OnceLock<Regex> = OnceLock::new();
+    let re = RE_NUM_ENT.get_or_init(|| {
+        Regex::new(r"&#(?:([0-9]+)|[xX]([0-9a-fA-F]+));").expect("valid entity regex")
+    });
+    let num_decoded = re.replace_all(s, |c: &regex::Captures| {
+        let cp = if let Some(dec) = c.get(1) {
+            dec.as_str().parse::<u32>().ok()
+        } else if let Some(hex) = c.get(2) {
+            u32::from_str_radix(hex.as_str(), 16).ok()
+        } else {
+            None
+        };
+        cp.and_then(char::from_u32)
+            .map(|ch| ch.to_string())
+            .unwrap_or_else(|| c[0].to_string())
+    });
+    num_decoded
+        .replace("&nbsp;", " ")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 pub fn count_words(text: &str) -> usize {
@@ -248,17 +281,94 @@ pub fn count_words(text: &str) -> usize {
 }
 
 pub fn sanitize_html(raw: &str) -> String {
-    let re_script = Regex::new(r"(?is)<script[^>]*>.*?</script>").unwrap();
-    let re_style_tag = Regex::new(r"(?is)<style[^>]*>.*?</style>").unwrap();
-    let re_iframe = Regex::new(r"(?is)<iframe[^>]*>.*?</iframe>").unwrap();
-    let re_on = Regex::new(r#"(?i)\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)"#).unwrap();
-    let re_js_href = Regex::new(r#"(?i)(href|src)\s*=\s*["']\s*javascript:[^"']*["']"#).unwrap();
-    let s = re_script.replace_all(raw, "");
-    let s = re_style_tag.replace_all(&s, "");
-    let s = re_iframe.replace_all(&s, "");
-    let s = re_on.replace_all(&s, "");
-    let s = re_js_href.replace_all(&s, r##"$1="#""##);
+    static RE_PAIRED_DANGER: OnceLock<Regex> = OnceLock::new();
+    static RE_SINGLE_DANGER: OnceLock<Regex> = OnceLock::new();
+    static RE_ON_ATTR: OnceLock<Regex> = OnceLock::new();
+    static RE_URL_ATTR: OnceLock<Regex> = OnceLock::new();
+    static RE_STYLE_URL: OnceLock<Regex> = OnceLock::new();
+    static RE_SRCSET: OnceLock<Regex> = OnceLock::new();
+
+    let re_paired = RE_PAIRED_DANGER.get_or_init(|| {
+        Regex::new(r"(?is)<(script|style|iframe|object|embed|applet|form|svg|math|template|noscript)\b[^>]*>.*?</\s*(?:script|style|iframe|object|embed|applet|form|svg|math|template|noscript)\s*>").expect("valid danger paired regex")
+    });
+    let re_single = RE_SINGLE_DANGER.get_or_init(|| {
+        Regex::new(r"(?is)</?\s*(script|style|iframe|object|embed|applet|form|input|button|select|textarea|meta|link|base|svg|math|template|frame|frameset)\b[^>]*>").expect("valid danger single regex")
+    });
+    let re_on = RE_ON_ATTR.get_or_init(|| {
+        Regex::new(r#"(?is)(?:[\s/]+)on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"#).expect("valid on* regex")
+    });
+    let re_url = RE_URL_ATTR.get_or_init(|| {
+        Regex::new(r#"(?is)(?:[\s/]+)(href|src|action|formaction|data|xlink:href|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#).expect("valid url attr regex")
+    });
+    let re_style_url = RE_STYLE_URL.get_or_init(|| {
+        Regex::new(r"(?is)url\s*\([^)]*\)").expect("valid css url regex")
+    });
+    let re_srcset = RE_SRCSET.get_or_init(|| {
+        Regex::new(r#"(?is)(?:[\s/]+)srcset\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"#).expect("valid srcset regex")
+    });
+
+    let s = re_paired.replace_all(raw, "");
+    let s = re_single.replace_all(&s, "");
+    let s = re_on.replace_all(&s, " ");
+    let s = re_srcset.replace_all(&s, " ");
+    let s = re_url.replace_all(&s, |cap: &regex::Captures| {
+        let attr = cap.get(1).map(|m| m.as_str()).unwrap_or("");
+        let val = cap
+            .get(2)
+            .or_else(|| cap.get(3))
+            .or_else(|| cap.get(4))
+            .map(|m| m.as_str())
+            .unwrap_or("");
+        let decoded = html_unescape(val);
+        let compact: String = decoded
+            .chars()
+            .filter(|c| !c.is_control() && !c.is_whitespace())
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let attr_l = attr.to_ascii_lowercase();
+        let dangerous_scheme = compact.starts_with("javascript:")
+            || compact.starts_with("vbscript:")
+            || compact.starts_with("livescript:")
+            || compact.starts_with("data:text/html")
+            || compact.starts_with("data:image/svg")
+            || compact.starts_with("data:application/xhtml")
+            || compact.starts_with("file:")
+            || compact.starts_with("\\\\");
+        // Block external network fetches on resource attributes (zero IP/tracking-pixel leak)
+        let external_resource = matches!(attr_l.as_str(), "src" | "data" | "poster" | "xlink:href")
+            && (compact.starts_with("http:")
+                || compact.starts_with("https:")
+                || compact.starts_with("//"));
+        if dangerous_scheme || external_resource {
+            if attr_l == "href" {
+                format!(r##" {attr}="#""##)
+            } else {
+                String::new()
+            }
+        } else {
+            cap[0].to_string()
+        }
+    });
+    let s = re_style_url.replace_all(&s, "none");
     s.into_owned()
+}
+
+pub fn sanitize_svg(raw: &str) -> String {
+    static RE_SVG_BAD: OnceLock<Regex> = OnceLock::new();
+    static RE_SVG_ON: OnceLock<Regex> = OnceLock::new();
+    static RE_SVG_EXT: OnceLock<Regex> = OnceLock::new();
+    let re_bad = RE_SVG_BAD.get_or_init(|| {
+        Regex::new(r"(?is)<(script|foreignObject|iframe|object|embed|link|meta)\b[^>]*>.*?</\s*(?:script|foreignObject|iframe|object|embed|link|meta)\s*>|</?\s*(?:script|foreignObject|iframe|object|embed|link|meta)\b[^>]*>").expect("valid svg bad regex")
+    });
+    let re_on = RE_SVG_ON.get_or_init(|| {
+        Regex::new(r#"(?is)(?:[\s/]+)on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"#).expect("valid svg on regex")
+    });
+    let re_ext = RE_SVG_EXT.get_or_init(|| {
+        Regex::new(r#"(?is)(?:[\s/]+)(?:xlink:)?href\s*=\s*(?:"\s*(?:https?:|javascript:|data:text|//)[^"]*"|'\s*(?:https?:|javascript:|data:text|//)[^']*')"#).expect("valid svg ext regex")
+    });
+    let s = re_bad.replace_all(raw, "");
+    let s = re_on.replace_all(&s, " ");
+    re_ext.replace_all(&s, " ").into_owned()
 }
 
 pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
@@ -317,18 +427,25 @@ pub fn read_zip_entry_bytes(path: &Path, entry_name: &str) -> Option<Vec<u8>> {
     let file = fs::File::open(path).ok()?;
     let mut za = ZipArchive::new(file).ok()?;
     let target = entry_name.replace('\\', "/");
-    if let Ok(mut e) = za.by_name(&target) {
-        let mut out = Vec::new();
-        e.read_to_end(&mut out).ok()?;
-        return Some(out);
+    if let Ok(e) = za.by_name(&target) {
+        return read_bounded(e, MAX_ZIP_ENTRY_BYTES);
     }
     let lower_target = target.to_ascii_lowercase();
     for i in 0..za.len() {
-        let Ok(mut e) = za.by_index(i) else { continue };
+        let Ok(e) = za.by_index(i) else { continue };
         if e.name().replace('\\', "/").to_ascii_lowercase() == lower_target {
-            let mut out = Vec::new();
-            e.read_to_end(&mut out).ok()?;
-            return Some(out);
+            return read_bounded(e, MAX_ZIP_ENTRY_BYTES);
+        }
+    }
+    None
+}
+
+pub fn extract_original_cover(path: &Path, format: &str) -> Option<Vec<u8>> {
+    if let Ok(meta) = parse_metadata(path, format) {
+        if let Some(bytes) = meta.cover_bytes {
+            if bytes.len() > 256 {
+                return Some(bytes);
+            }
         }
     }
     None
@@ -443,38 +560,52 @@ pub fn load_resource(path: &Path, format: &str, res_path: &str) -> Option<(Strin
 }
 
 pub fn search_in_content(content: &BookContent, query: &str) -> Vec<SearchHit> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
+    let q_chars: Vec<char> = query.trim().chars().flat_map(|c| c.to_lowercase()).collect();
+    if q_chars.is_empty() {
         return Vec::new();
     }
+    let q_len = q_chars.len();
     let mut hits = Vec::new();
     for ch in &content.chapters {
         let plain = strip_html_tags(&ch.html);
-        let plain_lower = plain.to_lowercase();
-        let mut start = 0usize;
+        // Build folded chars while tracking exact original UTF-8 char index for each folded char
+        let orig_chars: Vec<char> = plain.chars().collect();
+        let mut folded: Vec<char> = Vec::with_capacity(orig_chars.len());
+        let mut folded_to_orig: Vec<usize> = Vec::with_capacity(orig_chars.len());
+        for (idx, oc) in orig_chars.iter().enumerate() {
+            for lc in oc.to_lowercase() {
+                folded.push(lc);
+                folded_to_orig.push(idx);
+            }
+        }
+        if folded.len() < q_len {
+            continue;
+        }
+        let mut pos = 0usize;
         let mut count_in_ch = 0usize;
         let mut first_hit: Option<(usize, String)> = None;
-        while let Some(pos) = plain_lower[start..].find(&q) {
-            let abs = start + pos;
-            count_in_ch += 1;
-            if first_hit.is_none() {
-                let win_start = abs.saturating_sub(60);
-                let win_end = (abs + q.len() + 80).min(plain.len());
-                // Align to UTF-8 char boundaries
-                let mut s_idx = win_start;
-                while s_idx > 0 && !plain.is_char_boundary(s_idx) {
-                    s_idx -= 1;
+        while pos + q_len <= folded.len() {
+            if folded[pos..pos + q_len] == q_chars[..] {
+                count_in_ch += 1;
+                if first_hit.is_none() {
+                    let orig_pos = folded_to_orig[pos];
+                    let orig_end = folded_to_orig[pos + q_len - 1] + 1;
+                    let win_s = orig_pos.saturating_sub(60);
+                    let win_e = (orig_end + 80).min(orig_chars.len());
+                    let snippet: String = orig_chars[win_s..win_e]
+                        .iter()
+                        .collect::<String>()
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    first_hit = Some((orig_pos, snippet));
                 }
-                let mut e_idx = win_end;
-                while e_idx < plain.len() && !plain.is_char_boundary(e_idx) {
-                    e_idx += 1;
+                pos += q_len.max(1);
+                if count_in_ch > 500 {
+                    break;
                 }
-                let snippet = plain[s_idx..e_idx].split_whitespace().collect::<Vec<_>>().join(" ");
-                first_hit = Some((abs, snippet));
-            }
-            start = abs + q.len().max(1);
-            if count_in_ch > 500 {
-                break;
+            } else {
+                pos += 1;
             }
         }
         if let Some((offset, snippet)) = first_hit {
@@ -682,5 +813,54 @@ mod tests {
         assert!(!decompressed.is_empty());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sanitize_html_blocks_xss_and_tracking_pixels() {
+        let evil = r#"<p>Hello</p><svg/onload=alert(1)></svg><script>alert(1)</script ><a href="&#106;avascript:alert(1)">Click</a><img src="https://tracker.example/p.png" alt="x"/><div style="background:url(https://evil.example/bg.png)">ok</div><details open/ontoggle=alert(2)>hi</details>"#;
+        let clean = sanitize_html(evil);
+        let lower = clean.to_ascii_lowercase();
+        assert!(!lower.contains("<script"), "script survived: {clean}");
+        assert!(!lower.contains("<svg"), "svg survived: {clean}");
+        assert!(!lower.contains("onload"), "onload survived: {clean}");
+        assert!(!lower.contains("ontoggle"), "ontoggle survived: {clean}");
+        assert!(!lower.contains("javascript:"), "javascript: survived: {clean}");
+        assert!(!lower.contains("tracker.example"), "tracking pixel survived: {clean}");
+        assert!(!lower.contains("evil.example"), "css url survived: {clean}");
+        assert!(clean.contains("Hello"));
+    }
+
+    #[test]
+    fn search_handles_unicode_case_folding_safely() {
+        let content = BookContent {
+            book_id: "u1".to_string(),
+            format: "txt".to_string(),
+            mode: "reflow".to_string(),
+            title: "Unicode".to_string(),
+            authors: vec![],
+            chapters: vec![crate::models::BookChapter {
+                index: 0,
+                id: "c0".to_string(),
+                title: "Глава".to_string(),
+                href: "c0".to_string(),
+                html: "<p>İstanbul Straße Привет мир и İIİI</p>".to_string(),
+                word_count: 5,
+            }],
+            toc: vec![],
+            footnotes: std::collections::BTreeMap::new(),
+            comic_pages: vec![],
+            total_pages: 1,
+            word_count: 5,
+            drm_protected: false,
+            warning: None,
+            raw_url: None,
+            description: None,
+        };
+        let h1 = search_in_content(&content, "привет");
+        assert_eq!(h1.len(), 1);
+        let h2 = search_in_content(&content, "straße");
+        assert_eq!(h2.len(), 1);
+        let h3 = search_in_content(&content, "i̇");
+        let _ = h3;
     }
 }

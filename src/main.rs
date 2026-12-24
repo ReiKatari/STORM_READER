@@ -4,6 +4,7 @@ mod formats;
 mod library;
 mod models;
 mod selfpub;
+mod selfpub_meta;
 mod storage;
 mod taskbar;
 mod tray;
@@ -83,7 +84,7 @@ impl AppController {
                 s.stats.clone(),
             )
         });
-        let update_info = self.update_info.lock().unwrap().clone();
+        let update_info = self.update_info.lock().unwrap_or_else(|e| e.into_inner()).clone();
         AppStatePayload {
             version: env!("CARGO_PKG_VERSION").to_string(),
             settings,
@@ -111,6 +112,26 @@ impl AppController {
         });
     }
 
+    fn toast_key(&self, kind: &str, key: &str, arg: &str) {
+        let _ = self.proxy.send_event(UserEvent::ToastKey {
+            kind: kind.to_string(),
+            key: key.to_string(),
+            arg: arg.to_string(),
+        });
+    }
+
+    fn save_settings_async(&self, s: AppSettings) {
+        self.rt.spawn_blocking(move || {
+            let _ = storage::save_settings(&s);
+        });
+    }
+
+    fn save_books_async(&self, books: Vec<crate::models::BookRecord>) {
+        self.rt.spawn_blocking(move || {
+            let _ = storage::save_books(&books);
+        });
+    }
+
     fn eval_js(&self, js: String) {
         let _ = self.proxy.send_event(UserEvent::EvalJs(js));
     }
@@ -124,7 +145,7 @@ impl AppController {
             let _ = ctrl.proxy.send_event(UserEvent::ImportProgress {
                 done: 0,
                 total: paths.len(),
-                label: "Scanning books...".to_string(),
+                label: "__scanning__".to_string(),
             });
             let lib = ctrl.library.clone();
             let paths_c = paths.clone();
@@ -144,9 +165,10 @@ impl AppController {
             });
             ctrl.push_state();
             if summary.added > 0 {
-                ctrl.toast(
+                ctrl.toast_key(
                     "success",
-                    &format!("+{}: {}", summary.added, summary.skipped_duplicates),
+                    "toast_imported",
+                    &format!("{}|{}", summary.added, summary.skipped_duplicates),
                 );
                 let msg_json = serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_string());
                 ctrl.eval_js(format!(
@@ -154,7 +176,7 @@ impl AppController {
                     if open_first { "true" } else { "false" }
                 ));
             } else if summary.skipped_duplicates > 0 {
-                ctrl.toast("info", &format!("Duplicates skipped: {}", summary.skipped_duplicates));
+                ctrl.toast_key("info", "toast_dups_skipped", &summary.skipped_duplicates.to_string());
                 if open_first && paths.len() == 1 {
                     let target_lower = paths[0].to_string_lossy().to_ascii_lowercase();
                     if let Some(existing_id) = ctrl.library.read(|s| {
@@ -180,7 +202,7 @@ impl AppController {
         self.rt.spawn(async move {
             let info = updater::check_for_updates(&ctrl.http).await;
             {
-                let mut ui = ctrl.update_info.lock().unwrap();
+                let mut ui = ctrl.update_info.lock().unwrap_or_else(|e| e.into_inner());
                 *ui = Some(info.clone());
             }
             let _ = ctrl.proxy.send_event(UserEvent::UpdateCheckDone(info.clone()));
@@ -223,7 +245,7 @@ fn activate_existing_instance(cli_arg: Option<&str>) -> bool {
         let name = to_wide("Local\\STORM_READER_SINGLE_INSTANCE_V1");
         let _mutex = CreateMutexW(ptr::null(), 1, name.as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Some(port) = storage::read_runtime_port() {
+            if let Some((port, tok)) = storage::read_runtime_endpoint() {
                 if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
                     let client = reqwest::Client::builder()
                         .timeout(Duration::from_secs(2))
@@ -232,7 +254,13 @@ fn activate_existing_instance(cli_arg: Option<&str>) -> bool {
                     if let Some(c) = client {
                         let url = format!("http://127.0.0.1:{port}/api/open-arg");
                         let body = json!({ "path": cli_arg.unwrap_or("") });
-                        let _ = rt.block_on(async { c.post(&url).json(&body).send().await });
+                        let _ = rt.block_on(async {
+                            c.post(&url)
+                                .header("X-Storm-Token", &tok)
+                                .json(&body)
+                                .send()
+                                .await
+                        });
                     }
                 }
             }
@@ -276,8 +304,8 @@ fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<Logical
         let phys = m.size();
         let lw = phys.width as f64 / scale;
         let lh = phys.height as f64 / scale;
-        let w = (lw * 0.88).clamp(1140.0, 1420.0);
-        let h = (lh * 0.88).clamp(720.0, 880.0);
+        let w = (lw * 0.90).clamp(1140.0, 1440.0);
+        let h = (lh * 0.88).clamp(680.0, 860.0);
         let pos = m.position();
         let x = (pos.x as f64 / scale) + (lw - w) / 2.0;
         let y = (pos.y as f64 / scale) + (lh - h) / 2.0;
@@ -286,7 +314,7 @@ fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<Logical
             Some(LogicalPosition::new(x.max(0.0), y.max(0.0))),
         );
     }
-    (LogicalSize::new(1360.0, 840.0), None)
+    (LogicalSize::new(1440.0, 860.0), None)
 }
 
 fn apply_compact_mode(window: &Window, compact: bool, always_on_top: bool) {
@@ -296,7 +324,7 @@ fn apply_compact_mode(window: &Window, compact: bool, always_on_top: bool) {
         window.set_min_inner_size(Some(LogicalSize::new(420.0, 540.0)));
         window.set_inner_size(LogicalSize::new(480.0, 720.0));
     } else {
-        window.set_min_inner_size(Some(LogicalSize::new(1040.0, 660.0)));
+        window.set_min_inner_size(Some(LogicalSize::new(1140.0, 680.0)));
         let (sz, pos) = compute_normal_geometry(window);
         window.set_inner_size(sz);
         if let Some(p) = pos {
@@ -363,12 +391,12 @@ fn run_self_test() -> Result<(), String> {
     }
 
     // 3. SelfPub URL parsing test
-    let tgt = selfpub::parse_editor_url("https://selfpub.ru/books/1241648/editor-concept/?")?;
-    if tgt.book_id != 1241648 {
+    let tgt = selfpub::parse_editor_url("https://selfpub.ru/books/123456/editor-concept/?")?;
+    if tgt.book_id != 123456 {
         return Err("SelfPub URL parse mismatch".to_string());
     }
 
-    // 4. Local Axum server + vendor assets + book parse test
+    // 4. Local Axum server + token auth + vendor assets + guide assets test
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -376,24 +404,39 @@ fn run_self_test() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     rt.block_on(async {
         let lib = LibraryEngine::load();
-        let (port, handle) = web::start_local_server(lib, None).await?;
+        let (port, token, handle) = web::start_local_server(lib, None).await?;
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
             .build()
             .map_err(|e| e.to_string())?;
+        // Verify unauthenticated /api/ returns 401
+        let unauth = client
+            .get(format!("http://127.0.0.1:{port}/api/book/x/content"))
+            .send()
+            .await
+            .map_err(|e| format!("Unauth check failed: {e}"))?;
+        if unauth.status().as_u16() != 401 {
+            return Err(format!("Expected 401 on unauth /api/, got {}", unauth.status()));
+        }
         for route in [
             "/",
             "/styles.css",
             "/i18n.js",
+            "/guide.js",
             "/reader.js",
             "/app.js",
             "/icon.png",
+            "/guide/library.png",
+            "/guide/reader.png",
+            "/guide/publish.png",
+            "/guide/settings.png",
             "/vendor/pdf.min.mjs",
             "/vendor/pdf.worker.min.mjs",
             "/vendor/djvu.js",
         ] {
             let r = client
                 .get(format!("http://127.0.0.1:{port}{route}"))
+                .header("X-Storm-Token", &token)
                 .send()
                 .await
                 .map_err(|e| format!("GET {route} failed: {e}"))?;
@@ -408,6 +451,9 @@ fn run_self_test() -> Result<(), String> {
         handle.abort();
         Ok::<(), String>(())
     })?;
+    if selfpub_meta::bundled_genres().len() != 911 {
+        return Err("SelfPub genre catalog count != 911".to_string());
+    }
     println!("STORM READER {} self-test OK", env!("CARGO_PKG_VERSION"));
     Ok(())
 }
@@ -425,7 +471,12 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             let _ = ctrl.proxy.send_event(UserEvent::ToggleMaximizeWindow);
         }
         "win_close" => {
-            let _ = ctrl.proxy.send_event(UserEvent::HideToTray);
+            let close_to_tray = ctrl.library.read(|s| s.settings.close_to_tray);
+            if close_to_tray {
+                let _ = ctrl.proxy.send_event(UserEvent::HideToTray);
+            } else {
+                let _ = ctrl.proxy.send_event(UserEvent::ExitApp);
+            }
         }
         "win_drag" => {
             let _ = ctrl.proxy.send_event(UserEvent::DragWindow);
@@ -448,9 +499,38 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         "update_settings" => {
             if let Ok(new_s) = serde_json::from_value::<AppSettings>(msg.payload) {
                 ctrl.library.write(|s| s.settings = new_s.clone());
-                let _ = storage::save_settings(&new_s);
+                ctrl.save_settings_async(new_s);
                 ctrl.push_state();
             }
+        }
+        "associate_book_formats" => {
+            let ctrl_c = ctrl.clone();
+            ctrl.rt.spawn_blocking(move || {
+                let exe = std::env::current_exe().unwrap_or_default();
+                let exe_str = exe.to_string_lossy().to_string();
+                let mut ok = true;
+                for ext in [".epub", ".fb2", ".pdf", ".djvu", ".mobi", ".azw3", ".cbz"] {
+                    let s1 = std::process::Command::new("reg.exe")
+                        .args(["add", &format!(r"HKCU\Software\Classes\{ext}"), "/ve", "/d", "STORM.READER.Book", "/f"])
+                        .output()
+                        .map(|o| o.status.success())
+                        .unwrap_or(false);
+                    ok = ok && s1;
+                }
+                let s2 = std::process::Command::new("reg.exe")
+                    .args(["add", r"HKCU\Software\Classes\STORM.READER.Book\shell\open\command", "/ve", "/d", &format!("\"{exe_str}\" \"%1\""), "/f"])
+                    .output()
+                    .map(|o| o.status.success())
+                    .unwrap_or(false);
+                let _ = std::process::Command::new("reg.exe")
+                    .args(["add", r"HKCU\Software\Classes\STORM.READER.Book\DefaultIcon", "/ve", "/d", &format!("\"{exe_str}\",0"), "/f"])
+                    .output();
+                if ok && s2 {
+                    ctrl_c.toast_key("success", "toast_assoc_ok", "");
+                } else {
+                    ctrl_c.toast_key("error", "toast_assoc_err", "");
+                }
+            });
         }
         "pick_books" => {
             let ctrl_c = ctrl.clone();
@@ -491,7 +571,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                             }
                             s.settings.clone()
                         });
-                        let _ = storage::save_settings(&s_snap);
+                        ctrl_c.save_settings_async(s_snap);
                     }
                     ctrl_c.spawn_import_paths(vec![folder], false);
                 }
@@ -503,7 +583,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     s.settings.watch_folders.retain(|x| x != folder);
                     s.settings.clone()
                 });
-                let _ = storage::save_settings(&s_snap);
+                ctrl.save_settings_async(s_snap);
                 ctrl.push_state();
             }
         }
@@ -516,7 +596,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             }
         }
         "save_progress" => {
-            let bid = msg.payload.get("book_id").and_then(|v| v.as_str()).unwrap_or("");
+            let bid = msg.payload.get("book_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
             if !bid.is_empty() {
                 let progress = msg.payload.get("progress").and_then(|v| v.as_f64()).unwrap_or(0.0);
                 let chapter = msg.payload.get("chapter").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
@@ -525,8 +605,17 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 let scroll_ratio = msg.payload.get("scroll_ratio").and_then(|v| v.as_f64()).unwrap_or(0.0);
                 let secs = msg.payload.get("session_secs").and_then(|v| v.as_u64()).unwrap_or(0);
                 let pdelta = msg.payload.get("pages_delta").and_then(|v| v.as_u64()).unwrap_or(0);
-                ctrl.library.update_progress(bid, progress, chapter, page, total_pages, scroll_ratio, secs, pdelta, true);
-                ctrl.push_state();
+                let lib = ctrl.library.clone();
+                let ctrl_c = ctrl.clone();
+                ctrl.rt.spawn_blocking(move || {
+                    lib.update_progress(&bid, progress, chapter, page, total_pages, scroll_ratio, secs, pdelta, true);
+                    let stats = lib.read(|s| s.stats.clone());
+                    let stats_j = serde_json::to_string(&stats).unwrap_or_else(|_| "{}".to_string());
+                    let bid_j = serde_json::to_string(&bid).unwrap_or_else(|_| "\"\"".to_string());
+                    ctrl_c.eval_js(format!(
+                        "window.__stormOnBookProgress && window.__stormOnBookProgress({bid_j}, {progress}, {chapter}, {page}, {total_pages}, {scroll_ratio}, {stats_j});"
+                    ));
+                });
             }
         }
         "update_book_meta" => {
@@ -569,7 +658,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     }
                     s.books.clone()
                 });
-                let _ = storage::save_books(&snap);
+                ctrl.save_books_async(snap);
                 ctrl.push_state();
             }
         }
@@ -713,7 +802,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .ok()
                 .flatten();
                 if let Some(p) = saved {
-                    ctrl_c.toast("success", &format!("Exported: {}", p.display()));
+                    ctrl_c.toast_key("success", "toast_exported", &p.display().to_string());
                 }
             });
         }
@@ -723,7 +812,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 let saved = tokio::task::spawn_blocking(|| {
                     let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
                     let dest = rfd::FileDialog::new()
-                        .set_file_name(&format!("STORM_READER_backup_{ts}.zip"))
+                        .set_file_name(&format!("STORM READER Backup {ts}.zip"))
                         .add_filter("ZIP Backup", &["zip"])
                         .save_file()?;
                     storage::export_backup_zip(&dest, &storage::data_dir()).ok()?;
@@ -733,7 +822,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .ok()
                 .flatten();
                 if let Some(p) = saved {
-                    ctrl_c.toast("success", &format!("Backup saved: {}", p.display()));
+                    ctrl_c.toast_key("success", "toast_backup_saved", &p.display().to_string());
                 }
             });
         }
@@ -752,7 +841,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 if let Some(n) = restored {
                     ctrl_c.library.reload_from_disk();
                     ctrl_c.push_state();
-                    ctrl_c.toast("success", &format!("Backup restored ({n} files)"));
+                    ctrl_c.toast_key("success", "toast_backup_restored", &n.to_string());
                 }
             });
         }
@@ -780,38 +869,40 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         }
         "check_updates" => ctrl.spawn_check_updates(true),
         "download_update" => {
-            let url = msg.payload.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let asset = msg.payload.get("asset_name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            if !url.is_empty() {
-                let ctrl_c = ctrl.clone();
-                ctrl.rt.spawn(async move {
-                    let proxy = ctrl_c.proxy.clone();
-                    let res = updater::download_installer(&ctrl_c.http, &url, &asset, |d, t, pct| {
-                        let _ = proxy.send_event(UserEvent::UpdateDownloadProgress {
-                            downloaded: d,
-                            total: t,
-                            percent: pct,
-                            status: "downloading".to_string(),
-                        });
-                    })
-                    .await;
-                    match res {
-                        Ok(installer_path) => {
-                            let _ = ctrl_c.proxy.send_event(UserEvent::UpdateDownloadProgress {
-                                downloaded: 0,
-                                total: 0,
-                                percent: 100,
-                                status: "launching".to_string(),
+            // Security (Law #45): NEVER trust arbitrary URL from IPC; use only verified update_info
+            let maybe_info = ctrl.update_info.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(info) = maybe_info {
+                if !info.download_url.is_empty() && info.has_update {
+                    let ctrl_c = ctrl.clone();
+                    ctrl.rt.spawn(async move {
+                        let proxy = ctrl_c.proxy.clone();
+                        let res = updater::download_installer(&ctrl_c.http, &info, |d, t, pct| {
+                            let _ = proxy.send_event(UserEvent::UpdateDownloadProgress {
+                                downloaded: d,
+                                total: t,
+                                percent: pct,
+                                status: "downloading".to_string(),
                             });
-                            let _ = open::that(&installer_path);
-                            tokio::time::sleep(Duration::from_millis(600)).await;
-                            let _ = ctrl_c.proxy.send_event(UserEvent::ExitApp);
+                        })
+                        .await;
+                        match res {
+                            Ok(installer_path) => {
+                                let _ = ctrl_c.proxy.send_event(UserEvent::UpdateDownloadProgress {
+                                    downloaded: 0,
+                                    total: 0,
+                                    percent: 100,
+                                    status: "launching".to_string(),
+                                });
+                                let _ = open::that(&installer_path);
+                                tokio::time::sleep(Duration::from_millis(600)).await;
+                                let _ = ctrl_c.proxy.send_event(UserEvent::ExitApp);
+                            }
+                            Err(e) => {
+                                ctrl_c.toast("error", &e);
+                            }
                         }
-                        Err(e) => {
-                            ctrl_c.toast("error", &e);
-                        }
-                    }
-                });
+                    });
+                }
             }
         }
         // ==================== SELFPUB (LitRes Authors) ====================
@@ -904,18 +995,87 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .unwrap_or_default();
             let ctrl_c = ctrl.clone();
             ctrl.rt.spawn(async move {
+                let Some(book) = ctrl_c.library.get_book(&bid) else {
+                    return;
+                };
                 let lib = ctrl_c.library.clone();
+                let bid_c = bid.clone();
                 let res = tokio::task::spawn_blocking(move || {
-                    let content = lib.load_content_cached(&bid)?;
-                    Ok::<_, String>(selfpub::build_preview(&content, &opts))
+                    let content = lib.load_content_cached(&bid_c)?;
+                    let preview = selfpub::build_preview(&content, &opts);
+                    let has_cov = formats::extract_original_cover(Path::new(&book.file_path), &book.format).is_some()
+                        || storage::cover_path_for(&book.id).exists();
+                    let auto_meta = selfpub_meta::analyze_book(
+                        &book.title,
+                        book.description.as_deref(),
+                        &book.genres,
+                        &content,
+                        selfpub_meta::bundled_genres(),
+                        has_cov,
+                    );
+                    Ok::<_, String>((preview, auto_meta))
                 })
                 .await;
-                if let Ok(Ok(preview)) = res {
+                if let Ok(Ok((preview, auto_meta))) = res {
                     let pj = serde_json::to_string(&preview).unwrap_or_else(|_| "{}".to_string());
-                    ctrl_c.eval_js(format!("window.__stormSelfPubPreview && window.__stormSelfPubPreview({pj});"));
+                    let mj = serde_json::to_string(&auto_meta).unwrap_or_else(|_| "{}".to_string());
+                    ctrl_c.eval_js(format!(
+                        "window.__stormSelfPubPreview && window.__stormSelfPubPreview({pj}); window.__stormSelfPubAutoMeta && window.__stormSelfPubAutoMeta({mj});"
+                    ));
                 } else if let Ok(Err(e)) = res {
                     ctrl_c.toast("error", &e);
                 }
+            });
+        }
+        "selfpub_sync_meta" => {
+            let bid = msg.payload.get("book_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let url = msg.payload.get("editor_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let opts: SelfPubPushOptions = msg
+                .payload
+                .get("options")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default();
+            let ctrl_c = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                let Some(book) = ctrl_c.library.get_book(&bid) else {
+                    let _ = ctrl_c.proxy.send_event(UserEvent::SelfPubMetaSyncDone(Err("Book not found".to_string())));
+                    return;
+                };
+                let target = match selfpub::parse_editor_url(&url) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        let _ = ctrl_c.proxy.send_event(UserEvent::SelfPubMetaSyncDone(Err(e)));
+                        return;
+                    }
+                };
+                let lib = ctrl_c.library.clone();
+                let bid_c = bid.clone();
+                let content = match tokio::task::spawn_blocking(move || lib.load_content_cached(&bid_c)).await {
+                    Ok(Ok(c)) => c,
+                    Ok(Err(e)) => {
+                        let _ = ctrl_c.proxy.send_event(UserEvent::SelfPubMetaSyncDone(Err(e)));
+                        return;
+                    }
+                    Err(e) => {
+                        let _ = ctrl_c.proxy.send_event(UserEvent::SelfPubMetaSyncDone(Err(e.to_string())));
+                        return;
+                    }
+                };
+                let res = ctrl_c
+                    .selfpub
+                    .sync_book_master_card(
+                        target.book_id,
+                        Path::new(&book.file_path),
+                        &book.format,
+                        &book.id,
+                        &book.title,
+                        book.description.as_deref(),
+                        &book.genres,
+                        &content,
+                        &opts,
+                    )
+                    .await;
+                let _ = ctrl_c.proxy.send_event(UserEvent::SelfPubMetaSyncDone(res));
             });
         }
         "selfpub_push" => {
@@ -952,6 +1112,9 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         &url,
                         Path::new(&book.file_path),
                         &book.format,
+                        &book.id,
+                        book.description.as_deref(),
+                        &book.genres,
                         &content,
                         &opts,
                         move |stage, done, total, message| {
@@ -1042,10 +1205,10 @@ fn main() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
-    let (server_port, _srv_handle) = rt
+    let (server_port, session_token, _srv_handle) = rt
         .block_on(web::start_local_server(library.clone(), Some(proxy.clone())))
         .expect("Failed to start local HTTP server");
-    storage::write_runtime_port(server_port);
+    storage::write_runtime_endpoint(server_port, &session_token);
 
     let tray_handle = tray::spawn_tray(
         proxy.clone(),
@@ -1064,9 +1227,10 @@ fn main() {
         server_port,
     };
 
-    let version_title = format!("STORM READER {}", env!("CARGO_PKG_VERSION"));
+    // Law #33: Strictly clean ALL CAPS title without version or counters in OS window/taskbar/tray
+    let clean_title = "STORM READER";
     let mut wb = WindowBuilder::new()
-        .with_title(version_title.clone())
+        .with_title(clean_title)
         .with_decorations(false)
         .with_transparent(false)
         .with_visible(false);
@@ -1090,15 +1254,21 @@ fn main() {
     apply_compact_mode(&window, settings.compact_mode, settings.always_on_top);
 
     let taskbar_ctrl = taskbar::TaskbarController::new();
-    taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, &version_title);
+    taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, clean_title);
 
     let ipc_ctrl = ctrl.clone();
     let dnd_ctrl = ctrl.clone();
     let dnd_proxy = proxy.clone();
+    let allowed_origin = format!("http://127.0.0.1:{server_port}/");
+    let allowed_origin_nav = allowed_origin.clone();
     let mut web_context = WebContext::new(Some(storage::webview_data_dir()));
-    let webview = WebViewBuilder::new_with_web_context(&mut web_context)
+    let wv_builder = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_background_color(models::theme_bg_rgba(&settings.theme))
-        .with_url(format!("http://127.0.0.1:{server_port}/"))
+        .with_url(format!("http://127.0.0.1:{server_port}/?token={session_token}"))
+        .with_navigation_handler(move |url| {
+            url.starts_with(&allowed_origin_nav) || url == "about:blank"
+        })
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_ipc_handler(move |req| {
             if let Ok(msg) = serde_json::from_str::<IpcMessage>(req.body()) {
                 handle_ipc(&ipc_ctrl, msg);
@@ -1124,10 +1294,11 @@ fn main() {
                 }
                 _ => {}
             }
-            false
-        })
-        .build(&window)
-        .expect("Failed to initialize WebView2");
+            true
+        });
+    #[cfg(not(debug_assertions))]
+    let wv_builder = wv_builder.with_devtools(false);
+    let webview = wv_builder.build(&window).expect("Failed to initialize WebView2");
 
     // Safety fallback reveal + startup background tasks
     let init_proxy = proxy.clone();
@@ -1160,8 +1331,14 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                // Close-to-Tray standard: hide instead of terminating
-                window.set_visible(false);
+                // Laws #1 & #34: configurable Close-to-Tray
+                if ctrl.library.read(|s| s.settings.close_to_tray) {
+                    window.set_visible(false);
+                } else {
+                    storage::clear_runtime_port();
+                    tray_handle.shutdown();
+                    *control_flow = ControlFlow::Exit;
+                }
             }
             Event::UserEvent(ue) => match ue {
                 UserEvent::UiReady => {
@@ -1228,10 +1405,9 @@ fn main() {
                             std::mem::size_of::<i32>() as u32,
                         );
                     }
-                    let count = payload.books.iter().filter(|b| b.status != "trash").count();
-                    let tip = format!("STORM READER {} ({})", payload.version, count);
-                    tray_handle.update_tooltip(&tip);
-                    taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, &tip);
+                    // Law #33: strictly clean name in tray and taskbar tooltips (no version, no counter)
+                    tray_handle.update_tooltip("STORM READER");
+                    taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, "STORM READER");
                     if let Ok(json_str) = serde_json::to_string(&*payload) {
                         let _ = webview.evaluate_script(&format!(
                             "window.__stormOnState && window.__stormOnState({json_str});"
@@ -1243,6 +1419,14 @@ fn main() {
                     let tj = serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".to_string());
                     let _ = webview.evaluate_script(&format!(
                         "window.__stormToast && window.__stormToast({kj}, {tj});"
+                    ));
+                }
+                UserEvent::ToastKey { kind, key, arg } => {
+                    let kj = serde_json::to_string(&kind).unwrap_or_else(|_| "\"info\"".to_string());
+                    let keyj = serde_json::to_string(&key).unwrap_or_else(|_| "\"\"".to_string());
+                    let aj = serde_json::to_string(&arg).unwrap_or_else(|_| "\"\"".to_string());
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__stormToastKey && window.__stormToastKey({kj}, {keyj}, {aj});"
                     ));
                 }
                 UserEvent::ImportProgress { done, total, label } => {
@@ -1320,6 +1504,20 @@ fn main() {
                         Err(e) => {
                             let j = serde_json::to_string(&e).unwrap_or_else(|_| "\"Error\"".to_string());
                             format!("window.__stormSelfPubDone && window.__stormSelfPubDone(false, {j});")
+                        }
+                    };
+                    let _ = webview.evaluate_script(&js);
+                }
+                UserEvent::SelfPubMetaSyncDone(res) => {
+                    let js = match res {
+                        Ok((meta, verify)) => {
+                            let mj = serde_json::to_string(&meta).unwrap_or_else(|_| "{}".to_string());
+                            let vj = serde_json::to_string(&verify).unwrap_or_else(|_| "{}".to_string());
+                            format!("window.__stormSelfPubMetaSyncDone && window.__stormSelfPubMetaSyncDone(true, {mj}, {vj});")
+                        }
+                        Err(e) => {
+                            let j = serde_json::to_string(&e).unwrap_or_else(|_| "\"Error\"".to_string());
+                            format!("window.__stormSelfPubMetaSyncDone && window.__stormSelfPubMetaSyncDone(false, {j});")
                         }
                     };
                     let _ = webview.evaluate_script(&js);

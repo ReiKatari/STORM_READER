@@ -64,14 +64,20 @@ pub fn parse_pdf_metadata(path: &Path) -> Result<ParsedMeta, String> {
     let mut authors = Vec::new();
     let mut total_pages = 1usize;
 
-    let re_title = Regex::new(r"/Title\s*(\((?:\\.|[^\\)])*\)|<[0-9A-Fa-f\s]+>)").unwrap();
+    static RE_TITLE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_AUTHOR: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_XMP: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_PAGES: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_PAGES_REV: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+
+    let re_title = RE_TITLE.get_or_init(|| Regex::new(r"/Title\s*(\((?:\\.|[^\\)])*\)|<[0-9A-Fa-f\s]+>)").expect("valid pdf title regex"));
     if let Some(c) = re_title.captures(&text) {
         let t = decode_pdf_literal(&c[1]);
         if !t.is_empty() {
             title = Some(t);
         }
     }
-    let re_author = Regex::new(r"/Author\s*(\((?:\\.|[^\\)])*\)|<[0-9A-Fa-f\s]+>)").unwrap();
+    let re_author = RE_AUTHOR.get_or_init(|| Regex::new(r"/Author\s*(\((?:\\.|[^\\)])*\)|<[0-9A-Fa-f\s]+>)").expect("valid pdf author regex"));
     if let Some(c) = re_author.captures(&text) {
         let a = decode_pdf_literal(&c[1]);
         if !a.is_empty() {
@@ -80,7 +86,7 @@ pub fn parse_pdf_metadata(path: &Path) -> Result<ParsedMeta, String> {
     }
     // XMP fallback
     if title.is_none() {
-        let re_xmp = Regex::new(r"(?is)<dc:title[^>]*>.*?<rdf:li[^>]*>(.*?)</rdf:li>").unwrap();
+        let re_xmp = RE_XMP.get_or_init(|| Regex::new(r"(?is)<dc:title[^>]*>.*?<rdf:li[^>]*>(.*?)</rdf:li>").expect("valid xmp regex"));
         if let Some(c) = re_xmp.captures(&text) {
             let t = c[1].trim().to_string();
             if !t.is_empty() {
@@ -89,8 +95,8 @@ pub fn parse_pdf_metadata(path: &Path) -> Result<ParsedMeta, String> {
         }
     }
     // Max /Count in /Type /Pages
-    let re_pages = Regex::new(r"(?s)/Type\s*/Pages\b[^>]{0,200}/Count\s+(\d+)").unwrap();
-    let re_pages_rev = Regex::new(r"(?s)/Count\s+(\d+)[^>]{0,200}/Type\s*/Pages\b").unwrap();
+    let re_pages = RE_PAGES.get_or_init(|| Regex::new(r"(?s)/Type\s*/Pages\b[^>]{0,200}/Count\s+(\d+)").expect("valid pdf pages regex"));
+    let re_pages_rev = RE_PAGES_REV.get_or_init(|| Regex::new(r"(?s)/Count\s+(\d+)[^>]{0,200}/Type\s*/Pages\b").expect("valid pdf pages rev regex"));
     for cap in re_pages.captures_iter(&text).chain(re_pages_rev.captures_iter(&text)) {
         if let Ok(n) = cap[1].parse::<usize>() {
             if n > total_pages && n < 100_000 {

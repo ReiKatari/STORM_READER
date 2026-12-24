@@ -359,16 +359,19 @@ pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
     let decoded = decode_mobi_str(&raw_bytes, hdr.encoding);
     let clean = sanitize_html(&decoded);
     // Rewrite recindex images
-    let re_img = Regex::new(r#"(?i)recindex\s*=\s*["']?(\d+)["']?"#).unwrap();
+    static RE_IMG: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_PB: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_H: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re_img = RE_IMG.get_or_init(|| Regex::new(r#"(?i)recindex\s*=\s*["']?(\d+)["']?"#).expect("valid img regex"));
     let with_imgs = re_img.replace_all(&clean, |c: &regex::Captures| {
         let n = c[1].parse::<usize>().unwrap_or(1).saturating_sub(1);
         format!(r#"src="/api/book/{book_id}/res/img_{n}""#)
     });
 
     // Split on pagebreak tags or keep reasonably sized chunks
-    let re_pb = Regex::new(r"(?i)<mbp:pagebreak\s*/?>").unwrap();
+    let re_pb = RE_PB.get_or_init(|| Regex::new(r"(?i)<mbp:pagebreak\s*/?>").expect("valid pb regex"));
     let parts: Vec<&str> = re_pb.split(&with_imgs).filter(|s| !strip_html_tags(s).trim().is_empty()).collect();
-    let re_h = Regex::new(r"(?is)<h[1-3][^>]*>(.*?)</h[1-3]>").unwrap();
+    let re_h = RE_H.get_or_init(|| Regex::new(r"(?is)<h[1-3][^>]*>(.*?)</h[1-3]>").expect("valid h regex"));
 
     let mut chapters = Vec::new();
     let mut toc = Vec::new();

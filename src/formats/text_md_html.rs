@@ -37,10 +37,13 @@ pub fn load_txt_content(book_id: &str, path: &Path) -> Result<BookContent, Strin
     let text = decode_text_auto(&bytes).replace("\r\n", "\n").replace('\r', "\n");
     let title = fallback_title_from_path(path);
 
-    let re_ch = Regex::new(
-        r"(?i)^(глава|часть|пролог|эпилог|книга|том|chapter|part|prologue|epilogue|book|section)\b[^\n]{0,80}$|^(?:[IVXLCDM]{1,7})\.\s+[^\n]{1,60}$",
-    )
-    .unwrap();
+    static RE_CH: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re_ch = RE_CH.get_or_init(|| {
+        Regex::new(
+            r"(?i)^(глава|часть|пролог|эпилог|книга|том|chapter|part|prologue|epilogue|book|section)\b[^\n]{0,80}$|^(?:[IVXLCDM]{1,7})\.\s+[^\n]{1,60}$",
+        )
+        .expect("valid txt chapter regex")
+    });
 
     let mut chapters = Vec::new();
     let mut toc = Vec::new();
@@ -144,27 +147,52 @@ pub fn load_txt_content(book_id: &str, path: &Path) -> Result<BookContent, Strin
 }
 
 fn md_inline(input: &str) -> String {
+    static RE_IMG: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_LINK: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_CODE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_BOLD: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_STRIKE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_EM: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+
     let mut s = html_escape(input);
-    let re_img = Regex::new(r"!\[([^\]]*)\]\(([^)]+)\)").unwrap();
+    let re_img = RE_IMG.get_or_init(|| Regex::new(r"!\[([^\]]*)\]\(([^)]+)\)").expect("valid md img"));
     s = re_img
-        .replace_all(&s, r#"<img src="$2" alt="$1"/>"#)
+        .replace_all(&s, |c: &regex::Captures| {
+            let alt = &c[1];
+            let url = c[2].trim();
+            let ul = url.to_ascii_lowercase();
+            if ul.starts_with("http:") || ul.starts_with("https:") || ul.starts_with("//") || ul.starts_with("javascript:") || ul.starts_with("data:text") {
+                format!(r#"<span>[{alt}]</span>"#)
+            } else {
+                format!(r#"<img src="{url}" alt="{alt}"/>"#)
+            }
+        })
         .into_owned();
-    let re_link = Regex::new(r"\[([^\]]+)\]\(([^)]+)\)").unwrap();
+    let re_link = RE_LINK.get_or_init(|| Regex::new(r"\[([^\]]+)\]\(([^)]+)\)").expect("valid md link"));
     s = re_link
-        .replace_all(&s, r#"<a href="$2">$1</a>"#)
+        .replace_all(&s, |c: &regex::Captures| {
+            let txt = &c[1];
+            let url = c[2].trim();
+            let ul = url.to_ascii_lowercase().replace(|ch: char| ch.is_whitespace() || ch.is_control(), "");
+            if ul.starts_with("javascript:") || ul.starts_with("vbscript:") || ul.starts_with("data:text/html") || ul.starts_with("data:image/svg") {
+                format!(r##"<a href="#">{txt}</a>"##)
+            } else {
+                format!(r#"<a href="{url}">{txt}</a>"#)
+            }
+        })
         .into_owned();
-    let re_code = Regex::new(r"`([^`]+)`").unwrap();
+    let re_code = RE_CODE.get_or_init(|| Regex::new(r"`([^`]+)`").expect("valid md code"));
     s = re_code.replace_all(&s, "<code>$1</code>").into_owned();
-    let re_bold = Regex::new(r"\*\*([^*]+)\*\*|__([^_]+)__").unwrap();
+    let re_bold = RE_BOLD.get_or_init(|| Regex::new(r"\*\*([^*]+)\*\*|__([^_]+)__").expect("valid md bold"));
     s = re_bold
         .replace_all(&s, |c: &regex::Captures| {
             let inner = c.get(1).or_else(|| c.get(2)).map(|m| m.as_str()).unwrap_or("");
             format!("<strong>{inner}</strong>")
         })
         .into_owned();
-    let re_strike = Regex::new(r"~~([^~]+)~~").unwrap();
+    let re_strike = RE_STRIKE.get_or_init(|| Regex::new(r"~~([^~]+)~~").expect("valid md strike"));
     s = re_strike.replace_all(&s, "<del>$1</del>").into_owned();
-    let re_em = Regex::new(r"\*([^*]+)\*|_([^_]+)_").unwrap();
+    let re_em = RE_EM.get_or_init(|| Regex::new(r"\*([^*]+)\*|_([^_]+)_").expect("valid md em"));
     s = re_em
         .replace_all(&s, |c: &regex::Captures| {
             let inner = c.get(1).or_else(|| c.get(2)).map(|m| m.as_str()).unwrap_or("");
@@ -236,7 +264,8 @@ fn markdown_to_chapters(md: &str, fallback_title: &str) -> (Vec<BookChapter>, Ve
         cur_title.clear();
     };
 
-    let re_ol = Regex::new(r"^\d+\.\s+(.*)$").unwrap();
+    static RE_OL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re_ol = RE_OL.get_or_init(|| Regex::new(r"^\d+\.\s+(.*)$").expect("valid md ol"));
     for raw_line in md.replace("\r\n", "\n").lines() {
         let trimmed = raw_line.trim();
         if trimmed.starts_with("```") {
@@ -392,19 +421,22 @@ pub fn load_md_content(book_id: &str, path: &Path) -> Result<BookContent, String
 pub fn parse_html_metadata(path: &Path) -> Result<ParsedMeta, String> {
     let bytes = fs::read(path).map_err(|e| format!("Cannot read HTML: {e}"))?;
     let raw = decode_text_auto(&bytes);
-    let re_title = Regex::new(r"(?is)<title[^>]*>(.*?)</title>").unwrap();
+    static RE_TITLE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_AUTHOR: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_DESC: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re_title = RE_TITLE.get_or_init(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").expect("valid html title"));
     let title = re_title
         .captures(&raw)
         .and_then(|c| c.get(1))
         .map(|m| strip_html_tags(m.as_str()).trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| fallback_title_from_path(path));
-    let re_author = Regex::new(r#"(?is)<meta[^>]+name=["']author["'][^>]+content=["']([^"']+)["']"#).unwrap();
+    let re_author = RE_AUTHOR.get_or_init(|| Regex::new(r#"(?is)<meta[^>]+name=["']author["'][^>]+content=["']([^"']+)["']"#).expect("valid html author"));
     let authors = re_author
         .captures(&raw)
         .map(|c| vec![c[1].trim().to_string()])
         .unwrap_or_default();
-    let re_desc = Regex::new(r#"(?is)<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']"#).unwrap();
+    let re_desc = RE_DESC.get_or_init(|| Regex::new(r#"(?is)<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']"#).expect("valid html desc"));
     let description = re_desc.captures(&raw).map(|c| c[1].trim().to_string());
     let words = count_words(&strip_html_tags(&raw));
     Ok(ParsedMeta {
@@ -429,7 +461,8 @@ pub fn load_html_content(book_id: &str, path: &Path) -> Result<BookContent, Stri
     let meta = parse_html_metadata(path)?;
     let bytes = fs::read(path).map_err(|e| format!("Cannot read HTML: {e}"))?;
     let raw = decode_text_auto(&bytes);
-    let re_body = Regex::new(r"(?is)<body[^>]*>(.*)</body>").unwrap();
+    static RE_BODY: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re_body = RE_BODY.get_or_init(|| Regex::new(r"(?is)<body[^>]*>(.*)</body>").expect("valid html body"));
     let body = re_body
         .captures(&raw)
         .and_then(|c| c.get(1))

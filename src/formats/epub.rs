@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
 use std::path::Path;
 
 use quick_xml::events::Event;
@@ -265,9 +264,9 @@ pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
             for idref in &opf.spine {
                 if let Some((href, _, _)) = opf.manifest.get(idref) {
                     let full = resolve_relative_zip_path(&opf.opf_path, href);
-                    if let Ok(mut entry) = za.by_name(&full) {
-                        let mut s = String::new();
-                        if entry.read_to_string(&mut s).is_ok() {
+                    if let Ok(entry) = za.by_name(&full) {
+                        if let Some(buf) = crate::formats::read_bounded(entry, crate::formats::MAX_ZIP_ENTRY_BYTES) {
+                            let s = String::from_utf8_lossy(&buf);
                             words += count_words(&strip_html_tags(&s));
                         }
                     }
@@ -397,7 +396,8 @@ fn parse_ncx_toc(path: &Path, opf: &OpfData) -> Vec<(String, String, usize)> {
 }
 
 fn extract_body_html(raw: &str) -> String {
-    let re_body = Regex::new(r"(?is)<body[^>]*>(.*)</body>").unwrap();
+    static RE_BODY: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re_body = RE_BODY.get_or_init(|| Regex::new(r"(?is)<body[^>]*>(.*)</body>").expect("valid body regex"));
     if let Some(cap) = re_body.captures(raw) {
         cap.get(1).map(|m| m.as_str()).unwrap_or(raw).to_string()
     } else {
@@ -406,7 +406,9 @@ fn extract_body_html(raw: &str) -> String {
 }
 
 fn rewrite_epub_urls(html: &str, book_id: &str, chapter_path: &str) -> String {
-    let re_attr = Regex::new(r#"(?i)(src|xlink:href)\s*=\s*["']([^"']+)["']"#).unwrap();
+    static RE_ATTR: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_HREF: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re_attr = RE_ATTR.get_or_init(|| Regex::new(r#"(?i)(src|xlink:href)\s*=\s*["']([^"']+)["']"#).expect("valid attr regex"));
     let rewritten = re_attr.replace_all(html, |caps: &regex::Captures| {
         let attr = &caps[1];
         let val = caps[2].trim();
@@ -422,7 +424,7 @@ fn rewrite_epub_urls(html: &str, book_id: &str, chapter_path: &str) -> String {
         format!(r#"{attr}="/api/book/{book_id}/res/{resolved}""#)
     });
     // Rewrite internal SVG <image href="..."> or <img src> handled above
-    let re_href = Regex::new(r#"(?i)\bhref\s*=\s*["']([^"']+)["']"#).unwrap();
+    let re_href = RE_HREF.get_or_init(|| Regex::new(r#"(?i)\bhref\s*=\s*["']([^"']+)["']"#).expect("valid href regex"));
     re_href
         .replace_all(&rewritten, |caps: &regex::Captures| {
             let val = caps[1].trim();
@@ -477,7 +479,8 @@ pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
         href_to_idx.insert(full.to_ascii_lowercase(), chapter_idx);
 
         // Guess chapter title from first h1/h2/h3 or TOC
-        let re_h = Regex::new(r"(?is)<h[1-3][^>]*>(.*?)</h[1-3]>").unwrap();
+        static RE_H: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+        let re_h = RE_H.get_or_init(|| Regex::new(r"(?is)<h[1-3][^>]*>(.*?)</h[1-3]>").expect("valid h regex"));
         let title = re_h
             .captures(&html)
             .and_then(|c| c.get(1))

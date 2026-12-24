@@ -170,15 +170,110 @@ pub async fn check_for_updates(client: &reqwest::Client) -> UpdateInfo {
     fallback_info
 }
 
+pub fn is_allowed_download_url(raw_url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw_url.trim()) else {
+        return false;
+    };
+    if parsed.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase()) else {
+        return false;
+    };
+    matches!(
+        host.as_str(),
+        "stormgamesworld.ru"
+            | "github.com"
+            | "api.github.com"
+            | "objects.githubusercontent.com"
+            | "release-assets.githubusercontent.com"
+    )
+}
+
+pub fn extract_expected_sha256(notes: &str, asset_name: &str) -> Option<String> {
+    let target = asset_name.to_ascii_lowercase();
+    for line in notes.lines() {
+        let lower = line.to_ascii_lowercase();
+        if !target.is_empty() && !lower.contains(&target) {
+            continue;
+        }
+        for tok in line.split(|c: char| !c.is_ascii_hexdigit()) {
+            if tok.len() == 64 {
+                return Some(tok.to_ascii_lowercase());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn verify_authenticode(path: &std::path::Path) -> bool {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Security::WinTrust::{
+        WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0,
+        WINTRUST_FILE_INFO, WTD_CHOICE_FILE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE,
+        WTD_STATEACTION_VERIFY, WTD_UI_NONE,
+    };
+    let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
+    let mut file_info = WINTRUST_FILE_INFO {
+        cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
+        pcwszFilePath: wide.as_ptr(),
+        hFile: std::ptr::null_mut(),
+        pgKnownSubject: std::ptr::null_mut(),
+    };
+    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    let mut trust_data = WINTRUST_DATA {
+        cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
+        pPolicyCallbackData: std::ptr::null_mut(),
+        pSIPClientData: std::ptr::null_mut(),
+        dwUIChoice: WTD_UI_NONE,
+        fdwRevocationChecks: WTD_REVOKE_NONE,
+        dwUnionChoice: WTD_CHOICE_FILE,
+        Anonymous: WINTRUST_DATA_0 { pFile: &mut file_info },
+        dwStateAction: WTD_STATEACTION_VERIFY,
+        hWVTStateData: std::ptr::null_mut(),
+        pwszURLReference: std::ptr::null_mut(),
+        dwProvFlags: 0,
+        dwUIContext: 0,
+        pSignatureSettings: std::ptr::null_mut(),
+    };
+    let status = unsafe {
+        WinVerifyTrust(
+            std::ptr::null_mut(),
+            &mut action,
+            &mut trust_data as *mut _ as *mut _,
+        )
+    };
+    trust_data.dwStateAction = WTD_STATEACTION_CLOSE;
+    unsafe {
+        let _ = WinVerifyTrust(
+            std::ptr::null_mut(),
+            &mut action,
+            &mut trust_data as *mut _ as *mut _,
+        );
+    }
+    status == 0
+}
+
+#[cfg(not(target_os = "windows"))]
+fn verify_authenticode(_path: &std::path::Path) -> bool {
+    true
+}
+
 pub async fn download_installer<F>(
     client: &reqwest::Client,
-    url: &str,
-    asset_name: &str,
+    info: &UpdateInfo,
     mut on_progress: F,
 ) -> Result<PathBuf, String>
 where
     F: FnMut(u64, u64, u8),
 {
+    let url = info.download_url.trim();
+    if !is_allowed_download_url(url) {
+        return Err("Blocked untrusted update download URL".to_string());
+    }
+    let asset_name = info.asset_name.as_str();
     let safe_name = if asset_name.trim().is_empty() {
         "STORM_READER_Setup.exe".to_string()
     } else {
@@ -187,7 +282,7 @@ where
             .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '_' | '-' | '.'))
             .collect()
     };
-    let dest = std::env::temp_dir().join(safe_name);
+    let dest = crate::storage::updates_dir().join(safe_name);
 
     let resp = client
         .get(url)
@@ -197,18 +292,29 @@ where
         .await
         .map_err(|e| format!("Download request failed: {e}"))?;
 
+    if !is_allowed_download_url(resp.url().as_str()) {
+        return Err("Blocked redirect to untrusted update host".to_string());
+    }
+
     if !resp.status().is_success() {
         return Err(format!("Server returned HTTP {}", resp.status()));
     }
 
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
     let total = resp.content_length().unwrap_or(0);
-    let mut file = std::fs::File::create(&dest).map_err(|e| format!("Cannot create temp file: {e}"))?;
+    let mut file = std::fs::File::create(&dest).map_err(|e| format!("Cannot create update file: {e}"))?;
     let mut stream = resp.bytes_stream();
     let mut downloaded: u64 = 0;
     let mut last_pct: u8 = 255;
 
     while let Some(chunk) = stream.next().await {
         let bytes = chunk.map_err(|e| format!("Stream error: {e}"))?;
+        if downloaded.saturating_add(bytes.len() as u64) > 300 * 1024 * 1024 {
+            let _ = std::fs::remove_file(&dest);
+            return Err("Update package exceeds 300 MB safety cap".to_string());
+        }
+        hasher.update(&bytes);
         file.write_all(&bytes)
             .map_err(|e| format!("Write error: {e}"))?;
         downloaded += bytes.len() as u64;
@@ -223,6 +329,20 @@ where
         }
     }
     file.flush().map_err(|e| e.to_string())?;
+    drop(file);
+
+    let actual_hex: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if let Some(expected_hex) = extract_expected_sha256(&info.notes, &info.asset_name) {
+        if actual_hex != expected_hex {
+            let _ = std::fs::remove_file(&dest);
+            return Err("SHA-256 verification failed for downloaded update".to_string());
+        }
+    }
+    if !verify_authenticode(&dest) {
+        let _ = std::fs::remove_file(&dest);
+        return Err("Authenticode signature verification failed for downloaded update".to_string());
+    }
+
     on_progress(downloaded, total.max(downloaded), 100);
     Ok(dest)
 }
@@ -243,5 +363,16 @@ mod tests {
         assert!(is_newer_version("1.0.1", "1.0.0"));
         assert!(is_newer_version("v1.2.0", "1.0.0"));
         assert!(is_newer_version("2.0.0", "1.9.9"));
+    }
+
+    #[test]
+    fn allowlist_and_sha256_extraction() {
+        assert!(is_allowed_download_url("https://stormgamesworld.ru/files/a.exe"));
+        assert!(is_allowed_download_url("https://github.com/ReiKatari/STORM_READER/releases/download/1.0.2/STORM_READER_1.0.2_Setup.exe"));
+        assert!(!is_allowed_download_url("http://github.com/a.exe"));
+        assert!(!is_allowed_download_url("https://evil.example/STORM_READER_1.0.2_Setup.exe"));
+        let sha = "a".repeat(64);
+        let notes = format!("- `STORM_READER_1.0.2_Setup.exe`: `{sha}`\n");
+        assert_eq!(extract_expected_sha256(&notes, "STORM_READER_1.0.2_Setup.exe"), Some(sha));
     }
 }

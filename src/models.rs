@@ -34,6 +34,7 @@ pub struct AppSettings {
     pub window_w: Option<u32>,
     pub window_h: Option<u32>,
     pub window_maximized: bool,
+    pub close_to_tray: bool,
     pub settings_modal_w: Option<u32>,
     pub settings_modal_h: Option<u32>,
     pub reader: ReaderSettings,
@@ -45,7 +46,7 @@ impl Default for AppSettings {
             theme: "midnight".to_string(),
             accent: "#8b5cf6".to_string(),
             font: "inter".to_string(),
-            language: "ru".to_string(),
+            language: crate::storage::detect_os_language(),
             ui_scale: 1.0,
             compact_mode: false,
             always_on_top: false,
@@ -61,9 +62,10 @@ impl Default for AppSettings {
             open_in_new_tab: true,
             window_x: None,
             window_y: None,
-            window_w: Some(1360),
-            window_h: Some(840),
+            window_w: Some(1440),
+            window_h: Some(860),
             window_maximized: false,
+            close_to_tray: true,
             settings_modal_w: Some(780),
             settings_modal_h: Some(540),
             reader: ReaderSettings::default(),
@@ -412,12 +414,21 @@ pub struct SelfPubRemoteBook {
 pub struct SelfPubPushOptions {
     pub skip_cover_and_titlepage: bool,
     pub include_images: bool,
-    pub include_captions: bool,
     pub include_footnotes: bool,
     pub normalize_hyphens: bool,
     pub update_title_block: bool,
     pub insert_trial_end_after_chapter: Option<usize>,
     pub selected_chapters: Option<Vec<usize>>,
+    pub sync_cover: bool,
+    pub sync_annotation: bool,
+    pub sync_genres_tags: bool,
+    pub sync_ratings_flags: bool,
+    pub override_age: Option<u8>,
+    pub override_obscene: Option<bool>,
+    pub override_lgbt: Option<bool>,
+    pub override_annotation: Option<String>,
+    pub override_genres: Option<Vec<u64>>,
+    pub override_tags: Option<Vec<u64>>,
 }
 
 impl Default for SelfPubPushOptions {
@@ -425,12 +436,21 @@ impl Default for SelfPubPushOptions {
         Self {
             skip_cover_and_titlepage: true,
             include_images: true,
-            include_captions: false,
             include_footnotes: true,
             normalize_hyphens: true,
             update_title_block: false,
             insert_trial_end_after_chapter: None,
             selected_chapters: None,
+            sync_cover: true,
+            sync_annotation: true,
+            sync_genres_tags: true,
+            sync_ratings_flags: true,
+            override_age: None,
+            override_obscene: None,
+            override_lgbt: None,
+            override_annotation: None,
+            override_genres: None,
+            override_tags: None,
         }
     }
 }
@@ -470,6 +490,10 @@ pub struct SelfPubPushResult {
     pub total_blocks: usize,
     pub total_chars: usize,
     pub warnings: Vec<String>,
+    #[serde(default)]
+    pub meta_summary: Option<crate::selfpub_meta::SelfPubAutoMeta>,
+    #[serde(default)]
+    pub verification: Option<crate::selfpub_meta::SelfPubVerifyReport>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -513,6 +537,11 @@ pub enum UserEvent {
         kind: String,
         text: String,
     },
+    ToastKey {
+        kind: String,
+        key: String,
+        arg: String,
+    },
     ImportProgress {
         done: usize,
         total: usize,
@@ -541,6 +570,7 @@ pub enum UserEvent {
         message: String,
     },
     SelfPubPushDone(Result<SelfPubPushResult, String>),
+    SelfPubMetaSyncDone(Result<(crate::selfpub_meta::SelfPubAutoMeta, crate::selfpub_meta::SelfPubVerifyReport), String>),
     SelfPubBooksLoaded {
         state: String,
         books: Vec<SelfPubRemoteBook>,
@@ -550,7 +580,7 @@ pub enum UserEvent {
 
 fn parse_hex_rgb(hex: &str) -> (u8, u8, u8) {
     let s = hex.trim().trim_start_matches('#');
-    if s.len() >= 6 {
+    if s.is_ascii() && s.len() >= 6 {
         let r = u8::from_str_radix(&s[0..2], 16).unwrap_or(139);
         let g = u8::from_str_radix(&s[2..4], 16).unwrap_or(92);
         let b = u8::from_str_radix(&s[4..6], 16).unwrap_or(246);

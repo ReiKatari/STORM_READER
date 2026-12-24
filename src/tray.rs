@@ -65,18 +65,19 @@ struct TraySharedState {
 pub struct TrayHandle {
     hwnd: isize,
     shared: Arc<Mutex<TraySharedState>>,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl TrayHandle {
     pub fn update_theme(&self, theme: &str, accent: &str, language: &str) {
-        if let Ok(mut s) = self.shared.lock() {
-            s.colors = theme_tray_colors(theme, accent);
-            s.language = language.to_string();
-        }
+        let mut s = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        s.colors = theme_tray_colors(theme, accent);
+        s.language = language.to_string();
     }
 
     pub fn update_tooltip(&self, tooltip: &str) {
-        if let Ok(mut s) = self.shared.lock() {
+        {
+            let mut s = self.shared.lock().unwrap_or_else(|e| e.into_inner());
             s.tooltip = tooltip.to_string();
         }
         unsafe {
@@ -87,6 +88,14 @@ impl TrayHandle {
     pub fn shutdown(&self) {
         unsafe {
             PostMessageW(self.hwnd as HWND, WM_EXIT_TRAY_THREAD, 0, 0);
+        }
+        if let Some(jh) = self.thread.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let _ = std::thread::spawn(move || {
+                let _ = jh.join();
+                let _ = tx.send(());
+            });
+            let _ = rx.recv_timeout(std::time::Duration::from_millis(400));
         }
     }
 }
@@ -112,16 +121,28 @@ fn menu_labels(lang: &str) -> (&'static str, &'static str, &'static str, &'stati
             "Проверить обновления",
             "Выход",
         ),
+        "be" => (
+            "Адкрыць STORM READER",
+            "Імпарт кніг...",
+            "Праверыць абнаўленні",
+            "Выхад",
+        ),
+        "uk" => (
+            "Відкрити STORM READER",
+            "Імпорт книг...",
+            "Перевірити оновлення",
+            "Вихід",
+        ),
         "de" => (
-            "STORM READER oeffnen",
-            "Buecher importieren...",
+            "STORM READER öffnen",
+            "Bücher importieren...",
             "Nach Updates suchen",
             "Beenden",
         ),
         "fr" => (
             "Ouvrir STORM READER",
             "Importer des livres...",
-            "Verifier les mises a jour",
+            "Vérifier les mises à jour",
             "Quitter",
         ),
         "es" => (
@@ -136,16 +157,49 @@ fn menu_labels(lang: &str) -> (&'static str, &'static str, &'static str, &'stati
             "Controlla aggiornamenti",
             "Esci",
         ),
-        "pt" => (
+        "pt-BR" | "pt" => (
             "Abrir STORM READER",
             "Importar livros...",
-            "Verificar atualizacoes",
+            "Verificar atualizações",
             "Sair",
         ),
+        "vi" => (
+            "Mở STORM READER",
+            "Nhập sách...",
+            "Kiểm tra cập nhật",
+            "Thoát",
+        ),
+        "ar" => (
+            "فتح STORM READER",
+            "استيراد الكتب...",
+            "التحقق من التحديثات",
+            "خروج",
+        ),
+        "ur" => (
+            "STORM READER کھولیں",
+            "کتابیں درآمد کریں...",
+            "اپ ڈیٹس چیک کریں",
+            "باہر نکلیں",
+        ),
+        "bn" => (
+            "STORM READER খুলুন",
+            "বই আমদানি করুন...",
+            "আপডেট পরীক্ষা করুন",
+            "প্রস্থান",
+        ),
+        "hi" => (
+            "STORM READER खोलें",
+            "पुस्तकें आयात करें...",
+            "अपडेट जांचें",
+            "बाहर निकलें",
+        ),
+        "ja" => (
+            "STORM READER を開く",
+            "本をインポート...",
+            "更新を確認",
+            "終了",
+        ),
         "zh" => ("打开 STORM READER", "导入书籍...", "检查更新", "退出"),
-        "ja" => ("STORM READER を開く", "本をインポート...", "更新を確認", "終了"),
-        "ko" => ("STORM READER 열기", "도서 가져오기...", "업데이트 확인", "종료"),
-        "hi" => ("STORM READER खोलें", "पुस्तकें आयात करें...", "अपडेट जांचें", "बाहर निकलें"),
         _ => (
             "Open STORM READER",
             "Import Books...",
@@ -224,12 +278,12 @@ pub fn spawn_tray(
     let shared = Arc::new(Mutex::new(TraySharedState {
         colors: theme_tray_colors(theme, accent),
         language: language.to_string(),
-        tooltip: format!("STORM READER {}", env!("CARGO_PKG_VERSION")),
+        tooltip: "STORM READER".to_string(),
     }));
     let shared_clone = Arc::clone(&shared);
     let (tx, rx) = std::sync::mpsc::sync_channel::<isize>(1);
 
-    std::thread::Builder::new()
+    let jh = std::thread::Builder::new()
         .name("storm-reader-tray".to_string())
         .spawn(move || unsafe {
             let hinstance = GetModuleHandleW(ptr::null());
@@ -310,7 +364,7 @@ pub fn spawn_tray(
             nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
             nid.uCallbackMessage = WM_TRAY_ICON;
             nid.hIcon = hicon;
-            write_tip(&mut nid, &format!("STORM READER {}", env!("CARGO_PKG_VERSION")));
+            write_tip(&mut nid, "STORM READER");
 
             let ctx = Box::new(ThreadCtx {
                 proxy,
@@ -335,11 +389,13 @@ pub fn spawn_tray(
 
             Shell_NotifyIconW(NIM_DELETE, &(*ctx_ptr).nid);
             let _ = Box::from_raw(ctx_ptr);
-        })
-        .expect("Failed to spawn tray thread");
-
+        });
     let hwnd = rx.recv().unwrap_or(0);
-    TrayHandle { hwnd, shared }
+    TrayHandle {
+        hwnd,
+        shared,
+        thread: Mutex::new(jh.ok()),
+    }
 }
 
 unsafe fn show_popup_menu(ctx: &mut ThreadCtx) {
@@ -371,7 +427,7 @@ unsafe fn show_popup_menu(ctx: &mut ThreadCtx) {
     }
 
     ctx.hovered_idx = -1;
-    let colors = ctx.shared.lock().unwrap().colors.clone();
+    let colors = ctx.shared.lock().unwrap_or_else(|e| e.into_inner()).colors.clone();
     let corner: u32 = DWMWCP_DONOTROUND;
     let _ = DwmSetWindowAttribute(
         ctx.menu_hwnd,
@@ -446,7 +502,7 @@ unsafe extern "system" fn tray_wnd_proc(
         WM_UPDATE_TOOLTIP => {
             if !ctx_ptr.is_null() {
                 let ctx = &mut *ctx_ptr;
-                let tip = ctx.shared.lock().unwrap().tooltip.clone();
+                let tip = ctx.shared.lock().unwrap_or_else(|e| e.into_inner()).tooltip.clone();
                 write_tip(&mut ctx.nid, &tip);
                 Shell_NotifyIconW(NIM_MODIFY, &ctx.nid);
             }
@@ -590,7 +646,7 @@ unsafe fn paint_menu(hwnd: HWND, ctx: &ThreadCtx) {
     let old_bmp = SelectObject(mem_dc, bmp);
 
     let (colors, lang) = {
-        let s = ctx.shared.lock().unwrap();
+        let s = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
         (s.colors.clone(), s.language.clone())
     };
     let labels = menu_labels(&lang);

@@ -25,8 +25,8 @@
     },
 
     t(key) {
-      const lang = (window.STORM_APP && window.STORM_APP.lang()) || "ru";
-      return window.stormT(lang, key);
+      const lang = (window.STORM_APP && window.STORM_APP.lang()) || "en";
+      return window.t ? window.t(lang, key) : key;
     },
 
     ipc(cmd, payload) {
@@ -45,7 +45,7 @@
 
       this.showShell();
       const root = document.getElementById("readerCanvasRoot");
-      root.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;opacity:0.75">Loading...</div>`;
+      root.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;opacity:0.75">${this.esc(this.t("loading"))}</div>`;
 
       try {
         const resp = await fetch(`/api/book/${encodeURIComponent(book.id)}/content`);
@@ -70,6 +70,7 @@
           history: [],
           searchQuery: "",
           searchHits: [],
+          renderSeq: 0,
           coverCaptured: book.has_cover,
         };
         this.tabs.push(tab);
@@ -87,7 +88,14 @@
     closeTab(bookId, ev) {
       if (ev) ev.stopPropagation();
       const tab = this.tabs.find((t) => t.bookId === bookId);
-      if (tab) this.flushProgress(tab);
+      if (tab) {
+        this.flushProgress(tab);
+        if (tab.pdfDoc) {
+          try { if (typeof tab.pdfDoc.destroy === "function") tab.pdfDoc.destroy(); else if (typeof tab.pdfDoc.cleanup === "function") tab.pdfDoc.cleanup(); } catch {}
+          tab.pdfDoc = null;
+        }
+        tab.djvuDoc = null;
+      }
       this.tabs = this.tabs.filter((t) => t.bookId !== bookId);
       if (this.activeId === bookId) {
         this.activeId = this.tabs.length ? this.tabs[this.tabs.length - 1].bookId : null;
@@ -283,7 +291,7 @@
       const rs = this.getSettings();
       const ch = (tab.content.chapters || [])[tab.chapterIdx];
       if (!ch) {
-        root.innerHTML = `<div style="padding:40px;opacity:0.7">Empty book content</div>`;
+        root.innerHTML = `<div style="padding:40px;opacity:0.7">${this.esc(this.t("empty_book_content"))}</div>`;
         return;
       }
 
@@ -360,19 +368,63 @@
       });
     },
 
+    sanitizeBookDom(el) {
+      if (!el || !el.querySelectorAll) return;
+      el.querySelectorAll("script, iframe, object, embed, form, base, meta, link").forEach((n) => n.remove());
+      el.querySelectorAll("*").forEach((node) => {
+        const attrs = Array.from(node.attributes || []);
+        for (const attr of attrs) {
+          const name = attr.name.toLowerCase();
+          const val = (attr.value || "").trim().toLowerCase();
+          if (name.startsWith("on")) {
+            node.removeAttribute(attr.name);
+          } else if ((name === "href" || name === "src" || name === "xlink:href" || name === "formaction") &&
+                     (val.startsWith("javascript:") || val.startsWith("vbscript:") || val.startsWith("data:text/html"))) {
+            node.removeAttribute(attr.name);
+          } else if (name === "src" && node.tagName === "IMG" && (val.startsWith("http://") || val.startsWith("https://") || val.startsWith("//"))) {
+            node.removeAttribute(attr.name);
+          }
+        }
+      });
+    },
+
     applyHighlightsToHtml(bookId, chapterIdx, html) {
+      const tpl = document.createElement("template");
+      tpl.innerHTML = html || "";
+      this.sanitizeBookDom(tpl.content);
+
       const anns = ((window.STORM_APP && window.STORM_APP.state && window.STORM_APP.state.annotations) || []).filter(
         (a) => a.book_id === bookId && a.chapter_index === chapterIdx && a.kind === "highlight" && a.quote_text && a.quote_text.length > 2
       );
-      let out = html;
-      for (const a of anns) {
-        const safeQuote = a.quote_text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        try {
-          const re = new RegExp(`(${safeQuote})`);
-          out = out.replace(re, `<mark class="hl-${a.color || "yellow"}" title="${this.esc(a.note_text || "")}">$1</mark>`);
-        } catch {}
+      if (anns.length > 0) {
+        for (const a of anns) {
+          const needle = a.quote_text;
+          const walker = document.createTreeWalker(tpl.content, NodeFilter.SHOW_TEXT, null);
+          let node;
+          while ((node = walker.nextNode())) {
+            const parent = node.parentNode;
+            if (!parent || parent.nodeName === "MARK" || parent.nodeName === "SCRIPT" || parent.nodeName === "STYLE") continue;
+            const idx = node.nodeValue.indexOf(needle);
+            if (idx >= 0) {
+              const range = document.createRange();
+              range.setStart(node, idx);
+              range.setEnd(node, idx + needle.length);
+              const mark = document.createElement("mark");
+              mark.className = "hl-" + (["yellow", "green", "cyan", "violet", "rose"].includes(a.color) ? a.color : "yellow");
+              if (a.note_text) mark.title = a.note_text;
+              try {
+                range.surroundContents(mark);
+              } catch {
+                const frag = range.extractContents();
+                mark.appendChild(frag);
+                range.insertNode(mark);
+              }
+              break;
+            }
+          }
+        }
       }
-      return out;
+      return tpl.innerHTML;
     },
 
     async ensurePdfJs() {
@@ -384,13 +436,16 @@
     },
 
     async renderPdf(tab) {
+      const seq = (tab.renderSeq = (tab.renderSeq || 0) + 1);
       const root = document.getElementById("readerCanvasRoot");
       const rs = this.getSettings();
       if (!tab.pdfDoc) {
-        root.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%">Loading PDF...</div>`;
+        root.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%">${this.esc(this.t("loading_pdf"))}</div>`;
         const pdfjs = await this.ensurePdfJs();
+        if (tab.renderSeq !== seq) return;
         const task = pdfjs.getDocument({ url: tab.content.raw_url, rangeChunkSize: 65536 });
         tab.pdfDoc = await task.promise;
+        if (tab.renderSeq !== seq) return;
         tab.content.total_pages = tab.pdfDoc.numPages;
         // Load PDF outline if available
         try {
@@ -403,12 +458,13 @@
                 const dest = typeof item.dest === "string" ? await tab.pdfDoc.getDestination(item.dest) : item.dest;
                 if (dest && dest[0]) pnum = (await tab.pdfDoc.getPageIndex(dest[0])) + 1;
               } catch {}
-              toc.push({ title: item.title || "Section", chapter_index: pnum - 1, level: 0, is_page: true, page: pnum });
+              toc.push({ title: item.title || this.t("reader_toc"), chapter_index: pnum - 1, level: 0, is_page: true, page: pnum });
             }
             tab.content.toc = toc;
           }
         } catch {}
       }
+      if (tab.renderSeq !== seq) return;
 
       tab.pdfPage = Math.max(1, Math.min(tab.pdfDoc.numPages, tab.pdfPage));
       const isSpread = rs.layout_mode === "spread" && tab.pdfDoc.numPages > 1;
@@ -418,6 +474,7 @@
       const pagesToRender = isSpread && tab.pdfPage < tab.pdfDoc.numPages ? [tab.pdfPage, tab.pdfPage + 1] : [tab.pdfPage];
       for (const pNum of pagesToRender) {
         const page = await tab.pdfDoc.getPage(pNum);
+        if (tab.renderSeq !== seq) return;
         const zoom = rs.pdf_zoom || 1.0;
         const dpr = Math.min(2, window.devicePixelRatio || 1);
         const baseVp = page.getViewport({ scale: 1 });
@@ -432,6 +489,7 @@
         canvas.height = Math.floor(vp.height);
         const ctx = canvas.getContext("2d");
         await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        if (tab.renderSeq !== seq) return;
 
         let displayCanvas = canvas;
         if (rs.pdf_auto_crop) {
@@ -451,20 +509,23 @@
     },
 
     async renderDjvu(tab) {
+      const seq = (tab.renderSeq = (tab.renderSeq || 0) + 1);
       const root = document.getElementById("readerCanvasRoot");
       const rs = this.getSettings();
       if (!tab.djvuDoc) {
-        root.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%">Loading DjVu...</div>`;
+        root.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%">${this.esc(this.t("loading_djvu"))}</div>`;
         if (!window.DjVu || !window.DjVu.Document) {
-          root.innerHTML = `<div style="padding:40px;color:#fb7185">DjVu.js bundle not loaded.</div>`;
+          root.innerHTML = `<div style="padding:40px;color:var(--err-color)">${this.esc(this.t("djvu_missing"))}</div>`;
           return;
         }
         const buf = await (await fetch(tab.content.raw_url)).arrayBuffer();
+        if (tab.renderSeq !== seq) return;
         tab.djvuDoc = new window.DjVu.Document(buf);
         tab.content.total_pages = tab.djvuDoc.getPagesQuantity();
       }
       tab.djvuPage = Math.max(1, Math.min(tab.content.total_pages || 1, tab.djvuPage));
       const page = await tab.djvuDoc.getPage(tab.djvuPage);
+      if (tab.renderSeq !== seq) return;
       const imgData = page.getImageData();
       let canvas = document.createElement("canvas");
       canvas.width = imgData.width;
@@ -534,7 +595,7 @@
       const rs = this.getSettings();
       const pages = tab.content.comic_pages || [];
       if (!pages.length) {
-        root.innerHTML = `<div style="padding:40px">No images in archive.</div>`;
+        root.innerHTML = `<div style="padding:40px">${this.esc(this.t("no_comic_images"))}</div>`;
         return;
       }
       const fit = rs.comic_fit || "page";
@@ -720,7 +781,7 @@
           .map(
             (a) => `<div class="card" style="padding:10px;cursor:pointer" data-bm-ch="${a.chapter_index}" data-bm-pg="${a.page_number}">
               <div style="display:flex;justify-content:space-between;font-size:11px;opacity:0.75">
-                <span>${this.esc(a.chapter_title || "Ch " + (a.chapter_index + 1))}</span>
+                <span>${this.esc(a.chapter_title || this.t("ch_short") + " " + (a.chapter_index + 1))}</span>
                 <button class="col-act-btn danger" data-del-ann="${a.id}" type="button">x</button>
               </div>
               ${a.quote_text ? `<div style="font-size:12px;margin-top:4px;font-style:italic">${this.esc(a.quote_text.slice(0, 140))}</div>` : ""}
@@ -751,7 +812,7 @@
         drawer.innerHTML = `<h3>${this.t("reader_search")}</h3>
           <div style="display:flex;gap:6px">
             <input class="storm-input" id="rSearchInp" style="flex:1" value="${this.esc(tab.searchQuery)}" placeholder="${this.t("reader_search")}..."/>
-            <button class="btn-3d btn-sm btn-primary" id="rSearchGo" type="button">Go</button>
+            <button class="btn-3d btn-sm btn-primary" id="rSearchGo" type="button">${this.esc(this.t("go_btn"))}</button>
           </div>
           <div class="toc-list" id="rSearchResults">${(tab.searchHits || [])
             .map(
@@ -852,15 +913,15 @@
           ${tab.content.mode === "comic" ? `
             <div class="setting-row-inline"><span>${this.t("reader_comic_dir")}</span>
               <select class="storm-select" id="rsComicDir" style="height:30px">
-                <option value="ltr" ${rs.comic_direction === "ltr" ? "selected" : ""}>LTR</option>
-                <option value="rtl" ${rs.comic_direction === "rtl" ? "selected" : ""}>RTL (Manga)</option>
+                <option value="ltr" ${rs.comic_direction === "ltr" ? "selected" : ""}>${this.esc(this.t("comic_ltr"))}</option>
+                <option value="rtl" ${rs.comic_direction === "rtl" ? "selected" : ""}>${this.esc(this.t("comic_rtl"))}</option>
               </select>
             </div>
             <div class="setting-row-inline"><span>${this.t("reader_comic_fit")}</span>
               <select class="storm-select" id="rsComicFit" style="height:30px">
-                <option value="page" ${rs.comic_fit === "page" ? "selected" : ""}>Page</option>
-                <option value="width" ${rs.comic_fit === "width" ? "selected" : ""}>Width</option>
-                <option value="webtoon" ${rs.comic_fit === "webtoon" ? "selected" : ""}>Webtoon</option>
+                <option value="page" ${rs.comic_fit === "page" ? "selected" : ""}>${this.esc(this.t("comic_fit_page"))}</option>
+                <option value="width" ${rs.comic_fit === "width" ? "selected" : ""}>${this.esc(this.t("comic_fit_width"))}</option>
+                <option value="webtoon" ${rs.comic_fit === "webtoon" ? "selected" : ""}>${this.esc(this.t("comic_fit_webtoon"))}</option>
               </select>
             </div>
           ` : ""}`;
@@ -1055,23 +1116,29 @@
         const tab = this.getActive();
         const quote = document.getElementById("selPopover").dataset.quote || "";
         if (!tab || !quote) return;
-        const note = prompt(this.t("hl_note")) || "";
-        const ch = (tab.content.chapters || [])[tab.chapterIdx];
-        this.ipc("add_annotation", {
-          id: "",
-          book_id: tab.bookId,
-          kind: "highlight",
-          color: "violet",
-          chapter_index: tab.chapterIdx,
-          page_number: tab.pageIdx + 1,
-          offset_ratio: this.computeProgress(tab),
-          quote_text: quote,
-          note_text: note,
-          chapter_title: ch ? ch.title : "",
-          created_at: new Date().toISOString(),
-        });
         document.getElementById("selPopover").classList.add("hidden");
-        setTimeout(() => this.renderActive(), 80);
+        const ch = (tab.content.chapters || [])[tab.chapterIdx];
+        const saveNote = (note) => {
+          this.ipc("add_annotation", {
+            id: "",
+            book_id: tab.bookId,
+            kind: "highlight",
+            color: "violet",
+            chapter_index: tab.chapterIdx,
+            page_number: tab.pageIdx + 1,
+            offset_ratio: this.computeProgress(tab),
+            quote_text: quote,
+            note_text: note || "",
+            chapter_title: ch ? ch.title : "",
+            created_at: new Date().toISOString(),
+          });
+          setTimeout(() => this.renderActive(), 80);
+        };
+        if (window.STORM_APP && window.STORM_APP.stormPrompt) {
+          window.STORM_APP.stormPrompt(this.t("hl_note"), "", saveNote);
+        } else {
+          saveNote("");
+        }
       };
       document.getElementById("btnSelCopy").onclick = () => {
         const quote = document.getElementById("selPopover").dataset.quote || "";

@@ -1,7 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
-use std::io::Read;
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
@@ -11,9 +11,23 @@ use regex::Regex;
 use zip::ZipArchive;
 
 use crate::formats::{
-    count_words, decode_text_auto, fallback_title_from_path, html_escape, strip_html_tags,
+    count_words, decode_text_auto, fallback_title_from_path, html_escape, read_bounded,
+    strip_html_tags, MAX_ZIP_ENTRY_BYTES,
 };
 use crate::models::{estimate_pages, BookChapter, BookContent, ParsedMeta, TocEntry};
+
+const MAX_FB2_BIN_CACHE: usize = 3;
+
+#[derive(Default)]
+struct Fb2BinaryCache {
+    order: VecDeque<String>,
+    books: BTreeMap<String, BTreeMap<String, (String, Vec<u8>)>>,
+}
+
+fn fb2_bin_cache() -> &'static Mutex<Fb2BinaryCache> {
+    static C: OnceLock<Mutex<Fb2BinaryCache>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(Fb2BinaryCache::default()))
+}
 
 fn read_fb2_xml(path: &Path) -> Result<String, String> {
     let fname = path
@@ -26,31 +40,46 @@ fn read_fb2_xml(path: &Path) -> Result<String, String> {
         let mut za = ZipArchive::new(file).map_err(|e| format!("Invalid zip: {e}"))?;
         let mut found = None;
         for i in 0..za.len() {
-            if let Ok(mut e) = za.by_index(i) {
+            if let Ok(e) = za.by_index(i) {
                 if e.name().to_ascii_lowercase().ends_with(".fb2") {
-                    let mut buf = Vec::new();
-                    e.read_to_end(&mut buf).map_err(|er| er.to_string())?;
-                    found = Some(buf);
+                    found = read_bounded(e, MAX_ZIP_ENTRY_BYTES);
+                    if found.is_none() {
+                        return Err("FB2 archive entry exceeds safety limit".to_string());
+                    }
                     break;
                 }
             }
         }
         found.ok_or_else(|| "Archive contains no .fb2 file".to_string())?
     } else {
-        fs::read(path).map_err(|e| format!("Cannot read fb2: {e}"))?
+        let f = fs::File::open(path).map_err(|e| format!("Cannot read fb2: {e}"))?;
+        read_bounded(f, MAX_ZIP_ENTRY_BYTES)
+            .ok_or_else(|| "FB2 file exceeds safety limit".to_string())?
     };
     Ok(decode_text_auto(&bytes))
 }
 
 fn extract_tag_inner(xml: &str, tag: &str) -> Option<String> {
-    let re = Regex::new(&format!(r"(?is)<{tag}(?:\s[^>]*)?>(.*?)</{tag}>")).ok()?;
-    re.captures(xml)
-        .and_then(|c| c.get(1))
-        .map(|m| m.as_str().to_string())
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let lower = xml.to_ascii_lowercase();
+    let start_open = lower.find(&open)?;
+    let rest_after_name = &xml[start_open + open.len()..];
+    let first_ch = rest_after_name.chars().next()?;
+    if first_ch != '>' && !first_ch.is_whitespace() && first_ch != '/' {
+        return None;
+    }
+    let gt = rest_after_name.find('>')?;
+    let inner_start = start_open + open.len() + gt + 1;
+    let close_rel = lower[inner_start..].find(&close)?;
+    Some(xml[inner_start..inner_start + close_rel].to_string())
 }
 
 fn parse_authors(title_info: &str) -> Vec<String> {
-    let re_author = Regex::new(r"(?is)<author[^>]*>(.*?)</author>").unwrap();
+    static RE_AUTHOR: OnceLock<Regex> = OnceLock::new();
+    let re_author = RE_AUTHOR.get_or_init(|| {
+        Regex::new(r"(?is)<author[^>]*>(.*?)</author>").expect("valid fb2 author regex")
+    });
     let mut out = Vec::new();
     for cap in re_author.captures_iter(title_info) {
         let block = &cap[1];
@@ -79,39 +108,76 @@ fn parse_authors(title_info: &str) -> Vec<String> {
     out
 }
 
-fn extract_binary_by_id(xml: &str, target_id: &str) -> Option<(String, Vec<u8>)> {
-    let clean = target_id.trim_start_matches('#');
-    let re_bin = Regex::new(r#"(?is)<binary([^>]*)>(.*?)</binary>"#).unwrap();
+fn parse_all_binaries(xml: &str) -> BTreeMap<String, (String, Vec<u8>)> {
+    static RE_BIN: OnceLock<Regex> = OnceLock::new();
+    static RE_ID: OnceLock<Regex> = OnceLock::new();
+    static RE_CT: OnceLock<Regex> = OnceLock::new();
+    let re_bin = RE_BIN.get_or_init(|| {
+        Regex::new(r#"(?is)<binary([^>]*)>(.*?)</binary>"#).expect("valid fb2 binary regex")
+    });
+    let re_id = RE_ID.get_or_init(|| {
+        Regex::new(r#"(?i)id\s*=\s*["']([^"']+)["']"#).expect("valid fb2 id regex")
+    });
+    let re_ct = RE_CT.get_or_init(|| {
+        Regex::new(r#"(?i)content-type\s*=\s*["']([^"']+)["']"#).expect("valid fb2 ct regex")
+    });
+
+    let mut map = BTreeMap::new();
     for cap in re_bin.captures_iter(xml) {
         let attrs = &cap[1];
-        let re_id = Regex::new(r#"(?i)id\s*=\s*["']([^"']+)["']"#).unwrap();
-        let id = re_id
+        let Some(id) = re_id.captures(attrs).and_then(|c| c.get(1)).map(|m| m.as_str()) else {
+            continue;
+        };
+        let ct = re_ct
             .captures(attrs)
             .and_then(|c| c.get(1))
-            .map(|m| m.as_str())
-            .unwrap_or("");
-        if id == clean || id.eq_ignore_ascii_case(clean) {
-            let re_ct = Regex::new(r#"(?i)content-type\s*=\s*["']([^"']+)["']"#).unwrap();
-            let ct = re_ct
-                .captures(attrs)
-                .and_then(|c| c.get(1))
-                .map(|m| m.as_str().to_string())
-                .unwrap_or_else(|| "image/jpeg".to_string());
-            let b64: String = cap[2].chars().filter(|c| !c.is_whitespace()).collect();
-            if let Ok(bytes) = B64.decode(b64) {
-                return Some((ct, bytes));
-            }
+            .map(|m| m.as_str().to_string())
+            .unwrap_or_else(|| "image/jpeg".to_string());
+        let b64: String = cap[2].chars().filter(|c| !c.is_whitespace()).collect();
+        if let Ok(bytes) = B64.decode(b64) {
+            map.insert(id.to_ascii_lowercase(), (ct, bytes));
         }
     }
-    None
+    map
+}
+
+fn extract_binary_by_id(xml: &str, target_id: &str) -> Option<(String, Vec<u8>)> {
+    let clean = target_id.trim_start_matches('#').to_ascii_lowercase();
+    let bins = parse_all_binaries(xml);
+    bins.get(&clean).cloned()
 }
 
 pub fn load_binary(path: &Path, id: &str) -> Option<(String, Vec<u8>)> {
+    let clean = id.trim_start_matches('#').to_ascii_lowercase();
+    let key = path.to_string_lossy().to_ascii_lowercase();
+    {
+        let g = fb2_bin_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(book_bins) = g.books.get(&key) {
+            return book_bins.get(&clean).cloned();
+        }
+    }
     let xml = read_fb2_xml(path).ok()?;
-    extract_binary_by_id(&xml, id)
+    let bins = parse_all_binaries(&xml);
+    let found = bins.get(&clean).cloned();
+    let mut g = fb2_bin_cache().lock().unwrap_or_else(|e| e.into_inner());
+    if !g.books.contains_key(&key) {
+        if g.order.len() >= MAX_FB2_BIN_CACHE {
+            if let Some(old) = g.order.pop_front() {
+                g.books.remove(&old);
+            }
+        }
+        g.order.push_back(key.clone());
+        g.books.insert(key, bins);
+    }
+    found
 }
 
 pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
+    static RE_GENRE: OnceLock<Regex> = OnceLock::new();
+    static RE_SEQ: OnceLock<Regex> = OnceLock::new();
+    static RE_NUM: OnceLock<Regex> = OnceLock::new();
+    static RE_HREF: OnceLock<Regex> = OnceLock::new();
+
     let xml = read_fb2_xml(path)?;
     let title_info = extract_tag_inner(&xml, "title-info").unwrap_or_default();
 
@@ -128,7 +194,9 @@ pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
         .map(|s| strip_html_tags(&s).split_whitespace().collect::<Vec<_>>().join(" "))
         .filter(|s| !s.is_empty());
 
-    let re_genre = Regex::new(r"(?is)<genre[^>]*>(.*?)</genre>").unwrap();
+    let re_genre = RE_GENRE.get_or_init(|| {
+        Regex::new(r"(?is)<genre[^>]*>(.*?)</genre>").expect("valid fb2 genre regex")
+    });
     let genres: Vec<String> = re_genre
         .captures_iter(&title_info)
         .filter_map(|c| c.get(1).map(|m| strip_html_tags(m.as_str()).trim().to_string()))
@@ -136,13 +204,17 @@ pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
         .take(8)
         .collect();
 
-    let re_seq = Regex::new(r#"(?is)<sequence[^>]*name\s*=\s*["']([^"']+)["'][^>]*>"#).unwrap();
+    let re_seq = RE_SEQ.get_or_init(|| {
+        Regex::new(r#"(?is)<sequence[^>]*name\s*=\s*["']([^"']+)["'][^>]*>"#).expect("valid fb2 seq regex")
+    });
+    let re_num = RE_NUM.get_or_init(|| {
+        Regex::new(r#"(?i)number\s*=\s*["']([^"']+)["']"#).expect("valid fb2 num regex")
+    });
     let mut series = None;
     let mut series_index = None;
     if let Some(cap) = re_seq.captures(&title_info) {
         series = Some(cap[1].trim().to_string());
         let tag_str = &cap[0];
-        let re_num = Regex::new(r#"(?i)number\s*=\s*["']([^"']+)["']"#).unwrap();
         if let Some(nc) = re_num.captures(tag_str) {
             series_index = nc[1].trim().parse::<f64>().ok();
         }
@@ -160,7 +232,9 @@ pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
     let mut cover_bytes = None;
     let mut cover_ext = None;
     if let Some(cov_block) = extract_tag_inner(&title_info, "coverpage") {
-        let re_href = Regex::new(r#"(?i)(?:l:|xlink:)?href\s*=\s*["']#?([^"']+)["']"#).unwrap();
+        let re_href = RE_HREF.get_or_init(|| {
+            Regex::new(r#"(?i)(?:l:|xlink:)?href\s*=\s*["']#?([^"']+)["']"#).expect("valid fb2 href regex")
+        });
         if let Some(c) = re_href.captures(&cov_block) {
             let cid = c[1].trim();
             if let Some((ct, bytes)) = extract_binary_by_id(&xml, cid) {
@@ -327,7 +401,12 @@ fn convert_fb2_nodes_to_html(xml: &str, book_id: &str) -> (Vec<BookChapter>, Vec
                             let fid = html_escape(href.trim_start_matches('#'));
                             cur_html.push_str(&format!(r##"<a href="#{fid}" class="footnote-link" data-footnote-id="{fid}">"##));
                         } else {
-                            cur_html.push_str(&format!(r#"<a href="{}">"#, html_escape(&href)));
+                            let hl: String = href.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect::<String>().to_ascii_lowercase();
+                            if hl.starts_with("javascript:") || hl.starts_with("vbscript:") || hl.starts_with("data:text/html") || hl.starts_with("data:image/svg") {
+                                cur_html.push_str(r##"<a href="#">"##);
+                            } else {
+                                cur_html.push_str(&format!(r#"<a href="{}">"#, html_escape(&href)));
+                            }
                         }
                     }
                     _ => {}
