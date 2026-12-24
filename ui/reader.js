@@ -109,7 +109,11 @@
     },
 
     showShell() {
-      document.getElementById("readerShell").classList.remove("hidden");
+      const shell = document.getElementById("readerShell");
+      shell.classList.remove("hidden");
+      shell.classList.remove("reader-chrome-hidden");
+      document.body.classList.add("reader-active");
+      this.syncKeepScreenOn(true);
       this.startClock();
       this.bindEventsOnce();
     },
@@ -121,7 +125,11 @@
       this.stopTts();
       this.closeRsvp();
       this.setZen(false);
-      document.getElementById("readerShell").classList.add("hidden");
+      this.syncKeepScreenOn(false);
+      document.body.classList.remove("reader-active");
+      const shell = document.getElementById("readerShell");
+      shell.classList.add("hidden");
+      shell.classList.remove("reader-chrome-hidden");
       document.getElementById("selPopover").classList.add("hidden");
       document.getElementById("footnotePopover").classList.add("hidden");
       if (this.sessionTimer) {
@@ -1235,6 +1243,26 @@
       this.ipc("win_fullscreen", { on });
     },
 
+    syncKeepScreenOn(active) {
+      try {
+        const rs = this.getSettings();
+        if (window.StormAndroid && window.StormAndroid.setKeepScreenOn) {
+          window.StormAndroid.setKeepScreenOn(Boolean(active && rs.keep_screen_on !== false));
+        }
+        if (window.StormAndroid && window.StormAndroid.setVolumeKeysEnabled) {
+          window.StormAndroid.setVolumeKeysEnabled(rs.volume_keys_turn !== false);
+        }
+      } catch {}
+    },
+
+    toggleMobileChrome() {
+      const shell = document.getElementById("readerShell");
+      const hidden = shell.classList.toggle("reader-chrome-hidden");
+      if (window.StormAndroid && window.StormAndroid.setImmersive) {
+        window.StormAndroid.setImmersive(hidden);
+      }
+    },
+
     bindEventsOnce() {
       if (this._bound) return;
       this._bound = true;
@@ -1261,6 +1289,14 @@
       document.getElementById("btnReaderZen").onclick = () => this.setZen(!this.zenMode);
       document.getElementById("tapPrev").onclick = () => this.prevPage();
       document.getElementById("tapNext").onclick = () => this.nextPage();
+      const tapCenter = document.getElementById("tapCenter");
+      if (tapCenter) {
+        tapCenter.onclick = () => {
+          const sel = window.getSelection();
+          if (sel && sel.toString().trim().length > 0) return;
+          this.toggleMobileChrome();
+        };
+      }
       document.getElementById("btnCloseFootnote").onclick = () => document.getElementById("footnotePopover").classList.add("hidden");
 
       document.getElementById("readerScrubber").addEventListener("input", (e) => {
@@ -1413,6 +1449,81 @@
           else this.prevPage();
         }
       }, { passive: false });
+
+      // Touch gestures: swipe page turn, left-edge brightness drag, two-finger pinch font/zoom
+      let touchStartX = 0, touchStartY = 0, touchMode = "", startBright = 1.0, pinchStartDist = 0, pinchStartSize = 18;
+      let brightTimer = 0;
+      const showBrightPill = (val) => {
+        const pill = document.getElementById("readerBrightPill");
+        if (!pill) return;
+        pill.textContent = Math.round(val * 100) + "%";
+        pill.classList.remove("hidden");
+        clearTimeout(brightTimer);
+        brightTimer = setTimeout(() => pill.classList.add("hidden"), 900);
+      };
+      vp.addEventListener("touchstart", (e) => {
+        if (!this.getActive()) return;
+        if (e.touches.length === 2) {
+          touchMode = "pinch";
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          pinchStartDist = Math.hypot(dx, dy);
+          pinchStartSize = Number(this.getSettings().font_size) || 18;
+          return;
+        }
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        touchStartX = t.clientX;
+        touchStartY = t.clientY;
+        const rect = vp.getBoundingClientRect();
+        if (t.clientX - rect.left < 40 && window.StormAndroid) {
+          touchMode = "bright";
+          startBright = Number(this.getSettings().brightness ?? 1.0);
+        } else {
+          touchMode = "swipe";
+        }
+      }, { passive: true });
+      vp.addEventListener("touchmove", (e) => {
+        if (touchMode === "bright" && e.touches.length === 1) {
+          const dy = touchStartY - e.touches[0].clientY;
+          if (Math.abs(dy) >= 16) {
+            const next = Math.max(0.15, Math.min(1.0, startBright + dy / 320));
+            this.patchReader({ brightness: Number(next.toFixed(2)) }, false);
+            if (window.StormAndroid && window.StormAndroid.setBrightness) {
+              window.StormAndroid.setBrightness(next);
+            }
+            showBrightPill(next);
+          }
+        } else if (touchMode === "pinch" && e.touches.length === 2 && pinchStartDist > 20) {
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          const scale = dist / pinchStartDist;
+          const nextSize = Math.max(12, Math.min(36, Math.round(pinchStartSize * scale)));
+          const tab = this.getActive();
+          if (tab && tab.content.mode === "reflow") {
+            this.patchReader({ font_size: nextSize }, false);
+          }
+        }
+      }, { passive: true });
+      vp.addEventListener("touchend", (e) => {
+        if (touchMode === "swipe" && e.changedTouches.length === 1) {
+          const sel = window.getSelection();
+          if (sel && sel.toString().trim().length > 0) { touchMode = ""; return; }
+          const dx = e.changedTouches[0].clientX - touchStartX;
+          const dy = e.changedTouches[0].clientY - touchStartY;
+          const rs = this.getSettings();
+          if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4 && rs.layout_mode !== "scroll") {
+            const rtl = document.documentElement.dir === "rtl";
+            if (dx < 0) {
+              if (rtl) this.prevPage(); else this.nextPage();
+            } else {
+              if (rtl) this.nextPage(); else this.prevPage();
+            }
+          }
+        }
+        touchMode = "";
+      }, { passive: true });
     },
 
     esc(s) {
@@ -1421,4 +1532,13 @@
   };
 
   window.STORM_READER = Reader;
+  window.__stormVolumeKey = function (dir) {
+    const shell = document.getElementById("readerShell");
+    if (!shell || shell.classList.contains("hidden")) return false;
+    const rs = Reader.getSettings();
+    if (rs.volume_keys_turn === false) return false;
+    if (dir === "up") { Reader.prevPage(); return true; }
+    if (dir === "down") { Reader.nextPage(); return true; }
+    return false;
+  };
 })();

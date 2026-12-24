@@ -1,13 +1,19 @@
 fn main() {
     println!("cargo:rerun-if-changed=assets/AppIcon.ico");
     println!("cargo:rerun-if-changed=assets/icon_128.png");
+    println!("cargo:rerun-if-changed=assets/guide/library.png");
+    println!("cargo:rerun-if-changed=assets/guide/reader.png");
+    println!("cargo:rerun-if-changed=assets/guide/publish.png");
+    println!("cargo:rerun-if-changed=assets/guide/settings.png");
     println!("cargo:rerun-if-changed=ui/index.html");
     println!("cargo:rerun-if-changed=ui/styles.css");
     println!("cargo:rerun-if-changed=ui/i18n.js");
+    println!("cargo:rerun-if-changed=ui/guide.js");
     println!("cargo:rerun-if-changed=ui/reader.js");
     println!("cargo:rerun-if-changed=ui/app.js");
     println!("cargo:rerun-if-changed=build.rs");
 
+    #[cfg(target_os = "windows")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let pkg_ver = env!("CARGO_PKG_VERSION");
         let win_ver = format!("{pkg_ver}.0");

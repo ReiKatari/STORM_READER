@@ -102,7 +102,8 @@
 
   const APP = {
     state: {
-      version: "1.0.3",
+      version: "1.0.4",
+      platform: "windows",
       settings: {
         theme: "midnight",
         accent: "#8b5cf6",
@@ -141,6 +142,8 @@
           autoscroll_speed: 35,
           show_header_footer: true,
           show_clock: true,
+          keep_screen_on: true,
+          volume_keys_turn: true,
         },
       },
       books: [],
@@ -193,10 +196,137 @@
       lastMetaSync: null,
     },
 
+    isAndroid() {
+      return Boolean(window.StormAndroid) || this.state.platform === "android";
+    },
+
+    haptic() {
+      try {
+        if (window.StormAndroid && window.StormAndroid.haptic) window.StormAndroid.haptic();
+      } catch {}
+    },
+
+    getSessionToken() {
+      if (this._sessionToken) return this._sessionToken;
+      try {
+        const q = new URLSearchParams(window.location.search).get("token");
+        if (q) {
+          this._sessionToken = q;
+          return q;
+        }
+      } catch {}
+      return "";
+    },
+
+    connectEventsSse() {
+      if (this._sse || window.ipc || typeof EventSource === "undefined") return;
+      const ALLOWED_SSE_FNS = new Set([
+        "__stormOnState",
+        "__stormOnDuplicatesFound",
+        "__stormOnBookProgress",
+        "__stormToast",
+        "__stormToastKey",
+        "__stormDragOverlay",
+        "__stormOnMaxState",
+        "__stormOpenBook",
+        "__stormOnImportDone",
+        "__stormImportProgress",
+        "__stormOnUpdateChecked",
+        "__stormUpdateDownload",
+        "__stormSelfPubAuth",
+        "__stormSelfPubBooks",
+        "__stormSelfPubCreated",
+        "__stormSelfPubPreview",
+        "__stormSelfPubAutoMeta",
+        "__stormSelfPubProgress",
+        "__stormSelfPubDone",
+        "__stormSelfPubMetaSyncDone",
+        "__stormSelfPubPublished",
+        "__stormAndroidUpdateReady",
+        "__stormAndroidFileReady",
+        "__stormAndroidAction",
+      ]);
+      const tok = this.getSessionToken();
+      const url = tok ? `/api/events?token=${encodeURIComponent(tok)}` : "/api/events";
+      try {
+        const es = new EventSource(url);
+        this._sse = es;
+        es.onopen = () => {
+          this._sseReady = true;
+          this.ipc("ui_ready");
+        };
+        es.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data || "{}");
+            if (msg && typeof msg.fn === "string" && ALLOWED_SSE_FNS.has(msg.fn)) {
+              const fn = window[msg.fn];
+              if (typeof fn === "function") {
+                fn(...(Array.isArray(msg.args) ? msg.args : []));
+              }
+            }
+          } catch {}
+        };
+        es.onerror = () => {
+          try { es.close(); } catch {}
+          this._sse = null;
+          this._sseReady = false;
+          setTimeout(() => this.connectEventsSse(), 2000);
+        };
+      } catch {}
+    },
+
+    toggleMobileSidebar(forceOpen) {
+      const sb = document.getElementById("sidebar");
+      const bd = document.getElementById("sidebarBackdrop");
+      if (!sb || !bd) return;
+      const next = typeof forceOpen === "boolean" ? forceOpen : !sb.classList.contains("mobile-open");
+      sb.classList.toggle("mobile-open", next);
+      bd.classList.toggle("hidden", !next);
+    },
+
+    syncMobileDock() {
+      const dock = document.getElementById("mobileBottomDock");
+      if (!dock) return;
+      const cur = this.nav;
+      const mapped = cur.startsWith("col:") ? "collections"
+        : cur === "reading" ? "reading"
+        : cur === "publish" ? "publish"
+        : ["authors", "series", "folders", "quotes", "stats", "guide"].includes(cur) ? "menu"
+        : "all";
+      dock.querySelectorAll(".mdock-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.mdock === mapped);
+      });
+    },
+
     ipc(cmd, payload) {
+      const pl = payload || {};
       if (window.ipc && window.ipc.postMessage) {
-        window.ipc.postMessage(JSON.stringify({ cmd, payload: payload || {} }));
+        window.ipc.postMessage(JSON.stringify({ cmd, payload: pl }));
+        return;
       }
+      // Android native bridge interception
+      const sa = window.StormAndroid;
+      if (sa) {
+        if (cmd === "pick_books" && sa.pickBooks) { sa.pickBooks(); return; }
+        if (cmd === "pick_folder" && sa.pickFolder) { sa.pickFolder(Boolean(pl.watch), pl.recursive !== false); return; }
+        if (cmd === "pick_book_cover" && sa.pickCover) { sa.pickCover(String(pl.id || "")); return; }
+        if (cmd === "import_backup" && sa.pickBackup) { sa.pickBackup(); return; }
+        if (cmd === "open_url" && sa.openUrl) { sa.openUrl(String(pl.url || "")); return; }
+        if (cmd === "copy_text" && sa.copyText) { sa.copyText(String(pl.text || "")); return; }
+        if (cmd === "win_fullscreen" && sa.setImmersive) { sa.setImmersive(Boolean(pl.on)); return; }
+        if (cmd === "show_in_explorer" && sa.shareFile) { sa.shareFile(String(pl.path || ""), "*/*"); return; }
+        if (cmd === "win_min" || cmd === "win_max" || cmd === "win_close" || cmd === "win_drag" || cmd === "win_resize" || cmd === "win_compact") {
+          return;
+        }
+      }
+      const headers = { "Content-Type": "application/json" };
+      const tok = this.getSessionToken();
+      if (tok) headers["X-Storm-Token"] = tok;
+      fetch("/api/ipc", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ cmd, payload: pl }),
+      }).catch(() => {});
     },
 
     lang() {
@@ -231,7 +361,7 @@
       document.documentElement.lang = lang;
       document.documentElement.dir = isRtl ? "rtl" : "ltr";
 
-      document.body.className = "theme-" + (s.theme || "midnight");
+      document.body.className = "theme-" + (s.theme || "midnight") + (this.isAndroid() ? " is-android" : "");
       const accList = window.STORM_ACCENTS || [];
       const acc = accList.find((a) => a.hex.toLowerCase() === (s.accent || "").toLowerCase()) || accList[0] || { hex: "#8b5cf6", rgb: "139, 92, 246" };
       document.documentElement.style.setProperty("--accent", acc.hex);
@@ -273,6 +403,7 @@
 
       const sb = document.getElementById("sidebar");
       if (sb) sb.classList.toggle("collapsed", Boolean(s.sidebar_collapsed));
+      this.syncMobileDock();
 
       if (window.STORM_READER) window.STORM_READER.applyVisualSettings();
     },
@@ -906,6 +1037,7 @@
       root.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
         <h2 style="font-size:20px">${this.esc(this.t("watch_folders_title"))}</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${this.isAndroid() ? `<button class="btn-3d btn-emerald" id="btnScanDeviceQuick" type="button">${this.esc(this.t("mobile_scan_device"))}</button>` : ""}
           <button class="btn-3d btn-primary" id="btnAddWatch" type="button">${this.esc(this.t("add_watch_folder"))}</button>
           <button class="btn-3d btn-ghost" id="btnRescanWatch" type="button">${this.esc(this.t("rescan_all"))}</button>
         </div>
@@ -916,6 +1048,8 @@
         <button class="btn-3d btn-sm btn-ghost" data-scan-wf="${this.esc(f.path)}" type="button">${this.esc(this.t("watch_scan_now"))}</button>
         <button class="btn-3d btn-sm btn-danger" data-rm-wf="${this.esc(f.path)}" type="button">${this.esc(this.t("delete"))}</button>
       </div>`).join("") : `<div class="empty-state"><p>${this.esc(this.t("empty_desc"))}</p></div>`}</div>`;
+      const sdq = document.getElementById("btnScanDeviceQuick");
+      if (sdq) sdq.onclick = () => this.ipc("scan_device_books");
       document.getElementById("btnAddWatch").onclick = () => this.openScanFolderModal(true);
       document.getElementById("btnRescanWatch").onclick = () => this.ipc("rescan_watch_folders");
       root.querySelectorAll("[data-tog-wf]").forEach((btn) => {
@@ -946,6 +1080,7 @@
             </button>
           </div>
           <label class="pub-check" style="margin-top:4px"><input type="checkbox" id="chkScanWatch" ${addWatch ? "checked" : ""}/> ${this.esc(this.t("scan_add_watch"))}</label>
+          ${this.isAndroid() ? `<button class="scan-mode-card" id="btnScanDeviceModal" type="button" style="margin-top:6px;width:100%"><strong>${this.esc(this.t("mobile_scan_device"))}</strong><span>${this.esc(this.t("mobile_scan_device_desc"))}</span></button>` : ""}
         </div>
         <div class="modal-foot">
           <button class="btn-3d btn-ghost" id="mCancel" type="button">${this.esc(this.t("cancel"))}</button>
@@ -960,6 +1095,8 @@
       document.getElementById("chkScanWatch").onchange = (e) => { addWatch = e.target.checked; };
       document.getElementById("mClose").onclick = () => this.closeModal();
       document.getElementById("mCancel").onclick = () => this.closeModal();
+      const sdm = document.getElementById("btnScanDeviceModal");
+      if (sdm) sdm.onclick = () => { this.closeModal(); this.ipc("scan_device_books"); };
       document.getElementById("btnScanGo").onclick = () => {
         this.state.settings.scan_recursive_default = recursive;
         this.ipc("update_settings", this.state.settings);
@@ -1836,7 +1973,9 @@
             <select class="storm-select" id="setLayout">${["paginated", "spread", "scroll"].map((m) => `<option value="${m}" ${s.reader.layout_mode === m ? "selected" : ""}>${this.esc(this.t("layout_" + m))}</option>`).join("")}</select>
           </div>
         </div>
-        <div class="field-block"><label>${this.esc(this.t("set_daily_goal"))}</label><input class="storm-input" id="setGoal" type="number" min="5" max="600" value="${s.daily_goal_minutes || 30}"/></div>`;
+        <div class="field-block"><label>${this.esc(this.t("set_daily_goal"))}</label><input class="storm-input" id="setGoal" type="number" min="5" max="600" value="${s.daily_goal_minutes || 30}"/></div>
+        ${this.isAndroid() ? `<label class="pub-check"><input type="checkbox" id="setKeepScreen" ${s.reader.keep_screen_on !== false ? "checked" : ""}/> ${this.esc(this.t("mobile_keep_screen_on"))}</label>
+        <label class="pub-check"><input type="checkbox" id="setVolKeys" ${s.reader.volume_keys_turn !== false ? "checked" : ""}/> ${this.esc(this.t("mobile_volume_keys"))}</label>` : ""}`;
       } else if (tab === "library") {
         body = `<label class="pub-check"><input type="checkbox" id="setSkipDup" ${s.skip_duplicates ? "checked" : ""}/> ${this.esc(this.t("set_skip_dup"))}</label>
           <label class="pub-check"><input type="checkbox" id="setAutoScan" ${s.auto_scan_on_start ? "checked" : ""}/> ${this.esc(this.t("set_autoscan"))}</label>
@@ -1847,14 +1986,20 @@
             <button class="btn-3d btn-sm btn-primary" id="btnFindDups" type="button">${this.esc(this.t("btn_find_dups"))}</button>
           </div>`;
       } else if (tab === "system") {
-        body = `<label class="pub-check"><input type="checkbox" id="setCloseToTray" ${s.close_to_tray !== false ? "checked" : ""}/> ${this.esc(this.t("set_close_to_tray"))}</label>
+        const isAnd = this.isAndroid();
+        const hasPerm = isAnd && window.StormAndroid && window.StormAndroid.hasStoragePermission ? Boolean(window.StormAndroid.hasStoragePermission()) : false;
+        body = `${isAnd ? `<div class="card" style="background:var(--bg-2);display:flex;flex-direction:column;gap:8px">
+            <strong>${this.esc(this.t("mobile_storage_title"))}</strong>
+            <div style="font-size:12px;color:${hasPerm ? "var(--ok-color)" : "var(--amber)"}">${this.esc(this.t(hasPerm ? "mobile_storage_granted" : "mobile_storage_missing"))}</div>
+            ${!hasPerm ? `<button class="btn-3d btn-primary btn-sm" id="btnGrantStorage" type="button" style="align-self:flex-start">${this.esc(this.t("mobile_storage_grant"))}</button>` : ""}
+          </div>` : `<label class="pub-check"><input type="checkbox" id="setCloseToTray" ${s.close_to_tray !== false ? "checked" : ""}/> ${this.esc(this.t("set_close_to_tray"))}</label>`}
           <label class="pub-check"><input type="checkbox" id="setAutoUpd" ${s.auto_check_updates ? "checked" : ""}/> ${this.esc(this.t("set_autoupdate"))}</label>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button class="btn-3d btn-primary" id="btnSetCheckUpd" type="button">${this.esc(this.t("check_updates"))}</button>
-            <button class="btn-3d btn-ghost" id="btnSetAssoc" type="button">${this.esc(this.t("set_assoc_btn"))}</button>
+            ${isAnd ? "" : `<button class="btn-3d btn-ghost" id="btnSetAssoc" type="button">${this.esc(this.t("set_assoc_btn"))}</button>`}
           </div>
-          <div style="font-size:11.6px;color:var(--muted)">${this.esc(this.t("set_assoc_desc"))}</div>
-          <div style="font-size:12px;color:var(--muted)">${this.esc(this.t("data_folder"))}: <span style="font-family:var(--mono-family)">${this.esc(this.state.data_dir)}</span> ${this.state.is_portable ? "(" + this.esc(this.t("portable_mode")) + ")" : ""}</div>`;
+          ${isAnd ? "" : `<div style="font-size:11.6px;color:var(--muted)">${this.esc(this.t("set_assoc_desc"))}</div>`}
+          <div style="font-size:12px;color:var(--muted);word-break:break-word">${this.esc(this.t("data_folder"))}: <span style="font-family:var(--mono-family)">${this.esc(this.state.data_dir)}</span> ${this.state.is_portable ? "(" + this.esc(this.t("portable_mode")) + ")" : ""}</div>`;
       } else if (tab === "backup") {
         body = `<div style="display:flex;gap:10px;flex-wrap:wrap">
           <button class="btn-3d btn-primary" id="btnExpBak" type="button">${this.esc(this.t("export_backup"))}</button>
@@ -1894,12 +2039,18 @@
         <div class="modal-foot"><button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`, "modal-settings");
 
       const card = document.getElementById("modalCard");
-      const maxW = Math.max(540, window.innerWidth - 32);
-      const maxH = Math.max(420, window.innerHeight - 32);
-      const initW = Math.max(540, Math.min(maxW, Number(s.settings_modal_w) || 780));
-      const initH = Math.max(420, Math.min(maxH, Number(s.settings_modal_h) || 540));
-      card.style.width = initW + "px";
-      card.style.height = initH + "px";
+      const isNarrow = window.innerWidth <= 640;
+      if (!isNarrow) {
+        const maxW = Math.max(540, window.innerWidth - 32);
+        const maxH = Math.max(420, window.innerHeight - 32);
+        const initW = Math.max(540, Math.min(maxW, Number(s.settings_modal_w) || 780));
+        const initH = Math.max(420, Math.min(maxH, Number(s.settings_modal_h) || 540));
+        card.style.width = initW + "px";
+        card.style.height = initH + "px";
+      } else {
+        card.style.width = "";
+        card.style.height = "";
+      }
 
       card.querySelectorAll(".m-resize").forEach((handle) => {
         handle.onmousedown = (ev) => {
@@ -1979,6 +2130,12 @@
       if (ly) ly.onchange = (e) => { this.state.settings.reader.layout_mode = e.target.value; save(); };
       const gl = document.getElementById("setGoal");
       if (gl) gl.onchange = (e) => { this.state.settings.daily_goal_minutes = Number(e.target.value) || 30; save(); };
+      const kso = document.getElementById("setKeepScreen");
+      if (kso) kso.onchange = (e) => { this.state.settings.reader.keep_screen_on = e.target.checked; save(); if (window.StormAndroid && window.StormAndroid.setKeepScreenOn) window.StormAndroid.setKeepScreenOn(e.target.checked); };
+      const vkt = document.getElementById("setVolKeys");
+      if (vkt) vkt.onchange = (e) => { this.state.settings.reader.volume_keys_turn = e.target.checked; save(); if (window.StormAndroid && window.StormAndroid.setVolumeKeysEnabled) window.StormAndroid.setVolumeKeysEnabled(e.target.checked); };
+      const gs = document.getElementById("btnGrantStorage");
+      if (gs) gs.onclick = () => { if (window.StormAndroid && window.StormAndroid.requestStoragePermission) window.StormAndroid.requestStoragePermission(); };
       const sd = document.getElementById("setSkipDup");
       if (sd) sd.onchange = (e) => { this.state.settings.skip_duplicates = e.target.checked; save(); };
       const as = document.getElementById("setAutoScan");
@@ -2093,15 +2250,46 @@
       document.getElementById("btnUpdatePill").onclick = () => {
         if (this.state.update_info) this.openUpdateModal(this.state.update_info);
       };
-      document.getElementById("btnAddBooks").onclick = () => this.ipc("pick_books");
-      document.getElementById("btnScanFolder").onclick = () => this.openScanFolderModal(false);
-      document.getElementById("btnNewCollectionSide").onclick = () => this.openCollectionModal(null);
+      document.getElementById("btnAddBooks").onclick = () => { this.toggleMobileSidebar(false); this.ipc("pick_books"); };
+      document.getElementById("btnScanFolder").onclick = () => { this.toggleMobileSidebar(false); this.openScanFolderModal(false); };
+      document.getElementById("btnNewCollectionSide").onclick = () => { this.toggleMobileSidebar(false); this.openCollectionModal(null); };
+
+      const mm = document.getElementById("btnMobileMenu");
+      if (mm) mm.onclick = () => { this.haptic(); this.toggleMobileSidebar(); };
+      const ma = document.getElementById("btnMobileAdd");
+      if (ma) ma.onclick = () => { this.haptic(); this.ipc("pick_books"); };
+      const sbd = document.getElementById("sidebarBackdrop");
+      if (sbd) sbd.onclick = () => this.toggleMobileSidebar(false);
+
+      document.querySelectorAll("#mobileBottomDock .mdock-btn").forEach((btn) => {
+        btn.onclick = () => {
+          this.haptic();
+          const target = btn.dataset.mdock;
+          if (target === "menu") {
+            this.toggleMobileSidebar();
+            return;
+          }
+          if (target === "collections") {
+            this.toggleMobileSidebar(true);
+            const colEl = document.getElementById("sidebarCollections");
+            if (colEl) colEl.scrollIntoView({ behavior: "smooth", block: "center" });
+            return;
+          }
+          this.toggleMobileSidebar(false);
+          this.nav = target;
+          this.selectedIds.clear();
+          this._renderLimit = INITIAL_CHUNK;
+          this.render();
+        };
+      });
 
       document.querySelectorAll(".sidebar .nav-pill[data-nav]").forEach((btn) => {
         btn.onclick = () => {
+          this.haptic();
           this.nav = btn.dataset.nav;
           this.selectedIds.clear();
           this._renderLimit = INITIAL_CHUNK;
+          this.toggleMobileSidebar(false);
           this.render();
         };
       });
@@ -2197,8 +2385,13 @@
         }
       });
 
+      this.connectEventsSse();
       this.render();
-      this.ipc("ui_ready");
+      if (window.ipc) {
+        this.ipc("ui_ready");
+      } else {
+        setTimeout(() => { if (!this._stateReceived) this.ipc("ui_ready"); }, 600);
+      }
     },
   };
 
@@ -2223,6 +2416,7 @@
 
   // Backend callbacks
   window.__stormOnState = function (payload) {
+    APP._stateReceived = true;
     APP.state = payload;
     APP._coverEpoch += 1;
     APP.prepareSearchIndex();
@@ -2394,6 +2588,76 @@
   window.__stormSelfPubPublished = function (ok, info) {
     if (ok) window.__stormToast("success", `${APP.t("pub_done_title")} (ID ${info})`);
     else window.__stormToast("error", String(info));
+  };
+  window.__stormHandleBack = function () {
+    const cm = document.getElementById("ctxMenu");
+    if (cm && !cm.classList.contains("hidden")) { cm.classList.add("hidden"); return true; }
+    const mb = document.getElementById("modalBackdrop");
+    if (mb && !mb.classList.contains("hidden")) { APP.closeModal(); return true; }
+    const fp = document.getElementById("footnotePopover");
+    if (fp && !fp.classList.contains("hidden")) { fp.classList.add("hidden"); return true; }
+    const rsvp = document.getElementById("rsvpOverlay");
+    if (rsvp && !rsvp.classList.contains("hidden") && window.STORM_READER) { window.STORM_READER.closeRsvp(); return true; }
+    const dr = document.getElementById("readerDrawer");
+    if (dr && !dr.classList.contains("hidden") && window.STORM_READER) { window.STORM_READER.toggleDrawer(window.STORM_READER.drawerMode); return true; }
+    const rs = document.getElementById("readerShell");
+    if (rs && !rs.classList.contains("hidden") && window.STORM_READER) { window.STORM_READER.closeShell(); return true; }
+    const sb = document.getElementById("sidebar");
+    if (sb && sb.classList.contains("mobile-open")) { APP.toggleMobileSidebar(false); return true; }
+    if (APP.selectedIds.size > 0) { APP.selectedIds.clear(); APP.render(); return true; }
+    if (APP.nav !== "all") { APP.nav = "all"; APP.render(); return true; }
+    return false;
+  };
+  window.__stormSafeInsets = function (top, bottom, left, right) {
+    const r = document.documentElement.style;
+    r.setProperty("--sat", Math.max(0, Number(top) || 0) + "px");
+    r.setProperty("--sab", Math.max(0, Number(bottom) || 0) + "px");
+    r.setProperty("--sal", Math.max(0, Number(left) || 0) + "px");
+    r.setProperty("--sar", Math.max(0, Number(right) || 0) + "px");
+  };
+  window.__stormAndroidUpdateReady = function (apkPath) {
+    if (window.StormAndroid && window.StormAndroid.installApk) {
+      window.StormAndroid.installApk(String(apkPath || ""));
+    }
+  };
+  window.__stormAndroidAction = function (action) {
+    const sa = window.StormAndroid;
+    if (!sa) return;
+    const args = Array.prototype.slice.call(arguments, 1);
+    const allowed = {
+      pickBooks: () => sa.pickBooks && sa.pickBooks(),
+      pickFolder: () => sa.pickFolder && sa.pickFolder(Boolean(args[0]), args[1] !== false),
+      pickCover: () => sa.pickCover && sa.pickCover(String(args[0] || "")),
+      pickBackup: () => sa.pickBackup && sa.pickBackup(),
+      openUrl: () => sa.openUrl && sa.openUrl(String(args[0] || "")),
+      copyText: () => sa.copyText && sa.copyText(String(args[0] || "")),
+      setImmersive: () => sa.setImmersive && sa.setImmersive(Boolean(args[0])),
+    };
+    if (Object.prototype.hasOwnProperty.call(allowed, action)) allowed[action]();
+  };
+  window.__stormAndroidFileReady = function (filePath, mime) {
+    if (!filePath) return;
+    if (window.StormAndroid && window.StormAndroid.shareFile) {
+      const stack = document.getElementById("toastStack");
+      if (stack) {
+        const el = document.createElement("div");
+        el.className = "toast success";
+        el.style.display = "flex";
+        el.style.alignItems = "center";
+        el.style.gap = "10px";
+        const span = document.createElement("span");
+        span.textContent = APP.t("mobile_share");
+        const btn = document.createElement("button");
+        btn.className = "btn-3d btn-sm btn-primary";
+        btn.type = "button";
+        btn.textContent = APP.t("mobile_share");
+        btn.onclick = () => window.StormAndroid.shareFile(String(filePath), String(mime || "*/*"));
+        el.appendChild(span);
+        el.appendChild(btn);
+        stack.appendChild(el);
+        setTimeout(() => el.remove(), 6000);
+      }
+    }
   };
 
   document.addEventListener("DOMContentLoaded", () => APP.init());

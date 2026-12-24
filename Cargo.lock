@@ -3106,7 +3106,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "storm_reader"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3116,6 +3116,7 @@ dependencies = [
  "encoding_rs",
  "futures-util",
  "image",
+ "jni",
  "open",
  "quick-xml 0.37.5",
  "rand 0.9.5",

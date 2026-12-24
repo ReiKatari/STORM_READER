@@ -42,6 +42,7 @@ pub fn is_newer_version(remote: &str, current: &str) -> bool {
 }
 
 fn find_setup_asset(assets: &[Value]) -> (String, String) {
+    #[cfg_attr(target_os = "android", allow(unused_mut))]
     let mut fallback = (String::new(), String::new());
     for a in assets {
         let name = a
@@ -60,11 +61,20 @@ fn find_setup_asset(assets: &[Value]) -> (String, String) {
             continue;
         }
         let lower = name.to_ascii_lowercase();
-        if lower.ends_with("_setup.exe") || lower.ends_with("setup.exe") {
-            return (name, url);
+        #[cfg(target_os = "android")]
+        {
+            if lower.ends_with(".apk") {
+                return (name, url);
+            }
         }
-        if fallback.0.is_empty() && lower.ends_with(".exe") {
-            fallback = (name, url);
+        #[cfg(not(target_os = "android"))]
+        {
+            if lower.ends_with("_setup.exe") || lower.ends_with("setup.exe") {
+                return (name, url);
+            }
+            if fallback.0.is_empty() && lower.ends_with(".exe") {
+                fallback = (name, url);
+            }
         }
     }
     fallback
@@ -275,7 +285,14 @@ where
     }
     let asset_name = info.asset_name.as_str();
     let safe_name = if asset_name.trim().is_empty() {
-        "STORM_READER_Setup.exe".to_string()
+        #[cfg(target_os = "android")]
+        {
+            "STORM_READER_update.apk".to_string()
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            "STORM_READER_Setup.exe".to_string()
+        }
     } else {
         asset_name
             .chars()

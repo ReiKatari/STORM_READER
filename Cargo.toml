@@ -1,8 +1,13 @@
 [package]
 name = "storm_reader"
-version = "1.0.3"
+version = "1.0.4"
 edition = "2021"
 description = "STORM READER - Modern e-book reader and library manager with collections"
+
+[lib]
+name = "storm_reader_core"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "storm_reader"
@@ -16,8 +21,6 @@ strip = true
 panic = "abort"
 
 [dependencies]
-tao = "0.38"
-wry = "0.58"
 axum = "0.8"
 tokio = { version = "1.45", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -33,14 +36,18 @@ walkdir = "2.5"
 sha2 = "0.10"
 base64 = "0.22"
 regex = "1"
-rfd = "0.15"
-open = "5.3"
 rand = "0.9"
 url = "2.5"
 bytes = "1"
 futures-util = "0.3"
 
-[dependencies.windows-sys]
+[target.'cfg(target_os = "windows")'.dependencies]
+tao = "0.38"
+wry = "0.58"
+rfd = "0.15"
+open = "5.3"
+
+[target.'cfg(target_os = "windows")'.dependencies.windows-sys]
 version = "0.61"
 features = [
     "Win32_Foundation",
@@ -61,5 +68,8 @@ features = [
     "Win32_Security_WinTrust",
 ]
 
-[build-dependencies]
+[target.'cfg(target_os = "windows")'.build-dependencies]
 winres = "0.1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"

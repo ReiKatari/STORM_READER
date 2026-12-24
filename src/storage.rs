@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
 
 use image::imageops::FilterType;
 use serde::{de::DeserializeOwned, Serialize};
@@ -10,7 +11,41 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::models::{AnnotationRecord, AppSettings, BookRecord, CollectionRecord, ReadingStats};
 
+static DATA_DIR_OVERRIDE: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
+static PRIVATE_DIR_OVERRIDE: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
+static OS_LANG_OVERRIDE: OnceLock<RwLock<Option<String>>> = OnceLock::new();
+
+pub fn set_data_dir_override(path: PathBuf) {
+    let lock = DATA_DIR_OVERRIDE.get_or_init(|| RwLock::new(None));
+    if let Ok(mut g) = lock.write() {
+        *g = Some(path);
+    }
+}
+
+pub fn set_private_dir_override(path: PathBuf) {
+    let lock = PRIVATE_DIR_OVERRIDE.get_or_init(|| RwLock::new(None));
+    if let Ok(mut g) = lock.write() {
+        *g = Some(path);
+    }
+}
+
+pub fn set_os_language_override(lang: String) {
+    let lock = OS_LANG_OVERRIDE.get_or_init(|| RwLock::new(None));
+    if let Ok(mut g) = lock.write() {
+        *g = Some(lang);
+    }
+}
+
 pub fn detect_os_language() -> String {
+    if let Some(lock) = OS_LANG_OVERRIDE.get() {
+        if let Ok(g) = lock.read() {
+            if let Some(ref lang) = *g {
+                if !lang.trim().is_empty() {
+                    return lang.clone();
+                }
+            }
+        }
+    }
     #[cfg(target_os = "windows")]
     {
         use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
@@ -55,6 +90,14 @@ pub fn is_portable() -> bool {
 }
 
 pub fn data_dir() -> PathBuf {
+    if let Some(lock) = DATA_DIR_OVERRIDE.get() {
+        if let Ok(g) = lock.read() {
+            if let Some(ref p) = *g {
+                let _ = fs::create_dir_all(p);
+                return p.clone();
+            }
+        }
+    }
     let dir = if is_portable() {
         exe_dir().join("data")
     } else if let Ok(appdata) = std::env::var("APPDATA") {
@@ -64,6 +107,30 @@ pub fn data_dir() -> PathBuf {
     };
     let _ = fs::create_dir_all(&dir);
     dir
+}
+
+pub fn private_dir() -> PathBuf {
+    if let Some(lock) = PRIVATE_DIR_OVERRIDE.get() {
+        if let Ok(g) = lock.read() {
+            if let Some(ref p) = *g {
+                let _ = fs::create_dir_all(p);
+                return p.clone();
+            }
+        }
+    }
+    data_dir()
+}
+
+pub fn books_dir() -> PathBuf {
+    let d = data_dir().join("books");
+    let _ = fs::create_dir_all(&d);
+    d
+}
+
+pub fn exports_dir() -> PathBuf {
+    let d = data_dir().join("exports");
+    let _ = fs::create_dir_all(&d);
+    d
 }
 
 pub fn covers_dir() -> PathBuf {
@@ -156,7 +223,7 @@ pub fn stats_path() -> PathBuf {
     data_dir().join("stats.json")
 }
 pub fn selfpub_session_path() -> PathBuf {
-    data_dir().join("selfpub_session.json")
+    private_dir().join("selfpub_session.json")
 }
 
 pub fn load_selfpub_session_raw() -> Option<String> {
@@ -227,8 +294,98 @@ pub fn dpapi_encrypt(plain: &str) -> Result<String, String> {
     {
         use base64::engine::general_purpose::STANDARD as B64;
         use base64::Engine;
-        Ok(B64.encode(plain.as_bytes()))
+        use rand::Rng;
+
+        if plain.is_empty() {
+            return Ok(String::new());
+        }
+        let key = load_or_create_private_key()?;
+        let mut nonce = [0u8; 16];
+        rand::rng().fill(&mut nonce);
+        let cipher = sha256_ctr_xor(&key, &nonce, plain.as_bytes());
+        let tag = hmac_sha256(&key, &[nonce.as_slice(), cipher.as_slice()]);
+        let mut out = Vec::with_capacity(1 + 16 + 32 + cipher.len());
+        out.push(0x01);
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(&tag);
+        out.extend_from_slice(&cipher);
+        Ok(B64.encode(&out))
     }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn load_or_create_private_key() -> Result<[u8; 32], String> {
+    use rand::Rng;
+    let kp = private_dir().join(".session_key");
+    if let Ok(bytes) = fs::read(&kp) {
+        if bytes.len() == 32 {
+            let mut key = [0u8; 32];
+            key.copy_from_slice(&bytes);
+            return Ok(key);
+        }
+    }
+    let mut key = [0u8; 32];
+    rand::rng().fill(&mut key);
+    write_atomic_bytes(&kp, &key)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&kp, fs::Permissions::from_mode(0o600));
+    }
+    Ok(key)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn sha256_ctr_xor(key: &[u8; 32], nonce: &[u8; 16], data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    let mut counter: u64 = 0;
+    for chunk in data.chunks(32) {
+        let mut h = Sha256::new();
+        h.update(b"STORM_ENC_V1");
+        h.update(key);
+        h.update(nonce);
+        h.update(counter.to_le_bytes());
+        let stream = h.finalize();
+        for (i, b) in chunk.iter().enumerate() {
+            out.push(b ^ stream[i]);
+        }
+        counter += 1;
+    }
+    out
+}
+
+#[cfg(not(target_os = "windows"))]
+fn hmac_sha256(key: &[u8; 32], parts: &[&[u8]]) -> [u8; 32] {
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for (i, &kb) in key.iter().enumerate() {
+        ipad[i] ^= kb;
+        opad[i] ^= kb;
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    for p in parts {
+        inner.update(p);
+    }
+    let ih = inner.finalize();
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(ih);
+    let mut tag = [0u8; 32];
+    tag.copy_from_slice(&outer.finalize());
+    tag
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut d = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        d |= x ^ y;
+    }
+    d == 0
 }
 
 pub fn dpapi_decrypt(encoded: &str) -> Result<String, String> {
@@ -283,8 +440,26 @@ pub fn dpapi_decrypt(encoded: &str) -> Result<String, String> {
     {
         use base64::engine::general_purpose::STANDARD as B64;
         use base64::Engine;
-        let bytes = B64.decode(encoded.trim()).map_err(|e| e.to_string())?;
-        String::from_utf8(bytes).map_err(|e| e.to_string())
+        if encoded.trim().is_empty() {
+            return Ok(String::new());
+        }
+        let raw = B64
+            .decode(encoded.trim())
+            .map_err(|e| format!("Base64 decode failed: {e}"))?;
+        if raw.len() < 49 || raw[0] != 0x01 {
+            return Err("Invalid encrypted session format".to_string());
+        }
+        let key = load_or_create_private_key()?;
+        let mut nonce = [0u8; 16];
+        nonce.copy_from_slice(&raw[1..17]);
+        let tag = &raw[17..49];
+        let cipher = &raw[49..];
+        let expected = hmac_sha256(&key, &[nonce.as_slice(), cipher]);
+        if !ct_eq_bytes(tag, &expected) {
+            return Err("Encrypted session authentication failed".to_string());
+        }
+        let plain = sha256_ctr_xor(&key, &nonce, cipher);
+        String::from_utf8(plain).map_err(|e| format!("UTF-8 decode failed: {e}"))
     }
 }
 

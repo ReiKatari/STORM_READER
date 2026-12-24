@@ -165,6 +165,7 @@ impl LibraryEngine {
         });
     }
 
+    #[allow(dead_code)]
     pub fn import_paths(&self, paths: &[PathBuf], persist: bool) -> ImportSummary {
         let specs: Vec<(PathBuf, bool)> = paths.iter().map(|p| (p.clone(), true)).collect();
         self.import_paths_with_options(&specs, persist, None)

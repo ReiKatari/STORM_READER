@@ -143,6 +143,10 @@ pub struct ReaderSettings {
     pub reading_ruler: bool,
     #[serde(default = "default_reading_wpm")]
     pub reading_wpm: u32,
+    #[serde(default = "default_true_bool")]
+    pub keep_screen_on: bool,
+    #[serde(default = "default_true_bool")]
+    pub volume_keys_turn: bool,
 }
 
 impl Default for ReaderSettings {
@@ -175,6 +179,8 @@ impl Default for ReaderSettings {
             bionic_reading: false,
             reading_ruler: false,
             reading_wpm: 220,
+            keep_screen_on: true,
+            volume_keys_turn: true,
         }
     }
 }
@@ -555,6 +561,8 @@ pub struct AppStatePayload {
     pub server_port: u16,
     pub data_dir: String,
     pub is_portable: bool,
+    #[serde(default)]
+    pub platform: String,
 }
 
 #[derive(Debug, Clone)]
@@ -577,6 +585,7 @@ pub enum UserEvent {
     SetFullscreen(bool),
     ToggleCompact,
     DragWindow,
+    #[cfg(target_os = "windows")]
     DragResizeWindow(tao::window::ResizeDirection),
     PushState(Box<AppStatePayload>),
     ToastMessage {

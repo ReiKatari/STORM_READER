@@ -1,6 +1,9 @@
+use std::convert::Infallible;
+use std::io::SeekFrom;
 use std::net::SocketAddr;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, Request, State};
@@ -10,18 +13,20 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use bytes::Bytes;
+use futures_util::StreamExt;
 use rand::Rng;
 use serde::Deserialize;
 use serde_json::json;
-use tao::event_loop::EventLoopProxy;
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
-use std::io::SeekFrom;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use tokio::sync::broadcast;
 
 use crate::formats;
+use crate::ipc::{handle_ipc, AppController, IpcMessage};
 use crate::library::LibraryEngine;
 use crate::models::UserEvent;
 use crate::storage;
@@ -42,12 +47,17 @@ const GUIDE_PUBLISH_PNG: &[u8] = include_bytes!("../assets/guide/publish.png");
 const GUIDE_SETTINGS_PNG: &[u8] = include_bytes!("../assets/guide/settings.png");
 
 const MAX_RANGE_CHUNK: u64 = 8 * 1024 * 1024;
+const MAX_IMPORT_BYTES: u64 = 250 * 1024 * 1024;
 const INDEX_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none';";
+
+pub type EventCallback = Arc<dyn Fn(UserEvent) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct WebState {
     pub library: LibraryEngine,
-    pub proxy: Option<EventLoopProxy<UserEvent>>,
+    pub on_event: Option<EventCallback>,
+    pub ctrl: Arc<Mutex<Option<AppController>>>,
+    pub events_tx: broadcast::Sender<String>,
     pub session_token: String,
     pub expected_host: String,
 }
@@ -62,6 +72,14 @@ struct SearchQuery {
 struct TokenQuery {
     #[serde(default)]
     token: String,
+}
+
+#[derive(Deserialize)]
+struct ImportUploadQuery {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    open: String,
 }
 
 #[derive(Deserialize)]
@@ -111,6 +129,20 @@ fn has_valid_token(headers: &HeaderMap, expected: &str) -> bool {
     false
 }
 
+fn has_valid_query_token(raw_query: Option<&str>, expected: &str) -> bool {
+    let Some(q) = raw_query else {
+        return false;
+    };
+    for pair in q.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == "token" && ct_eq(v.trim(), expected) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn build_resp(status: StatusCode, headers: &[(&'static str, &str)], body: Body) -> Response {
     let mut b = Response::builder().status(status);
     for (k, v) in headers {
@@ -125,20 +157,28 @@ async fn security_middleware(
     req: Request,
     next: Next,
 ) -> Response {
-    // Enforce exact loopback Host header (prevents DNS rebinding)
     let host_ok = req
         .headers()
         .get(HOST)
         .and_then(|v| v.to_str().ok())
-        .map(|h| h == st.expected_host || h.starts_with("127.0.0.1:"))
+        .map(|h| {
+            h == st.expected_host
+                || h.starts_with("127.0.0.1:")
+                || h.starts_with("localhost:")
+        })
         .unwrap_or(true);
     if !host_ok {
         return StatusCode::FORBIDDEN.into_response();
     }
 
     let path = req.uri().path();
-    if path.starts_with("/api/") && !has_valid_token(req.headers(), &st.session_token) {
-        return StatusCode::UNAUTHORIZED.into_response();
+    if path.starts_with("/api/") {
+        let ok = has_valid_token(req.headers(), &st.session_token)
+            || (path == "/api/events"
+                && has_valid_query_token(req.uri().query(), &st.session_token));
+        if !ok {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
     }
 
     let mut resp = next.run(req).await;
@@ -149,23 +189,40 @@ async fn security_middleware(
     resp
 }
 
+pub struct ServerHandle {
+    pub port: u16,
+    pub token: String,
+    pub events_tx: broadcast::Sender<String>,
+    pub ctrl_slot: Arc<Mutex<Option<AppController>>>,
+    pub join: tokio::task::JoinHandle<()>,
+}
+
 pub async fn start_local_server(
     library: LibraryEngine,
-    proxy: Option<EventLoopProxy<UserEvent>>,
-) -> Result<(u16, String, tokio::task::JoinHandle<()>), String> {
+    on_event: Option<EventCallback>,
+) -> Result<ServerHandle, String> {
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
         .await
         .map_err(|e| format!("Failed to bind local server: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let session_token = generate_session_token();
+    let (events_tx, _) = broadcast::channel::<String>(128);
+    let ctrl_slot = Arc::new(Mutex::new(None));
     let state = Arc::new(WebState {
         library,
-        proxy,
+        on_event,
+        ctrl: Arc::clone(&ctrl_slot),
+        events_tx: events_tx.clone(),
         session_token: session_token.clone(),
         expected_host: format!("127.0.0.1:{port}"),
     });
 
-    let app = Router::new()
+    let upload_routes = Router::new()
+        .route("/api/import-upload", post(handle_import_upload))
+        .route("/api/backup-upload", post(handle_backup_upload))
+        .layer(DefaultBodyLimit::disable());
+
+    let standard_routes = Router::new()
         .route("/", get(serve_index))
         .route("/index.html", get(serve_index))
         .route("/styles.css", get(serve_css))
@@ -181,22 +238,158 @@ pub async fn start_local_server(
         .route("/vendor/pdf.min.mjs", get(serve_pdf_mjs))
         .route("/vendor/pdf.worker.min.mjs", get(serve_pdf_worker_mjs))
         .route("/vendor/djvu.js", get(serve_djvu_js))
+        .route("/api/ipc", post(handle_api_ipc))
+        .route("/api/events", get(handle_api_events))
         .route("/api/cover/{id}", get(serve_cover))
         .route("/api/book/{id}/content", get(serve_book_content))
         .route("/api/book/{id}/res/{*path}", get(serve_book_resource))
         .route("/api/book/{id}/comic/{idx}", get(serve_comic_page))
         .route("/api/book/{id}/raw", get(serve_book_raw))
         .route("/api/book/{id}/cover-snapshot", post(upload_cover_snapshot))
+        .route("/api/book/{id}/cover-upload", post(upload_cover_snapshot))
         .route("/api/book/{id}/search", get(search_book))
         .route("/api/open-arg", post(handle_open_arg))
-        .layer(DefaultBodyLimit::max(12 * 1024 * 1024))
+        .layer(DefaultBodyLimit::max(12 * 1024 * 1024));
+
+    let app = standard_routes
+        .merge(upload_routes)
         .layer(middleware::from_fn_with_state(Arc::clone(&state), security_middleware))
         .with_state(state);
 
-    let handle = tokio::spawn(async move {
+    let join = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-    Ok((port, session_token, handle))
+    Ok(ServerHandle {
+        port,
+        token: session_token,
+        events_tx,
+        ctrl_slot,
+        join,
+    })
+}
+
+async fn handle_api_ipc(
+    State(st): State<Arc<WebState>>,
+    Json(msg): Json<IpcMessage>,
+) -> Response {
+    let maybe_ctrl = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(ctrl) = maybe_ctrl else {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "Controller not ready" })))
+            .into_response();
+    };
+    handle_ipc(&ctrl, msg);
+    Json(json!({ "ok": true })).into_response()
+}
+
+async fn handle_api_events(State(st): State<Arc<WebState>>) -> impl IntoResponse {
+    let rx = st.events_tx.subscribe();
+    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+        loop {
+            match rx.recv().await {
+                Ok(payload) => {
+                    return Some((Ok::<Event, Infallible>(Event::default().data(payload)), rx));
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    });
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("ka"))
+}
+
+fn sanitize_upload_filename(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("book");
+    let cleaned: String = base
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(*c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect();
+    let trimmed = cleaned.trim().trim_start_matches('.');
+    if trimmed.is_empty() {
+        "imported_book.epub".to_string()
+    } else {
+        trimmed.chars().take(160).collect()
+    }
+}
+
+async fn stream_body_to_file(
+    body: Body,
+    dest: &Path,
+    max_bytes: u64,
+) -> Result<u64, String> {
+    if let Some(parent) = dest.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let tmp = dest.with_extension(format!("part.{}", std::process::id()));
+    let mut file = tokio::fs::File::create(&tmp)
+        .await
+        .map_err(|e| format!("Create upload failed: {e}"))?;
+    let mut stream = body.into_data_stream();
+    let mut written: u64 = 0;
+    while let Some(chunk_res) = stream.next().await {
+        let chunk = chunk_res.map_err(|e| format!("Upload stream failed: {e}"))?;
+        written = written.saturating_add(chunk.len() as u64);
+        if written > max_bytes {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err("Upload exceeds safety cap".to_string());
+        }
+        if file.write_all(&chunk).await.is_err() {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err("Upload write failed".to_string());
+        }
+    }
+    let _ = file.flush().await;
+    drop(file);
+    tokio::fs::rename(&tmp, dest).await.map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })?;
+    Ok(written)
+}
+
+async fn handle_import_upload(
+    State(st): State<Arc<WebState>>,
+    Query(q): Query<ImportUploadQuery>,
+    body: Body,
+) -> Response {
+    let fname = sanitize_upload_filename(&q.name);
+    let dest = storage::books_dir().join(&fname);
+    if let Err(e) = stream_body_to_file(body, &dest, MAX_IMPORT_BYTES).await {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response();
+    }
+    let open_first = q.open == "1" || q.open.eq_ignore_ascii_case("true");
+    if let Some(ctrl) = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        ctrl.spawn_import_paths(vec![dest.clone()], open_first);
+    }
+    Json(json!({ "ok": true, "path": dest.to_string_lossy() })).into_response()
+}
+
+async fn handle_backup_upload(State(st): State<Arc<WebState>>, body: Body) -> Response {
+    let tmp_zip = storage::data_dir().join(format!("restore_{}.zip", std::process::id()));
+    if let Err(e) = stream_body_to_file(body, &tmp_zip, 128 * 1024 * 1024).await {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response();
+    }
+    let lib = st.library.clone();
+    let tmp_c = tmp_zip.clone();
+    let restored = tokio::task::spawn_blocking(move || {
+        let res = storage::import_backup_zip(&tmp_c, &storage::data_dir());
+        let _ = std::fs::remove_file(&tmp_c);
+        res
+    })
+    .await;
+    match restored {
+        Ok(Ok(n)) => {
+            lib.reload_from_disk();
+            if let Some(ctrl) = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+                ctrl.push_state();
+                ctrl.toast_key("success", "toast_backup_restored", &n.to_string());
+            }
+            Json(json!({ "ok": true, "restored": n })).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
+    }
 }
 
 async fn serve_index(
@@ -222,46 +415,31 @@ async fn serve_index(
 
 async fn serve_css() -> impl IntoResponse {
     (
-        [
-            (CONTENT_TYPE, "text/css; charset=utf-8"),
-            (CACHE_CONTROL, "no-cache"),
-        ],
+        [(CONTENT_TYPE, "text/css; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
         UI_STYLES_CSS,
     )
 }
 async fn serve_i18n() -> impl IntoResponse {
     (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "no-cache"),
-        ],
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
         UI_I18N_JS,
     )
 }
 async fn serve_guide_js() -> impl IntoResponse {
     (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "no-cache"),
-        ],
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
         UI_GUIDE_JS,
     )
 }
 async fn serve_reader() -> impl IntoResponse {
     (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "no-cache"),
-        ],
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
         UI_READER_JS,
     )
 }
 async fn serve_app() -> impl IntoResponse {
     (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "no-cache"),
-        ],
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
         UI_APP_JS,
     )
 }
@@ -282,28 +460,19 @@ async fn serve_guide_settings() -> impl IntoResponse {
 }
 async fn serve_pdf_mjs() -> impl IntoResponse {
     (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "public, max-age=86400"),
-        ],
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "public, max-age=86400")],
         VENDOR_PDF_MJS,
     )
 }
 async fn serve_pdf_worker_mjs() -> impl IntoResponse {
     (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "public, max-age=86400"),
-        ],
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "public, max-age=86400")],
         VENDOR_PDF_WORKER_MJS,
     )
 }
 async fn serve_djvu_js() -> impl IntoResponse {
     (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "public, max-age=86400"),
-        ],
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "public, max-age=86400")],
         VENDOR_DJVU_JS,
     )
 }
@@ -478,9 +647,7 @@ async fn serve_book_raw(
             } else {
                 match end_str.parse::<u64>() {
                     Ok(v) => v,
-                    Err(_) => {
-                        return StatusCode::RANGE_NOT_SATISFIABLE.into_response();
-                    }
+                    Err(_) => return StatusCode::RANGE_NOT_SATISFIABLE.into_response(),
                 }
             };
             if raw_end < start {
@@ -511,7 +678,6 @@ async fn serve_book_raw(
         }
     }
 
-    // Stream full file in 64 KB chunks (zero giant RAM spike)
     let stream = futures_util::stream::unfold(file, |mut f| async move {
         let mut chunk = vec![0u8; 64 * 1024];
         match f.read(&mut chunk).await {
@@ -591,13 +757,17 @@ async fn handle_open_arg(
 ) -> Response {
     let trimmed = body.path.trim();
     if !trimmed.is_empty() && is_unc_path(trimmed) {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "UNC paths blocked" }))).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "UNC paths blocked" })),
+        )
+            .into_response();
     }
-    if let Some(ref proxy) = st.proxy {
+    if let Some(ref cb) = st.on_event {
         if !trimmed.is_empty() {
-            let _ = proxy.send_event(UserEvent::OpenFileFromExternal(trimmed.to_string()));
+            cb(UserEvent::OpenFileFromExternal(trimmed.to_string()));
         } else {
-            let _ = proxy.send_event(UserEvent::ShowWindow);
+            cb(UserEvent::ShowWindow);
         }
     }
     Json(json!({ "ok": true })).into_response()

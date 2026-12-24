@@ -19,6 +19,15 @@
 /installer/obj/
 /installer/Payload.zip
 
+# Android build outputs and native staging
+/android/.gradle/
+/android/.kotlin/
+/android/build/
+/android/app/build/
+/android/app/src/main/jniLibs/
+*.apk
+*.aab
+
 # Temporary and test files
 *.bak
 *.tmp
