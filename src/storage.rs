@@ -1,0 +1,544 @@
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
+
+use image::imageops::FilterType;
+use serde::{de::DeserializeOwned, Serialize};
+use sha2::{Digest, Sha256};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+use crate::models::{AnnotationRecord, AppSettings, BookRecord, CollectionRecord, ReadingStats};
+
+pub fn detect_os_language() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+        let lang_id = unsafe { GetUserDefaultUILanguage() };
+        let primary = lang_id & 0x03FF;
+        let code = match primary {
+            0x19 => "ru",
+            0x09 => "en",
+            0x07 => "de",
+            0x0C => "fr",
+            0x04 => "zh",
+            0x12 => "ko",
+            0x11 => "ja",
+            0x0A => "es",
+            0x10 => "it",
+            0x16 => "pt",
+            0x39 => "hi",
+            _ => "en",
+        };
+        return code.to_string();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "ru".to_string()
+    }
+}
+
+pub fn exe_dir() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+pub fn is_portable() -> bool {
+    exe_dir().join(".portable").exists()
+}
+
+pub fn data_dir() -> PathBuf {
+    let dir = if is_portable() {
+        exe_dir().join("data")
+    } else if let Ok(appdata) = std::env::var("APPDATA") {
+        PathBuf::from(appdata).join("STORM READER")
+    } else {
+        exe_dir().join("data")
+    };
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn covers_dir() -> PathBuf {
+    let d = data_dir().join("covers");
+    let _ = fs::create_dir_all(&d);
+    d
+}
+
+pub fn webview_data_dir() -> PathBuf {
+    let d = data_dir().join("webview_data");
+    let _ = fs::create_dir_all(&d);
+    d
+}
+
+#[allow(dead_code)]
+pub fn backups_dir() -> PathBuf {
+    let d = data_dir().join("backups");
+    let _ = fs::create_dir_all(&d);
+    d
+}
+
+pub fn runtime_port_path() -> PathBuf {
+    data_dir().join("runtime_port.txt")
+}
+
+pub fn write_runtime_port(port: u16) {
+    let _ = fs::write(runtime_port_path(), port.to_string());
+}
+
+pub fn read_runtime_port() -> Option<u16> {
+    fs::read_to_string(runtime_port_path())
+        .ok()
+        .and_then(|s| s.trim().parse::<u16>().ok())
+}
+
+pub fn clear_runtime_port() {
+    let _ = fs::remove_file(runtime_port_path());
+}
+
+pub fn write_atomic_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
+    }
+    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    {
+        let mut f = fs::File::create(&tmp).map_err(|e| format!("Create tmp failed: {e}"))?;
+        f.write_all(data)
+            .map_err(|e| format!("Write tmp failed: {e}"))?;
+        f.flush().map_err(|e| format!("Flush tmp failed: {e}"))?;
+    }
+    if path.exists() {
+        let _ = fs::remove_file(path);
+    }
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Rename tmp failed: {e}")
+    })
+}
+
+pub fn load_json_or_default<T: DeserializeOwned + Default>(path: &Path) -> T {
+    let Ok(bytes) = fs::read(path) else {
+        return T::default();
+    };
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(value).map_err(|e| format!("JSON serialize error: {e}"))?;
+    write_atomic_bytes(path, &bytes)
+}
+
+pub fn settings_path() -> PathBuf {
+    data_dir().join("settings.json")
+}
+pub fn library_path() -> PathBuf {
+    data_dir().join("library.json")
+}
+pub fn collections_path() -> PathBuf {
+    data_dir().join("collections.json")
+}
+pub fn annotations_path() -> PathBuf {
+    data_dir().join("annotations.json")
+}
+pub fn stats_path() -> PathBuf {
+    data_dir().join("stats.json")
+}
+pub fn selfpub_session_path() -> PathBuf {
+    data_dir().join("selfpub_session.json")
+}
+
+pub fn load_selfpub_session_raw() -> Option<String> {
+    let p = selfpub_session_path();
+    let enc = fs::read_to_string(p).ok()?;
+    let trimmed = enc.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    dpapi_decrypt(trimmed).ok()
+}
+
+pub fn save_selfpub_session_raw(plain_json: &str) -> Result<(), String> {
+    let enc = dpapi_encrypt(plain_json)?;
+    write_atomic_bytes(&selfpub_session_path(), enc.as_bytes())
+}
+
+pub fn delete_selfpub_session() {
+    let _ = fs::remove_file(selfpub_session_path());
+}
+
+pub fn dpapi_encrypt(plain: &str) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use base64::engine::general_purpose::STANDARD as B64;
+        use base64::Engine;
+        use std::ptr;
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Cryptography::{
+            CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+        };
+
+        if plain.is_empty() {
+            return Ok(String::new());
+        }
+        let mut bytes = plain.as_bytes().to_vec();
+        let in_blob = CRYPT_INTEGER_BLOB {
+            cbData: bytes.len() as u32,
+            pbData: bytes.as_mut_ptr(),
+        };
+        let mut out_blob = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: ptr::null_mut(),
+        };
+        let ok = unsafe {
+            CryptProtectData(
+                &in_blob,
+                ptr::null(),
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out_blob,
+            )
+        };
+        if ok == 0 {
+            return Err("DPAPI CryptProtectData failed".to_string());
+        }
+        let encoded = unsafe {
+            let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize);
+            let s = B64.encode(slice);
+            LocalFree(out_blob.pbData as _);
+            s
+        };
+        return Ok(encoded);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        use base64::engine::general_purpose::STANDARD as B64;
+        use base64::Engine;
+        Ok(B64.encode(plain.as_bytes()))
+    }
+}
+
+pub fn dpapi_decrypt(encoded: &str) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use base64::engine::general_purpose::STANDARD as B64;
+        use base64::Engine;
+        use std::ptr;
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Cryptography::{
+            CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+        };
+
+        if encoded.trim().is_empty() {
+            return Ok(String::new());
+        }
+        let mut cipher = B64
+            .decode(encoded.trim())
+            .map_err(|e| format!("Base64 decode failed: {e}"))?;
+        let in_blob = CRYPT_INTEGER_BLOB {
+            cbData: cipher.len() as u32,
+            pbData: cipher.as_mut_ptr(),
+        };
+        let mut out_blob = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: ptr::null_mut(),
+        };
+        let ok = unsafe {
+            CryptUnprotectData(
+                &in_blob,
+                ptr::null_mut(),
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out_blob,
+            )
+        };
+        if ok == 0 {
+            return Err("DPAPI CryptUnprotectData failed".to_string());
+        }
+        let res = unsafe {
+            let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize);
+            let s = String::from_utf8(slice.to_vec())
+                .map_err(|e| format!("UTF-8 decode failed: {e}"));
+            LocalFree(out_blob.pbData as _);
+            s
+        };
+        return res;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        use base64::engine::general_purpose::STANDARD as B64;
+        use base64::Engine;
+        let bytes = B64.decode(encoded.trim()).map_err(|e| e.to_string())?;
+        String::from_utf8(bytes).map_err(|e| e.to_string())
+    }
+}
+
+pub fn load_settings() -> AppSettings {
+    let path = settings_path();
+    if path.exists() {
+        load_json_or_default(&path)
+    } else {
+        AppSettings {
+            language: detect_os_language(),
+            ..Default::default()
+        }
+    }
+}
+
+pub fn save_settings(s: &AppSettings) -> Result<(), String> {
+    save_json(&settings_path(), s)
+}
+
+pub fn load_books() -> Vec<BookRecord> {
+    load_json_or_default(&library_path())
+}
+
+pub fn save_books(books: &[BookRecord]) -> Result<(), String> {
+    save_json(&library_path(), &books)
+}
+
+pub fn load_collections() -> Vec<CollectionRecord> {
+    load_json_or_default(&collections_path())
+}
+
+pub fn save_collections(cols: &[CollectionRecord]) -> Result<(), String> {
+    save_json(&collections_path(), &cols)
+}
+
+pub fn load_annotations() -> Vec<AnnotationRecord> {
+    load_json_or_default(&annotations_path())
+}
+
+pub fn save_annotations(ann: &[AnnotationRecord]) -> Result<(), String> {
+    save_json(&annotations_path(), &ann)
+}
+
+pub fn load_stats() -> ReadingStats {
+    load_json_or_default(&stats_path())
+}
+
+pub fn save_stats(stats: &ReadingStats) -> Result<(), String> {
+    save_json(&stats_path(), stats)
+}
+
+pub fn cover_path_for(book_id: &str) -> PathBuf {
+    let safe: String = book_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    covers_dir().join(format!("{safe}.png"))
+}
+
+pub fn save_cover_thumbnail(book_id: &str, raw_bytes: &[u8]) -> Result<PathBuf, String> {
+    let img = image::load_from_memory(raw_bytes).map_err(|e| format!("Invalid cover image: {e}"))?;
+    let resized = img.resize(360, 540, FilterType::Lanczos3);
+    let out = cover_path_for(book_id);
+    if let Some(parent) = out.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut buf = Vec::new();
+    let mut cursor = std::io::Cursor::new(&mut buf);
+    resized
+        .write_to(&mut cursor, image::ImageFormat::Png)
+        .map_err(|e| format!("Encode cover PNG failed: {e}"))?;
+    write_atomic_bytes(&out, &buf)?;
+    Ok(out)
+}
+
+pub fn delete_cover_thumbnail(book_id: &str) {
+    let _ = fs::remove_file(cover_path_for(book_id));
+}
+
+pub fn sha256_file_fast(path: &Path) -> Result<(String, u64), String> {
+    let mut file = fs::File::open(path).map_err(|e| format!("Cannot open file: {e}"))?;
+    let meta = file.metadata().map_err(|e| format!("Metadata error: {e}"))?;
+    let size = meta.len();
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+
+    // Full hash for files <= 16 MB; sampled head + middle + tail + size for huge PDFs/CBZs
+    if size <= 16 * 1024 * 1024 {
+        loop {
+            let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+    } else {
+        use std::io::{Seek, SeekFrom};
+        hasher.update(size.to_le_bytes());
+        let chunk = 2 * 1024 * 1024usize;
+        for pos in [0u64, size / 2, size.saturating_sub(chunk as u64)] {
+            file.seek(SeekFrom::Start(pos)).map_err(|e| e.to_string())?;
+            let mut rem = chunk;
+            while rem > 0 {
+                let to_read = rem.min(buf.len());
+                let n = file.read(&mut buf[..to_read]).map_err(|e| e.to_string())?;
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+                rem -= n;
+            }
+        }
+    }
+
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    Ok((hex, size))
+}
+
+pub fn export_backup_zip(out_path: &Path, root_dir: &Path) -> Result<u64, String> {
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let file = fs::File::create(out_path).map_err(|e| format!("Create backup failed: {e}"))?;
+    let mut zw = ZipWriter::new(file);
+    let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+
+    let json_files = [
+        "settings.json",
+        "library.json",
+        "collections.json",
+        "annotations.json",
+        "stats.json",
+    ];
+    for name in json_files {
+        let p = root_dir.join(name);
+        if p.exists() {
+            let data = fs::read(&p).map_err(|e| e.to_string())?;
+            zw.start_file(name, opts).map_err(|e| e.to_string())?;
+            zw.write_all(&data).map_err(|e| e.to_string())?;
+        }
+    }
+
+    let covers = root_dir.join("covers");
+    if covers.is_dir() {
+        if let Ok(rd) = fs::read_dir(&covers) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if p.is_file() {
+                    if let Some(fname) = p.file_name().and_then(|s| s.to_str()) {
+                        let data = fs::read(&p).map_err(|e| e.to_string())?;
+                        zw.start_file(format!("covers/{fname}"), opts)
+                            .map_err(|e| e.to_string())?;
+                        zw.write_all(&data).map_err(|e| e.to_string())?;
+                    }
+                }
+            }
+        }
+    }
+
+    zw.finish().map_err(|e| e.to_string())?;
+    let bytes = fs::metadata(out_path).map(|m| m.len()).unwrap_or(0);
+    Ok(bytes)
+}
+
+fn is_safe_rel_path(name: &str) -> bool {
+    let p = Path::new(name);
+    if p.is_absolute() {
+        return false;
+    }
+    for comp in p.components() {
+        match comp {
+            Component::Normal(_) => {}
+            Component::CurDir => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+pub fn import_backup_zip(zip_path: &Path, root_dir: &Path) -> Result<usize, String> {
+    let file = fs::File::open(zip_path).map_err(|e| format!("Open backup failed: {e}"))?;
+    let mut za = ZipArchive::new(file).map_err(|e| format!("Invalid backup zip: {e}"))?;
+    fs::create_dir_all(root_dir).map_err(|e| e.to_string())?;
+
+    let mut restored = 0usize;
+    for i in 0..za.len() {
+        let mut entry = za.by_index(i).map_err(|e| e.to_string())?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = entry.name().replace('\\', "/");
+        if !is_safe_rel_path(&name) {
+            continue;
+        }
+        let allowed = matches!(
+            name.as_str(),
+            "settings.json"
+                | "library.json"
+                | "collections.json"
+                | "annotations.json"
+                | "stats.json"
+        ) || (name.starts_with("covers/") && name.ends_with(".png"));
+        if !allowed {
+            continue;
+        }
+
+        let target = root_dir.join(&name);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).map_err(|e| e.to_string())?;
+        write_atomic_bytes(&target, &data)?;
+        restored += 1;
+    }
+    Ok(restored)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backup_roundtrip_and_zip_slip_guard() {
+        let tmp_root = std::env::temp_dir().join(format!("storm_reader_bak_test_{}", std::process::id()));
+        let src = tmp_root.join("src");
+        let dst = tmp_root.join("dst");
+        let zip_file = tmp_root.join("backup.zip");
+        let _ = fs::remove_dir_all(&tmp_root);
+        fs::create_dir_all(src.join("covers")).unwrap();
+
+        save_json(&src.join("collections.json"), &vec![CollectionRecord {
+            id: "c1".to_string(),
+            name: "Sci-Fi".to_string(),
+            ..Default::default()
+        }]).unwrap();
+        fs::write(src.join("covers/b1.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+
+        let sz = export_backup_zip(&zip_file, &src).unwrap();
+        assert!(sz > 0);
+        let restored = import_backup_zip(&zip_file, &dst).unwrap();
+        assert_eq!(restored, 2);
+        let cols: Vec<CollectionRecord> = load_json_or_default(&dst.join("collections.json"));
+        assert_eq!(cols.len(), 1);
+        assert_eq!(cols[0].name, "Sci-Fi");
+
+        assert!(!is_safe_rel_path("../evil.json"));
+        assert!(!is_safe_rel_path("/etc/passwd"));
+        assert!(is_safe_rel_path("covers/abc.png"));
+
+        let _ = fs::remove_dir_all(&tmp_root);
+    }
+
+    #[test]
+    fn dpapi_roundtrip() {
+        let secret = r#"{"sessionid":"abc123","email":"author@example.com"}"#;
+        let enc = dpapi_encrypt(secret).unwrap();
+        assert_ne!(enc, secret);
+        assert!(!enc.is_empty());
+        let dec = dpapi_decrypt(&enc).unwrap();
+        assert_eq!(dec, secret);
+    }
+}

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>STORM READER</title>
+  <link rel="stylesheet" href="/styles.css"/>
+</head>
+<body class="theme-midnight">
+  <!-- 8-edge invisible frameless resize grips -->
+  <div class="resize-grip rg-n" data-dir="n"></div>
+  <div class="resize-grip rg-s" data-dir="s"></div>
+  <div class="resize-grip rg-w" data-dir="w"></div>
+  <div class="resize-grip rg-e" data-dir="e"></div>
+  <div class="resize-grip rg-nw" data-dir="nw"></div>
+  <div class="resize-grip rg-ne" data-dir="ne"></div>
+  <div class="resize-grip rg-sw" data-dir="sw"></div>
+  <div class="resize-grip rg-se" data-dir="se"></div>
+
+  <div class="app-shell" id="appShell">
+    <!-- Custom 40px Titlebar -->
+    <header class="titlebar" id="titlebar">
+      <div class="titlebar-left" id="titleDragLeft">
+        <img class="title-icon" src="/icon.png" alt="STORM READER"/>
+        <span class="title-text" id="titleText">STORM READER</span>
+        <span class="live-pill">
+          <span class="pulse-dot"></span>
+          <span id="headerBookCount" class="tabular">0</span>
+          <span data-i18n="live_books">КНИГ</span>
+        </span>
+        <button class="update-pill hidden" id="btnUpdatePill" type="button"></button>
+      </div>
+      <div class="titlebar-drag" id="titleDragMid"></div>
+      <div class="titlebar-actions">
+        <button class="tb-icon-btn" id="btnToggleSidebar" type="button" title="Toggle sidebar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        </button>
+        <button class="tb-icon-btn" id="btnCompactMode" type="button" title="Compact mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="3" width="10" height="18" rx="2"/></svg>
+        </button>
+        <button class="tb-icon-btn" id="btnOpenSettings" type="button" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <div class="win-controls">
+          <button class="win-btn" id="btnWinMin" type="button" aria-label="Minimize">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8h10"/></svg>
+          </button>
+          <button class="win-btn" id="btnWinMax" type="button" aria-label="Maximize">
+            <svg id="winMaxSvg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="3.5" width="9" height="9" rx="1.4"/></svg>
+          </button>
+          <button class="win-btn win-close" id="btnWinClose" type="button" aria-label="Minimize to tray">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- Collapsible Left Sidebar -->
+      <aside class="sidebar" id="sidebar">
+        <div class="brand-block">
+          <div class="brand-logo-wrap"><img class="brand-logo" src="/icon.png" alt="STORM READER"/></div>
+          <div>
+            <div class="brand-title"><span class="brand-storm">STORM</span> READER</div>
+            <div class="brand-subtitle" data-i18n="subtitle">Современная библиотека и читалка</div>
+          </div>
+        </div>
+
+        <div class="sidebar-scroll">
+          <div>
+            <div class="sidebar-section-head"><span data-i18n="section_library">БИБЛИОТЕКА</span></div>
+            <nav class="nav-group" style="margin-top:4px">
+              <button class="nav-pill" data-nav="reading" type="button">
+                <svg class="ico-cyan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                <span class="nav-label" data-i18n="nav_reading">Читаю сейчас</span>
+                <span class="nav-badge" id="badgeReading">0</span>
+              </button>
+              <button class="nav-pill active" data-nav="all" type="button">
+                <svg class="ico-violet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                <span class="nav-label" data-i18n="nav_all">Все книги</span>
+                <span class="nav-badge" id="badgeAll">0</span>
+              </button>
+              <button class="nav-pill" data-nav="favorites" type="button">
+                <svg class="ico-amber" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                <span class="nav-label" data-i18n="nav_favorites">Избранное</span>
+                <span class="nav-badge" id="badgeFav">0</span>
+              </button>
+              <button class="nav-pill" data-nav="to_read" type="button">
+                <svg class="ico-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                <span class="nav-label" data-i18n="nav_toread">К чтению</span>
+                <span class="nav-badge" id="badgeToRead">0</span>
+              </button>
+              <button class="nav-pill" data-nav="finished" type="button">
+                <svg class="ico-emerald" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                <span class="nav-label" data-i18n="nav_finished">Прочитано</span>
+                <span class="nav-badge" id="badgeFinished">0</span>
+              </button>
+              <button class="nav-pill" data-nav="trash" type="button">
+                <svg class="ico-rose" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                <span class="nav-label" data-i18n="nav_trash">Корзина</span>
+                <span class="nav-badge" id="badgeTrash">0</span>
+              </button>
+            </nav>
+          </div>
+
+          <div>
+            <div class="sidebar-section-head"><span data-i18n="section_discover">РАЗДЕЛЫ</span></div>
+            <nav class="nav-group" style="margin-top:4px">
+              <button class="nav-pill" data-nav="authors" type="button">
+                <svg class="ico-pink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <span class="nav-label" data-i18n="nav_authors">Авторы</span>
+              </button>
+              <button class="nav-pill" data-nav="series" type="button">
+                <svg class="ico-indigo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                <span class="nav-label" data-i18n="nav_series">Серии</span>
+              </button>
+              <button class="nav-pill" data-nav="folders" type="button">
+                <svg class="ico-orange" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                <span class="nav-label" data-i18n="nav_folders">Папки</span>
+              </button>
+              <button class="nav-pill" data-nav="quotes" type="button">
+                <svg class="ico-teal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span class="nav-label" data-i18n="nav_quotes">Цитаты и заметки</span>
+                <span class="nav-badge" id="badgeQuotes">0</span>
+              </button>
+              <button class="nav-pill" data-nav="stats" type="button">
+                <svg class="ico-lime" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                <span class="nav-label" data-i18n="nav_stats">Статистика</span>
+              </button>
+              <button class="nav-pill" data-nav="publish" type="button">
+                <svg class="ico-cyan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m16 16-4-4-4 4"/></svg>
+                <span class="nav-label" data-i18n="nav_publish">Публикация</span>
+              </button>
+            </nav>
+          </div>
+
+          <div>
+            <div class="sidebar-section-head">
+              <span data-i18n="section_collections">КОЛЛЕКЦИИ</span>
+              <button class="sidebar-mini-add" id="btnNewCollectionSide" type="button" title="New collection">+</button>
+            </div>
+            <div class="nav-group" id="sidebarCollections" style="margin-top:5px"></div>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          <button class="btn-3d btn-primary full-width" id="btnAddBooks" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            <span data-i18n="add_books">Добавить книги</span>
+          </button>
+          <button class="btn-3d btn-ghost btn-sm full-width" id="btnScanFolder" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6M9 14h6"/></svg>
+            <span data-i18n="scan_folder">Сканировать папку</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Main Pane -->
+      <main class="main-pane">
+        <div class="main-scroll" id="mainScroll"></div>
+      </main>
+
+      <!-- Reader Workspace Overlay (Multi-Book Tabs) -->
+      <section class="reader-shell paper-sync hidden" id="readerShell">
+        <header class="reader-topbar" id="readerTopbar">
+          <button class="reader-btn" id="btnReaderBack" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            <span data-i18n="back_to_library">Библиотека</span>
+          </button>
+          <div class="reader-tabs" id="readerTabs"></div>
+          <button class="reader-btn" id="btnReaderToc" type="button" title="TOC"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></button>
+          <button class="reader-btn" id="btnReaderBookmark" type="button" title="Bookmark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></button>
+          <button class="reader-btn" id="btnReaderSearch" type="button" title="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
+          <button class="reader-btn" id="btnReaderTts" type="button" title="TTS"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>
+          <button class="reader-btn" id="btnReaderAutoScroll" type="button" title="Auto-Scroll"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button>
+          <button class="reader-btn" id="btnReaderSettings" type="button" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg></button>
+          <button class="reader-btn" id="btnReaderZen" type="button" title="Fullscreen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
+        </header>
+
+        <div class="reader-stage">
+          <div class="reader-viewport" id="readerViewport">
+            <div class="tap-zone tap-left" id="tapPrev"></div>
+            <div class="tap-zone tap-right" id="tapNext"></div>
+            <div class="reader-warmth-overlay" id="readerWarmth"></div>
+            <div id="readerCanvasRoot" style="width:100%;height:100%"></div>
+          </div>
+          <aside class="reader-drawer hidden" id="readerDrawer"></aside>
+        </div>
+
+        <footer class="reader-bottombar" id="readerBottombar">
+          <span id="readerChapterLabel" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+          <input type="range" id="readerScrubber" min="0" max="1000" value="0"/>
+          <span id="readerProgressLabel" class="tabular">0%</span>
+          <span id="readerClock" class="tabular" style="opacity:0.7"></span>
+        </footer>
+      </section>
+    </div>
+  </div>
+
+  <!-- Selection Highlight Popover -->
+  <div class="sel-popover hidden" id="selPopover">
+    <button class="hl-dot" data-c="yellow" type="button" title="Yellow"></button>
+    <button class="hl-dot" data-c="green" type="button" title="Green"></button>
+    <button class="hl-dot" data-c="cyan" type="button" title="Cyan"></button>
+    <button class="hl-dot" data-c="violet" type="button" title="Violet"></button>
+    <button class="hl-dot" data-c="rose" type="button" title="Rose"></button>
+    <button class="btn-3d btn-sm btn-ghost" id="btnSelNote" type="button" data-i18n="hl_note">Заметка</button>
+    <button class="btn-3d btn-sm btn-ghost" id="btnSelCopy" type="button" data-i18n="hl_copy">Копировать</button>
+    <button class="btn-3d btn-sm btn-ghost" id="btnSelSpeak" type="button" data-i18n="hl_speak">Озвучить</button>
+  </div>
+
+  <!-- Footnote Glass Popover -->
+  <div class="footnote-popover hidden" id="footnotePopover">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <strong data-i18n="footnote_title">Примечание</strong>
+      <button class="col-act-btn" id="btnCloseFootnote" type="button">x</button>
+    </div>
+    <div id="footnoteText" style="font-size:12.8px;line-height:1.5"></div>
+  </div>
+
+  <!-- Dynamic Modal Container -->
+  <div class="modal-backdrop hidden" id="modalBackdrop">
+    <div class="modal-card" id="modalCard"></div>
+  </div>
+
+  <!-- Context Menu -->
+  <div class="ctx-menu hidden" id="ctxMenu"></div>
+
+  <!-- Fullscreen Drag-and-Drop Overlay -->
+  <div class="drag-overlay hidden" id="dragOverlay">
+    <div class="drag-box">
+      <h2 data-i18n="drop_title">Отпустите книги или папки для импорта</h2>
+      <p style="margin-top:8px;color:var(--muted)" data-i18n="drop_sub"></p>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script src="/vendor/djvu.js"></script>
+  <script src="/i18n.js"></script>
+  <script src="/reader.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Read;
+use std::path::Path;
+
+use zip::ZipArchive;
+
+use crate::formats::{fallback_title_from_path, is_image_filename, mime_for_path, natural_cmp};
+use crate::models::{BookContent, ComicPageInfo, ParsedMeta};
+
+fn list_sorted_pages(path: &Path) -> Result<Vec<String>, String> {
+    let file = fs::File::open(path).map_err(|e| format!("Cannot open comic archive: {e}"))?;
+    let mut za = ZipArchive::new(file).map_err(|e| format!("Invalid CBZ/ZIP archive: {e}"))?;
+    let mut pages = Vec::new();
+    for i in 0..za.len() {
+        if let Ok(e) = za.by_index(i) {
+            if e.is_dir() {
+                continue;
+            }
+            let name = e.name().to_string();
+            if name.contains("__MACOSX") {
+                continue;
+            }
+            if is_image_filename(&name) {
+                pages.push(name);
+            }
+        }
+    }
+    pages.sort_by(|a, b| natural_cmp(a, b));
+    Ok(pages)
+}
+
+pub fn load_comic_page(path: &Path, idx: usize) -> Option<(String, Vec<u8>)> {
+    let pages = list_sorted_pages(path).ok()?;
+    let target = pages.get(idx)?;
+    let file = fs::File::open(path).ok()?;
+    let mut za = ZipArchive::new(file).ok()?;
+    let mut entry = za.by_name(target).ok()?;
+    let mut bytes = Vec::new();
+    entry.read_to_end(&mut bytes).ok()?;
+    Some((mime_for_path(target).to_string(), bytes))
+}
+
+pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
+    let pages = list_sorted_pages(path)?;
+    let count = pages.len().max(1);
+    let mut cover_bytes = None;
+    let mut cover_ext = None;
+    if let Some(first) = pages.first() {
+        if let Some((_, bytes)) = load_comic_page(path, 0) {
+            cover_bytes = Some(bytes);
+            cover_ext = Some(first.clone());
+        }
+    }
+    Ok(ParsedMeta {
+        format: "cbz".to_string(),
+        title: fallback_title_from_path(path),
+        authors: Vec::new(),
+        series: None,
+        series_index: None,
+        language: None,
+        publisher: None,
+        isbn: None,
+        description: Some(format!("Comic archive ({count} pages)")),
+        genres: vec!["Comic".to_string()],
+        word_count: 0,
+        total_pages: count,
+        cover_bytes,
+        cover_ext,
+    })
+}
+
+pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
+    let pages = list_sorted_pages(path)?;
+    let comic_pages: Vec<ComicPageInfo> = pages
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let short = name.rsplit(['/', '\\']).next().unwrap_or(name).to_string();
+            ComicPageInfo {
+                index: i,
+                name: short,
+                url: format!("/api/book/{book_id}/comic/{i}"),
+            }
+        })
+        .collect();
+    let total = comic_pages.len().max(1);
+    Ok(BookContent {
+        book_id: book_id.to_string(),
+        format: "cbz".to_string(),
+        mode: "comic".to_string(),
+        title: fallback_title_from_path(path),
+        authors: Vec::new(),
+        chapters: Vec::new(),
+        toc: Vec::new(),
+        footnotes: BTreeMap::new(),
+        comic_pages,
+        total_pages: total,
+        word_count: 0,
+        drm_protected: false,
+        warning: None,
+        raw_url: None,
+    })
+}

@@ -1,0 +1,672 @@
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+#[allow(dead_code)]
+pub const SUPPORTED_EXTENSIONS: &[&str] = &[
+    "epub", "fb2", "pdf", "djvu", "djv", "mobi", "azw", "azw3", "prc", "docx", "odt", "rtf",
+    "cbz", "cbt", "txt", "md", "markdown", "html", "htm",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppSettings {
+    pub theme: String,
+    pub accent: String,
+    pub font: String,
+    pub language: String,
+    pub ui_scale: f64,
+    pub compact_mode: bool,
+    pub always_on_top: bool,
+    pub sidebar_collapsed: bool,
+    pub library_view: String,
+    pub sort_by: String,
+    pub sort_dir: String,
+    pub watch_folders: Vec<String>,
+    pub auto_scan_on_start: bool,
+    pub daily_goal_minutes: u32,
+    pub auto_check_updates: bool,
+    pub skip_duplicates: bool,
+    pub open_in_new_tab: bool,
+    pub window_x: Option<i32>,
+    pub window_y: Option<i32>,
+    pub window_w: Option<u32>,
+    pub window_h: Option<u32>,
+    pub window_maximized: bool,
+    pub reader: ReaderSettings,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            theme: "midnight".to_string(),
+            accent: "#8b5cf6".to_string(),
+            font: "inter".to_string(),
+            language: "ru".to_string(),
+            ui_scale: 1.0,
+            compact_mode: false,
+            always_on_top: false,
+            sidebar_collapsed: false,
+            library_view: "grid".to_string(),
+            sort_by: "last_opened_at".to_string(),
+            sort_dir: "desc".to_string(),
+            watch_folders: Vec::new(),
+            auto_scan_on_start: false,
+            daily_goal_minutes: 30,
+            auto_check_updates: true,
+            skip_duplicates: true,
+            open_in_new_tab: true,
+            window_x: None,
+            window_y: None,
+            window_w: Some(1360),
+            window_h: Some(840),
+            window_maximized: false,
+            reader: ReaderSettings::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReaderSettings {
+    pub paper_theme: String,
+    pub layout_mode: String,
+    pub font_family: String,
+    pub font_size: f32,
+    pub font_weight: u16,
+    pub line_height: f32,
+    pub paragraph_spacing: f32,
+    pub first_line_indent: f32,
+    pub margin_x: f32,
+    pub text_align: String,
+    pub letter_spacing: f32,
+    pub hyphens: bool,
+    pub brightness: f32,
+    pub warmth: f32,
+    pub comic_direction: String,
+    pub comic_fit: String,
+    pub pdf_auto_crop: bool,
+    pub pdf_zoom: f32,
+    pub tts_rate: f32,
+    pub tts_pitch: f32,
+    pub tts_voice: String,
+    pub autoscroll_speed: u32,
+    pub show_header_footer: bool,
+    pub show_clock: bool,
+}
+
+impl Default for ReaderSettings {
+    fn default() -> Self {
+        Self {
+            paper_theme: "sync".to_string(),
+            layout_mode: "paginated".to_string(),
+            font_family: "georgia".to_string(),
+            font_size: 18.0,
+            font_weight: 400,
+            line_height: 1.65,
+            paragraph_spacing: 0.65,
+            first_line_indent: 1.5,
+            margin_x: 8.0,
+            text_align: "justify".to_string(),
+            letter_spacing: 0.0,
+            hyphens: true,
+            brightness: 1.0,
+            warmth: 0.0,
+            comic_direction: "ltr".to_string(),
+            comic_fit: "page".to_string(),
+            pdf_auto_crop: false,
+            pdf_zoom: 1.0,
+            tts_rate: 1.0,
+            tts_pitch: 1.0,
+            tts_voice: String::new(),
+            autoscroll_speed: 35,
+            show_header_footer: true,
+            show_clock: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BookRecord {
+    pub id: String,
+    pub file_path: String,
+    pub file_name: String,
+    pub file_hash: String,
+    pub file_size: u64,
+    pub format: String,
+    pub title: String,
+    pub authors: Vec<String>,
+    pub series: Option<String>,
+    pub series_index: Option<f64>,
+    pub language: Option<String>,
+    pub publisher: Option<String>,
+    pub isbn: Option<String>,
+    pub description: Option<String>,
+    pub genres: Vec<String>,
+    pub tags: Vec<String>,
+    pub collection_ids: Vec<String>,
+    pub status: String,
+    pub favorite: bool,
+    pub rating: u8,
+    pub progress: f64,
+    pub current_chapter: usize,
+    pub current_page: usize,
+    pub total_pages: usize,
+    pub scroll_ratio: f64,
+    pub word_count: usize,
+    pub added_at: DateTime<Utc>,
+    pub last_opened_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub total_read_secs: u64,
+    pub has_cover: bool,
+    pub cover_color: String,
+    pub missing_file: bool,
+}
+
+impl Default for BookRecord {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            file_path: String::new(),
+            file_name: String::new(),
+            file_hash: String::new(),
+            file_size: 0,
+            format: "txt".to_string(),
+            title: String::new(),
+            authors: Vec::new(),
+            series: None,
+            series_index: None,
+            language: None,
+            publisher: None,
+            isbn: None,
+            description: None,
+            genres: Vec::new(),
+            tags: Vec::new(),
+            collection_ids: Vec::new(),
+            status: "unread".to_string(),
+            favorite: false,
+            rating: 0,
+            progress: 0.0,
+            current_chapter: 0,
+            current_page: 1,
+            total_pages: 1,
+            scroll_ratio: 0.0,
+            word_count: 0,
+            added_at: Utc::now(),
+            last_opened_at: None,
+            finished_at: None,
+            total_read_secs: 0,
+            has_cover: false,
+            cover_color: "#4c1d95".to_string(),
+            missing_file: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CollectionRecord {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub color: String,
+    pub icon: String,
+    pub sort_order: i32,
+    pub created_at: DateTime<Utc>,
+}
+
+impl Default for CollectionRecord {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            description: String::new(),
+            color: "#8b5cf6".to_string(),
+            icon: "bookmark".to_string(),
+            sort_order: 0,
+            created_at: Utc::now(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AnnotationRecord {
+    pub id: String,
+    pub book_id: String,
+    pub kind: String,
+    pub color: String,
+    pub chapter_index: usize,
+    pub page_number: usize,
+    pub offset_ratio: f64,
+    pub quote_text: String,
+    pub note_text: String,
+    pub chapter_title: String,
+    pub created_at: DateTime<Utc>,
+}
+
+impl Default for AnnotationRecord {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            book_id: String::new(),
+            kind: "bookmark".to_string(),
+            color: "yellow".to_string(),
+            chapter_index: 0,
+            page_number: 1,
+            offset_ratio: 0.0,
+            quote_text: String::new(),
+            note_text: String::new(),
+            chapter_title: String::new(),
+            created_at: Utc::now(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DailyStat {
+    pub seconds: u64,
+    pub pages: u64,
+    pub words: u64,
+    pub sessions: u32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReadingStats {
+    pub daily_log: BTreeMap<String, DailyStat>,
+    pub total_read_secs: u64,
+    pub total_pages_read: u64,
+    pub books_finished: u64,
+    pub current_streak_days: u32,
+    pub best_streak_days: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub has_update: bool,
+    pub title: String,
+    pub notes: String,
+    pub download_url: String,
+    pub source: String,
+    pub asset_name: String,
+    pub checked_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookChapter {
+    pub index: usize,
+    pub id: String,
+    pub title: String,
+    pub href: String,
+    pub html: String,
+    pub word_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TocEntry {
+    pub title: String,
+    pub chapter_index: usize,
+    pub href: String,
+    pub anchor: String,
+    pub level: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComicPageInfo {
+    pub index: usize,
+    pub name: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookContent {
+    pub book_id: String,
+    pub format: String,
+    pub mode: String, // "reflow" | "pdf" | "djvu" | "comic"
+    pub title: String,
+    pub authors: Vec<String>,
+    pub chapters: Vec<BookChapter>,
+    pub toc: Vec<TocEntry>,
+    pub footnotes: BTreeMap<String, String>,
+    pub comic_pages: Vec<ComicPageInfo>,
+    pub total_pages: usize,
+    pub word_count: usize,
+    pub drm_protected: bool,
+    pub warning: Option<String>,
+    pub raw_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchHit {
+    pub chapter_index: usize,
+    pub chapter_title: String,
+    pub snippet: String,
+    pub match_offset: usize,
+    pub total_in_chapter: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParsedMeta {
+    pub format: String,
+    pub title: String,
+    pub authors: Vec<String>,
+    pub series: Option<String>,
+    pub series_index: Option<f64>,
+    pub language: Option<String>,
+    pub publisher: Option<String>,
+    pub isbn: Option<String>,
+    pub description: Option<String>,
+    pub genres: Vec<String>,
+    pub word_count: usize,
+    pub total_pages: usize,
+    pub cover_bytes: Option<Vec<u8>>,
+    pub cover_ext: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImportSummary {
+    pub added: usize,
+    pub skipped_duplicates: usize,
+    pub failed: usize,
+    pub added_ids: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SelfPubStatus {
+    pub authenticated: bool,
+    pub email: String,
+    pub author_name: String,
+    pub user_id: Option<u64>,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SelfPubRemoteBook {
+    pub id: u64,
+    pub name: String,
+    pub state: String,
+    pub is_published: bool,
+    pub is_chapter_draft: bool,
+    pub text_volume: u64,
+    pub cover_url: Option<String>,
+    pub editor_url: String,
+    pub master_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SelfPubPushOptions {
+    pub skip_cover_and_titlepage: bool,
+    pub include_images: bool,
+    pub include_captions: bool,
+    pub include_footnotes: bool,
+    pub normalize_hyphens: bool,
+    pub update_title_block: bool,
+    pub insert_trial_end_after_chapter: Option<usize>,
+    pub selected_chapters: Option<Vec<usize>>,
+}
+
+impl Default for SelfPubPushOptions {
+    fn default() -> Self {
+        Self {
+            skip_cover_and_titlepage: true,
+            include_images: true,
+            include_captions: true,
+            include_footnotes: true,
+            normalize_hyphens: true,
+            update_title_block: false,
+            insert_trial_end_after_chapter: None,
+            selected_chapters: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SelfPubPreviewChapter {
+    pub index: usize,
+    pub title: String,
+    pub paragraphs: usize,
+    pub images: usize,
+    pub chars: usize,
+    pub skipped_by_default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SelfPubPreview {
+    pub book_id: String,
+    pub book_title: String,
+    pub chapters: Vec<SelfPubPreviewChapter>,
+    pub total_chapters: usize,
+    pub total_paragraphs: usize,
+    pub total_images: usize,
+    pub total_chars: usize,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SelfPubPushResult {
+    pub book_id: u64,
+    pub chapter_id: Option<u64>,
+    pub title: String,
+    pub editor_url: String,
+    pub master_url: String,
+    pub chapters_count: usize,
+    pub paragraphs_count: usize,
+    pub images_uploaded: usize,
+    pub total_blocks: usize,
+    pub total_chars: usize,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppStatePayload {
+    pub version: String,
+    pub settings: AppSettings,
+    pub books: Vec<BookRecord>,
+    pub collections: Vec<CollectionRecord>,
+    pub annotations: Vec<AnnotationRecord>,
+    pub stats: ReadingStats,
+    pub update_info: Option<UpdateInfo>,
+    pub selfpub: SelfPubStatus,
+    pub server_port: u16,
+    pub data_dir: String,
+    pub is_portable: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct TrayThemeColors {
+    pub bg: u32,
+    pub hover_bg: u32,
+    pub border: u32,
+    pub separator: u32,
+    pub text: u32,
+    pub text_hover: u32,
+}
+
+#[derive(Debug)]
+pub enum UserEvent {
+    UiReady,
+    ShowWindow,
+    HideToTray,
+    MinimizeWindow,
+    ToggleMaximizeWindow,
+    SetFullscreen(bool),
+    ToggleCompact,
+    DragWindow,
+    DragResizeWindow(tao::window::ResizeDirection),
+    PushState(Box<AppStatePayload>),
+    ToastMessage {
+        kind: String,
+        text: String,
+    },
+    ImportProgress {
+        done: usize,
+        total: usize,
+        label: String,
+    },
+    UpdateCheckDone(UpdateInfo),
+    UpdateDownloadProgress {
+        downloaded: u64,
+        total: u64,
+        percent: u8,
+        status: String,
+    },
+    OpenFileFromExternal(String),
+    TriggerImportFromTray,
+    TriggerUpdateCheckFromTray,
+    EvalJs(String),
+    #[allow(dead_code)]
+    TaskbarProgress {
+        done: u64,
+        total: u64,
+    },
+    SelfPubProgress {
+        stage: String,
+        done: usize,
+        total: usize,
+        message: String,
+    },
+    SelfPubPushDone(Result<SelfPubPushResult, String>),
+    SelfPubBooksLoaded {
+        state: String,
+        books: Vec<SelfPubRemoteBook>,
+    },
+    ExitApp,
+}
+
+fn parse_hex_rgb(hex: &str) -> (u8, u8, u8) {
+    let s = hex.trim().trim_start_matches('#');
+    if s.len() >= 6 {
+        let r = u8::from_str_radix(&s[0..2], 16).unwrap_or(139);
+        let g = u8::from_str_radix(&s[2..4], 16).unwrap_or(92);
+        let b = u8::from_str_radix(&s[4..6], 16).unwrap_or(246);
+        return (r, g, b);
+    }
+    (139, 92, 246)
+}
+
+fn rgb_to_colorref(r: u8, g: u8, b: u8) -> u32 {
+    (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
+}
+
+pub fn theme_bg_rgba(theme: &str) -> (u8, u8, u8, u8) {
+    match theme {
+        "night" => (15, 19, 29, 255),
+        "dark" => (20, 20, 22, 255),
+        "day" => (245, 247, 251, 255),
+        "fantasy" => (27, 18, 36, 255),
+        "cyberpunk" => (14, 10, 26, 255),
+        "warhammer" => (21, 20, 20, 255),
+        "elemental" => (13, 24, 28, 255),
+        "storm" => (15, 22, 41, 255),
+        _ => (20, 16, 38, 255), // midnight
+    }
+}
+
+pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
+    let (ar, ag, ab) = parse_hex_rgb(accent_hex);
+    let accent = rgb_to_colorref(ar, ag, ab);
+    match theme {
+        "day" => TrayThemeColors {
+            bg: rgb_to_colorref(255, 255, 255),
+            hover_bg: rgb_to_colorref(230, 235, 245),
+            border: accent,
+            separator: rgb_to_colorref(203, 213, 225),
+            text: rgb_to_colorref(26, 30, 43),
+            text_hover: rgb_to_colorref(15, 23, 42),
+        },
+        "night" => TrayThemeColors {
+            bg: rgb_to_colorref(15, 19, 29),
+            hover_bg: rgb_to_colorref(37, 48, 74),
+            border: accent,
+            separator: rgb_to_colorref(42, 54, 82),
+            text: rgb_to_colorref(238, 242, 250),
+            text_hover: rgb_to_colorref(255, 255, 255),
+        },
+        "dark" => TrayThemeColors {
+            bg: rgb_to_colorref(24, 24, 28),
+            hover_bg: rgb_to_colorref(45, 45, 52),
+            border: accent,
+            separator: rgb_to_colorref(58, 58, 66),
+            text: rgb_to_colorref(244, 244, 246),
+            text_hover: rgb_to_colorref(255, 255, 255),
+        },
+        "fantasy" => TrayThemeColors {
+            bg: rgb_to_colorref(27, 18, 36),
+            hover_bg: rgb_to_colorref(61, 40, 83),
+            border: accent,
+            separator: rgb_to_colorref(72, 48, 96),
+            text: rgb_to_colorref(253, 244, 255),
+            text_hover: rgb_to_colorref(255, 255, 255),
+        },
+        "cyberpunk" => TrayThemeColors {
+            bg: rgb_to_colorref(14, 10, 26),
+            hover_bg: rgb_to_colorref(42, 24, 71),
+            border: accent,
+            separator: rgb_to_colorref(62, 34, 102),
+            text: rgb_to_colorref(248, 250, 252),
+            text_hover: rgb_to_colorref(252, 238, 9),
+        },
+        "warhammer" => TrayThemeColors {
+            bg: rgb_to_colorref(21, 20, 20),
+            hover_bg: rgb_to_colorref(54, 47, 44),
+            border: accent,
+            separator: rgb_to_colorref(72, 62, 56),
+            text: rgb_to_colorref(243, 234, 219),
+            text_hover: rgb_to_colorref(254, 240, 138),
+        },
+        "elemental" => TrayThemeColors {
+            bg: rgb_to_colorref(13, 24, 28),
+            hover_bg: rgb_to_colorref(29, 57, 68),
+            border: accent,
+            separator: rgb_to_colorref(38, 72, 86),
+            text: rgb_to_colorref(239, 250, 253),
+            text_hover: rgb_to_colorref(255, 255, 255),
+        },
+        "storm" => TrayThemeColors {
+            bg: rgb_to_colorref(15, 22, 41),
+            hover_bg: rgb_to_colorref(34, 51, 94),
+            border: accent,
+            separator: rgb_to_colorref(48, 72, 128),
+            text: rgb_to_colorref(241, 245, 255),
+            text_hover: rgb_to_colorref(255, 255, 255),
+        },
+        _ => TrayThemeColors {
+            // MIDNIGHT default
+            bg: rgb_to_colorref(20, 16, 38),
+            hover_bg: rgb_to_colorref(46, 38, 82),
+            border: accent,
+            separator: rgb_to_colorref(50, 45, 80),
+            text: rgb_to_colorref(240, 240, 245),
+            text_hover: rgb_to_colorref(255, 255, 255),
+        },
+    }
+}
+
+pub fn pick_cover_color(seed: &str) -> String {
+    const PALETTE: &[&str] = &[
+        "#5b21b6", "#1d4ed8", "#0e7490", "#047857", "#b45309", "#be123c", "#6d28d9", "#0f766e",
+        "#4338ca", "#9d174d", "#1e3a8a", "#7e22ce",
+    ];
+    let mut hash: u64 = 5381;
+    for b in seed.bytes() {
+        hash = hash.wrapping_mul(33).wrapping_add(b as u64);
+    }
+    PALETTE[(hash as usize) % PALETTE.len()].to_string()
+}
+
+pub fn estimate_pages(word_count: usize) -> usize {
+    if word_count == 0 {
+        1
+    } else {
+        (word_count as f64 / 260.0).ceil().max(1.0) as usize
+    }
+}

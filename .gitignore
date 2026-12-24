@@ -1,0 +1,53 @@
+# Rust build outputs
+/target/
+
+# Release artifacts and binaries (Clean Git Standard)
+/Files/
+/WORK/
+*.exe
+*.dll
+*.so
+*.dylib
+*.zip
+*.7z
+*.rar
+*.msi
+*.pdb
+
+# Installer build outputs
+/installer/bin/
+/installer/obj/
+/installer/Payload.zip
+
+# Temporary and test files
+*.bak
+*.tmp
+*.log
+*.swp
+test_*
+temp_*
+scratch*
+/runtime_port.txt
+/data/
+/.portable
+
+# Certificates, keys, and secrets (STRICTLY NEVER COMMIT)
+*.pfx
+*.p12
+*.cer
+*.crt
+*.jks
+*.keystore
+*.key
+*.pem
+*.env
+*SERTIFICATE*
+*SIGNATURE*
+*signing.properties
+local.properties
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
