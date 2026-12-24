@@ -444,8 +444,10 @@ fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<Logical
         let phys = m.size();
         let lw = phys.width as f64 / scale;
         let lh = phys.height as f64 / scale;
-        let w = (lw * 0.90).clamp(1140.0, 1440.0);
-        let h = (lh * 0.88).clamp(680.0, 860.0);
+        let max_w = (lw - 48.0).max(1140.0);
+        let max_h = (lh - 72.0).max(680.0);
+        let w = (lw * 0.92).clamp(1140.0, 1720.0).min(max_w);
+        let h = (lh * 0.90).clamp(680.0, 980.0).min(max_h);
         let pos = m.position();
         let x = (pos.x as f64 / scale) + (lw - w) / 2.0;
         let y = (pos.y as f64 / scale) + (lh - h) / 2.0;
@@ -454,7 +456,7 @@ fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<Logical
             Some(LogicalPosition::new(x.max(0.0), y.max(0.0))),
         );
     }
-    (LogicalSize::new(1440.0, 860.0), None)
+    (LogicalSize::new(1680.0, 940.0), None)
 }
 
 fn apply_compact_mode(window: &Window, compact: bool, always_on_top: bool) {
@@ -563,6 +565,12 @@ fn run_self_test() -> Result<(), String> {
             "/guide/reader.png",
             "/guide/publish.png",
             "/guide/settings.png",
+            "/papers/newspaper.jpg",
+            "/papers/magazine.jpg",
+            "/papers/parchment.jpg",
+            "/papers/vintage.jpg",
+            "/papers/sage.jpg",
+            "/papers/slate.jpg",
             "/vendor/pdf.min.mjs",
             "/vendor/pdf.worker.min.mjs",
             "/vendor/djvu.js",

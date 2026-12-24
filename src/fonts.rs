@@ -1,3 +1,4 @@
+#[cfg(target_os = "windows")]
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -131,6 +132,7 @@ pub fn custom_font_path(filename: &str) -> Option<(PathBuf, &'static str)> {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn should_skip_font_family(name: &str) -> bool {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed.starts_with('@') {

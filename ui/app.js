@@ -102,7 +102,7 @@
 
   const APP = {
     state: {
-      version: "1.0.6",
+      version: "1.0.7",
       platform: "windows",
       settings: {
         theme: "midnight",
@@ -299,10 +299,10 @@
       const dock = document.getElementById("mobileBottomDock");
       if (!dock) return;
       const cur = this.nav;
-      const mapped = cur.startsWith("col:") ? "collections"
+      const mapped = (cur === "collections" || cur.startsWith("col:")) ? "collections"
         : cur === "reading" ? "reading"
         : cur === "publish" ? "publish"
-        : ["authors", "series", "folders", "quotes", "stats", "guide"].includes(cur) ? "menu"
+        : ["menu", "favorites", "to_read", "finished", "trash", "authors", "series", "folders", "quotes", "stats", "guide"].includes(cur) ? "menu"
         : "all";
       dock.querySelectorAll(".mdock-btn").forEach((b) => {
         b.classList.toggle("active", b.dataset.mdock === mapped);
@@ -613,7 +613,9 @@
       this.updateSidebar();
       const root = document.getElementById("mainScroll");
 
-      if (this.nav === "authors") this.renderAuthors(root);
+      if (this.nav === "collections") this.renderCollectionsPage(root);
+      else if (this.nav === "menu") this.renderMobileMenuPage(root);
+      else if (this.nav === "authors") this.renderAuthors(root);
       else if (this.nav === "series") this.renderSeries(root);
       else if (this.nav === "folders") this.renderFolders(root);
       else if (this.nav === "quotes") this.renderQuotes(root);
@@ -636,6 +638,18 @@
       const showHero = this.nav === "all" && lastRead && !this.search;
 
       let html = "";
+      if (this.nav.startsWith("col:")) {
+        const cid = this.nav.slice(4);
+        const colObj = (this.state.collections || []).find((c) => c.id === cid);
+        if (colObj) {
+          html += `<div class="col-header-pill">
+            <button class="btn-3d btn-sm btn-ghost" id="btnBackToCols" type="button">&larr; ${this.esc(this.t("back_to_collections"))}</button>
+            <span class="col-dot" style="background:${this.esc(colObj.color)};color:${this.esc(colObj.color)}"></span>
+            <strong style="font-size:15px">${this.esc(colObj.name)}</strong>
+            <span class="nav-badge tabular">${allBooks.length}</span>
+          </div>`;
+        }
+      }
       if (showHero) {
         const pct = Math.round((lastRead.progress || 0) * 100);
         html += `<section class="card hero-resume" data-hero-id="${this.esc(lastRead.id)}">
@@ -835,6 +849,8 @@
 
       const heroBtn = document.getElementById("btnResumeHero");
       if (heroBtn && lastRead) heroBtn.onclick = () => window.STORM_READER.openBook(lastRead);
+      const backColsBtn = document.getElementById("btnBackToCols");
+      if (backColsBtn) backColsBtn.onclick = () => { this.nav = "collections"; this.selectedIds.clear(); this._renderLimit = INITIAL_CHUNK; this.render(); };
       const ea = document.getElementById("btnEmptyAdd");
       if (ea) ea.onclick = () => this.ipc("pick_books");
       const es = document.getElementById("btnEmptyScan");
@@ -1012,6 +1028,131 @@
       };
       const bcl = document.getElementById("btnBatchClear");
       if (bcl) bcl.onclick = () => { this.selectedIds.clear(); this.render(); };
+    },
+
+    renderCollectionsPage(root) {
+      const alive = (this.state.books || []).filter((b) => b.status !== "trash");
+      const cols = this.state.collections || [];
+      const countLabel = (n) => {
+        if (this.lang() === "ru" && window.pluralRu) return `${n} ${window.pluralRu(n, "книга", "книги", "книг")}`;
+        return `${n} ${this.t("books_word")}`;
+      };
+      root.innerHTML = `<div class="page-head">
+        <h2 style="font-size:20px">${this.esc(this.t("mobile_nav_collections"))}</h2>
+        <button class="btn-3d btn-sm btn-primary" id="btnColPageAdd" type="button">+ ${this.esc(this.t("new_collection"))}</button>
+      </div>
+      ${cols.length ? `<div class="col-page-grid">${cols.map((c) => {
+        const list = alive.filter((b) => (b.collection_ids || []).includes(c.id));
+        const thumbs = list.slice(0, 3);
+        return `<div class="card col-page-card" data-open-col="${this.esc(c.id)}">
+          <div class="col-page-head">
+            <span class="col-dot" style="background:${this.esc(c.color)};color:${this.esc(c.color)};width:12px;height:12px"></span>
+            <strong class="col-page-name">${this.esc(c.name)}</strong>
+            <div class="col-page-actions">
+              <button class="col-act-btn" data-cp-edit="${this.esc(c.id)}" type="button" title="${this.esc(this.t("edit"))}">&#9998;</button>
+              <button class="col-act-btn danger" data-cp-del="${this.esc(c.id)}" type="button" title="${this.esc(this.t("delete"))}">x</button>
+            </div>
+          </div>
+          <div class="col-page-thumbs">
+            ${thumbs.length ? thumbs.map((b) => `<div class="col-thumb">${b.has_cover ? this.coverHtml(b) : `<div class="book-cover-fallback" style="background:${this.esc(b.cover_color || "#4c1d95")}"><span class="fb-title" style="font-size:9px">${this.esc(b.title.slice(0, 18))}</span></div>`}</div>`).join("") : `<div class="col-thumb-empty">-</div>`}
+          </div>
+          <div class="col-page-meta tabular">${this.esc(countLabel(list.length))}</div>
+        </div>`;
+      }).join("")}</div>` : `<div class="empty-state">
+        <p>${this.esc(this.t("collections_empty"))}</p>
+        <button class="btn-3d btn-primary" id="btnColEmptyAdd" type="button">+ ${this.esc(this.t("new_collection"))}</button>
+      </div>`}`;
+
+      const addBtn = document.getElementById("btnColPageAdd");
+      if (addBtn) addBtn.onclick = () => this.openCollectionModal(null);
+      const emptyBtn = document.getElementById("btnColEmptyAdd");
+      if (emptyBtn) emptyBtn.onclick = () => this.openCollectionModal(null);
+      root.querySelectorAll("[data-open-col]").forEach((card) => {
+        card.onclick = () => {
+          this.nav = "col:" + card.dataset.openCol;
+          this.selectedIds.clear();
+          this._renderLimit = INITIAL_CHUNK;
+          this.render();
+        };
+      });
+      root.querySelectorAll("[data-cp-edit]").forEach((b) => {
+        b.onclick = (e) => {
+          e.stopPropagation();
+          const c = (this.state.collections || []).find((x) => x.id === b.dataset.cpEdit);
+          if (c) this.openCollectionModal(c);
+        };
+      });
+      root.querySelectorAll("[data-cp-del]").forEach((b) => {
+        b.onclick = (e) => {
+          e.stopPropagation();
+          const cid = b.dataset.cpDel;
+          this.stormConfirm(this.t("delete") + "?", () => {
+            this.ipc("delete_collection", { id: cid });
+          }, true);
+        };
+      });
+    },
+
+    renderMobileMenuPage(root) {
+      const alive = (this.state.books || []).filter((b) => b.status !== "trash");
+      const trash = (this.state.books || []).filter((b) => b.status === "trash");
+      const libTiles = [
+        { nav: "favorites", cls: "ico-amber", label: "nav_favorites", cnt: alive.filter((b) => b.favorite).length, svg: `<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>` },
+        { nav: "to_read", cls: "ico-blue", label: "nav_toread", cnt: alive.filter((b) => b.status === "to_read").length, svg: `<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>` },
+        { nav: "finished", cls: "ico-emerald", label: "nav_finished", cnt: alive.filter((b) => b.status === "finished").length, svg: `<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>` },
+        { nav: "trash", cls: "ico-rose", label: "nav_trash", cnt: trash.length, svg: `<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>` },
+      ];
+      const discTiles = [
+        { nav: "authors", cls: "ico-pink", label: "nav_authors", svg: `<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>` },
+        { nav: "series", cls: "ico-indigo", label: "nav_series", svg: `<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>` },
+        { nav: "folders", cls: "ico-orange", label: "nav_folders", svg: `<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>` },
+        { nav: "quotes", cls: "ico-teal", label: "nav_quotes", cnt: (this.state.annotations || []).length, svg: `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>` },
+        { nav: "stats", cls: "ico-lime", label: "nav_stats", svg: `<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>` },
+        { nav: "guide", cls: "ico-amber", label: "nav_guide", svg: `<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>` },
+      ];
+      const actTiles = [
+        { act: "add", cls: "ico-violet", label: "add_books", svg: `<path d="M12 5v14M5 12h14"/>` },
+        { act: "scan", cls: "ico-cyan", label: "scan_folder", svg: `<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6M9 14h6"/>` },
+        { act: "settings", cls: "ico-emerald", label: "settings_title", svg: `<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>` },
+      ];
+      const renderTile = (t) => `<button class="mmenu-tile" ${t.nav ? `data-mm-nav="${t.nav}"` : `data-mm-act="${t.act}"`} type="button">
+        <span class="mmenu-ico ${t.cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${t.svg}</svg></span>
+        <span class="mmenu-label">${this.esc(this.t(t.label))}</span>
+        ${typeof t.cnt === "number" ? `<span class="nav-badge tabular">${t.cnt}</span>` : ""}
+      </button>`;
+
+      root.innerHTML = `<div class="page-head"><h2 style="font-size:20px">${this.esc(this.t("mobile_nav_menu"))}</h2></div>
+        <div class="mmenu-section">
+          <div class="sidebar-section-head"><span>${this.esc(this.t("section_library"))}</span></div>
+          <div class="mmenu-grid">${libTiles.map(renderTile).join("")}</div>
+        </div>
+        <div class="mmenu-section">
+          <div class="sidebar-section-head"><span>${this.esc(this.t("section_discover"))}</span></div>
+          <div class="mmenu-grid">${discTiles.map(renderTile).join("")}</div>
+        </div>
+        <div class="mmenu-section">
+          <div class="sidebar-section-head"><span>${this.esc(this.t("mobile_menu_actions"))}</span></div>
+          <div class="mmenu-grid">${actTiles.map(renderTile).join("")}</div>
+        </div>`;
+
+      root.querySelectorAll("[data-mm-nav]").forEach((b) => {
+        b.onclick = () => {
+          this.haptic();
+          this.nav = b.dataset.mmNav;
+          this.selectedIds.clear();
+          this._renderLimit = INITIAL_CHUNK;
+          this.render();
+        };
+      });
+      root.querySelectorAll("[data-mm-act]").forEach((b) => {
+        b.onclick = () => {
+          this.haptic();
+          const a = b.dataset.mmAct;
+          if (a === "add") this.ipc("pick_books");
+          else if (a === "scan") this.openScanFolderModal(false);
+          else if (a === "settings") this.openSettingsModal("appearance");
+        };
+      });
     },
 
     renderAuthors(root) {
@@ -2607,16 +2748,6 @@
         btn.onclick = () => {
           this.haptic();
           const target = btn.dataset.mdock;
-          if (target === "menu") {
-            this.toggleMobileSidebar();
-            return;
-          }
-          if (target === "collections") {
-            this.toggleMobileSidebar(true);
-            const colEl = document.getElementById("sidebarCollections");
-            if (colEl) colEl.scrollIntoView({ behavior: "smooth", block: "center" });
-            return;
-          }
           this.toggleMobileSidebar(false);
           this.nav = target;
           this.selectedIds.clear();
@@ -2961,6 +3092,10 @@
     const sb = document.getElementById("sidebar");
     if (sb && sb.classList.contains("mobile-open")) { APP.toggleMobileSidebar(false); return true; }
     if (APP.selectedIds.size > 0) { APP.selectedIds.clear(); APP.render(); return true; }
+    if (APP.nav.startsWith("col:")) { APP.nav = "collections"; APP.render(); return true; }
+    if (["favorites", "to_read", "finished", "trash", "authors", "series", "folders", "quotes", "stats", "guide"].includes(APP.nav)) {
+      APP.nav = "menu"; APP.render(); return true;
+    }
     if (APP.nav !== "all") { APP.nav = "all"; APP.render(); return true; }
     return false;
   };

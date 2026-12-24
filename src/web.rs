@@ -48,6 +48,12 @@ const GUIDE_LIB_PNG: &[u8] = include_bytes!("../assets/guide/library.png");
 const GUIDE_READER_PNG: &[u8] = include_bytes!("../assets/guide/reader.png");
 const GUIDE_PUBLISH_PNG: &[u8] = include_bytes!("../assets/guide/publish.png");
 const GUIDE_SETTINGS_PNG: &[u8] = include_bytes!("../assets/guide/settings.png");
+const PAPER_NEWSPAPER_JPG: &[u8] = include_bytes!("../assets/papers/newspaper.jpg");
+const PAPER_MAGAZINE_JPG: &[u8] = include_bytes!("../assets/papers/magazine.jpg");
+const PAPER_PARCHMENT_JPG: &[u8] = include_bytes!("../assets/papers/parchment.jpg");
+const PAPER_VINTAGE_JPG: &[u8] = include_bytes!("../assets/papers/vintage.jpg");
+const PAPER_SAGE_JPG: &[u8] = include_bytes!("../assets/papers/sage.jpg");
+const PAPER_SLATE_JPG: &[u8] = include_bytes!("../assets/papers/slate.jpg");
 
 const MAX_RANGE_CHUNK: u64 = 8 * 1024 * 1024;
 const MAX_IMPORT_BYTES: u64 = 250 * 1024 * 1024;
@@ -257,6 +263,12 @@ pub async fn start_local_server(
         .route("/guide/reader.png", get(serve_guide_reader))
         .route("/guide/publish.png", get(serve_guide_publish))
         .route("/guide/settings.png", get(serve_guide_settings))
+        .route("/papers/newspaper.jpg", get(serve_paper_newspaper))
+        .route("/papers/magazine.jpg", get(serve_paper_magazine))
+        .route("/papers/parchment.jpg", get(serve_paper_parchment))
+        .route("/papers/vintage.jpg", get(serve_paper_vintage))
+        .route("/papers/sage.jpg", get(serve_paper_sage))
+        .route("/papers/slate.jpg", get(serve_paper_slate))
         .route("/vendor/pdf.min.mjs", get(serve_pdf_mjs))
         .route("/vendor/pdf.worker.min.mjs", get(serve_pdf_worker_mjs))
         .route("/vendor/djvu.js", get(serve_djvu_js))
@@ -604,6 +616,24 @@ async fn serve_guide_publish() -> impl IntoResponse {
 }
 async fn serve_guide_settings() -> impl IntoResponse {
     ([(CONTENT_TYPE, "image/png"), (CACHE_CONTROL, "public, max-age=86400")], GUIDE_SETTINGS_PNG)
+}
+async fn serve_paper_newspaper() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/jpeg"), (CACHE_CONTROL, "public, max-age=31536000, immutable")], PAPER_NEWSPAPER_JPG)
+}
+async fn serve_paper_magazine() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/jpeg"), (CACHE_CONTROL, "public, max-age=31536000, immutable")], PAPER_MAGAZINE_JPG)
+}
+async fn serve_paper_parchment() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/jpeg"), (CACHE_CONTROL, "public, max-age=31536000, immutable")], PAPER_PARCHMENT_JPG)
+}
+async fn serve_paper_vintage() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/jpeg"), (CACHE_CONTROL, "public, max-age=31536000, immutable")], PAPER_VINTAGE_JPG)
+}
+async fn serve_paper_sage() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/jpeg"), (CACHE_CONTROL, "public, max-age=31536000, immutable")], PAPER_SAGE_JPG)
+}
+async fn serve_paper_slate() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/jpeg"), (CACHE_CONTROL, "public, max-age=31536000, immutable")], PAPER_SLATE_JPG)
 }
 async fn serve_pdf_mjs() -> impl IntoResponse {
     (

@@ -295,7 +295,10 @@
     applyVisualSettings() {
       const shell = document.getElementById("readerShell");
       const rs = this.getSettings();
-      shell.classList.remove("paper-sync", "paper-day", "paper-sepia", "paper-cream", "paper-twilight", "paper-oled");
+      shell.classList.remove(
+        "paper-sync", "paper-day", "paper-sepia", "paper-cream", "paper-twilight", "paper-oled",
+        "paper-newspaper", "paper-magazine", "paper-parchment", "paper-vintage", "paper-sage", "paper-slate"
+      );
       shell.classList.add("paper-" + (rs.paper_theme || "sync"));
 
       shell.style.setProperty("--r-font", this.resolveFontCss(rs.font_family));
@@ -924,6 +927,7 @@
       if (rBtn) rBtn.classList.add("active");
       this.renderRsvpWord();
       this.toggleRsvpPlay(true);
+      this.syncMobileToolsBar();
     },
 
     renderRsvpWord() {
@@ -1015,6 +1019,7 @@
       if (ov) ov.classList.add("hidden");
       const rBtn = document.getElementById("btnReaderRsvp");
       if (rBtn) rBtn.classList.remove("active");
+      this.syncMobileToolsBar();
     },
 
     openTimerModal() {
@@ -1119,6 +1124,7 @@
         this.drawerMode = null;
         drawer.classList.add("hidden");
         drawer.classList.remove("drawer-wide");
+        this.syncMobileToolsBar();
         reflowFix();
         return;
       }
@@ -1142,7 +1148,24 @@
         }
       }
       this.renderDrawer();
+      this.syncMobileToolsBar();
       reflowFix();
+    },
+
+    syncMobileToolsBar() {
+      const bar = document.getElementById("readerMobileBar");
+      if (!bar) return;
+      const rsvpOpen = !document.getElementById("rsvpOverlay").classList.contains("hidden");
+      const asActive = Boolean(this.autoScrollRaf);
+      bar.querySelectorAll("[data-mtool]").forEach((b) => {
+        const m = b.dataset.mtool;
+        const on = (m === "toc" && this.drawerMode === "toc")
+          || (m === "tts" && this.drawerMode === "tts")
+          || (m === "rsvp" && rsvpOpen)
+          || (m === "autoscroll" && asActive)
+          || (m === "tools" && ["tools", "bookmarks", "search", "settings"].includes(this.drawerMode || ""));
+        b.classList.toggle("active", on);
+      });
     },
 
     attachDrawerResize(drawer) {
@@ -1216,7 +1239,7 @@
 
       if (this.drawerMode === "toc") {
         const toc = tab.content.toc || [];
-        drawer.innerHTML = `<h3>${this.esc(this.t("reader_toc"))}</h3><div class="toc-list">${
+        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_toc"))}</h3><button class="col-act-btn" id="btnCloseDrawer" type="button">x</button></div><div class="toc-list">${
           toc.length
             ? toc
                 .map(
@@ -1225,6 +1248,8 @@
                 .join("")
             : `<div style="opacity:0.7;font-size:12px">-</div>`
         }</div>`;
+        const closeBtn = document.getElementById("btnCloseDrawer");
+        if (closeBtn) closeBtn.onclick = () => this.toggleDrawer(null);
         drawer.querySelectorAll(".toc-item").forEach((b) => {
           b.addEventListener("click", () => {
             if (tab.content.mode === "pdf" && b.dataset.pg) {
@@ -1238,9 +1263,12 @@
         });
       } else if (this.drawerMode === "bookmarks") {
         const anns = ((window.STORM_APP && window.STORM_APP.state.annotations) || []).filter((a) => a.book_id === tab.bookId);
-        drawer.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center">
+        drawer.innerHTML = `<div class="drawer-head-row">
           <h3>${this.esc(this.t("reader_bookmarks"))}</h3>
-          <button class="btn-3d btn-sm btn-primary" id="btnDrawerAddBm" type="button">+</button>
+          <div style="display:flex;gap:6px;align-items:center">
+            <button class="btn-3d btn-sm btn-primary" id="btnDrawerAddBm" type="button">+</button>
+            <button class="col-act-btn" id="btnCloseDrawer" type="button">x</button>
+          </div>
         </div>
         <div class="toc-list">${anns
           .map(
@@ -1254,6 +1282,8 @@
             </div>`
           )
           .join("")}</div>`;
+        const closeBtn = document.getElementById("btnCloseDrawer");
+        if (closeBtn) closeBtn.onclick = () => this.toggleDrawer(null);
         const addBtn = document.getElementById("btnDrawerAddBm");
         if (addBtn) addBtn.onclick = () => this.addBookmark();
         drawer.querySelectorAll("[data-del-ann]").forEach((btn) => {
@@ -1274,7 +1304,7 @@
           });
         });
       } else if (this.drawerMode === "search") {
-        drawer.innerHTML = `<h3>${this.esc(this.t("reader_search"))}</h3>
+        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_search"))}</h3><button class="col-act-btn" id="btnCloseDrawer" type="button">x</button></div>
           <div style="display:flex;gap:6px">
             <input class="storm-input" id="rSearchInp" style="flex:1" value="${this.esc(tab.searchQuery)}" placeholder="${this.esc(this.t("reader_search"))}..."/>
             <button class="btn-3d btn-sm btn-primary" id="rSearchGo" type="button">${this.esc(this.t("go_btn"))}</button>
@@ -1287,6 +1317,8 @@
               </button>`
             )
             .join("")}</div>`;
+        const closeBtn = document.getElementById("btnCloseDrawer");
+        if (closeBtn) closeBtn.onclick = () => this.toggleDrawer(null);
         const runSearch = async () => {
           const q = document.getElementById("rSearchInp").value.trim();
           tab.searchQuery = q;
@@ -1305,6 +1337,53 @@
             tab.pageIdx = 0;
             this.renderActive();
           });
+        });
+      } else if (this.drawerMode === "tools") {
+        const timerPill = document.getElementById("readerTimerPill");
+        const timerBadge = timerPill && !timerPill.classList.contains("hidden") ? timerPill.textContent.trim() : "";
+        const tools = [
+          { id: "toc", cls: "ico-cyan", label: "reader_toc", svg: `<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>` },
+          { id: "bookmarks", cls: "ico-blue", label: "reader_bookmarks", svg: `<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>` },
+          { id: "search", cls: "ico-violet", label: "reader_search", svg: `<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>` },
+          { id: "rsvp", cls: "ico-amber", label: "reader_rsvp", active: !document.getElementById("rsvpOverlay").classList.contains("hidden"), svg: `<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>` },
+          { id: "timer", cls: "ico-pink", label: "reader_timer", badge: timerBadge, active: Boolean(timerBadge), svg: `<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>` },
+          { id: "tts", cls: "ico-emerald", label: "reader_tts", svg: `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>` },
+          { id: "autoscroll", cls: "ico-teal", label: "reader_autoscroll", active: Boolean(this.autoScrollRaf), svg: `<path d="M12 5v14M19 12l-7 7-7-7"/>` },
+          { id: "settings", cls: "ico-indigo", label: "reader_settings", svg: `<path d="M4 7V4h16v3M9 20h6M12 4v16"/>` },
+          { id: "zen", cls: "ico-orange", label: "reader_fullscreen", active: Boolean(this.zenMode), svg: `<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>` },
+        ];
+        drawer.innerHTML = `<div class="drawer-head-row">
+          <h3>${this.esc(this.t("reader_tools_all"))}</h3>
+          <button class="col-act-btn" id="btnCloseDrawer" type="button">x</button>
+        </div>
+        <div class="rtools-grid">
+          ${tools.map((tl) => `<button class="rtool-tile ${tl.active ? "active" : ""}" data-rtool="${tl.id}" type="button">
+            <span class="rtool-ico ${tl.cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${tl.svg}</svg></span>
+            <span class="rtool-label">${this.esc(this.t(tl.label))}</span>
+            ${tl.badge ? `<span class="rtool-badge tabular">${this.esc(tl.badge)}</span>` : ""}
+          </button>`).join("")}
+        </div>`;
+        const closeBtn = document.getElementById("btnCloseDrawer");
+        if (closeBtn) closeBtn.onclick = () => this.toggleDrawer(null);
+        drawer.querySelectorAll("[data-rtool]").forEach((b) => {
+          b.onclick = () => {
+            const id = b.dataset.rtool;
+            if (["toc", "bookmarks", "search", "tts", "settings"].includes(id)) {
+              this.toggleDrawer(id);
+            } else if (id === "rsvp") {
+              this.toggleDrawer(null);
+              this.openRsvp();
+            } else if (id === "timer") {
+              this.toggleDrawer(null);
+              this.openTimerModal();
+            } else if (id === "autoscroll") {
+              this.toggleDrawer(null);
+              this.toggleAutoScroll();
+            } else if (id === "zen") {
+              this.toggleDrawer(null);
+              this.setZen(!this.zenMode);
+            }
+          };
         });
       } else if (this.drawerMode === "tts") {
         const eng = window.STORM_TTS;
@@ -1565,6 +1644,16 @@
               <div class="paper-swatch-row">
                 ${["sync", "day", "sepia", "cream", "twilight", "oled"]
                   .map((p) => `<button class="paper-pill pp-${p} ${(rs.paper_theme || "sync") === p ? "active" : ""}" data-paper="${p}" type="button">${this.esc(this.t("paper_" + p))}</button>`)
+                  .join("")}
+              </div>
+            </div>
+            <div class="setting-row"><label>${this.esc(this.t("reader_paper_textures"))}</label>
+              <div class="paper-tex-grid">
+                ${["newspaper", "magazine", "parchment", "vintage", "sage", "slate"]
+                  .map((p) => `<button class="paper-tex-tile pt-${p} ${(rs.paper_theme || "sync") === p ? "active" : ""}" data-paper="${p}" type="button">
+                    <span class="pt-sample">Aa</span>
+                    <span class="pt-label">${this.esc(this.t("paper_" + p))}</span>
+                  </button>`)
                   .join("")}
               </div>
             </div>
@@ -1920,6 +2009,7 @@
       const btn = document.getElementById("btnReaderAutoScroll");
       if (btn) btn.classList.add("active");
       this.syncAutoScrollHud();
+      this.syncMobileToolsBar();
       this.lastFrameTs = performance.now();
       const step = (ts) => {
         if (!this.autoScrollActive) return;
@@ -1969,6 +2059,7 @@
       const b = document.getElementById("btnReaderAutoScroll");
       if (b) b.classList.remove("active");
       this.syncAutoScrollHud();
+      this.syncMobileToolsBar();
       if (wasTemp && this.getActive()) {
         this.renderActive();
       }
@@ -2056,6 +2147,16 @@
       if (asStop) asStop.onclick = () => this.stopAutoScroll();
       document.getElementById("btnReaderSettings").onclick = () => this.toggleDrawer("settings");
       document.getElementById("btnReaderZen").onclick = () => this.setZen(!this.zenMode);
+      document.querySelectorAll("#readerMobileBar [data-mtool]").forEach((btn) => {
+        btn.onclick = () => {
+          const m = btn.dataset.mtool;
+          if (m === "toc") this.toggleDrawer("toc");
+          else if (m === "rsvp") this.openRsvp();
+          else if (m === "tts") this.toggleDrawer("tts");
+          else if (m === "autoscroll") this.toggleAutoScroll();
+          else if (m === "tools") this.toggleDrawer("tools");
+        };
+      });
       document.getElementById("tapPrev").onclick = () => this.prevPage();
       document.getElementById("tapNext").onclick = () => this.nextPage();
       const tapCenter = document.getElementById("tapCenter");

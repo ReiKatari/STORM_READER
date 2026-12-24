@@ -64,8 +64,8 @@ STORM READER является полностью оригинальной раз
 
 - **Умная библиотека и массовые операции**: сетка обложек, таблица с разделителями столбцов и общим флажком выбора, компактный список, книжная полка, фильтрация по форматам и умным токенам (`author:`, `tag:`, `series:`, `fmt:`, `fav`), переключение направления сортировки, **Выбрать все** (`Ctrl+A`), **Инвертировать**, диапазон `Shift+Click`, массовый статус, избранное, теги, коллекции, очистка корзины, поиск дубликатов и пропавших файлов.
 - **Гибкое сканирование папок**: выбор режима обхода (**с подпапками (рекурсивно)** или **только верхняя папка без подпапок**), запоминание режима по умолчанию, индивидуальная настройка отслеживаемых папок, быстрое сканирование книг на Android (`Books`, `Download`, `Documents`, `STORM READER/books`) и многопоточный импорт с живым индикатором прогресса.
-- **Мультиформатный ридер, широкие настройки и студия TTS**: многовкладочное чтение, широкая изменяемая по ширине панель настроек (3 вкладки: `Оформление`, `Шрифт и текст`, `Комфорт`) с быстрыми профилями, 6 режимами бумаги (`Как тема`, `День`, `Сепия`, `Крем`, `Сумерки`, `OLED`), контрастностью, буквицей, шириной строки, 24+ встроенными, системными и пользовательскими шрифтами с предпросмотром `Aa Яя`, разворотом и лентой, комиксами/мангой (LTR, RTL, Webtoon), автообрезкой PDF/DjVu, **скорочтением RSVP** (пропуск обложки, скраббер, 1-3 слова, PDF-текст), плавной **автопрокруткой** с HUD, **бионическим чтением**, **линейкой чтения**, локализованным **таймером фокуса** (пресеты и свой интервал), **оценкой оставшегося времени**, сносками, **PNG-карточками цитат**, студией **STORM Neural AI (Piper VITS ONNX)** с эмоциями, ударениями, словарем произношения, эквалайзером и таймером сна, а также дзен-режимом (`F11`).
-- **Мобильный режим Android**: плавающий стеклянный нижний док (5 вкладок), выдвижное боковое меню, полноэкранная читалка без лишних рамок, свайпы для перелистывания страниц (с учетом RTL), нажатие в центр для скрытия/показа панелей, свайп по левому краю для яркости, щипок двумя пальцами для размера шрифта, листание кнопками громкости, удержание экрана включенным и тактильный отклик.
+- **Мультиформатный ридер, широкие настройки и студия TTS**: многовкладочное чтение, широкая изменяемая по ширине панель настроек (3 вкладки: `Оформление`, `Шрифт и текст`, `Комфорт`) с быстрыми профилями, 12 фонами чтения (6 базовых: `Как тема`, `День`, `Сепия`, `Крем`, `Сумерки`, `OLED`, и 6 стилизованных бумажных текстур: `Газета`, `Журнал`, `Пергамент`, `Винтаж`, `Шалфей`, `Сланец` с контрастностью WCAG AAA), контрастностью, буквицей, шириной строки, 24+ встроенными, системными и пользовательскими шрифтами с предпросмотром `Aa Яя`, разворотом и лентой, комиксами/мангой (LTR, RTL, Webtoon), автообрезкой PDF/DjVu, **скорочтением RSVP** (пропуск обложки, скраббер, 1-3 слова, PDF-текст), плавной **автопрокруткой** с HUD, **бионическим чтением**, **линейкой чтения**, локализованным **таймером фокуса** (пресеты и свой интервал), **оценкой оставшегося времени**, сносками, **PNG-карточками цитат**, студией **STORM Neural AI (Piper VITS ONNX)** с эмоциями, ударениями, словарем произношения, эквалайзером и таймером сна, а также дзен-режимом (`F11`).
+- **Мобильный режим Android**: плавающий стеклянный нижний док (5 вкладок) с **отдельной страницей Коллекций** и **полноценным хабом Меню** (боковой сайдбар открывается только кнопкой-бутербродом), нижняя панель инструментов в читалке (`Оглавление`, `RSVP`, `Озвучка`, `Прокрутка`, `Ещё` со всеми 9 инструментами ПК), чистая верхняя строка без переполнения, полноэкранный режим, свайпы (с учетом RTL), нажатие в центр, яркость свайпом по левому краю, щипок для шрифта, кнопки громкости и тактильный отклик.
 - **Палитра команд (`Ctrl+K`) и оптимизация**: мгновенный переход к действиям, книгам, коллекциям и цитатам; debounce поиска `120` мс, предвычисленный поисковый индекс, бесконечная подгрузка через `IntersectionObserver`, параллельное хэширование SHA-256 и парсинг метаданных, True-LRU кэш книг с предсериализованным JSON `Bytes`, LRU-кэш обложек с `ETag` (`304 Not Modified`) и JPEG-миниатюрами, асинхронные операции записи.
 - **Статистика, экспорт и бэкапы**: дневная цель, серии дней, график за 14 дней, распределение форматов, экспорт цитат в Markdown, экспорт каталога в `CSV` и `JSON` и резервные копии в ZIP.
 - **Публикация в SelfPub (ЛитРес Авторы)**: прямой перенос глав и иллюстраций (с пропуском обложки и аннотации), интерактивная карточка с редактируемой аннотацией (70-1000 знаков), мультивыбором с поиском **жанров (до 3)** из каталога 911 рубрик и **тегов (до 5)**, ручным и автоматическим выбором возрастного рейтинга, нецензурной лексики и ЛГБТ-маркировки, фиксированным источником обложки `Нарисовал сам или фото из личного архива`, `Без аудиоверсии`, полностью локализованными этапами и ошибками и 100% GET-проверкой каждого сохраненного поля.
@@ -105,7 +105,7 @@ STORM READER является полностью оригинальной раз
 **Moderne Bibliothek und E-Book-Reader auf Rust**
 
 - Unterstützung für EPUB, FB2, FB2.ZIP, PDF, DJVU, MOBI, AZW3, DOCX, ODT, RTF, CBZ, TXT, MD und HTML
-- Breiter Multi-Tab-Reader (3 Tabs), 6 Papiermodi (inkl. Creme), 24+ kuratierte/System-/eigene Schriften, RSVP, Autoscroll, Piper ONNX Neural TTS (Betonung, Emotionen, EQ) und Vollbildmodus
+- Breiter Multi-Tab-Reader (3 Tabs), 12 Hintergründe (inkl. Alte Zeitung, Magazin, Pergament, Buchseite, Salbei, Schiefer), 24+ kuratierte/System-/eigene Schriften, RSVP, Autoscroll, Piper ONNX Neural TTS (Betonung, Emotionen, EQ) und Vollbildmodus
 - Interaktive SelfPub-Karte: durchsuchbare Genres (max. 3), Tags (max. 5), Altersfreigabe, Hinweise, Cover-Upload und 100-%-GET-Prüfung
 - 9 Themen, 13 Akzente, dynamische Schriftarten, 16 Sprachen (inkl. RTL), interaktive Anleitung (F1) und DPAPI-Sicherheit
 - Android-Mobilversion (APK, arm64-v8a & armeabi-v7a): Floating-Bottom-Dock, Wischgesten, Tippzonen, Helligkeitsregelung, Lautstärketasten und Stammordner `/storage/emulated/0/STORM READER`
@@ -124,7 +124,7 @@ Installationsprogramm (`Setup.exe`) ausführen oder portables Archiv (`Portable.
 **Modern Rust e-book library and multi-format reader**
 
 - Supports EPUB, FB2, FB2.ZIP, PDF, DJVU, MOBI, AZW3, DOCX, ODT, RTF, CBZ, TXT, MD, and HTML
-- Wide 3-tab multi-tab reader with 6 paper modes (incl. Cream), 24+ curated/system/custom fonts, fixed RSVP & Auto-Scroll, localized Focus Timer, built-in Piper ONNX Neural TTS (emotions, stresses, EQ), and Zen mode
+- Wide 3-tab multi-tab reader with 12 reading backgrounds (incl. Newsprint, Magazine, Parchment, Vintage, Sage, Slate), 24+ curated/system/custom fonts, fixed RSVP & Auto-Scroll, localized Focus Timer, built-in Piper ONNX Neural TTS (emotions, stresses, EQ), and Zen mode
 - Interactive SelfPub card with editable annotation, searchable genres (max 3), tags (max 5), age rating, content flags, cover upload, localized progress, and 100% GET verification
 - 9 themes, 13 accents, dynamic UI fonts, 16 languages (with RTL), interactive guide (F1), DPAPI encryption, and zero external requests
 - Android mobile edition (APK, arm64-v8a & armeabi-v7a): floating bottom dock, swipe page turns, tap zones, edge brightness drag, volume-key paging, and root folder `/storage/emulated/0/STORM READER`
@@ -143,7 +143,7 @@ Run the Setup executable for standard Windows installation into `C:\Program File
 **Biblioteca moderna y lector multiformato en Rust**
 
 - Compatible con EPUB, FB2, FB2.ZIP, PDF, DJVU, MOBI, AZW3, DOCX, ODT, RTF, CBZ, TXT, MD y HTML
-- Lector amplio de 3 pestañas, 6 modos de papel (incl. Crema), 24+ fuentes/sistema/propias, RSVP, desplazamiento automático, Piper ONNX Neural TTS (emociones, acentos, EQ) y modo Zen
+- Lector amplio de 3 pestañas, 12 fondos de lectura (incl. Periódico, Revista, Pergamino, Antiguo, Salvia, Pizarra), 24+ fuentes/sistema/propias, RSVP, desplazamiento automático, Piper ONNX Neural TTS (emociones, acentos, EQ) y modo Zen
 - Tarjeta interactiva de SelfPub: géneros buscables (máx. 3), etiquetas (máx. 5), edad, avisos, portada y verificación GET al 100%
 - 9 temas, 13 acentos, fuentes dinámicas, 16 idiomas (con RTL), guía interactiva (F1) y cifrado DPAPI
 - Edición móvil Android (APK, arm64-v8a & armeabi-v7a): barra inferior flotante, gestos de deslizamiento, zonas táctiles, brillo lateral, teclas de volumen y carpeta `/storage/emulated/0/STORM READER`
@@ -162,7 +162,7 @@ Ejecute el instalador (`Setup.exe`) o descomprima el archivo portátil (`Portabl
 **Bibliothèque moderne et liseuse multiformat écrite en Rust**
 
 - Prend en charge EPUB, FB2, FB2.ZIP, PDF, DJVU, MOBI, AZW3, DOCX, ODT, RTF, CBZ, TXT, MD et HTML
-- Lecteur large à 3 onglets, 6 modes papier (dont Crème), 24+ polices/système/personnalisées, RSVP, défilement auto, Piper ONNX Neural TTS (émotions, EQ) et mode Zen
+- Lecteur large à 3 onglets, 12 fonds de lecture (dont Journal, Magazine, Parchemin, Ancien, Sauge, Ardoise), 24+ polices/système/personnalisées, RSVP, défilement auto, Piper ONNX Neural TTS (émotions, EQ) et mode Zen
 - Fiche SelfPub interactive : genres (max 3) et tags (max 5) avec recherche, âge, mentions, couverture et contrôle GET à 100 %
 - 9 thèmes, 13 accents, polices dynamiques, 16 langues (dont RTL), guide interactif (F1) et sécurité DPAPI
 - Édition mobile Android (APK, arm64-v8a & armeabi-v7a) : dock inférieur flottant, balayage des pages, zones tactiles, luminosité latérale, touches volume et dossier `/storage/emulated/0/STORM READER`
@@ -181,7 +181,7 @@ Lancez l'installateur (`Setup.exe`) ou extrayez l'archive portable (`Portable.zi
 **Libreria moderna e lettore multiformato sviluppato in Rust**
 
 - Supporta EPUB, FB2, FB2.ZIP, PDF, DJVU, MOBI, AZW3, DOCX, ODT, RTF, CBZ, TXT, MD e HTML
-- Lettore ampio a 3 schede, 6 temi carta (incl. Crema), 24+ font/sistema/personalizzati, RSVP, scorrimento automatico, Piper ONNX Neural TTS (emozioni, EQ) e modalità Zen
+- Lettore ampio a 3 schede, 12 sfondi lettura (incl. Giornale, Rivista, Pergamena, Vintage, Salvia, Ardesia), 24+ font/sistema/personalizzati, RSVP, scorrimento automatico, Piper ONNX Neural TTS (emozioni, EQ) e modalità Zen
 - Scheda SelfPub interattiva: generi (max 3) e tag (max 5) ricercabili, età, avvisi, copertina e verifica GET al 100%
 - 9 temi, 13 accenti, font dinamici, 16 lingue (con RTL), guida interattiva (F1) e crittografia DPAPI
 - Edizione mobile Android (APK, arm64-v8a & armeabi-v7a): dock inferiore flottante, gesture swipe, zone tocco, luminosità sul bordo, tasti volume e cartella `/storage/emulated/0/STORM READER`
@@ -200,7 +200,7 @@ Avvia il programma di installazione (`Setup.exe`) oppure estrai l'archivio porta
 **Biblioteca moderna e leitor multiformato em Rust**
 
 - Suporte a EPUB, FB2, FB2.ZIP, PDF, DJVU, MOBI, AZW3, DOCX, ODT, RTF, CBZ, TXT, MD e HTML
-- Leitor amplo com 3 abas, 6 modos de papel (incl. Creme), 24+ fontes/sistema/próprias, RSVP, rolagem automática, Piper ONNX Neural TTS (emoções, EQ) e modo Zen
+- Leitor amplo com 3 abas, 12 fundos de leitura (incl. Jornal, Revista, Pergaminho, Clássico, Sálvia, Ardósia), 24+ fontes/sistema/próprias, RSVP, rolagem automática, Piper ONNX Neural TTS (emoções, EQ) e modo Zen
 - Cartão interativo SelfPub: gêneros (máx. 3) e tags (máx. 5) com busca, idade, avisos, capa e verificação GET 100%
 - 9 temas, 13 cores de destaque, fontes dinâmicas, 16 idiomas (com RTL), guia interativo (F1) e proteção DPAPI
 - Edição móvel Android (APK, arm64-v8a & armeabi-v7a): dock inferior flutuante, gestos de deslizar, zonas de toque, brilho lateral, botões de volume e pasta `/storage/emulated/0/STORM READER`
@@ -219,7 +219,7 @@ Execute o instalador (`Setup.exe`) ou extraia o pacote portátil (`Portable.zip`
 **Thư viện sách điện tử hiện đại và trình đọc đa định dạng viết bằng Rust**
 
 - Hỗ trợ EPUB, FB2, FB2.ZIP, PDF, DJVU, MOBI, AZW3, DOCX, ODT, RTF, CBZ, TXT, MD và HTML
-- Trình đọc rộng 3 tab, 6 chế độ giấy (gồm Kem), 24+ phông chữ/hệ thống/tùy chỉnh, RSVP, cuộn tự động, Piper ONNX Neural TTS (cảm xúc, EQ) và chế độ Zen
+- Trình đọc rộng 3 tab, 12 nền đọc sách (gồm Báo cũ, Tạp chí, Giấy da, Cổ điển, Xô thơm, Đá đen), 24+ phông chữ/hệ thống/tùy chỉnh, RSVP, cuộn tự động, Piper ONNX Neural TTS (cảm xúc, EQ) và chế độ Zen
 - Thẻ SelfPub tương tác: tìm kiếm thể loại (tối đa 3), thẻ (tối đa 5), độ tuổi, cảnh báo, bìa và xác minh GET 100%
 - 9 giao diện, 13 màu nhấn, phông chữ động, 16 ngôn ngữ (hỗ trợ RTL), hướng dẫn tương tác (F1) và mã hóa DPAPI
 - Phiên bản di động Android (APK, arm64-v8a & armeabi-v7a): thanh dock nổi, vuốt lật trang, vùng chạm, chỉnh sáng cạnh, phím âm lượng và thư mục `/storage/emulated/0/STORM READER`
@@ -238,7 +238,7 @@ Chạy trình cài đặt (`Setup.exe`) hoặc giải nén bản di động (`Po
 **Сучасная бібліятэка і шматфарматная чыталка на Rust**
 
 - Падтрымка EPUB, FB2, FB2.ZIP, PDF, DJVU, MOBI, AZW3, DOCX, ODT, RTF, CBZ, TXT, MD і HTML
-- Шырокая чыталка (3 укладкі), 6 рэжымаў паперы (укл. Крэм), 24+ шрыфты/сістэмныя/свае, RSVP, аўтапракрутка, Piper ONNX Neural TTS (эмоцыі, націскі, EQ) і дзэн-рэжым
+- Шырокая чыталка (3 укладкі), 12 фонаў чытання (укл. Газета, Часопіс, Пергамент, Вінтаж, Шалфей, Сланец), 24+ шрыфты/сістэмныя/свае, RSVP, аўтапракрутка, Piper ONNX Neural TTS (эмоцыі, націскі, EQ) і дзэн-рэжым
 - Інтэрактыўная картка SelfPub: пошук жанраў (макс. 3) і тэгаў (макс. 5), рэйтынг, сцягі, вокладка і 100% GET-праверка
 - 9 тэм, 13 акцэнтаў, дынамічныя шрыфты, 16 моў (з RTL), інтэрактыўная інструкцыя (F1) і абарона DPAPI
 - Мабільная версія Android (APK, arm64-v8a і armeabi-v7a): плаваючы ніжні док, свайпы, зоны націску, яркасць па краі, кнопкі гучнасці і папка `/storage/emulated/0/STORM READER`
@@ -257,7 +257,7 @@ Chạy trình cài đặt (`Setup.exe`) hoặc giải nén bản di động (`Po
 **Современная библиотека и мультиформатная читалка на Rust**
 
 - Поддержка EPUB, FB2, FB2.ZIP, PDF, DJVU, MOBI, AZW3, DOCX, ODT, RTF, CBZ, TXT, MD и HTML
-- Широкий ридер (3 вкладки), 6 режимов бумаги (включая Крем), 24+ встроенных/системных/своих шрифтов, исправленные RSVP и автопрокрутка, локализованный таймер, студия Piper ONNX Neural TTS (эмоции, ударения, буква ё, EQ) и дзэн-режим
+- Широкий ридер (3 вкладки), 12 фонов чтения (включая Газету, Журнал, Пергамент, Винтаж, Шалфей, Сланец), 24+ встроенных/системных/своих шрифтов, исправленные RSVP и автопрокрутка, локализованный таймер, студия Piper ONNX Neural TTS (эмоции, ударения, буква ё, EQ) и дзэн-режим
 - Интерактивная карточка SelfPub (ЛитРес Авторы): редактируемая аннотация, поиск жанров (до 3) и тегов (до 5), возрастной рейтинг, флаги контента, обложка и 100% GET-проверка
 - 9 тем, 13 акцентов, динамический выбор шрифтов, 16 языков (включая RTL), интерактивная инструкция (F1), шифрование DPAPI и нулевые внешние запросы
 - Мобильная версия Android (APK, arm64-v8a и armeabi-v7a): плавающий нижний док, свайпы, зоны нажатия, регулировка яркости свайпом по краю, листание кнопками громкости и папка `/storage/emulated/0/STORM READER`
@@ -276,7 +276,7 @@ Chạy trình cài đặt (`Setup.exe`) hoặc giải nén bản di động (`Po
 **Сучасна бібліотека і мультиформатна читалка на Rust**
 
 - Підтримка EPUB, FB2, FB2.ZIP, PDF, DJVU, MOBI, AZW3, DOCX, ODT, RTF, CBZ, TXT, MD та HTML
-- Широкий рідер (3 вкладки), 6 режимів паперу (вкл. Крем), 24+ шрифти/системні/власні, RSVP, автопрокрутка, Piper ONNX Neural TTS (емоції, наголоси, EQ) і дзен-режим
+- Широкий рідер (3 вкладки), 12 фонів читання (вкл. Газета, Журнал, Пергамент, Вінтаж, Шавлія, Сланець), 24+ шрифти/системні/власні, RSVP, автопрокрутка, Piper ONNX Neural TTS (емоції, наголоси, EQ) і дзен-режим
 - Інтерактивна картка SelfPub: пошук жанрів (макс. 3) і тегів (макс. 5), рейтинг, прапорці, обкладинка та 100% GET-перевірка
 - 9 тем, 13 акцентів, динамічні шрифти, 16 мов (з RTL), інтерактивна інструкція (F1) та шифрування DPAPI
 - Мобільна версія Android (APK, arm64-v8a і armeabi-v7a): плаваючий нижній док, свайпи, зони дотику, яскравість по краю, кнопки гучності та папка `/storage/emulated/0/STORM READER`
@@ -295,7 +295,7 @@ Chạy trình cài đặt (`Setup.exe`) hoặc giải nén bản di động (`Po
 **Rust پر مبنی جدید ای بک لائبریری اور ملٹی فارمیٹ ریڈر**
 
 - EPUB، FB2، FB2.ZIP، PDF، DJVU، MOBI، AZW3، DOCX، ODT، RTF، CBZ، TXT، MD اور HTML کی مکمل معاونت
-- وسیع 3-ٹیب ریڈر، 6 پیپر موڈز (بشمول کریم)، 24+ فونٹس/سسٹم/کسٹم فونٹس، RSVP، آٹو اسکرول، Piper ONNX Neural TTS (جذبات، EQ) اور زین موڈ
+- وسیع 3-ٹیب ریڈر، 12 کاغذی پس منظر (اخبار، رسالہ، چرم، قدیم، سبز، سلیٹ سمیت)، 24+ فونٹس/سسٹم/کسٹم فونٹس، RSVP، آٹو اسکرول، Piper ONNX Neural TTS (جذبات، EQ) اور زین موڈ
 - انٹرایکٹو SelfPub کارڈ: تلاش کے قابل اصناف (زیادہ سے زیادہ 3)، ٹیگز (زیادہ سے زیادہ 5)، عمر کی درجہ بندی، انتباہات اور 100% GET تصدیق
 - 9 تھیمز، 13 ایکسینٹ رنگ، متحرک فونٹس، 16 زبانیں (RTL سمیت)، انٹرایکٹو گائیڈ (F1) اور DPAPI تحفظ
 - Android موبائل ورژن (APK، arm64-v8a اور armeabi-v7a): فلوٹنگ باٹم ڈاک، سوائپ، ٹیپ زونز، سائیڈ برائٹنیس، والیوم کی پیجنگ اور `/storage/emulated/0/STORM READER` فولڈر
@@ -314,7 +314,7 @@ Chạy trình cài đặt (`Setup.exe`) hoặc giải nén bản di động (`Po
 **مكتبة كتب إلكترونية حديثة وقارئ متعدد الصيغ بلغة Rust**
 
 - يدعم EPUB وFB2 وFB2.ZIP وPDF وDJVU وMOBI وAZW3 وDOCX وODT وRTF وCBZ وTXT وMD وHTML
-- قارئ واسع بـ 3 تبويبات، 6 أوضاع للورق (مع الكريمي)، أكثر من 24 خطاً وخطوط النظام/المخصصة، RSVP، التمرير التلقائي، Piper ONNX Neural TTS (عواطف وموازن صوت) ووضع التركيز
+- قارئ واسع بـ 3 تبويبات، 12 خلفية قراءة (تشمل الجريدة، المجلة، الرق، العتيق، المريمية، الأردواز)، أكثر من 24 خطاً وخطوط النظام/المخصصة، RSVP، التمرير التلقائي، Piper ONNX Neural TTS (عواطف وموازن صوت) ووضع التركيز
 - بطاقة SelfPub تفاعلية: تصنيفات (بحد أقصى 3) ووسوم (بحد أقصى 5) قابلة للبحث، تقييم عمري، تنبيهات، غلاف وتحقق GET بنسبة 100%
 - 9 سمات، 13 لون تمييز، خطوط ديناميكية، 16 لغة (مع دعم RTL)، دليل تفاعلي (F1)، وتشفير DPAPI
 - إصدار Android المحمول (APK، arm64-v8a و armeabi-v7a): شريط سفلي عائم، إيماءات السحب، مناطق اللمس، سطوع الحافة، تقليب الصفحات بأزرار الصوت ومجلد `/storage/emulated/0/STORM READER`
@@ -333,7 +333,7 @@ Chạy trình cài đặt (`Setup.exe`) hoặc giải nén bản di động (`Po
 **Rust में निर्मित आधुनिक ई-बुक लाइब्रेरी और मल्टी-फ़ॉर्मेट रीडर**
 
 - EPUB, FB2, FB2.ZIP, PDF, DJVU, MOBI, AZW3, DOCX, ODT, RTF, CBZ, TXT, MD और HTML का समर्थन
-- विस्तृत 3-टैब रीडर, 6 पेपर मोड (क्रीम सहित), 24+ फ़ॉन्ट/सिस्टम/कस्टम फ़ॉन्ट, RSVP, ऑटो-स्क्रॉल, Piper ONNX Neural TTS (भाव, EQ) और ज़ेन मोड
+- विस्तृत 3-टैब रीडर, 12 पठन पृष्ठभूमि (अख़बार, पत्रिका, चर्मपत्र, विंटेज, सेज, स्लेट सहित), 24+ फ़ॉन्ट/सिस्टम/कस्टम फ़ॉन्ट, RSVP, ऑटो-स्क्रॉल, Piper ONNX Neural TTS (भाव, EQ) और ज़ेन मोड
 - इंटरैक्टिव SelfPub कार्ड: खोजने योग्य शैलियाँ (अधिकतम 3), टैग (अधिकतम 5), आयु रेटिंग, फ़्लैग, कवर और 100% GET सत्यापन
 - 9 थीम, 13 एक्सेंट रंग, डायनामिक फ़ॉन्ट, 16 भाषाएँ (RTL सहित), इंटरैक्टिव गाइड (F1) और DPAPI सुरक्षा
 - Android मोबाइल संस्करण (APK, arm64-v8a और armeabi-v7a): फ़्लोटिंग बॉटम डॉक, स्वाइप, टैप ज़ोन, किनारे से ब्राइटनेस, वॉल्यूम बटन पेजिंग और `/storage/emulated/0/STORM READER` फ़ोल्डर
@@ -352,7 +352,7 @@ Chạy trình cài đặt (`Setup.exe`) hoặc giải nén bản di động (`Po
 **Rust-এ তৈরি আধুনিক ই-বুক লাইব্রেরি এবং মাল্টি-ফরম্যাট রিডার**
 
 - EPUB, FB2, FB2.ZIP, PDF, DJVU, MOBI, AZW3, DOCX, ODT, RTF, CBZ, TXT, MD ও HTML সমর্থন করে
-- প্রশস্ত ৩-ট্যাব রিডার, ৬টি পেপার মোড (ক্রিম সহ), ২৪+ ফন্ট/সিস্টেম/কাস্টম ফন্ট, RSVP, অটো-স্ক্রল, Piper ONNX Neural TTS (আবেগ, EQ) ও জেন মোড
+- প্রশস্ত ৩-ট্যাব রিডার, ১২টি পড়ার পটভূমি (পত্রিকা, ম্যাগাজিন, পার্চমেন্ট, ভিনটেজ, সেজ, স্লেট সহ), ২৪+ ফন্ট/সিস্টেম/কাস্টম ফন্ট, RSVP, অটো-স্ক্রল, Piper ONNX Neural TTS (আবেগ, EQ) ও জেন মোড
 - ইন্টারঅ্যাক্টিভ SelfPub কার্ড: অনুসন্ধানযোগ্য ধরন (সর্বোচ্চ ৩টি), ট্যাগ (সর্বোচ্চ ৫টি), বয়স রেটিং, সতর্কতা, কভার ও ১০০% GET যাচাইকরণ
 - ৯টি থিম, ১৩টি অ্যাকসেন্ট, ডাইনামিক ফন্ট, ১৬টি ভাষা (RTL সহ), ইন্টারঅ্যাক্টিভ গাইড (F1) ও DPAPI সুরক্ষা
 - Android মোবাইল সংস্করণ (APK, arm64-v8a ও armeabi-v7a): ফ্লোটিং বটম ডক, সোয়াইপ, ট্যাপ জোন, পাশ থেকে ব্রাইটনেস, ভলিউম বাটনে পৃষ্ঠা উল্টানো এবং `/storage/emulated/0/STORM READER` ফোল্ডার
@@ -371,7 +371,7 @@ Chạy trình cài đặt (`Setup.exe`) hoặc giải nén bản di động (`Po
 **Rust製の高速でモダンな電子書籍ライブラリ＆マルチフォーマットリーダー**
 
 - EPUB、FB2、FB2.ZIP、PDF、DJVU、MOBI、AZW3、DOCX、ODT、RTF、CBZ、TXT、MD、HTML に対応
-- ワイド3タブ設定リーダー、6用紙モード（クリーム含む）、24+内蔵/システム/カスタムフォント、RSVP・自動スクロール修正、Piper ONNX Neural TTS（感情・EQ）、集中モード
+- ワイド3タブ設定リーダー、12種の背景（古新聞・古雑誌・羊皮紙・古書・セージ・スレート含む）、24+内蔵/システム/カスタムフォント、RSVP・自動スクロール修正、Piper ONNX Neural TTS（感情・EQ）、集中モード
 - 対話型 SelfPub カード：検索可能なジャンル（最大3）・タグ（最大5）、年齢制限、コンテンツフラグ、表紙更新、100% GET検証
 - 9テーマ、13アクセント、動的フォント切替、16言語（RTL対応）、対話型ガイド（F1）、DPAPI 暗号化
 - Android モバイル版 (APK, arm64-v8a & armeabi-v7a)：フローティングドック、スワイプ操作、タップゾーン、端ドラッグ調光、音量キーページ送り、`/storage/emulated/0/STORM READER` 対応
@@ -390,7 +390,7 @@ Chạy trình cài đặt (`Setup.exe`) hoặc giải nén bản di động (`Po
 **基于 Rust 构建的现代化电子书库与多格式阅读器**
 
 - 支持 EPUB、FB2、FB2.ZIP、PDF、DJVU、MOBI、AZW3、DOCX、ODT、RTF、CBZ、TXT、MD 与 HTML
-- 宽幅三标签阅读设置、6 种纸张模式（含米白）、24+ 内置/系统/自定义字体、修复 RSVP 与自动滚动、内置 Piper ONNX Neural TTS（情感与均衡器）及沉浸模式
+- 宽幅三标签阅读设置、12 种阅读背景（含旧报纸、旧杂志、羊皮纸、典藏页、鼠尾草、板岩）、24+ 内置/系统/自定义字体、修复 RSVP 与自动滚动、内置 Piper ONNX Neural TTS（情感与均衡器）及沉浸模式
 - 交互式 SelfPub 卡片：可编辑简介、可搜索分类（最多 3 个）与标签（最多 5 个）、分级与标记、封面替换与 100% GET 校验
 - 9 套主题、13 种强调色、动态字体、16 种语言（含 RTL）、交互式指南（F1）、DPAPI 加密与零外部追踪请求
 - Android 移动版 (APK, arm64-v8a & armeabi-v7a)：悬浮底部导航栏、滑动翻页、点击区域、边缘滑动调光、音量键翻页及 `/storage/emulated/0/STORM READER` 根目录
