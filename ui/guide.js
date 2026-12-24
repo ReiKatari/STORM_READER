@@ -24,7 +24,7 @@
       jumpNav: "all",
       jumpKey: "guide_jump_reader",
       pins: [
-        { n: 1, x: 86, y: 24, bx: 76, by: 7, bw: 23, bh: 85, tKey: "guide_r1_t", dKey: "guide_r1_d" },
+        { n: 1, x: 82, y: 24, bx: 64, by: 7, bw: 35, bh: 85, tKey: "guide_r1_t", dKey: "guide_r1_d" },
         { n: 2, x: 64, y: 4, bx: 55, by: 1, bw: 20, bh: 6, tKey: "guide_r2_t", dKey: "guide_r2_d" },
         { n: 3, x: 42, y: 44, bx: 22, by: 26, bw: 44, bh: 32, tKey: "guide_r3_t", dKey: "guide_r3_d" },
         { n: 4, x: 79, y: 4, bx: 74, by: 1, bw: 10, bh: 6, tKey: "guide_r4_t", dKey: "guide_r4_d" },

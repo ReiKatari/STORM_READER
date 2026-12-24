@@ -49,6 +49,7 @@ pub trait HostBridge: Send + Sync {
     fn open_url(&self, url: String);
     fn associate_book_formats(&self, ctrl: AppController);
     fn launch_update(&self, ctrl: AppController, path: PathBuf);
+    fn pick_custom_font(&self, _ctrl: AppController) {}
     fn parse_and_resize(&self, _dir: &str) {}
 }
 
@@ -1103,7 +1104,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 let Some(book) = ctrl_c.library.get_book(&bid) else {
                     ctrl_c
                         .host
-                        .emit_event(UserEvent::SelfPubMetaSyncDone(Err("Book not found".to_string())));
+                        .emit_event(UserEvent::SelfPubMetaSyncDone(Err("ERR:err_book_not_found".to_string())));
                     return;
                 };
                 let target = match crate::selfpub::parse_editor_url(&url) {
@@ -1168,7 +1169,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 let Some(book) = ctrl_c.library.get_book(&bid) else {
                     ctrl_c
                         .host
-                        .emit_event(UserEvent::SelfPubPushDone(Err("Book not found".to_string())));
+                        .emit_event(UserEvent::SelfPubPushDone(Err("ERR:err_book_not_found".to_string())));
                     return;
                 };
                 let lib = ctrl_c.library.clone();
@@ -1255,11 +1256,87 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         .update_book_meta(book_id, title.as_deref(), ann.as_deref())
                         .await
                     {
-                        Ok(_) => ctrl_c.toast("success", "SelfPub metadata updated"),
+                        Ok(_) => ctrl_c.toast_key("success", "toast_meta_synced", ""),
                         Err(e) => ctrl_c.toast("error", &e),
                     }
                 });
             }
+        }
+        // ==================== NEURAL TTS & CUSTOM FONTS ====================
+        "tts_get_status" => {
+            let st = crate::tts::status_payload();
+            let v = serde_json::to_value(&st).unwrap_or_else(|_| json!({}));
+            ctrl.call_ui("__stormTtsStatus", vec![v]);
+        }
+        "tts_download_voice" => {
+            let voice_id = msg
+                .payload
+                .get("voice_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if !voice_id.is_empty() {
+                let ctrl_c = ctrl.clone();
+                let rt = Arc::clone(&ctrl.rt);
+                rt.spawn(async move {
+                    let host = Arc::clone(&ctrl_c.host);
+                    let vid_cb = voice_id.clone();
+                    let res = crate::tts::download_voice_and_runtime(
+                        &ctrl_c.http,
+                        &voice_id,
+                        move |stage, pct| {
+                            host.emit_event(UserEvent::TtsProgress {
+                                stage: stage.to_string(),
+                                voice_id: vid_cb.clone(),
+                                percent: pct,
+                                error: None,
+                            });
+                        },
+                    )
+                    .await;
+                    match res {
+                        Ok(()) => {
+                            let st = crate::tts::status_payload();
+                            let v = serde_json::to_value(&st).unwrap_or_else(|_| json!({}));
+                            ctrl_c.call_ui("__stormTtsStatus", vec![v]);
+                            ctrl_c.toast_key("success", "tts_voice_ready", &voice_id);
+                        }
+                        Err(err) => {
+                            ctrl_c.host.emit_event(UserEvent::TtsProgress {
+                                stage: "error".to_string(),
+                                voice_id: voice_id.clone(),
+                                percent: 0,
+                                error: Some(err.clone()),
+                            });
+                            ctrl_c.toast("error", &err);
+                        }
+                    }
+                });
+            }
+        }
+        "tts_delete_voice" => {
+            let voice_id = msg
+                .payload
+                .get("voice_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if !voice_id.is_empty() {
+                match crate::tts::delete_voice(&voice_id) {
+                    Ok(()) => {
+                        let st = crate::tts::status_payload();
+                        let v = serde_json::to_value(&st).unwrap_or_else(|_| json!({}));
+                        ctrl.call_ui("__stormTtsStatus", vec![v]);
+                        ctrl.toast_key("info", "tts_voice_deleted", &voice_id);
+                    }
+                    Err(e) => ctrl.toast("error", &e),
+                }
+            }
+        }
+        "pick_custom_font" => {
+            ctrl.host.pick_custom_font(ctrl.clone());
         }
         _ => {}
     }

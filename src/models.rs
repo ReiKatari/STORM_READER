@@ -17,6 +17,52 @@ fn default_reading_wpm() -> u32 {
     220
 }
 
+fn default_drawer_width() -> u32 {
+    460
+}
+
+fn default_one_f32() -> f32 {
+    1.0
+}
+
+fn default_ruler_height() -> u32 {
+    42
+}
+
+fn default_tts_engine() -> String {
+    "neural".to_string()
+}
+
+fn default_tts_emotion() -> String {
+    "auto".to_string()
+}
+
+fn default_tts_expressiveness() -> f32 {
+    0.72
+}
+
+fn default_tts_cadence() -> f32 {
+    0.80
+}
+
+fn default_tts_eq() -> String {
+    "audiobook".to_string()
+}
+
+fn default_tts_sentence_pause() -> u32 {
+    340
+}
+
+fn default_tts_paragraph_pause() -> u32 {
+    680
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TtsDictEntry {
+    pub from: String,
+    pub to: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WatchFolder {
     pub path: String,
@@ -147,6 +193,54 @@ pub struct ReaderSettings {
     pub keep_screen_on: bool,
     #[serde(default = "default_true_bool")]
     pub volume_keys_turn: bool,
+    // 1.0.6 Extended typography & comfort
+    #[serde(default = "default_drawer_width")]
+    pub drawer_width: u32,
+    #[serde(default)]
+    pub max_line_width: u32,
+    #[serde(default)]
+    pub word_spacing: f32,
+    #[serde(default = "default_one_f32")]
+    pub contrast: f32,
+    #[serde(default)]
+    pub drop_caps: bool,
+    #[serde(default)]
+    pub focus_dim: bool,
+    #[serde(default = "default_ruler_height")]
+    pub ruler_height: u32,
+    #[serde(default = "default_true_bool")]
+    pub page_anim: bool,
+    // 1.0.6 Built-in Neural TTS studio settings
+    #[serde(default = "default_tts_engine")]
+    pub tts_engine: String,
+    #[serde(default)]
+    pub tts_neural_voice: String,
+    #[serde(default)]
+    pub tts_dialogue_voice: String,
+    #[serde(default = "default_tts_emotion")]
+    pub tts_emotion_style: String,
+    #[serde(default = "default_tts_expressiveness")]
+    pub tts_expressiveness: f32,
+    #[serde(default = "default_tts_cadence")]
+    pub tts_cadence_var: f32,
+    #[serde(default = "default_one_f32")]
+    pub tts_volume: f32,
+    #[serde(default = "default_tts_eq")]
+    pub tts_eq_preset: String,
+    #[serde(default = "default_tts_sentence_pause")]
+    pub tts_sentence_pause_ms: u32,
+    #[serde(default = "default_tts_paragraph_pause")]
+    pub tts_paragraph_pause_ms: u32,
+    #[serde(default = "default_true_bool")]
+    pub tts_auto_stress: bool,
+    #[serde(default = "default_true_bool")]
+    pub tts_restore_yo: bool,
+    #[serde(default = "default_true_bool")]
+    pub tts_auto_follow: bool,
+    #[serde(default = "default_true_bool")]
+    pub tts_auto_next_chapter: bool,
+    #[serde(default)]
+    pub tts_dictionary: Vec<TtsDictEntry>,
 }
 
 impl Default for ReaderSettings {
@@ -181,6 +275,29 @@ impl Default for ReaderSettings {
             reading_wpm: 220,
             keep_screen_on: true,
             volume_keys_turn: true,
+            drawer_width: 460,
+            max_line_width: 0,
+            word_spacing: 0.0,
+            contrast: 1.0,
+            drop_caps: false,
+            focus_dim: false,
+            ruler_height: 42,
+            page_anim: true,
+            tts_engine: "neural".to_string(),
+            tts_neural_voice: String::new(),
+            tts_dialogue_voice: String::new(),
+            tts_emotion_style: "auto".to_string(),
+            tts_expressiveness: 0.72,
+            tts_cadence_var: 0.80,
+            tts_volume: 1.0,
+            tts_eq_preset: "audiobook".to_string(),
+            tts_sentence_pause_ms: 340,
+            tts_paragraph_pause_ms: 680,
+            tts_auto_stress: true,
+            tts_restore_yo: true,
+            tts_auto_follow: true,
+            tts_auto_next_chapter: true,
+            tts_dictionary: Vec::new(),
         }
     }
 }
@@ -481,6 +598,8 @@ pub struct SelfPubPushOptions {
     pub override_annotation: Option<String>,
     pub override_genres: Option<Vec<u64>>,
     pub override_tags: Option<Vec<u64>>,
+    #[serde(default)]
+    pub override_tag_names: Option<Vec<String>>,
 }
 
 impl Default for SelfPubPushOptions {
@@ -503,6 +622,7 @@ impl Default for SelfPubPushOptions {
             override_annotation: None,
             override_genres: None,
             override_tags: None,
+            override_tag_names: None,
         }
     }
 }
@@ -629,6 +749,12 @@ pub enum UserEvent {
     SelfPubBooksLoaded {
         state: String,
         books: Vec<SelfPubRemoteBook>,
+    },
+    TtsProgress {
+        stage: String,
+        voice_id: String,
+        percent: u8,
+        error: Option<String>,
     },
     ExitApp,
 }

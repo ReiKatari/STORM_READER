@@ -317,6 +317,39 @@ impl HostBridge for WindowsHostBridge {
         });
     }
 
+    fn pick_custom_font(&self, ctrl: AppController) {
+        let rt = Arc::clone(&ctrl.rt);
+        rt.spawn(async move {
+            let picked = tokio::task::spawn_blocking(|| {
+                rfd::FileDialog::new()
+                    .add_filter("Fonts", &["ttf", "otf", "woff2"])
+                    .pick_file()
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Some(fp) = picked {
+                let fname = fp
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("custom.ttf")
+                    .to_string();
+                match tokio::fs::read(&fp).await {
+                    Ok(bytes) => match storm_reader_core::fonts::save_custom_font(&fname, &bytes) {
+                        Ok(info) => {
+                            let all = storm_reader_core::fonts::list_all_fonts();
+                            let lv = serde_json::to_value(&all).unwrap_or_else(|_| json!({}));
+                            ctrl.call_ui("__stormOnFontsUpdated", vec![lv, json!(info.family)]);
+                            ctrl.toast_key("success", "font_imported", &info.family);
+                        }
+                        Err(e) => ctrl.toast("error", &e),
+                    },
+                    Err(e) => ctrl.toast("error", &e.to_string()),
+                }
+            }
+        });
+    }
+
     fn parse_and_resize(&self, dir_s: &str) {
         if let Some(dir) = parse_resize_dir(dir_s) {
             let _ = self.proxy.send_event(UserEvent::DragResizeWindow(dir));
@@ -932,6 +965,19 @@ fn main() {
                     let bj = serde_json::to_string(&books).unwrap_or_else(|_| "[]".to_string());
                     let _ = webview.evaluate_script(&format!(
                         "window.__stormSelfPubBooks && window.__stormSelfPubBooks({sj}, {bj});"
+                    ));
+                }
+                UserEvent::TtsProgress {
+                    stage,
+                    voice_id,
+                    percent,
+                    error,
+                } => {
+                    let sj = serde_json::to_string(&stage).unwrap_or_else(|_| "\"\"".to_string());
+                    let vj = serde_json::to_string(&voice_id).unwrap_or_else(|_| "\"\"".to_string());
+                    let ej = serde_json::to_string(&error).unwrap_or_else(|_| "null".to_string());
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__stormTtsProgress && window.__stormTtsProgress({sj}, {vj}, {percent}, {ej});"
                     ));
                 }
                 UserEvent::EvalJs(script) => {

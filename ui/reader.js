@@ -6,7 +6,21 @@
     tabs: [], // [{ bookId, book, content, chapterIdx, pageIdx, totalChPages, scrollRatio, pdfDoc, djvuDoc, pdfPage, djvuPage, comicPage, history: [] }]
     activeId: null,
     drawerMode: null, // null | 'toc' | 'bookmarks' | 'search' | 'settings' | 'tts'
+    settingsSubTab: "appearance", // 'appearance' | 'typography' | 'comfort'
+    fontSearch: "",
+    ttsLangFilter: "all",
+    ttsDictOpen: false,
+    systemFonts: [],
+    customFonts: [],
+    _fontsLoaded: false,
+    _customFontStyles: new Set(),
+    _patchIpcTimer: 0,
+    _recalcTimer: 0,
     autoScrollActive: false,
+    autoScrollPaused: false,
+    _autoScrollPrevLayout: null,
+    _autoScrollTempScroll: false,
+    _autoScrollFrac: 0,
     autoScrollRaf: 0,
     lastFrameTs: 0,
     sessionTimer: 0,
@@ -31,6 +45,52 @@
 
     ipc(cmd, payload) {
       if (window.STORM_APP) window.STORM_APP.ipc(cmd, payload);
+    },
+
+    async ensureFontsLoaded() {
+      if (this._fontsLoaded) return;
+      this._fontsLoaded = true;
+      try {
+        const res = await fetch("/api/system-fonts");
+        if (res.ok) {
+          const data = await res.json();
+          this.onFontsUpdated(data);
+        }
+      } catch {}
+    },
+
+    onFontsUpdated(data, pickFamily) {
+      if (!data) return;
+      this.systemFonts = Array.isArray(data.system) ? data.system : [];
+      this.customFonts = Array.isArray(data.custom) ? data.custom : [];
+      this.customFonts.forEach((cf) => {
+        if (!cf.family || !cf.url || this._customFontStyles.has(cf.url)) return;
+        this._customFontStyles.add(cf.url);
+        const st = document.createElement("style");
+        st.textContent = `@font-face { font-family: '${cf.family.replace(/'/g, "")}'; src: url('${cf.url}'); font-display: swap; }`;
+        document.head.appendChild(st);
+      });
+      if (pickFamily) {
+        this.patchReader({ font_family: "custom:" + pickFamily }, true, true);
+      } else if (this.drawerMode === "settings" && this.settingsSubTab === "typography") {
+        this.renderDrawer();
+      }
+    },
+
+    resolveFontCss(fontId) {
+      const curated = window.STORM_READER_FONTS || [];
+      if (!fontId) return curated[0] ? curated[0].css : "Georgia, serif";
+      const match = curated.find((f) => f.id === fontId);
+      if (match) return match.css;
+      if (fontId.startsWith("sys:")) {
+        const fam = fontId.slice(4).replace(/['"\\]/g, "");
+        return `'${fam}', Georgia, 'Segoe UI', sans-serif`;
+      }
+      if (fontId.startsWith("custom:")) {
+        const fam = fontId.slice(7).replace(/['"\\]/g, "");
+        return `'${fam}', Georgia, 'Segoe UI', sans-serif`;
+      }
+      return curated[0] ? curated[0].css : "Georgia, serif";
     },
 
     async openBook(book) {
@@ -235,11 +295,10 @@
     applyVisualSettings() {
       const shell = document.getElementById("readerShell");
       const rs = this.getSettings();
-      shell.classList.remove("paper-sync", "paper-day", "paper-sepia", "paper-twilight", "paper-oled");
+      shell.classList.remove("paper-sync", "paper-day", "paper-sepia", "paper-cream", "paper-twilight", "paper-oled");
       shell.classList.add("paper-" + (rs.paper_theme || "sync"));
 
-      const fontObj = (window.STORM_READER_FONTS || []).find((f) => f.id === rs.font_family) || window.STORM_READER_FONTS[0];
-      shell.style.setProperty("--r-font", fontObj ? fontObj.css : "Georgia, serif");
+      shell.style.setProperty("--r-font", this.resolveFontCss(rs.font_family));
       shell.style.setProperty("--r-size", (rs.font_size || 18) + "px");
       shell.style.setProperty("--r-weight", String(rs.font_weight || 400));
       shell.style.setProperty("--r-lh", String(rs.line_height || 1.65));
@@ -248,14 +307,29 @@
       shell.style.setProperty("--r-margin", (rs.margin_x ?? 8) + "vw");
       shell.style.setProperty("--r-align", rs.text_align || "justify");
       shell.style.setProperty("--r-ls", (rs.letter_spacing || 0) + "px");
+      shell.style.setProperty("--r-ws", (rs.word_spacing || 0) + "px");
       shell.style.setProperty("--r-hyphens", rs.hyphens === false ? "none" : "auto");
       shell.style.setProperty("--r-bright", String(rs.brightness ?? 1.0));
+      shell.style.setProperty("--r-contrast", String(rs.contrast ?? 1.0));
       shell.style.setProperty("--r-warmth", String(rs.warmth || 0));
+      const maxW = Number(rs.max_line_width || 0);
+      shell.style.setProperty("--r-max-w", maxW > 0 ? maxW + "px" : "none");
+      shell.style.setProperty("--r-ruler-h", Math.max(24, Math.min(120, Number(rs.ruler_height || 42))) + "px");
+      shell.classList.toggle("drop-caps", Boolean(rs.drop_caps));
+      shell.classList.toggle("no-page-anim", rs.page_anim === false);
+
+      const drawer = document.getElementById("readerDrawer");
+      if (drawer && (this.drawerMode === "settings" || this.drawerMode === "tts")) {
+        const dw = Math.max(360, Math.min(580, Number(rs.drawer_width || 460)));
+        drawer.style.setProperty("--r-drawer-w", dw + "px");
+      }
 
       const showBars = rs.show_header_footer !== false;
       document.getElementById("readerBottombar").classList.toggle("hidden", !showBars && !this.zenMode);
       const ruler = document.getElementById("readingRuler");
       if (ruler) ruler.classList.toggle("hidden", !rs.reading_ruler);
+      const fdim = document.getElementById("focusDimOverlay");
+      if (fdim) fdim.classList.toggle("hidden", !rs.focus_dim);
     },
 
     renderTabs() {
@@ -306,7 +380,7 @@
         return;
       }
 
-      const mode = rs.layout_mode || "paginated";
+      const mode = this._autoScrollTempScroll ? "scroll" : (rs.layout_mode || "paginated");
       const htmlWithHighlights = this.applyHighlightsToHtml(tab.bookId, tab.chapterIdx, ch.html);
 
       if (mode === "scroll") {
@@ -323,7 +397,7 @@
           this.updateBottomBar(tab);
         });
       } else {
-        root.innerHTML = `<div class="reader-content-paged" id="rPagedBox"><div class="reader-columns reader-prose ${mode === "spread" ? "spread-2" : ""}" id="rCols">${htmlWithHighlights}</div></div>`;
+        root.innerHTML = `<div class="reader-content-paged" id="rPagedBox"><div class="reader-cols-clip"><div class="reader-columns reader-prose ${mode === "spread" ? "spread-2" : ""}" id="rCols">${htmlWithHighlights}</div></div></div>`;
         this.recalcColumns(tab, mode === "spread" ? 2 : 1);
       }
 
@@ -766,28 +840,88 @@
       }
     },
 
-    openRsvp() {
+    async extractReadableWords(tab, chIdx) {
+      if (!tab || !tab.content) return { words: [], chIdx: chIdx || 0, title: "" };
+      if (tab.content.mode === "pdf") {
+        if (!tab.pdfDoc) return { words: [], chIdx: 0, title: "" };
+        try {
+          const page = await tab.pdfDoc.getPage(tab.pdfPage);
+          const tc = await page.getTextContent();
+          const txt = (tc.items || []).map((it) => it.str || "").join(" ").replace(/\s+/g, " ").trim();
+          const words = txt.split(/\s+/).filter(Boolean);
+          return { words, chIdx: tab.pdfPage - 1, title: `${this.t("reader_page")} ${tab.pdfPage}` };
+        } catch {
+          return { words: [], chIdx: 0, title: "" };
+        }
+      }
+      if (tab.content.mode === "reflow") {
+        const chs = tab.content.chapters || [];
+        let start = Math.max(0, Math.min(chs.length - 1, chIdx ?? tab.chapterIdx ?? 0));
+        // Try current rendered DOM first if matching current chapter
+        if (start === tab.chapterIdx) {
+          const prose = document.getElementById("rCols") || document.getElementById("rProse");
+          const domWords = prose ? (prose.innerText || prose.textContent || "").trim().split(/\s+/).filter(Boolean) : [];
+          if (domWords.length >= 3) {
+            return { words: domWords, chIdx: start, title: (chs[start] && chs[start].title) || "" };
+          }
+        }
+        // Scan forward from start (then wrap from 0) so cover-only pages never block RSVP
+        const order = [];
+        for (let i = start; i < chs.length; i++) order.push(i);
+        for (let i = 0; i < start; i++) order.push(i);
+        const tmp = document.createElement("div");
+        for (const idx of order) {
+          const ch = chs[idx];
+          if (!ch || !ch.html) continue;
+          tmp.innerHTML = ch.html;
+          const words = (tmp.textContent || "").replace(/\s+/g, " ").trim().split(/\s+/).filter(Boolean);
+          if (words.length >= 3) {
+            return { words, chIdx: idx, title: ch.title || `${this.t("ch_short")} ${idx + 1}` };
+          }
+        }
+      }
+      return { words: [], chIdx: 0, title: "" };
+    },
+
+    async openRsvp() {
       const tab = this.getActive();
       if (!tab) return;
-      const prose = document.getElementById("rCols") || document.getElementById("rProse");
-      let rawText = "";
-      if (prose) {
-        rawText = (prose.innerText || prose.textContent || "").trim();
-      } else if (tab.content && tab.content.chapters && tab.content.chapters[tab.chapterIdx]) {
-        const tmp = document.createElement("div");
-        tmp.innerHTML = tab.content.chapters[tab.chapterIdx].html || "";
-        rawText = (tmp.textContent || "").trim();
+      const found = await this.extractReadableWords(tab, tab.chapterIdx);
+      if (!found.words.length) {
+        window.__stormToast && window.__stormToast("info", this.t("rsvp_no_text"));
+        return;
       }
-      const words = rawText.split(/\s+/).filter(Boolean);
-      if (!words.length) return;
-      this._rsvpWords = words;
+      if (tab.content.mode === "reflow" && found.chIdx !== tab.chapterIdx) {
+        tab.chapterIdx = found.chIdx;
+        tab.pageIdx = 0;
+        this.renderActive();
+      }
+      this._rsvpWords = found.words;
+      this._rsvpChapterIdx = found.chIdx;
       this._rsvpIdx = 0;
+      this._rsvpChunk = Math.max(1, Math.min(3, Number(this._rsvpChunk || 1)));
       this._rsvpPlaying = false;
       this._rsvpWpm = this._rsvpWpm || Math.max(150, Math.min(900, this.getSettings().reading_wpm || 320));
-      document.getElementById("rsvpWpm").value = String(this._rsvpWpm);
-      document.getElementById("rsvpWpmVal").textContent = String(this._rsvpWpm);
-      window.stormSyncRange && window.stormSyncRange(document.getElementById("rsvpWpm"));
+      const chLbl = document.getElementById("rsvpChapterLabel");
+      if (chLbl) chLbl.textContent = found.title || "";
+      const chunkEl = document.getElementById("rsvpChunk");
+      if (chunkEl) chunkEl.value = String(this._rsvpChunk);
+      const wpmEl = document.getElementById("rsvpWpm");
+      if (wpmEl) {
+        wpmEl.value = String(this._rsvpWpm);
+        window.stormSyncRange && window.stormSyncRange(wpmEl);
+      }
+      const wpmVal = document.getElementById("rsvpWpmVal");
+      if (wpmVal) wpmVal.textContent = String(this._rsvpWpm);
+      const scrub = document.getElementById("rsvpScrubber");
+      if (scrub) {
+        scrub.max = String(Math.max(1, found.words.length - 1));
+        scrub.value = "0";
+        window.stormSyncRange && window.stormSyncRange(scrub);
+      }
       document.getElementById("rsvpOverlay").classList.remove("hidden");
+      const rBtn = document.getElementById("btnReaderRsvp");
+      if (rBtn) rBtn.classList.add("active");
       this.renderRsvpWord();
       this.toggleRsvpPlay(true);
     },
@@ -797,16 +931,26 @@
       const wEl = document.getElementById("rsvpWord");
       const cEl = document.getElementById("rsvpCounter");
       if (!wEl || !words.length) return;
+      const chunk = Math.max(1, Math.min(3, Number(this._rsvpChunk || 1)));
       const idx = Math.max(0, Math.min(words.length - 1, this._rsvpIdx || 0));
       this._rsvpIdx = idx;
-      const word = words[idx];
-      const chars = Array.from(word);
-      const orp = chars.length <= 1 ? 0 : chars.length <= 5 ? 1 : chars.length <= 9 ? 2 : 3;
-      const pre = this.esc(chars.slice(0, orp).join(""));
-      const mid = this.esc(chars[orp] || "");
-      const post = this.esc(chars.slice(orp + 1).join(""));
-      wEl.innerHTML = `${pre}<span class="rsvp-orp">${mid}</span>${post}`;
+      if (chunk === 1) {
+        const word = words[idx];
+        const chars = Array.from(word);
+        const orp = chars.length <= 1 ? 0 : chars.length <= 5 ? 1 : chars.length <= 9 ? 2 : 3;
+        const pre = this.esc(chars.slice(0, orp).join(""));
+        const mid = this.esc(chars[orp] || "");
+        const post = this.esc(chars.slice(orp + 1).join(""));
+        wEl.innerHTML = `${pre}<span class="rsvp-orp">${mid}</span>${post}`;
+      } else {
+        wEl.textContent = words.slice(idx, idx + chunk).join(" ");
+      }
       if (cEl) cEl.textContent = `${idx + 1} / ${words.length}`;
+      const scrub = document.getElementById("rsvpScrubber");
+      if (scrub) {
+        scrub.value = String(idx);
+        window.stormSyncRange && window.stormSyncRange(scrub);
+      }
       const pBtn = document.getElementById("btnRsvpPlay");
       if (pBtn) pBtn.textContent = this.t(this._rsvpPlaying ? "rsvp_pause" : "rsvp_play");
     },
@@ -816,20 +960,40 @@
       if (this._rsvpTimer) { clearTimeout(this._rsvpTimer); this._rsvpTimer = 0; }
       this.renderRsvpWord();
       if (!this._rsvpPlaying) return;
-      const step = () => {
+      const step = async () => {
         if (!this._rsvpPlaying) return;
         const words = this._rsvpWords || [];
-        if (this._rsvpIdx >= words.length - 1) {
+        const chunk = Math.max(1, Math.min(3, Number(this._rsvpChunk || 1)));
+        if (this._rsvpIdx + chunk >= words.length) {
+          const tab = this.getActive();
+          if (tab && tab.content && tab.content.mode === "reflow" && this._rsvpChapterIdx + 1 < (tab.content.chapters || []).length) {
+            const nextFound = await this.extractReadableWords(tab, this._rsvpChapterIdx + 1);
+            if (nextFound.words.length >= 1 && nextFound.chIdx > this._rsvpChapterIdx) {
+              tab.chapterIdx = nextFound.chIdx;
+              tab.pageIdx = 0;
+              this._rsvpChapterIdx = nextFound.chIdx;
+              this._rsvpWords = nextFound.words;
+              this._rsvpIdx = 0;
+              const chLbl = document.getElementById("rsvpChapterLabel");
+              if (chLbl) chLbl.textContent = nextFound.title || "";
+              const scrub = document.getElementById("rsvpScrubber");
+              if (scrub) scrub.max = String(Math.max(1, nextFound.words.length - 1));
+              this.renderActive();
+              this.renderRsvpWord();
+              this._rsvpTimer = setTimeout(step, 450);
+              return;
+            }
+          }
           this._rsvpPlaying = false;
           this.renderRsvpWord();
           return;
         }
-        const cur = words[this._rsvpIdx] || "";
-        let delay = 60000 / Math.max(150, this._rsvpWpm || 320);
+        const cur = words[this._rsvpIdx + chunk - 1] || "";
+        let delay = (60000 / Math.max(150, this._rsvpWpm || 320)) * chunk;
         if (/[.!?…]$/.test(cur)) delay *= 1.8;
         else if (/[,;:]$/.test(cur)) delay *= 1.35;
-        else if (cur.length > 10) delay *= 1.2;
-        this._rsvpIdx += 1;
+        else if (cur.length > 10) delay *= 1.18;
+        this._rsvpIdx += chunk;
         this.renderRsvpWord();
         this._rsvpTimer = setTimeout(step, delay);
       };
@@ -849,17 +1013,25 @@
       if (this._rsvpTimer) { clearTimeout(this._rsvpTimer); this._rsvpTimer = 0; }
       const ov = document.getElementById("rsvpOverlay");
       if (ov) ov.classList.add("hidden");
+      const rBtn = document.getElementById("btnReaderRsvp");
+      if (rBtn) rBtn.classList.remove("active");
     },
 
     openTimerModal() {
       const app = window.STORM_APP;
       if (!app || !app.openModal) return;
+      const minUnit = this.t("min_short");
       app.openModal(`<div class="modal-head"><h3>${app.esc(this.t("reader_timer"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
-        <div class="modal-body" style="flex-direction:row;flex-wrap:wrap;justify-content:center;gap:10px">
-          <button class="btn-3d btn-primary" data-tmin="15" type="button">15 min</button>
-          <button class="btn-3d btn-primary" data-tmin="25" type="button">25 min</button>
-          <button class="btn-3d btn-primary" data-tmin="45" type="button">45 min</button>
-          <button class="btn-3d btn-ghost" data-tmin="0" type="button">${app.esc(this.t("timer_off"))}</button>
+        <div class="modal-body" style="gap:14px">
+          <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px">
+            ${[15, 25, 45, 60].map((m) => `<button class="btn-3d btn-primary" data-tmin="${m}" type="button">${m} ${app.esc(minUnit)}</button>`).join("")}
+            <button class="btn-3d btn-ghost" data-tmin="0" type="button">${app.esc(this.t("timer_off"))}</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;justify-content:center">
+            <input class="storm-input" id="mCustomTimer" type="number" min="1" max="240" value="30" style="width:96px;text-align:center"/>
+            <span style="font-size:12.5px;color:var(--muted)">${app.esc(minUnit)}</span>
+            <button class="btn-3d btn-sm btn-emerald" id="mCustomTimerGo" type="button">${app.esc(this.t("timer_start"))}</button>
+          </div>
         </div>`, "modal-sm");
       document.getElementById("mClose").onclick = () => app.closeModal();
       document.querySelectorAll("[data-tmin]").forEach((btn) => {
@@ -869,6 +1041,11 @@
           app.closeModal();
         };
       });
+      document.getElementById("mCustomTimerGo").onclick = () => {
+        const mins = Math.max(1, Math.min(240, Number(document.getElementById("mCustomTimer").value) || 30));
+        this.startFocusTimer(mins);
+        app.closeModal();
+      };
     },
 
     startFocusTimer(mins) {
@@ -932,14 +1109,102 @@
 
     toggleDrawer(mode) {
       const drawer = document.getElementById("readerDrawer");
-      if (this.drawerMode === mode) {
+      const reflowFix = () => {
+        const t = this.getActive();
+        if (t && t.content && t.content.mode === "reflow" && !this._autoScrollTempScroll && this.getSettings().layout_mode !== "scroll") {
+          requestAnimationFrame(() => this.recalcColumns(t, this.getSettings().layout_mode === "spread" ? 2 : 1));
+        }
+      };
+      if (!mode || this.drawerMode === mode) {
         this.drawerMode = null;
         drawer.classList.add("hidden");
+        drawer.classList.remove("drawer-wide");
+        reflowFix();
         return;
       }
       this.drawerMode = mode;
       drawer.classList.remove("hidden");
+      drawer.classList.toggle("drawer-wide", mode === "settings" || mode === "tts");
+      if (mode === "settings") {
+        const rs = this.getSettings();
+        drawer.style.setProperty("--r-drawer-w", Math.max(360, Math.min(580, Number(rs.drawer_width || 460))) + "px");
+        this.ensureFontsLoaded();
+      }
+      if (mode === "tts") {
+        const rs = this.getSettings();
+        drawer.style.setProperty("--r-drawer-w", Math.max(360, Math.min(580, Number(rs.drawer_width || 460))) + "px");
+        this._ttsVoicesSig = null;
+        if (window.STORM_TTS) {
+          window.STORM_TTS.onUiUpdate = () => {
+            if (this.drawerMode === "tts") this.updateTtsDrawerState();
+          };
+          window.STORM_TTS.refreshStatus();
+        }
+      }
       this.renderDrawer();
+      reflowFix();
+    },
+
+    attachDrawerResize(drawer) {
+      const h = drawer.querySelector(".drawer-resize-handle");
+      if (!h) return;
+      h.onmousedown = (ev) => {
+        ev.preventDefault();
+        const isRtl = document.documentElement.dir === "rtl";
+        const startX = ev.clientX;
+        const startW = drawer.getBoundingClientRect().width;
+        let finalW = startW;
+        const onMove = (mv) => {
+          const dx = isRtl ? (mv.clientX - startX) : (startX - mv.clientX);
+          finalW = Math.max(360, Math.min(580, startW + dx));
+          drawer.style.setProperty("--r-drawer-w", Math.round(finalW) + "px");
+        };
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+          this.patchReader({ drawer_width: Math.round(finalW) }, false, false);
+          const tab = this.getActive();
+          if (tab && tab.content && tab.content.mode === "reflow" && !this._autoScrollTempScroll && this.getSettings().layout_mode !== "scroll") {
+            this.recalcColumns(tab, this.getSettings().layout_mode === "spread" ? 2 : 1);
+          }
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      };
+    },
+
+    updateTtsDrawerState() {
+      const eng = window.STORM_TTS;
+      if (!eng) return;
+      const sig = ((eng.status && eng.status.voices) || []).map((v) => v.id + (v.installed ? ":1" : ":0")).join(",");
+      if (this.drawerMode === "tts" && this._ttsVoicesSig !== sig) {
+        this._ttsVoicesSig = sig;
+        this.renderDrawer();
+        return;
+      }
+      const playBtn = document.getElementById("btnTtsPlay");
+      if (playBtn) {
+        playBtn.textContent = this.t(eng.playing && !eng.paused ? "tts_pause" : "tts_play");
+      }
+      const progWrap = document.getElementById("ttsDlWrap");
+      const progFill = document.getElementById("ttsDlFill");
+      const progTxt = document.getElementById("ttsDlTxt");
+      if (progWrap && progFill && progTxt) {
+        const dl = eng.downloadState || {};
+        progWrap.classList.toggle("hidden", !dl.active);
+        progFill.style.width = (dl.percent || 0) + "%";
+        progTxt.textContent = `${this.t(dl.stage === "runtime" ? "tts_dl_runtime" : "tts_dl_voice")} ${dl.percent || 0}%`;
+      }
+      const curEl = document.getElementById("ttsNowPlaying");
+      if (curEl) {
+        const item = eng.queue && eng.queue[eng.currentIdx];
+        if (item && eng.playing) {
+          curEl.textContent = `${eng.currentIdx + 1}/${eng.queue.length} - ${item.display.slice(0, 120)}`;
+          curEl.classList.remove("hidden");
+        } else {
+          curEl.classList.add("hidden");
+        }
+      }
     },
 
     renderDrawer() {
@@ -947,10 +1212,11 @@
       const tab = this.getActive();
       if (!tab) return;
       const rs = this.getSettings();
+      drawer.classList.toggle("drawer-wide", this.drawerMode === "settings" || this.drawerMode === "tts");
 
       if (this.drawerMode === "toc") {
         const toc = tab.content.toc || [];
-        drawer.innerHTML = `<h3>${this.t("reader_toc")}</h3><div class="toc-list">${
+        drawer.innerHTML = `<h3>${this.esc(this.t("reader_toc"))}</h3><div class="toc-list">${
           toc.length
             ? toc
                 .map(
@@ -973,8 +1239,8 @@
       } else if (this.drawerMode === "bookmarks") {
         const anns = ((window.STORM_APP && window.STORM_APP.state.annotations) || []).filter((a) => a.book_id === tab.bookId);
         drawer.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center">
-          <h3>${this.t("reader_bookmarks")}</h3>
-          <button class="btn-3d btn-sm btn-primary" id="btnDrawerAddBm" type="button">+ </button>
+          <h3>${this.esc(this.t("reader_bookmarks"))}</h3>
+          <button class="btn-3d btn-sm btn-primary" id="btnDrawerAddBm" type="button">+</button>
         </div>
         <div class="toc-list">${anns
           .map(
@@ -1008,9 +1274,9 @@
           });
         });
       } else if (this.drawerMode === "search") {
-        drawer.innerHTML = `<h3>${this.t("reader_search")}</h3>
+        drawer.innerHTML = `<h3>${this.esc(this.t("reader_search"))}</h3>
           <div style="display:flex;gap:6px">
-            <input class="storm-input" id="rSearchInp" style="flex:1" value="${this.esc(tab.searchQuery)}" placeholder="${this.t("reader_search")}..."/>
+            <input class="storm-input" id="rSearchInp" style="flex:1" value="${this.esc(tab.searchQuery)}" placeholder="${this.esc(this.t("reader_search"))}..."/>
             <button class="btn-3d btn-sm btn-primary" id="rSearchGo" type="button">${this.esc(this.t("go_btn"))}</button>
           </div>
           <div class="toc-list" id="rSearchResults">${(tab.searchHits || [])
@@ -1041,133 +1307,538 @@
           });
         });
       } else if (this.drawerMode === "tts") {
-        const voices = (window.speechSynthesis && window.speechSynthesis.getVoices()) || [];
-        drawer.innerHTML = `<h3>${this.t("reader_tts")}</h3>
-          <div class="setting-row"><label>${this.t("tts_voice")}</label>
-            <select class="storm-select" id="ttsVoice">${voices.map((v) => `<option value="${this.esc(v.name)}" ${rs.tts_voice === v.name ? "selected" : ""}>${this.esc(v.name)} (${v.lang})</option>`).join("")}</select>
+        const eng = window.STORM_TTS;
+        const engine = rs.tts_engine || "neural";
+        const nVoices = (eng && eng.status && eng.status.voices) || [];
+        const langs = Array.from(new Set(nVoices.map((v) => v.lang))).sort();
+        const filtVoices = this.ttsLangFilter === "all" ? nVoices : nVoices.filter((v) => v.lang === this.ttsLangFilter);
+        const curNV = eng ? eng.activeVoiceId() : (rs.tts_neural_voice || "");
+        const curVoiceObj = nVoices.find((v) => v.id === curNV) || filtVoices[0] || null;
+        const sysVoices = (window.speechSynthesis && window.speechSynthesis.getVoices()) || [];
+        const dict = Array.isArray(rs.tts_dictionary) ? rs.tts_dictionary : [];
+        const dl = (eng && eng.downloadState) || {};
+        const curRate = Number(rs.tts_rate || 1.0);
+        const curPitch = Number(rs.tts_pitch || 1.0);
+        const curVol = Math.round(Number(rs.tts_volume ?? 1.0) * 100);
+        const curExpr = Math.round(Number(rs.tts_expressiveness ?? 0.72) * 100);
+        const curCad = Math.round(Number(rs.tts_cadence_var ?? 0.80) * 100);
+        const curSp = Number(rs.tts_sentence_pause_ms ?? 340);
+        const curPp = Number(rs.tts_paragraph_pause_ms ?? 680);
+
+        drawer.innerHTML = `<div class="drawer-resize-handle"></div>
+          <div class="drawer-head-row">
+            <h3>${this.esc(this.t("reader_tts"))}</h3>
+            <button class="col-act-btn" id="btnCloseDrawer" type="button">x</button>
           </div>
-          <div class="setting-row"><label>${this.t("tts_rate")}: ${rs.tts_rate || 1.0}x</label>
-            <input type="range" id="ttsRate" min="0.5" max="2.2" step="0.1" value="${rs.tts_rate || 1.0}"/>
+          <div class="seg-row">
+            <button class="chip ${engine === "neural" ? "active" : ""}" data-tts-eng="neural" type="button">${this.esc(this.t("tts_engine_neural"))}</button>
+            <button class="chip ${engine === "system" ? "active" : ""}" data-tts-eng="system" type="button">${this.esc(this.t("tts_engine_system"))}</button>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn-3d btn-sm btn-primary" id="btnTtsPlay" type="button">${this.t("tts_play")}</button>
-            <button class="btn-3d btn-sm btn-ghost" id="btnTtsPause" type="button">${this.t("tts_pause")}</button>
-            <button class="btn-3d btn-sm btn-danger" id="btnTtsStop" type="button">${this.t("tts_stop")}</button>
-          </div>`;
-        document.getElementById("ttsVoice").onchange = (e) => this.patchReader({ tts_voice: e.target.value });
-        document.getElementById("ttsRate").oninput = (e) => this.patchReader({ tts_rate: Number(e.target.value) });
-        document.getElementById("btnTtsPlay").onclick = () => this.speakCurrentChapter();
-        document.getElementById("btnTtsPause").onclick = () => window.speechSynthesis && window.speechSynthesis.pause();
-        document.getElementById("btnTtsStop").onclick = () => this.stopTts();
-      } else if (this.drawerMode === "settings") {
-        drawer.innerHTML = `<h3>${this.t("reader_settings")}</h3>
-          <div class="setting-row"><label>${this.t("reader_paper")}</label>
-            <div style="display:flex;gap:4px;flex-wrap:wrap">
-              ${["sync", "day", "sepia", "twilight", "oled"]
-                .map((p) => `<button class="chip ${rs.paper_theme === p ? "active" : ""}" data-paper="${p}" type="button">${this.t("paper_" + p)}</button>`)
-                .join("")}
+
+          ${engine === "neural" ? `
+            <div class="r-grid-2">
+              <div class="setting-row"><label>${this.esc(this.t("tts_lang_filter"))}</label>
+                <select class="storm-select" id="ttsLangSel" style="height:32px">
+                  <option value="all">${this.esc(this.t("filter_all"))}</option>
+                  ${langs.map((lg) => `<option value="${lg}" ${this.ttsLangFilter === lg ? "selected" : ""}>${lg.toUpperCase()}</option>`).join("")}
+                </select>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("tts_voice"))}</label>
+                <select class="storm-select" id="ttsNeuralSel" style="height:32px">
+                  ${filtVoices.map((v) => `<option value="${this.esc(v.id)}" ${v.id === curNV ? "selected" : ""}>${this.esc(v.name)} (${v.lang.toUpperCase()}${v.multi_emotion ? " - 8E" : ""})${v.installed ? " *" : ""}</option>`).join("")}
+                </select>
+              </div>
+            </div>
+            <div class="tts-voice-actions">
+              ${curVoiceObj && curVoiceObj.installed
+                ? `<span class="pub-chip ok">${this.esc(this.t("tts_installed"))}</span>
+                   <button class="btn-3d btn-sm btn-ghost" id="btnTtsPreview" type="button">${this.esc(this.t("tts_preview"))}</button>
+                   <button class="btn-3d btn-sm btn-danger" id="btnTtsDelVoice" type="button">${this.esc(this.t("delete"))}</button>`
+                : `<button class="btn-3d btn-sm btn-emerald" id="btnTtsDownload" type="button">${this.esc(this.t("tts_download"))} (${curVoiceObj ? curVoiceObj.size_mb : 60} MB)</button>
+                   <button class="btn-3d btn-sm btn-ghost" id="btnTtsPreview" type="button">${this.esc(this.t("tts_preview"))}</button>`}
+            </div>
+            <div class="tts-dl-wrap ${dl.active ? "" : "hidden"}" id="ttsDlWrap">
+              <div id="ttsDlTxt" style="font-size:11.5px;margin-bottom:4px">${this.esc(this.t(dl.stage === "runtime" ? "tts_dl_runtime" : "tts_dl_voice"))} ${dl.percent || 0}%</div>
+              <div class="progress-track"><div class="progress-fill" id="ttsDlFill" style="width:${dl.percent || 0}%"></div></div>
+            </div>
+            <div class="setting-row"><label>${this.esc(this.t("tts_dialogue_voice"))}</label>
+              <select class="storm-select" id="ttsDlgSel" style="height:32px">
+                <option value="">${this.esc(this.t("tts_same_voice"))}</option>
+                ${nVoices.filter((v) => v.installed).map((v) => `<option value="${this.esc(v.id)}" ${rs.tts_dialogue_voice === v.id ? "selected" : ""}>${this.esc(v.name)} (${v.lang.toUpperCase()})</option>`).join("")}
+              </select>
+            </div>
+          ` : `
+            <div class="setting-row"><label>${this.esc(this.t("tts_voice"))}</label>
+              <select class="storm-select" id="ttsVoice">${sysVoices.map((v) => `<option value="${this.esc(v.name)}" ${rs.tts_voice === v.name ? "selected" : ""}>${this.esc(v.name)} (${v.lang})</option>`).join("")}</select>
+            </div>
+          `}
+
+          <div class="setting-row"><label>${this.esc(this.t("tts_emotion_label"))}</label>
+            <div class="chip-strip">
+              ${["auto", "audiobook", "expressive", "calm", "neutral"].map((em) => `<button class="chip ${(rs.tts_emotion_style || "auto") === em ? "active" : ""}" data-tts-emo="${em}" type="button">${this.esc(this.t("tts_emo_" + em))}</button>`).join("")}
             </div>
           </div>
-          <div class="setting-row"><label>${this.t("reader_layout")}</label>
-            <div style="display:flex;gap:4px;flex-wrap:wrap">
-              ${["paginated", "spread", "scroll"]
-                .map((m) => `<button class="chip ${rs.layout_mode === m ? "active" : ""}" data-layout="${m}" type="button">${this.t("layout_" + m)}</button>`)
-                .join("")}
+
+          <div class="tts-transport">
+            <button class="btn-3d btn-sm btn-ghost" id="btnTtsPrevP" type="button" title="Prev paragraph">&lt;&lt;</button>
+            <button class="btn-3d btn-sm btn-ghost" id="btnTtsPrevS" type="button" title="Prev sentence">&lt;</button>
+            <button class="btn-3d btn-primary" id="btnTtsPlay" type="button" style="flex:1">${this.esc(this.t(eng && eng.playing && !eng.paused ? "tts_pause" : "tts_play"))}</button>
+            <button class="btn-3d btn-sm btn-ghost" id="btnTtsNextS" type="button" title="Next sentence">&gt;</button>
+            <button class="btn-3d btn-sm btn-ghost" id="btnTtsNextP" type="button" title="Next paragraph">&gt;&gt;</button>
+            <button class="btn-3d btn-sm btn-danger" id="btnTtsStop" type="button">${this.esc(this.t("tts_stop"))}</button>
+          </div>
+          <div class="tts-now-playing ${eng && eng.playing ? "" : "hidden"}" id="ttsNowPlaying"></div>
+
+          <div class="r-grid-2">
+            <div class="setting-row"><label>${this.esc(this.t("tts_rate"))}: <span id="lblTtsRate">${curRate.toFixed(2)}x</span></label>
+              <input type="range" id="ttsRate" min="0.5" max="2.2" step="0.05" value="${curRate}"/>
+            </div>
+            <div class="setting-row"><label>${this.esc(this.t("tts_pitch"))}: <span id="lblTtsPitch">${Math.round((curPitch - 1) * 100)}%</span></label>
+              <input type="range" id="ttsPitch" min="0.8" max="1.2" step="0.02" value="${curPitch}"/>
+            </div>
+            <div class="setting-row"><label>${this.esc(this.t("tts_volume"))}: <span id="lblTtsVol">${curVol}%</span></label>
+              <input type="range" id="ttsVol" min="0.1" max="1.0" step="0.05" value="${(rs.tts_volume ?? 1.0)}"/>
+            </div>
+            <div class="setting-row"><label>${this.esc(this.t("tts_expressiveness"))}: <span id="lblTtsExpr">${curExpr}%</span></label>
+              <input type="range" id="ttsExpr" min="0.1" max="1.2" step="0.05" value="${(rs.tts_expressiveness ?? 0.72)}"/>
+            </div>
+            <div class="setting-row"><label>${this.esc(this.t("tts_cadence"))}: <span id="lblTtsCad">${curCad}%</span></label>
+              <input type="range" id="ttsCad" min="0.1" max="1.2" step="0.05" value="${(rs.tts_cadence_var ?? 0.80)}"/>
+            </div>
+            <div class="setting-row"><label>${this.esc(this.t("tts_eq_label"))}</label>
+              <select class="storm-select" id="ttsEq" style="height:30px">
+                ${["audiobook", "warm", "clear", "night", "flat"].map((q) => `<option value="${q}" ${(rs.tts_eq_preset || "audiobook") === q ? "selected" : ""}>${this.esc(this.t("tts_eq_" + q))}</option>`).join("")}
+              </select>
+            </div>
+            <div class="setting-row"><label>${this.esc(this.t("tts_sent_pause"))}: <span id="lblTtsSp">${curSp}</span> ms</label>
+              <input type="range" id="ttsSp" min="80" max="1200" step="20" value="${curSp}"/>
+            </div>
+            <div class="setting-row"><label>${this.esc(this.t("tts_para_pause"))}: <span id="lblTtsPp">${curPp}</span> ms</label>
+              <input type="range" id="ttsPp" min="150" max="2000" step="30" value="${curPp}"/>
             </div>
           </div>
-          <div class="setting-row"><label>${this.t("reader_font")}</label>
-            <select class="storm-select" id="rsFont">${(window.STORM_READER_FONTS || []).map((f) => `<option value="${f.id}" ${rs.font_family === f.id ? "selected" : ""}>${f.label}</option>`).join("")}</select>
-          </div>
-          <div class="setting-row"><label>${this.t("reader_font_size")}: ${rs.font_size || 18}px</label>
-            <input type="range" id="rsSize" min="12" max="40" step="1" value="${rs.font_size || 18}"/>
-          </div>
-          <div class="setting-row"><label>${this.t("reader_line_height")}: ${rs.line_height || 1.65}</label>
-            <input type="range" id="rsLh" min="1.1" max="2.4" step="0.05" value="${rs.line_height || 1.65}"/>
-          </div>
-          <div class="setting-row"><label>${this.t("reader_margins")}: ${rs.margin_x ?? 8}vw</label>
-            <input type="range" id="rsMargin" min="2" max="22" step="1" value="${rs.margin_x ?? 8}"/>
-          </div>
-          <div class="setting-row"><label>${this.t("reader_indent")}: ${rs.first_line_indent ?? 1.5}em</label>
-            <input type="range" id="rsIndent" min="0" max="3" step="0.25" value="${rs.first_line_indent ?? 1.5}"/>
-          </div>
-          <div class="setting-row"><label>${this.t("reader_p_gap")}: ${rs.paragraph_spacing ?? 0.65}em</label>
-            <input type="range" id="rsPGap" min="0" max="1.6" step="0.05" value="${rs.paragraph_spacing ?? 0.65}"/>
-          </div>
-          <div class="setting-row"><label>${this.t("reader_letter_spacing")}: ${rs.letter_spacing ?? 0}px</label>
-            <input type="range" id="rsLs" min="-0.5" max="2.5" step="0.1" value="${rs.letter_spacing ?? 0}"/>
-          </div>
-          <div class="setting-row"><label>${this.t("reader_brightness")}: ${Math.round((rs.brightness ?? 1) * 100)}%</label>
-            <input type="range" id="rsBright" min="0.4" max="1.2" step="0.05" value="${rs.brightness ?? 1}"/>
-          </div>
-          <div class="setting-row"><label>${this.t("reader_warmth")}: ${Math.round((rs.warmth || 0) * 100)}%</label>
-            <input type="range" id="rsWarm" min="0" max="0.45" step="0.03" value="${rs.warmth || 0}"/>
-          </div>
-          <label class="pub-check"><input type="checkbox" id="rsHyphens" ${rs.hyphens !== false ? "checked" : ""}/> ${this.t("reader_hyphens")}</label>
-          <label class="pub-check"><input type="checkbox" id="rsBionic" ${rs.bionic_reading ? "checked" : ""}/> ${this.t("reader_bionic")}</label>
-          <label class="pub-check"><input type="checkbox" id="rsRuler" ${rs.reading_ruler ? "checked" : ""}/> ${this.t("reader_ruler")}</label>
-          <div class="setting-row-inline"><span>${this.t("reader_align")}</span>
-            <select class="storm-select" id="rsAlign" style="height:30px">
-              <option value="justify" ${rs.text_align === "justify" ? "selected" : ""}>${this.t("align_justify")}</option>
-              <option value="left" ${rs.text_align === "left" ? "selected" : ""}>${this.t("align_left")}</option>
+
+          <div class="setting-row-inline"><span>${this.esc(this.t("tts_sleep_label"))}</span>
+            <select class="storm-select" id="ttsSleepSel" style="height:30px">
+              <option value="0">${this.esc(this.t("timer_off"))}</option>
+              <option value="15">15 ${this.esc(this.t("min_short"))}</option>
+              <option value="30">30 ${this.esc(this.t("min_short"))}</option>
+              <option value="45">45 ${this.esc(this.t("min_short"))}</option>
+              <option value="60">60 ${this.esc(this.t("min_short"))}</option>
+              <option value="chapter">${this.esc(this.t("tts_sleep_chapter"))}</option>
             </select>
           </div>
-          ${tab.content.mode === "pdf" || tab.content.mode === "djvu" ? `
-            <div class="setting-row"><label>${this.t("reader_zoom")}: ${Math.round((rs.pdf_zoom || 1) * 100)}%</label>
-              <input type="range" id="rsPdfZoom" min="0.6" max="2.4" step="0.1" value="${rs.pdf_zoom || 1}"/>
-            </div>
-            <label class="pub-check"><input type="checkbox" id="rsAutoCrop" ${rs.pdf_auto_crop ? "checked" : ""}/> ${this.t("reader_autocrop")}</label>
-          ` : ""}
-          ${tab.content.mode === "comic" ? `
-            <div class="setting-row-inline"><span>${this.t("reader_comic_dir")}</span>
-              <select class="storm-select" id="rsComicDir" style="height:30px">
-                <option value="ltr" ${rs.comic_direction === "ltr" ? "selected" : ""}>${this.esc(this.t("comic_ltr"))}</option>
-                <option value="rtl" ${rs.comic_direction === "rtl" ? "selected" : ""}>${this.esc(this.t("comic_rtl"))}</option>
-              </select>
-            </div>
-            <div class="setting-row-inline"><span>${this.t("reader_comic_fit")}</span>
-              <select class="storm-select" id="rsComicFit" style="height:30px">
-                <option value="page" ${rs.comic_fit === "page" ? "selected" : ""}>${this.esc(this.t("comic_fit_page"))}</option>
-                <option value="width" ${rs.comic_fit === "width" ? "selected" : ""}>${this.esc(this.t("comic_fit_width"))}</option>
-                <option value="webtoon" ${rs.comic_fit === "webtoon" ? "selected" : ""}>${this.esc(this.t("comic_fit_webtoon"))}</option>
-              </select>
-            </div>
-          ` : ""}`;
 
-        drawer.querySelectorAll("[data-paper]").forEach((b) => (b.onclick = () => this.patchReader({ paper_theme: b.dataset.paper }, false)));
-        drawer.querySelectorAll("[data-layout]").forEach((b) => (b.onclick = () => this.patchReader({ layout_mode: b.dataset.layout }, true)));
-        document.getElementById("rsFont").onchange = (e) => this.patchReader({ font_family: e.target.value }, true);
-        document.getElementById("rsSize").oninput = (e) => this.patchReader({ font_size: Number(e.target.value) }, true);
-        document.getElementById("rsLh").oninput = (e) => this.patchReader({ line_height: Number(e.target.value) }, true);
-        document.getElementById("rsMargin").oninput = (e) => this.patchReader({ margin_x: Number(e.target.value) }, true);
-        document.getElementById("rsIndent").oninput = (e) => this.patchReader({ first_line_indent: Number(e.target.value) }, false);
-        document.getElementById("rsPGap").oninput = (e) => this.patchReader({ paragraph_spacing: Number(e.target.value) }, false);
-        document.getElementById("rsLs").oninput = (e) => this.patchReader({ letter_spacing: Number(e.target.value) }, false);
-        document.getElementById("rsBright").oninput = (e) => this.patchReader({ brightness: Number(e.target.value) }, false);
-        document.getElementById("rsWarm").oninput = (e) => this.patchReader({ warmth: Number(e.target.value) }, false);
-        document.getElementById("rsHyphens").onchange = (e) => this.patchReader({ hyphens: e.target.checked }, false);
-        document.getElementById("rsBionic").onchange = (e) => this.patchReader({ bionic_reading: e.target.checked }, true);
-        document.getElementById("rsRuler").onchange = (e) => this.patchReader({ reading_ruler: e.target.checked }, false);
-        document.getElementById("rsAlign").onchange = (e) => this.patchReader({ text_align: e.target.value }, false);
-        const pz = document.getElementById("rsPdfZoom");
-        if (pz) pz.oninput = (e) => this.patchReader({ pdf_zoom: Number(e.target.value) }, true);
-        const ac = document.getElementById("rsAutoCrop");
-        if (ac) ac.onchange = (e) => this.patchReader({ pdf_auto_crop: e.target.checked }, true);
-        const cd = document.getElementById("rsComicDir");
-        if (cd) cd.onchange = (e) => this.patchReader({ comic_direction: e.target.value }, true);
-        const cf = document.getElementById("rsComicFit");
-        if (cf) cf.onchange = (e) => this.patchReader({ comic_fit: e.target.value }, true);
+          <div class="r-check-grid">
+            <label class="pub-check"><input type="checkbox" id="ttsYo" ${rs.tts_restore_yo !== false ? "checked" : ""}/> ${this.esc(this.t("tts_opt_yo"))}</label>
+            <label class="pub-check"><input type="checkbox" id="ttsStress" ${rs.tts_auto_stress !== false ? "checked" : ""}/> ${this.esc(this.t("tts_opt_stress"))}</label>
+            <label class="pub-check"><input type="checkbox" id="ttsFollow" ${rs.tts_auto_follow !== false ? "checked" : ""}/> ${this.esc(this.t("tts_opt_follow"))}</label>
+            <label class="pub-check"><input type="checkbox" id="ttsAutoCh" ${rs.tts_auto_next_chapter !== false ? "checked" : ""}/> ${this.esc(this.t("tts_opt_autoch"))}</label>
+          </div>
+
+          <div class="tts-dict-box">
+            <button class="btn-3d btn-sm btn-ghost full-width" id="btnToggleDict" type="button" style="justify-content:space-between">
+              <span>${this.esc(this.t("tts_dict_title"))} (${dict.length})</span>
+              <span>${this.ttsDictOpen ? "-" : "+"}</span>
+            </button>
+            ${this.ttsDictOpen ? `
+              <div class="tts-dict-body">
+                <div style="font-size:11px;color:var(--muted)">${this.esc(this.t("tts_dict_hint"))}</div>
+                <div class="tts-dict-add">
+                  <input class="storm-input" id="ttsDictFrom" style="height:30px;flex:1" placeholder="${this.esc(this.t("tts_dict_from"))}"/>
+                  <input class="storm-input" id="ttsDictTo" style="height:30px;flex:1" placeholder="${this.esc(this.t("tts_dict_to"))}"/>
+                  <button class="btn-3d btn-sm btn-emerald" id="btnTtsDictAdd" type="button">+</button>
+                </div>
+                <div class="tts-dict-list">
+                  ${dict.map((e, idx) => `<div class="tts-dict-row"><span>${this.esc(e.from)} -&gt; <strong>${this.esc(e.to)}</strong></span><button class="col-act-btn danger" data-del-dict="${idx}" type="button">x</button></div>`).join("")}
+                </div>
+              </div>
+            ` : ""}
+          </div>`;
+
+        this.attachDrawerResize(drawer);
+        const closeBtn = document.getElementById("btnCloseDrawer");
+        if (closeBtn) closeBtn.onclick = () => this.toggleDrawer(null);
+        drawer.querySelectorAll("[data-tts-eng]").forEach((b) => {
+          b.onclick = () => this.patchReader({ tts_engine: b.dataset.ttsEng }, false, true);
+        });
+        const lSel = document.getElementById("ttsLangSel");
+        if (lSel) lSel.onchange = (e) => { this.ttsLangFilter = e.target.value; this.renderDrawer(); };
+        const nSel = document.getElementById("ttsNeuralSel");
+        if (nSel) nSel.onchange = (e) => this.patchReader({ tts_neural_voice: e.target.value }, false, true);
+        const dSel = document.getElementById("ttsDlgSel");
+        if (dSel) dSel.onchange = (e) => this.patchReader({ tts_dialogue_voice: e.target.value }, false, false);
+        const vSel = document.getElementById("ttsVoice");
+        if (vSel) vSel.onchange = (e) => this.patchReader({ tts_voice: e.target.value }, false, false);
+        const dlBtn = document.getElementById("btnTtsDownload");
+        if (dlBtn && curVoiceObj) {
+          dlBtn.onclick = () => {
+            if (window.STORM_TTS) {
+              window.STORM_TTS.downloadState = { active: true, voiceId: curVoiceObj.id, stage: "runtime", percent: 2, error: "" };
+              this.updateTtsDrawerState();
+            }
+            this.ipc("tts_download_voice", { voice_id: curVoiceObj.id });
+          };
+        }
+        const delV = document.getElementById("btnTtsDelVoice");
+        if (delV && curVoiceObj) delV.onclick = () => this.ipc("tts_delete_voice", { voice_id: curVoiceObj.id });
+        const prevV = document.getElementById("btnTtsPreview");
+        if (prevV) prevV.onclick = () => window.STORM_TTS && window.STORM_TTS.previewVoice(curNV);
+        drawer.querySelectorAll("[data-tts-emo]").forEach((b) => {
+          b.onclick = () => this.patchReader({ tts_emotion_style: b.dataset.ttsEmo }, false, true);
+        });
+        document.getElementById("btnTtsPlay").onclick = () => window.STORM_TTS && window.STORM_TTS.togglePlayPause();
+        document.getElementById("btnTtsStop").onclick = () => this.stopTts();
+        document.getElementById("btnTtsPrevS").onclick = () => window.STORM_TTS && window.STORM_TTS.jumpSentence(-1);
+        document.getElementById("btnTtsNextS").onclick = () => window.STORM_TTS && window.STORM_TTS.jumpSentence(1);
+        document.getElementById("btnTtsPrevP").onclick = () => window.STORM_TTS && window.STORM_TTS.jumpParagraph(-1);
+        document.getElementById("btnTtsNextP").onclick = () => window.STORM_TTS && window.STORM_TTS.jumpParagraph(1);
+
+        const bindSlider = (id, key, lblId, fmt) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.oninput = (e) => {
+            const val = Number(e.target.value);
+            const lbl = document.getElementById(lblId);
+            if (lbl) lbl.textContent = fmt(val);
+            this.patchReader({ [key]: val }, false, false);
+            if (window.STORM_TTS) window.STORM_TTS.applyEqAndVolume();
+          };
+        };
+        bindSlider("ttsRate", "tts_rate", "lblTtsRate", (v) => v.toFixed(2) + "x");
+        bindSlider("ttsPitch", "tts_pitch", "lblTtsPitch", (v) => Math.round((v - 1) * 100) + "%");
+        bindSlider("ttsVol", "tts_volume", "lblTtsVol", (v) => Math.round(v * 100) + "%");
+        bindSlider("ttsExpr", "tts_expressiveness", "lblTtsExpr", (v) => Math.round(v * 100) + "%");
+        bindSlider("ttsCad", "tts_cadence_var", "lblTtsCad", (v) => Math.round(v * 100) + "%");
+        bindSlider("ttsSp", "tts_sentence_pause_ms", "lblTtsSp", (v) => String(Math.round(v)));
+        bindSlider("ttsPp", "tts_paragraph_pause_ms", "lblTtsPp", (v) => String(Math.round(v)));
+
+        document.getElementById("ttsEq").onchange = (e) => {
+          this.patchReader({ tts_eq_preset: e.target.value }, false, false);
+          if (window.STORM_TTS) window.STORM_TTS.applyEqAndVolume();
+        };
+        document.getElementById("ttsSleepSel").onchange = (e) => window.STORM_TTS && window.STORM_TTS.setSleepMode(e.target.value);
+        document.getElementById("ttsYo").onchange = (e) => this.patchReader({ tts_restore_yo: e.target.checked }, false, false);
+        document.getElementById("ttsStress").onchange = (e) => this.patchReader({ tts_auto_stress: e.target.checked }, false, false);
+        document.getElementById("ttsFollow").onchange = (e) => this.patchReader({ tts_auto_follow: e.target.checked }, false, false);
+        document.getElementById("ttsAutoCh").onchange = (e) => this.patchReader({ tts_auto_next_chapter: e.target.checked }, false, false);
+
+        document.getElementById("btnToggleDict").onclick = () => { this.ttsDictOpen = !this.ttsDictOpen; this.renderDrawer(); };
+        const addDictBtn = document.getElementById("btnTtsDictAdd");
+        if (addDictBtn) {
+          addDictBtn.onclick = () => {
+            const from = document.getElementById("ttsDictFrom").value.trim();
+            const to = document.getElementById("ttsDictTo").value.trim();
+            if (!from || !to) return;
+            const next = dict.concat([{ from, to }]);
+            this.patchReader({ tts_dictionary: next }, false, true);
+          };
+        }
+        drawer.querySelectorAll("[data-del-dict]").forEach((btn) => {
+          btn.onclick = () => {
+            const idx = Number(btn.dataset.delDict);
+            const next = dict.filter((_, i) => i !== idx);
+            this.patchReader({ tts_dictionary: next }, false, true);
+          };
+        });
+        this.updateTtsDrawerState();
+      } else if (this.drawerMode === "settings") {
+        const sub = this.settingsSubTab || "appearance";
+        const presets = [
+          { id: "classic", patch: { paper_theme: "sync", font_family: "georgia", font_size: 18, line_height: 1.65, margin_x: 8, text_align: "justify", first_line_indent: 1.5, drop_caps: false, bionic_reading: false } },
+          { id: "paper", patch: { paper_theme: "sepia", font_family: "palatino", font_size: 19, line_height: 1.72, margin_x: 10, warmth: 0.12, text_align: "justify", first_line_indent: 1.5 } },
+          { id: "night", patch: { paper_theme: "oled", font_family: "inter", font_size: 18, line_height: 1.68, brightness: 0.78, warmth: 0.18, contrast: 0.96 } },
+          { id: "focus", patch: { paper_theme: "twilight", font_family: "literata", font_size: 19, line_height: 1.75, max_line_width: 720, bionic_reading: true, reading_ruler: true, focus_dim: true } },
+          { id: "large", patch: { paper_theme: "day", font_family: "verdana", font_size: 26, font_weight: 500, line_height: 1.80, margin_x: 5, letter_spacing: 0.4, text_align: "left" } },
+        ];
+
+        let tabHtml = "";
+        if (sub === "appearance") {
+          tabHtml = `
+            <div class="setting-row"><label>${this.esc(this.t("rs_presets"))}</label>
+              <div class="chip-strip">
+                ${presets.map((p) => `<button class="chip" data-preset="${p.id}" type="button">${this.esc(this.t("rs_preset_" + p.id))}</button>`).join("")}
+                <button class="chip" id="btnRsReset" type="button">${this.esc(this.t("rs_reset"))}</button>
+              </div>
+            </div>
+            <div class="setting-row"><label>${this.esc(this.t("reader_paper"))}</label>
+              <div class="paper-swatch-row">
+                ${["sync", "day", "sepia", "cream", "twilight", "oled"]
+                  .map((p) => `<button class="paper-pill pp-${p} ${(rs.paper_theme || "sync") === p ? "active" : ""}" data-paper="${p}" type="button">${this.esc(this.t("paper_" + p))}</button>`)
+                  .join("")}
+              </div>
+            </div>
+            <div class="setting-row"><label>${this.esc(this.t("reader_layout"))}</label>
+              <div class="seg-row-3">
+                ${["paginated", "spread", "scroll"]
+                  .map((m) => `<button class="chip ${(rs.layout_mode || "paginated") === m ? "active" : ""}" data-layout="${m}" type="button">${this.esc(this.t("layout_" + m))}</button>`)
+                  .join("")}
+              </div>
+            </div>
+            <div class="r-grid-2">
+              <div class="setting-row"><label>${this.esc(this.t("reader_brightness"))}: <span id="lblRsBright">${Math.round((rs.brightness ?? 1) * 100)}%</span></label>
+                <input type="range" id="rsBright" min="0.35" max="1.25" step="0.05" value="${rs.brightness ?? 1}"/>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("reader_warmth"))}: <span id="lblRsWarm">${Math.round((rs.warmth || 0) * 100)}%</span></label>
+                <input type="range" id="rsWarm" min="0" max="0.45" step="0.03" value="${rs.warmth || 0}"/>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("rs_contrast"))}: <span id="lblRsContrast">${Math.round((rs.contrast ?? 1) * 100)}%</span></label>
+                <input type="range" id="rsContrast" min="0.7" max="1.35" step="0.05" value="${rs.contrast ?? 1}"/>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("rs_max_width"))}: <span id="lblRsMaxW">${Number(rs.max_line_width || 0) > 0 ? rs.max_line_width + "px" : this.t("rs_auto")}</span></label>
+                <input type="range" id="rsMaxW" min="0" max="1400" step="40" value="${rs.max_line_width || 0}"/>
+              </div>
+            </div>
+            ${tab.content.mode === "pdf" || tab.content.mode === "djvu" ? `
+              <div class="r-grid-2">
+                <div class="setting-row"><label>${this.esc(this.t("reader_zoom"))}: <span id="lblRsPdfZoom">${Math.round((rs.pdf_zoom || 1) * 100)}%</span></label>
+                  <input type="range" id="rsPdfZoom" min="0.6" max="2.4" step="0.1" value="${rs.pdf_zoom || 1}"/>
+                </div>
+                <label class="pub-check" style="align-self:end"><input type="checkbox" id="rsAutoCrop" ${rs.pdf_auto_crop ? "checked" : ""}/> ${this.esc(this.t("reader_autocrop"))}</label>
+              </div>
+            ` : ""}
+            ${tab.content.mode === "comic" ? `
+              <div class="r-grid-2">
+                <div class="setting-row"><label>${this.esc(this.t("reader_comic_dir"))}</label>
+                  <select class="storm-select" id="rsComicDir" style="height:32px">
+                    <option value="ltr" ${rs.comic_direction === "ltr" ? "selected" : ""}>${this.esc(this.t("comic_ltr"))}</option>
+                    <option value="rtl" ${rs.comic_direction === "rtl" ? "selected" : ""}>${this.esc(this.t("comic_rtl"))}</option>
+                  </select>
+                </div>
+                <div class="setting-row"><label>${this.esc(this.t("reader_comic_fit"))}</label>
+                  <select class="storm-select" id="rsComicFit" style="height:32px">
+                    <option value="page" ${rs.comic_fit === "page" ? "selected" : ""}>${this.esc(this.t("comic_fit_page"))}</option>
+                    <option value="width" ${rs.comic_fit === "width" ? "selected" : ""}>${this.esc(this.t("comic_fit_width"))}</option>
+                    <option value="webtoon" ${rs.comic_fit === "webtoon" ? "selected" : ""}>${this.esc(this.t("comic_fit_webtoon"))}</option>
+                  </select>
+                </div>
+              </div>
+            ` : ""}`;
+        } else if (sub === "typography") {
+          const curated = window.STORM_READER_FONTS || [];
+          const customItems = (this.customFonts || []).map((cf) => ({ id: "custom:" + cf.family, label: cf.family, group: this.t("rs_fonts_custom"), css: this.resolveFontCss("custom:" + cf.family) }));
+          const sysItems = (this.systemFonts || []).map((name) => ({ id: "sys:" + name, label: name, group: this.t("rs_fonts_system"), css: this.resolveFontCss("sys:" + name) }));
+          const q = (this.fontSearch || "").trim().toLowerCase();
+          const curItems = curated.map((f) => ({ id: f.id, label: f.label, group: this.t("rs_fonts_curated"), css: f.css }));
+          const allFonts = [...customItems, ...curItems, ...sysItems].filter((f) => !q || f.label.toLowerCase().includes(q));
+          const shownFonts = q ? allFonts.slice(0, 120) : allFonts.slice(0, 80);
+
+          tabHtml = `
+            <div class="setting-row">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <label>${this.esc(this.t("reader_font"))} (${curated.length + sysItems.length + customItems.length})</label>
+                <button class="btn-3d btn-sm btn-ghost" id="btnImportFont" type="button">+ ${this.esc(this.t("rs_import_font"))}</button>
+              </div>
+              <input class="storm-input" id="rsFontSearch" style="height:32px" value="${this.esc(this.fontSearch)}" placeholder="${this.esc(this.t("rs_font_search"))}"/>
+              <div class="font-picker-grid">
+                ${shownFonts.map((f) => `<button class="font-tile ${rs.font_family === f.id ? "active" : ""}" data-font-id="${this.esc(f.id)}" type="button" style="font-family:${this.esc(f.css)}">
+                  <span class="ft-sample">Aa Яя</span>
+                  <span class="ft-name">${this.esc(f.label)}</span>
+                </button>`).join("")}
+              </div>
+            </div>
+            <div class="setting-row">
+              <label>${this.esc(this.t("reader_font_size"))}: <span id="lblRsSize">${rs.font_size || 18}px</span></label>
+              <div style="display:flex;align-items:center;gap:8px">
+                <button class="btn-3d btn-sm btn-ghost" id="btnSizeMinus" type="button">A-</button>
+                <input type="range" id="rsSize" min="12" max="44" step="1" value="${rs.font_size || 18}" style="flex:1"/>
+                <button class="btn-3d btn-sm btn-ghost" id="btnSizePlus" type="button">A+</button>
+              </div>
+            </div>
+            <div class="r-grid-2">
+              <div class="setting-row"><label>${this.esc(this.t("rs_font_weight"))}: <span id="lblRsWeight">${rs.font_weight || 400}</span></label>
+                <input type="range" id="rsWeight" min="300" max="700" step="100" value="${rs.font_weight || 400}"/>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("reader_line_height"))}: <span id="lblRsLh">${rs.line_height || 1.65}</span></label>
+                <input type="range" id="rsLh" min="1.1" max="2.5" step="0.05" value="${rs.line_height || 1.65}"/>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("reader_margins"))}: <span id="lblRsMargin">${rs.margin_x ?? 8}vw</span></label>
+                <input type="range" id="rsMargin" min="2" max="24" step="1" value="${rs.margin_x ?? 8}"/>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("reader_indent"))}: <span id="lblRsIndent">${rs.first_line_indent ?? 1.5}em</span></label>
+                <input type="range" id="rsIndent" min="0" max="3.5" step="0.25" value="${rs.first_line_indent ?? 1.5}"/>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("reader_p_gap"))}: <span id="lblRsPGap">${rs.paragraph_spacing ?? 0.65}em</span></label>
+                <input type="range" id="rsPGap" min="0" max="2.0" step="0.05" value="${rs.paragraph_spacing ?? 0.65}"/>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("reader_letter_spacing"))}: <span id="lblRsLs">${rs.letter_spacing ?? 0}px</span></label>
+                <input type="range" id="rsLs" min="-0.5" max="3.5" step="0.1" value="${rs.letter_spacing ?? 0}"/>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("rs_word_spacing"))}: <span id="lblRsWs">${rs.word_spacing ?? 0}px</span></label>
+                <input type="range" id="rsWs" min="0" max="10" step="0.5" value="${rs.word_spacing ?? 0}"/>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("reader_align"))}</label>
+                <select class="storm-select" id="rsAlign" style="height:30px">
+                  <option value="justify" ${rs.text_align === "justify" ? "selected" : ""}>${this.esc(this.t("align_justify"))}</option>
+                  <option value="left" ${rs.text_align === "left" ? "selected" : ""}>${this.esc(this.t("align_left"))}</option>
+                  <option value="right" ${rs.text_align === "right" ? "selected" : ""}>${this.esc(this.t("align_right"))}</option>
+                  <option value="center" ${rs.text_align === "center" ? "selected" : ""}>${this.esc(this.t("align_center"))}</option>
+                </select>
+              </div>
+            </div>`;
+        } else {
+          tabHtml = `
+            <div class="r-check-grid">
+              <label class="pub-check"><input type="checkbox" id="rsHyphens" ${rs.hyphens !== false ? "checked" : ""}/> ${this.esc(this.t("reader_hyphens"))}</label>
+              <label class="pub-check"><input type="checkbox" id="rsDropCaps" ${rs.drop_caps ? "checked" : ""}/> ${this.esc(this.t("rs_drop_caps"))}</label>
+              <label class="pub-check"><input type="checkbox" id="rsBionic" ${rs.bionic_reading ? "checked" : ""}/> ${this.esc(this.t("reader_bionic"))}</label>
+              <label class="pub-check"><input type="checkbox" id="rsRuler" ${rs.reading_ruler ? "checked" : ""}/> ${this.esc(this.t("reader_ruler"))}</label>
+              <label class="pub-check"><input type="checkbox" id="rsFocusDim" ${rs.focus_dim ? "checked" : ""}/> ${this.esc(this.t("rs_focus_dim"))}</label>
+              <label class="pub-check"><input type="checkbox" id="rsHeaderFooter" ${rs.show_header_footer !== false ? "checked" : ""}/> ${this.esc(this.t("rs_show_bar"))}</label>
+              <label class="pub-check"><input type="checkbox" id="rsShowClock" ${rs.show_clock !== false ? "checked" : ""}/> ${this.esc(this.t("rs_show_clock"))}</label>
+              <label class="pub-check"><input type="checkbox" id="rsPageAnim" ${rs.page_anim !== false ? "checked" : ""}/> ${this.esc(this.t("rs_page_anim"))}</label>
+              <label class="pub-check"><input type="checkbox" id="rsKeepScreen" ${rs.keep_screen_on !== false ? "checked" : ""}/> ${this.esc(this.t("mobile_keep_screen_on"))}</label>
+              <label class="pub-check"><input type="checkbox" id="rsVolKeys" ${rs.volume_keys_turn !== false ? "checked" : ""}/> ${this.esc(this.t("mobile_volume_keys"))}</label>
+            </div>
+            <div class="r-grid-2">
+              <div class="setting-row"><label>${this.esc(this.t("rs_ruler_height"))}: <span id="lblRsRulerH">${rs.ruler_height || 42}px</span></label>
+                <input type="range" id="rsRulerH" min="24" max="120" step="2" value="${rs.ruler_height || 42}"/>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("rs_autoscroll_speed"))}: <span id="lblRsAs">${rs.autoscroll_speed || 40} px/s</span></label>
+                <input type="range" id="rsAsSpeed" min="10" max="220" step="5" value="${rs.autoscroll_speed || 40}"/>
+              </div>
+              <div class="setting-row"><label>${this.esc(this.t("rsvp_wpm"))}: <span id="lblRsWpm">${rs.reading_wpm || 220}</span></label>
+                <input type="range" id="rsWpm" min="120" max="900" step="10" value="${rs.reading_wpm || 220}"/>
+              </div>
+            </div>`;
+        }
+
+        drawer.innerHTML = `<div class="drawer-resize-handle"></div>
+          <div class="drawer-head-row">
+            <h3>${this.esc(this.t("reader_settings"))}</h3>
+            <button class="col-act-btn" id="btnCloseDrawer" type="button">x</button>
+          </div>
+          <div class="drawer-tabs">
+            ${["appearance", "typography", "comfort"].map((st) => `<button class="modal-tab ${sub === st ? "active" : ""}" data-rsub="${st}" type="button">${this.esc(this.t("rs_tab_" + st))}</button>`).join("")}
+          </div>
+          <div class="drawer-body">${tabHtml}</div>`;
+
+        this.attachDrawerResize(drawer);
+        const closeBtn = document.getElementById("btnCloseDrawer");
+        if (closeBtn) closeBtn.onclick = () => this.toggleDrawer(null);
+        drawer.querySelectorAll("[data-rsub]").forEach((b) => {
+          b.onclick = () => { this.settingsSubTab = b.dataset.rsub; this.renderDrawer(); };
+        });
+
+        const bindRsSlider = (id, key, lblId, fmt, rerender) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.oninput = (e) => {
+            const val = Number(e.target.value);
+            const lbl = document.getElementById(lblId);
+            if (lbl) lbl.textContent = fmt(val);
+            this.patchReader({ [key]: val }, rerender, false);
+          };
+        };
+
+        if (sub === "appearance") {
+          drawer.querySelectorAll("[data-preset]").forEach((b) => {
+            b.onclick = () => {
+              const p = presets.find((x) => x.id === b.dataset.preset);
+              if (p) this.patchReader(p.patch, true, true);
+            };
+          });
+          const rst = document.getElementById("btnRsReset");
+          if (rst) rst.onclick = () => this.patchReader({
+            paper_theme: "sync", layout_mode: "paginated", font_family: "georgia", font_size: 18, font_weight: 400,
+            line_height: 1.65, paragraph_spacing: 0.65, first_line_indent: 1.5, margin_x: 8, text_align: "justify",
+            letter_spacing: 0, word_spacing: 0, max_line_width: 0, brightness: 1.0, warmth: 0, contrast: 1.0,
+            hyphens: true, drop_caps: false, bionic_reading: false, reading_ruler: false, focus_dim: false,
+          }, true, true);
+          drawer.querySelectorAll("[data-paper]").forEach((b) => (b.onclick = () => this.patchReader({ paper_theme: b.dataset.paper }, false, true)));
+          drawer.querySelectorAll("[data-layout]").forEach((b) => (b.onclick = () => {
+            this._autoScrollTempScroll = false;
+            this.patchReader({ layout_mode: b.dataset.layout }, true, true);
+          }));
+          bindRsSlider("rsBright", "brightness", "lblRsBright", (v) => Math.round(v * 100) + "%", false);
+          bindRsSlider("rsWarm", "warmth", "lblRsWarm", (v) => Math.round(v * 100) + "%", false);
+          bindRsSlider("rsContrast", "contrast", "lblRsContrast", (v) => Math.round(v * 100) + "%", false);
+          bindRsSlider("rsMaxW", "max_line_width", "lblRsMaxW", (v) => v > 0 ? Math.round(v) + "px" : this.t("rs_auto"), true);
+          bindRsSlider("rsPdfZoom", "pdf_zoom", "lblRsPdfZoom", (v) => Math.round(v * 100) + "%", true);
+          const ac = document.getElementById("rsAutoCrop");
+          if (ac) ac.onchange = (e) => this.patchReader({ pdf_auto_crop: e.target.checked }, true, false);
+          const cd = document.getElementById("rsComicDir");
+          if (cd) cd.onchange = (e) => this.patchReader({ comic_direction: e.target.value }, true, false);
+          const cf = document.getElementById("rsComicFit");
+          if (cf) cf.onchange = (e) => this.patchReader({ comic_fit: e.target.value }, true, false);
+        } else if (sub === "typography") {
+          const fsInp = document.getElementById("rsFontSearch");
+          if (fsInp) {
+            fsInp.oninput = (e) => {
+              this.fontSearch = e.target.value;
+              const pos = e.target.selectionStart;
+              this.renderDrawer();
+              const nextInp = document.getElementById("rsFontSearch");
+              if (nextInp) { nextInp.focus(); nextInp.setSelectionRange(pos, pos); }
+            };
+          }
+          const impBtn = document.getElementById("btnImportFont");
+          if (impBtn) impBtn.onclick = () => this.ipc("pick_custom_font");
+          drawer.querySelectorAll("[data-font-id]").forEach((tile) => {
+            tile.onclick = () => this.patchReader({ font_family: tile.dataset.fontId }, true, true);
+          });
+          document.getElementById("btnSizeMinus").onclick = () => {
+            const next = Math.max(12, Number(this.getSettings().font_size || 18) - 1);
+            this.patchReader({ font_size: next }, true, true);
+          };
+          document.getElementById("btnSizePlus").onclick = () => {
+            const next = Math.min(44, Number(this.getSettings().font_size || 18) + 1);
+            this.patchReader({ font_size: next }, true, true);
+          };
+          bindRsSlider("rsSize", "font_size", "lblRsSize", (v) => Math.round(v) + "px", true);
+          bindRsSlider("rsWeight", "font_weight", "lblRsWeight", (v) => String(Math.round(v)), true);
+          bindRsSlider("rsLh", "line_height", "lblRsLh", (v) => String(v), true);
+          bindRsSlider("rsMargin", "margin_x", "lblRsMargin", (v) => Math.round(v) + "vw", true);
+          bindRsSlider("rsIndent", "first_line_indent", "lblRsIndent", (v) => v + "em", false);
+          bindRsSlider("rsPGap", "paragraph_spacing", "lblRsPGap", (v) => v + "em", false);
+          bindRsSlider("rsLs", "letter_spacing", "lblRsLs", (v) => v + "px", false);
+          bindRsSlider("rsWs", "word_spacing", "lblRsWs", (v) => v + "px", false);
+          document.getElementById("rsAlign").onchange = (e) => this.patchReader({ text_align: e.target.value }, false, false);
+        } else {
+          document.getElementById("rsHyphens").onchange = (e) => this.patchReader({ hyphens: e.target.checked }, false, false);
+          document.getElementById("rsDropCaps").onchange = (e) => this.patchReader({ drop_caps: e.target.checked }, false, false);
+          document.getElementById("rsBionic").onchange = (e) => this.patchReader({ bionic_reading: e.target.checked }, true, false);
+          document.getElementById("rsRuler").onchange = (e) => this.patchReader({ reading_ruler: e.target.checked }, false, false);
+          document.getElementById("rsFocusDim").onchange = (e) => this.patchReader({ focus_dim: e.target.checked }, false, false);
+          document.getElementById("rsHeaderFooter").onchange = (e) => this.patchReader({ show_header_footer: e.target.checked }, false, false);
+          document.getElementById("rsShowClock").onchange = (e) => this.patchReader({ show_clock: e.target.checked }, false, false);
+          document.getElementById("rsPageAnim").onchange = (e) => this.patchReader({ page_anim: e.target.checked }, false, false);
+          document.getElementById("rsKeepScreen").onchange = (e) => { this.patchReader({ keep_screen_on: e.target.checked }, false, false); this.syncKeepScreenOn(true); };
+          document.getElementById("rsVolKeys").onchange = (e) => { this.patchReader({ volume_keys_turn: e.target.checked }, false, false); this.syncKeepScreenOn(true); };
+          bindRsSlider("rsRulerH", "ruler_height", "lblRsRulerH", (v) => Math.round(v) + "px", false);
+          bindRsSlider("rsAsSpeed", "autoscroll_speed", "lblRsAs", (v) => Math.round(v) + " px/s", false);
+          bindRsSlider("rsWpm", "reading_wpm", "lblRsWpm", (v) => String(Math.round(v)), false);
+        }
       }
       window.stormSyncAllRanges && window.stormSyncAllRanges(drawer);
     },
 
-    patchReader(patch, rerenderContent) {
+    patchReader(patch, rerenderContent, rebuildDrawer) {
       if (!window.STORM_APP) return;
       const st = window.STORM_APP.state.settings;
       st.reader = Object.assign({}, st.reader, patch);
-      this.ipc("update_settings", st);
       this.applyVisualSettings();
-      if (rerenderContent) this.renderActive();
-      if (this.drawerMode === "settings") this.renderDrawer();
+      if (this._patchIpcTimer) clearTimeout(this._patchIpcTimer);
+      this._patchIpcTimer = setTimeout(() => {
+        this._patchIpcTimer = 0;
+        this.ipc("update_settings", window.STORM_APP.state.settings);
+      }, 120);
+      if (rerenderContent) {
+        if (this._recalcTimer) clearTimeout(this._recalcTimer);
+        this._recalcTimer = setTimeout(() => {
+          this._recalcTimer = 0;
+          const tab = this.getActive();
+          if (tab && tab.content && tab.content.mode === "reflow" && !this._autoScrollTempScroll && !("bionic_reading" in patch)) {
+            const rs = this.getSettings();
+            if (rs.layout_mode !== "scroll") this.recalcColumns(tab, rs.layout_mode === "spread" ? 2 : 1);
+          } else {
+            this.renderActive();
+          }
+        }, 40);
+      }
+      if (rebuildDrawer && (this.drawerMode === "settings" || this.drawerMode === "tts")) {
+        this.renderDrawer();
+      }
     },
 
     addBookmark() {
@@ -1191,6 +1862,10 @@
     },
 
     speakText(text) {
+      if (window.STORM_TTS) {
+        window.STORM_TTS.startReading(text);
+        return;
+      }
       if (!window.speechSynthesis || !text) return;
       window.speechSynthesis.cancel();
       const utt = new SpeechSynthesisUtterance(text.slice(0, 8000));
@@ -1203,38 +1878,100 @@
     },
 
     speakCurrentChapter() {
-      const prose = document.getElementById("rCols") || document.getElementById("rProse");
-      if (prose) this.speakText(prose.innerText || prose.textContent || "");
+      if (window.STORM_TTS) window.STORM_TTS.startReading();
     },
 
     stopTts() {
+      if (window.STORM_TTS) window.STORM_TTS.stop();
       if (window.speechSynthesis) window.speechSynthesis.cancel();
+    },
+
+    syncAutoScrollHud() {
+      const hud = document.getElementById("autoScrollHud");
+      if (!hud) return;
+      hud.classList.toggle("hidden", !this.autoScrollActive);
+      if (!this.autoScrollActive) return;
+      const speed = Math.max(10, Math.min(220, Number(this.getSettings().autoscroll_speed || 40)));
+      const tBtn = document.getElementById("btnAsToggle");
+      if (tBtn) tBtn.textContent = this.t(this.autoScrollPaused ? "rsvp_play" : "rsvp_pause");
+      const rng = document.getElementById("asSpeedRange");
+      if (rng) { rng.value = String(speed); window.stormSyncRange && window.stormSyncRange(rng); }
+      const val = document.getElementById("asSpeedVal");
+      if (val) val.textContent = `${speed} px/s`;
     },
 
     toggleAutoScroll() {
       if (this.autoScrollActive) {
         this.stopAutoScroll();
-      } else {
-        this.autoScrollActive = true;
-        document.getElementById("btnReaderAutoScroll").classList.add("active");
-        this.lastFrameTs = performance.now();
-        const step = (ts) => {
-          if (!this.autoScrollActive) return;
-          const dt = (ts - this.lastFrameTs) / 1000;
-          this.lastFrameTs = ts;
-          const box = document.getElementById("rScrollBox") || document.getElementById("fixedStage");
-          if (box) box.scrollTop += ((this.getSettings().autoscroll_speed || 35) * dt);
-          this.autoScrollRaf = requestAnimationFrame(step);
-        };
-        this.autoScrollRaf = requestAnimationFrame(step);
+        return;
       }
+      const tab = this.getActive();
+      if (!tab) return;
+      const rs = this.getSettings();
+      // Auto-switch reflow paginated/spread into smooth scroll temporarily so auto-scroll works on first click!
+      if (tab.content && tab.content.mode === "reflow" && rs.layout_mode !== "scroll") {
+        this._autoScrollPrevLayout = rs.layout_mode || "paginated";
+        this._autoScrollTempScroll = true;
+        this.renderActive();
+      }
+      this.autoScrollActive = true;
+      this.autoScrollPaused = false;
+      this._autoScrollFrac = 0;
+      const btn = document.getElementById("btnReaderAutoScroll");
+      if (btn) btn.classList.add("active");
+      this.syncAutoScrollHud();
+      this.lastFrameTs = performance.now();
+      const step = (ts) => {
+        if (!this.autoScrollActive) return;
+        const dt = Math.min(0.1, Math.max(0, (ts - this.lastFrameTs) / 1000));
+        this.lastFrameTs = ts;
+        if (!this.autoScrollPaused) {
+          const box = document.getElementById("rScrollBox") || document.getElementById("fixedStage");
+          if (box) {
+            const speed = Math.max(10, Math.min(220, Number(this.getSettings().autoscroll_speed || 40)));
+            this._autoScrollFrac += speed * dt;
+            const px = Math.trunc(this._autoScrollFrac);
+            if (px !== 0) {
+              this._autoScrollFrac -= px;
+              box.scrollTop += px;
+            }
+            if (box.scrollHeight > box.clientHeight + 8 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2) {
+              const curTab = this.getActive();
+              if (curTab && curTab.content && curTab.content.mode === "reflow" && curTab.chapterIdx + 1 < (curTab.content.chapters || []).length) {
+                curTab.chapterIdx += 1;
+                curTab.scrollRatio = 0;
+                this.renderActive();
+                const nb = document.getElementById("rScrollBox");
+                if (nb) nb.scrollTop = 0;
+              } else if (curTab && (curTab.content.mode === "pdf" || curTab.content.mode === "djvu")) {
+                this.nextPage();
+              } else {
+                this.autoScrollPaused = true;
+                this.syncAutoScrollHud();
+              }
+            }
+          }
+        }
+        this.autoScrollRaf = requestAnimationFrame(step);
+      };
+      this.autoScrollRaf = requestAnimationFrame(step);
     },
 
     stopAutoScroll() {
+      const wasTemp = this._autoScrollTempScroll;
       this.autoScrollActive = false;
+      this.autoScrollPaused = false;
+      this._autoScrollTempScroll = false;
+      this._autoScrollPrevLayout = null;
+      this._autoScrollFrac = 0;
       if (this.autoScrollRaf) cancelAnimationFrame(this.autoScrollRaf);
+      this.autoScrollRaf = 0;
       const b = document.getElementById("btnReaderAutoScroll");
       if (b) b.classList.remove("active");
+      this.syncAutoScrollHud();
+      if (wasTemp && this.getActive()) {
+        this.renderActive();
+      }
     },
 
     setZen(on) {
@@ -1282,9 +2019,41 @@
         this._rsvpWpm = Number(e.target.value);
         document.getElementById("rsvpWpmVal").textContent = String(this._rsvpWpm);
         window.stormSyncRange && window.stormSyncRange(e.target);
-        this.patchReader({ reading_wpm: this._rsvpWpm }, false);
+        this.patchReader({ reading_wpm: this._rsvpWpm }, false, false);
+      };
+      const rsvpChunk = document.getElementById("rsvpChunk");
+      if (rsvpChunk) rsvpChunk.onchange = (e) => {
+        this._rsvpChunk = Number(e.target.value) || 1;
+        this.renderRsvpWord();
+      };
+      const rsvpScrub = document.getElementById("rsvpScrubber");
+      if (rsvpScrub) rsvpScrub.oninput = (e) => {
+        this._rsvpIdx = Number(e.target.value) || 0;
+        this.renderRsvpWord();
       };
       document.getElementById("btnReaderAutoScroll").onclick = () => this.toggleAutoScroll();
+      const asTog = document.getElementById("btnAsToggle");
+      if (asTog) asTog.onclick = () => { this.autoScrollPaused = !this.autoScrollPaused; this.syncAutoScrollHud(); };
+      const asSlow = document.getElementById("btnAsSlower");
+      if (asSlow) asSlow.onclick = () => {
+        const next = Math.max(10, Number(this.getSettings().autoscroll_speed || 40) - 10);
+        this.patchReader({ autoscroll_speed: next }, false, false);
+        this.syncAutoScrollHud();
+      };
+      const asFast = document.getElementById("btnAsFaster");
+      if (asFast) asFast.onclick = () => {
+        const next = Math.min(220, Number(this.getSettings().autoscroll_speed || 40) + 10);
+        this.patchReader({ autoscroll_speed: next }, false, false);
+        this.syncAutoScrollHud();
+      };
+      const asRange = document.getElementById("asSpeedRange");
+      if (asRange) asRange.oninput = (e) => {
+        const next = Number(e.target.value) || 40;
+        this.patchReader({ autoscroll_speed: next }, false, false);
+        this.syncAutoScrollHud();
+      };
+      const asStop = document.getElementById("btnAsStop");
+      if (asStop) asStop.onclick = () => this.stopAutoScroll();
       document.getElementById("btnReaderSettings").onclick = () => this.toggleDrawer("settings");
       document.getElementById("btnReaderZen").onclick = () => this.setZen(!this.zenMode);
       document.getElementById("tapPrev").onclick = () => this.prevPage();
@@ -1417,9 +2186,15 @@
       // Reading Ruler follows pointer inside reader viewport
       vp.addEventListener("mousemove", (e) => {
         const ruler = document.getElementById("readingRuler");
-        if (!ruler || ruler.classList.contains("hidden")) return;
+        const fdim = document.getElementById("focusDimOverlay");
         const rect = vp.getBoundingClientRect();
-        ruler.style.top = Math.max(20, Math.min(rect.height - 20, e.clientY - rect.top)) + "px";
+        const relY = Math.max(20, Math.min(rect.height - 20, e.clientY - rect.top));
+        if (ruler && !ruler.classList.contains("hidden")) {
+          ruler.style.top = relY + "px";
+        }
+        if (fdim && !fdim.classList.contains("hidden")) {
+          fdim.style.setProperty("--focus-y", relY + "px");
+        }
       });
 
       // Peek chrome in Zen mode
@@ -1442,8 +2217,13 @@
       vp.addEventListener("wheel", (e) => {
         const tab = this.getActive();
         if (!tab) return;
+        if (this.autoScrollActive && !this.autoScrollPaused) {
+          this.autoScrollPaused = true;
+          this.syncAutoScrollHud();
+          return;
+        }
         const rs = this.getSettings();
-        if (tab.content.mode === "reflow" && rs.layout_mode !== "scroll") {
+        if (tab.content.mode === "reflow" && !this._autoScrollTempScroll && rs.layout_mode !== "scroll") {
           e.preventDefault();
           if (e.deltaY > 0) this.nextPage();
           else this.prevPage();

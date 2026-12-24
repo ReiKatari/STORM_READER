@@ -36,6 +36,9 @@ const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
 const UI_GUIDE_JS: &str = include_str!("../ui/guide.js");
+const UI_TTS_PROSODY_JS: &str = include_str!("../ui/tts_prosody.js");
+const UI_TTS_ENGINE_JS: &str = include_str!("../ui/tts_engine.js");
+const UI_TTS_WORKER_JS: &str = include_str!("../ui/tts_worker.js");
 const UI_READER_JS: &str = include_str!("../ui/reader.js");
 const UI_APP_JS: &str = include_str!("../ui/app.js");
 const VENDOR_PDF_MJS: &[u8] = include_bytes!("../ui/vendor/pdf.min.mjs");
@@ -48,7 +51,8 @@ const GUIDE_SETTINGS_PNG: &[u8] = include_bytes!("../assets/guide/settings.png")
 
 const MAX_RANGE_CHUNK: u64 = 8 * 1024 * 1024;
 const MAX_IMPORT_BYTES: u64 = 250 * 1024 * 1024;
-const INDEX_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none';";
+const MAX_FONT_UPLOAD_BYTES: u64 = 15 * 1024 * 1024;
+const INDEX_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none';";
 
 pub type EventCallback = Arc<dyn Fn(UserEvent) + Send + Sync>;
 
@@ -80,6 +84,20 @@ struct ImportUploadQuery {
     name: String,
     #[serde(default)]
     open: String,
+}
+
+#[derive(Deserialize)]
+struct SelfPubTagsQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    genres: String,
+}
+
+#[derive(Deserialize)]
+struct FontUploadQuery {
+    #[serde(default)]
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -220,6 +238,7 @@ pub async fn start_local_server(
     let upload_routes = Router::new()
         .route("/api/import-upload", post(handle_import_upload))
         .route("/api/backup-upload", post(handle_backup_upload))
+        .route("/api/fonts/upload", post(handle_font_upload))
         .layer(DefaultBodyLimit::disable());
 
     let standard_routes = Router::new()
@@ -228,6 +247,9 @@ pub async fn start_local_server(
         .route("/styles.css", get(serve_css))
         .route("/i18n.js", get(serve_i18n))
         .route("/guide.js", get(serve_guide_js))
+        .route("/tts_prosody.js", get(serve_tts_prosody_js))
+        .route("/tts_engine.js", get(serve_tts_engine_js))
+        .route("/tts_worker.js", get(serve_tts_worker_js))
         .route("/reader.js", get(serve_reader))
         .route("/app.js", get(serve_app))
         .route("/icon.png", get(serve_icon))
@@ -240,6 +262,13 @@ pub async fn start_local_server(
         .route("/vendor/djvu.js", get(serve_djvu_js))
         .route("/api/ipc", post(handle_api_ipc))
         .route("/api/events", get(handle_api_events))
+        .route("/api/system-fonts", get(serve_system_fonts))
+        .route("/api/fonts/{file}", get(serve_custom_font))
+        .route("/api/selfpub/genres", get(serve_selfpub_genres))
+        .route("/api/selfpub/tags", get(serve_selfpub_tags))
+        .route("/api/tts/status", get(serve_tts_status))
+        .route("/api/tts/runtime/{file}", get(serve_tts_runtime))
+        .route("/api/tts/voices/{id}/{file}", get(serve_tts_voice_file))
         .route("/api/cover/{id}", get(serve_cover))
         .route("/api/book/{id}/content", get(serve_book_content))
         .route("/api/book/{id}/res/{*path}", get(serve_book_resource))
@@ -430,6 +459,124 @@ async fn serve_guide_js() -> impl IntoResponse {
         [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
         UI_GUIDE_JS,
     )
+}
+async fn serve_tts_prosody_js() -> impl IntoResponse {
+    (
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
+        UI_TTS_PROSODY_JS,
+    )
+}
+async fn serve_tts_engine_js() -> impl IntoResponse {
+    (
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
+        UI_TTS_ENGINE_JS,
+    )
+}
+async fn serve_tts_worker_js() -> impl IntoResponse {
+    (
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
+        UI_TTS_WORKER_JS,
+    )
+}
+async fn serve_system_fonts() -> impl IntoResponse {
+    let list = tokio::task::spawn_blocking(crate::fonts::list_all_fonts)
+        .await
+        .unwrap_or(crate::fonts::FontsListPayload {
+            system: Vec::new(),
+            custom: Vec::new(),
+        });
+    Json(list)
+}
+async fn serve_custom_font(AxumPath(file): AxumPath<String>) -> Response {
+    let Some((path, mime)) = crate::fonts::custom_font_path(&file) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    stream_static_file(&path, mime, "public, max-age=86400").await
+}
+async fn handle_font_upload(
+    State(st): State<Arc<WebState>>,
+    Query(q): Query<FontUploadQuery>,
+    body: Body,
+) -> Response {
+    let clean = crate::fonts::sanitize_font_filename(&q.name);
+    let dest = crate::fonts::fonts_dir().join(&clean);
+    if let Err(e) = stream_body_to_file(body, &dest, MAX_FONT_UPLOAD_BYTES).await {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response();
+    }
+    let list = tokio::task::spawn_blocking(crate::fonts::list_all_fonts)
+        .await
+        .unwrap_or(crate::fonts::FontsListPayload {
+            system: Vec::new(),
+            custom: Vec::new(),
+        });
+    if let Some(ctrl) = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        let lv = serde_json::to_value(&list).unwrap_or_else(|_| json!({}));
+        ctrl.call_ui("__stormOnFontsUpdated", vec![lv]);
+    }
+    Json(list).into_response()
+}
+async fn serve_selfpub_genres() -> impl IntoResponse {
+    Json(crate::selfpub_meta::bundled_genres())
+}
+async fn serve_selfpub_tags(
+    State(st): State<Arc<WebState>>,
+    Query(q): Query<SelfPubTagsQuery>,
+) -> Response {
+    let gids: Vec<u64> = q
+        .genres
+        .split(',')
+        .filter_map(|s| s.trim().parse::<u64>().ok())
+        .take(3)
+        .collect();
+    let maybe_ctrl = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(ctrl) = maybe_ctrl {
+        let sp = ctrl.selfpub.clone();
+        if sp.status().authenticated {
+            let hits = sp.search_tags(&q.q, &gids).await;
+            return Json(hits).into_response();
+        }
+    }
+    Json(crate::selfpub_meta::search_local_tags(&q.q, 60)).into_response()
+}
+async fn serve_tts_status() -> impl IntoResponse {
+    Json(crate::tts::status_payload())
+}
+async fn serve_tts_runtime(AxumPath(file): AxumPath<String>) -> Response {
+    let Some((path, mime)) = crate::tts::runtime_file_path(&file) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    stream_static_file(&path, mime, "public, max-age=86400").await
+}
+async fn serve_tts_voice_file(
+    AxumPath((id, file)): AxumPath<(String, String)>,
+) -> Response {
+    let Some((path, mime)) = crate::tts::voice_file_path(&id, &file) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    stream_static_file(&path, mime, "public, max-age=86400").await
+}
+async fn stream_static_file(path: &Path, mime: &'static str, cache: &'static str) -> Response {
+    let Ok(file) = tokio::fs::File::open(path).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
+    let stream = futures_util::stream::unfold(file, |mut f| async move {
+        let mut chunk = vec![0u8; 64 * 1024];
+        match f.read(&mut chunk).await {
+            Ok(0) | Err(_) => None,
+            Ok(n) => {
+                chunk.truncate(n);
+                Some((Ok::<Bytes, std::io::Error>(Bytes::from(chunk)), f))
+            }
+        }
+    });
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(CONTENT_TYPE, mime)
+        .header(CACHE_CONTROL, cache)
+        .header(CONTENT_LENGTH, len.to_string())
+        .body(Body::from_stream(stream))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 async fn serve_reader() -> impl IntoResponse {
     (

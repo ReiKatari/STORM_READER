@@ -178,7 +178,7 @@
       </main>
 
       <!-- Mobile Floating Glass Bottom Spatial Dock -->
-      <nav class="mobile-dock" id="mobileBottomDock" aria-label="Navigation">
+      <nav class="mobile-dock" id="mobileBottomDock" data-i18n-aria="mobile_nav_menu" aria-label="">
         <button class="mdock-btn active" data-mdock="all" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
           <span data-i18n="mobile_nav_library">Библиотека</span>
@@ -229,7 +229,17 @@
             <div class="reader-bright-pill hidden tabular" id="readerBrightPill">100%</div>
             <div class="reader-warmth-overlay" id="readerWarmth"></div>
             <div class="reading-ruler hidden" id="readingRuler"></div>
+            <div class="focus-dim-overlay hidden" id="focusDimOverlay"></div>
             <div id="readerCanvasRoot" style="width:100%;height:100%"></div>
+            <!-- Auto-Scroll Floating HUD -->
+            <div class="autoscroll-hud hidden" id="autoScrollHud">
+              <button class="btn-3d btn-sm btn-primary" id="btnAsToggle" type="button"></button>
+              <button class="btn-3d btn-sm btn-ghost" id="btnAsSlower" type="button">-</button>
+              <input type="range" id="asSpeedRange" min="10" max="220" step="5" value="40"/>
+              <button class="btn-3d btn-sm btn-ghost" id="btnAsFaster" type="button">+</button>
+              <span class="tabular as-speed-val" id="asSpeedVal">40 px/s</span>
+              <button class="col-act-btn" id="btnAsStop" type="button">x</button>
+            </div>
           </div>
           <aside class="reader-drawer hidden" id="readerDrawer"></aside>
         </div>
@@ -246,7 +256,10 @@
         <div class="rsvp-overlay hidden" id="rsvpOverlay">
           <div class="rsvp-card">
             <div class="rsvp-head">
-              <strong data-i18n="reader_rsvp">RSVP Speed Read</strong>
+              <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+                <strong data-i18n="reader_rsvp"></strong>
+                <span id="rsvpChapterLabel" style="font-size:11.2px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+              </div>
               <span class="tabular" id="rsvpCounter">0 / 0</span>
               <button class="col-act-btn" id="btnRsvpClose" type="button">x</button>
             </div>
@@ -255,12 +268,21 @@
               <div class="rsvp-word" id="rsvpWord">-</div>
               <div class="rsvp-guide rsvp-guide-bot"></div>
             </div>
+            <input type="range" id="rsvpScrubber" min="0" max="100" value="0" style="width:100%"/>
             <div class="rsvp-controls">
               <button class="btn-3d btn-sm btn-ghost" id="btnRsvpPrev" type="button">&lt;&lt;</button>
-              <button class="btn-3d btn-primary" id="btnRsvpPlay" type="button" data-i18n="rsvp_play">Play</button>
+              <button class="btn-3d btn-primary" id="btnRsvpPlay" type="button" data-i18n="rsvp_play"></button>
               <button class="btn-3d btn-sm btn-ghost" id="btnRsvpNext" type="button">&gt;&gt;</button>
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px">
+                <span data-i18n="rsvp_chunk"></span>
+                <select class="storm-select" id="rsvpChunk" style="height:30px;padding:0 8px">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                </select>
+              </label>
               <label style="display:flex;align-items:center;gap:8px;font-size:12px;flex:1;min-width:160px">
-                <span data-i18n="rsvp_wpm">WPM</span>
+                <span data-i18n="rsvp_wpm"></span>
                 <input type="range" id="rsvpWpm" min="150" max="900" step="25" value="320" style="flex:1"/>
                 <strong class="tabular" id="rsvpWpmVal">320</strong>
               </label>
@@ -324,6 +346,8 @@
   <script src="/vendor/djvu.js"></script>
   <script src="/i18n.js"></script>
   <script src="/guide.js"></script>
+  <script src="/tts_prosody.js"></script>
+  <script src="/tts_engine.js"></script>
   <script src="/reader.js"></script>
   <script src="/app.js"></script>
 </body>

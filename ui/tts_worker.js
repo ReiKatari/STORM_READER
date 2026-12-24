@@ -1,0 +1,167 @@
+/* STORM READER - Offline Neural TTS Web Worker (Piper VITS ONNX + WASM Phonemizer) */
+"use strict";
+
+let runtimeLoaded = false;
+let phonemizerWasmBytes = null;
+let phonemizerDataBytes = null;
+const sessions = new Map(); // voiceId -> { session, config }
+
+async function ensureRuntime() {
+  if (runtimeLoaded && self.ort && self.createPiperPhonemize) return;
+  importScripts("/api/tts/runtime/ort.wasm.min.js");
+  importScripts("/api/tts/runtime/piper_phonemize.js");
+  self.ort.env.wasm.wasmPaths = "/api/tts/runtime/";
+  self.ort.env.wasm.numThreads = 1;
+  self.ort.env.wasm.simd = true;
+  self.ort.env.wasm.proxy = false;
+
+  const [wasmRes, dataRes] = await Promise.all([
+    fetch("/api/tts/runtime/piper_phonemize.wasm"),
+    fetch("/api/tts/runtime/piper_phonemize.data"),
+  ]);
+  if (!wasmRes.ok || !dataRes.ok) {
+    throw new Error("TTS runtime assets missing");
+  }
+  phonemizerWasmBytes = await wasmRes.arrayBuffer();
+  phonemizerDataBytes = await dataRes.arrayBuffer();
+  runtimeLoaded = true;
+}
+
+async function ensureVoice(voiceId) {
+  if (sessions.has(voiceId)) return sessions.get(voiceId);
+  await ensureRuntime();
+
+  const [cfgRes, modelRes] = await Promise.all([
+    fetch(`/api/tts/voices/${encodeURIComponent(voiceId)}/config.json`),
+    fetch(`/api/tts/voices/${encodeURIComponent(voiceId)}/model.onnx`),
+  ]);
+  if (!cfgRes.ok || !modelRes.ok) {
+    throw new Error(`Voice not installed: ${voiceId}`);
+  }
+  const config = await cfgRes.json();
+  const modelBuf = await modelRes.arrayBuffer();
+  const session = await self.ort.InferenceSession.create(new Uint8Array(modelBuf), {
+    executionProviders: ["wasm"],
+    graphOptimizationLevel: "all",
+  });
+  // Keep at most 2 cached sessions (narrator + optional dialogue voice) to preserve RAM
+  if (sessions.size >= 2) {
+    const oldestKey = sessions.keys().next().value;
+    if (oldestKey) sessions.delete(oldestKey);
+  }
+  const entry = { session, config };
+  sessions.set(voiceId, entry);
+  return entry;
+}
+
+async function phonemizeText(text, espeakVoice) {
+  const input = JSON.stringify([{ text: String(text || "").trim() }]);
+  const wasmBlobUrl = URL.createObjectURL(new Blob([phonemizerWasmBytes], { type: "application/wasm" }));
+  const dataBlobUrl = URL.createObjectURL(new Blob([phonemizerDataBytes], { type: "application/octet-stream" }));
+  try {
+    return await new Promise((resolve, reject) => {
+      let resolved = false;
+      self.createPiperPhonemize({
+        print: (data) => {
+          try {
+            const parsed = JSON.parse(data);
+            if (!resolved && Array.isArray(parsed.phoneme_ids)) {
+              resolved = true;
+              resolve(parsed.phoneme_ids);
+            }
+          } catch (err) {
+            if (!resolved) {
+              resolved = true;
+              reject(err);
+            }
+          }
+        },
+        printErr: (msg) => {
+          if (!resolved && msg && String(msg).toLowerCase().includes("error")) {
+            resolved = true;
+            reject(new Error(String(msg)));
+          }
+        },
+        locateFile: (url) => {
+          if (url.endsWith(".wasm")) return wasmBlobUrl;
+          if (url.endsWith(".data")) return dataBlobUrl;
+          return url;
+        },
+      }).then((mod) => {
+        try {
+          mod.callMain([
+            "-l",
+            espeakVoice || "ru",
+            "--input",
+            input,
+            "--espeak_data",
+            "/espeak-ng-data",
+          ]);
+        } catch (err) {
+          if (!resolved) {
+            resolved = true;
+            reject(err);
+          }
+        }
+      }).catch((err) => {
+        if (!resolved) {
+          resolved = true;
+          reject(err);
+        }
+      });
+    });
+  } finally {
+    setTimeout(() => {
+      try { URL.revokeObjectURL(wasmBlobUrl); } catch {}
+      try { URL.revokeObjectURL(dataBlobUrl); } catch {}
+    }, 100);
+  }
+}
+
+self.onmessage = async (ev) => {
+  const { id, type, voiceId, text, prosody } = ev.data || {};
+  if (type === "preload") {
+    try {
+      await ensureVoice(voiceId);
+      self.postMessage({ id, ok: true });
+    } catch (e) {
+      self.postMessage({ id, ok: false, error: String((e && e.message) || e) });
+    }
+    return;
+  }
+  if (type === "synthesize") {
+    try {
+      const { session, config } = await ensureVoice(voiceId);
+      const espeakVoice = (config.espeak && config.espeak.voice) || "ru";
+      const ids = await phonemizeText(text, espeakVoice);
+      if (!ids || !ids.length) {
+        self.postMessage({ id, ok: true, pcm: new Float32Array(0), sampleRate: (config.audio && config.audio.sample_rate) || 22050 });
+        return;
+      }
+      const p = prosody || {};
+      const noiseScale = Number(p.noiseScale ?? (config.inference && config.inference.noise_scale) ?? 0.667);
+      const lengthScale = Number(p.lengthScale ?? (config.inference && config.inference.length_scale) ?? 1.0);
+      const noiseW = Number(p.noiseW ?? (config.inference && config.inference.noise_w) ?? 0.8);
+
+      const bigIds = BigInt64Array.from(ids, (n) => BigInt(n));
+      const feeds = {
+        input: new self.ort.Tensor("int64", bigIds, [1, bigIds.length]),
+        input_lengths: new self.ort.Tensor("int64", BigInt64Array.from([BigInt(bigIds.length)])),
+        scales: new self.ort.Tensor("float32", new Float32Array([noiseScale, lengthScale, noiseW])),
+      };
+      if (config.speaker_id_map && Object.keys(config.speaker_id_map).length > 0) {
+        const maxSid = Math.max(0, Object.keys(config.speaker_id_map).length - 1);
+        const sid = Math.max(0, Math.min(maxSid, Number(p.speakerId || 0)));
+        feeds.sid = new self.ort.Tensor("int64", BigInt64Array.from([BigInt(sid)]));
+      }
+
+      const out = await session.run(feeds);
+      const rawData = out.output && out.output.data ? out.output.data : new Float32Array(0);
+      const pcm = rawData instanceof Float32Array ? rawData : new Float32Array(rawData);
+      const sampleRate = (config.audio && config.audio.sample_rate) || 22050;
+      self.postMessage({ id, ok: true, pcm, sampleRate }, [pcm.buffer]);
+    } catch (e) {
+      self.postMessage({ id, ok: false, error: String((e && e.message) || e) });
+    }
+  }
+};

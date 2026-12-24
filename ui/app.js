@@ -102,7 +102,7 @@
 
   const APP = {
     state: {
-      version: "1.0.5",
+      version: "1.0.6",
       platform: "windows",
       settings: {
         theme: "midnight",
@@ -194,6 +194,14 @@
       progressMsg: "",
       lastResult: null,
       lastMetaSync: null,
+      genreCatalog: [],
+      tagPool: [],
+      genreSearch: "",
+      tagSearch: "",
+      genreOpen: false,
+      tagOpen: false,
+      metaEdits: null,
+      _tagSearchTimer: 0,
     },
 
     isAndroid() {
@@ -245,6 +253,9 @@
         "__stormAndroidUpdateReady",
         "__stormAndroidFileReady",
         "__stormAndroidAction",
+        "__stormTtsProgress",
+        "__stormTtsStatus",
+        "__stormOnFontsUpdated",
       ]);
       const tok = this.getSessionToken();
       const url = tok ? `/api/events?token=${encodeURIComponent(tok)}` : "/api/events";
@@ -336,6 +347,39 @@
 
     t(key) {
       return window.t ? window.t(this.lang(), key) : key;
+    },
+
+    localizeBackendText(raw) {
+      const s = String(raw ?? "").trim();
+      if (!s) return "";
+      if (s.startsWith("ERR:")) {
+        const rest = s.slice(4);
+        const sep = rest.indexOf("|");
+        if (sep >= 0) {
+          const key = rest.slice(0, sep);
+          const arg = rest.slice(sep + 1);
+          const base = this.t(key);
+          const locArg = arg.startsWith("ERR:") ? this.localizeBackendText(arg) : arg;
+          return base !== key ? `${base}: ${locArg}` : locArg;
+        }
+        const tr = this.t(rest);
+        return tr !== rest ? tr : s;
+      }
+      // Fallback localization for legacy plain status tokens
+      const map = {
+        "Saving manuscript...": "pub_stage_patch",
+        "Reading existing editor state...": "pub_stage_prepare",
+        "Syncing & verifying metadata...": "pub_stage_verify",
+        "Done": "pub_stage_done",
+        "downloading": "upd_status_downloading",
+        "launching": "upd_status_launching",
+        "Book not found": "err_book_not_found",
+        "Not authenticated in SelfPub.": "err_sp_not_auth",
+      };
+      if (Object.prototype.hasOwnProperty.call(map, s)) {
+        return this.t(map[s]);
+      }
+      return s;
     },
 
     esc(s) {
@@ -1380,8 +1424,17 @@
         if (k === "age") return this.t("pub_age_label");
         if (k === "obscene_language") return this.t("pub_obscene_label");
         if (k === "lgbt_mark") return this.t("pub_lgbt_label");
-        if (k === "audiobook_type") return this.t("pub_audio_value").split(":")[0];
+        if (k === "audiobook" || k === "audiobook_type") return this.t("pub_audio_value").split(":")[0];
         return f;
+      };
+      const fmtVal = (v) => {
+        const s = String(v || "").trim();
+        if (s === "true") return this.t("pub_yes");
+        if (s === "false") return this.t("pub_no");
+        if (s === "OWNER_ARCHIVE") return this.t("pub_proof_value").split(":")[1] ? this.t("pub_proof_value").split(":")[1].trim() : s;
+        if (s.includes("without_audiobook")) return this.t("pub_audio_value").split(":")[1] ? this.t("pub_audio_value").split(":")[1].trim() : s;
+        if (s.endsWith(" chars")) return s.replace(" chars", " " + this.t("pub_chars"));
+        return s;
       };
       return `<div class="pub-meta-box" style="margin-top:8px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
@@ -1389,7 +1442,7 @@
           <span class="pub-chip ${headCls}">${this.esc(this.t(report.all_verified ? "pub_verify_ok" : "pub_verify_fail"))}</span>
         </div>
         <div class="pub-verify-list">${report.items.map((it) => `
-          <div class="pub-verify-item ${it.ok ? "ok" : "fail"}" title="${this.esc(it.expected)} -> ${this.esc(it.actual)}">
+          <div class="pub-verify-item ${it.ok ? "ok" : "fail"}" title="${this.esc(fmtVal(it.expected))} -> ${this.esc(fmtVal(it.actual))}">
             <span>${this.esc(labelFor(it.field))}</span>
             <span class="pub-verify-badge">${this.esc(it.ok ? this.t("pub_verify_ok") : this.t("pub_verify_fail"))}</span>
           </div>`).join("")}
@@ -1397,15 +1450,123 @@
       </div>`;
     },
 
+    initMetaEdits(meta) {
+      if (!meta) return;
+      const gids = Array.isArray(meta.genres) ? meta.genres.map((g) => ({ id: Number(g.id), name: g.name || String(g.id) })).slice(0, 3) : [];
+      const tags = (Array.isArray(meta.tags) && meta.tags.length)
+        ? meta.tags.map((x) => ({ id: Number(x.id || 0), name: String(x.name || x) })).slice(0, 5)
+        : (Array.isArray(meta.tag_candidates) ? meta.tag_candidates.slice(0, 5).map((nm) => ({ id: 0, name: String(nm) })) : []);
+      this.pub.metaEdits = {
+        annotation: String(meta.annotation || ""),
+        genres: gids,
+        tags: tags,
+        age: Number(meta.age ?? 12),
+        obscene_language: Boolean(meta.obscene_language),
+        lgbt_mark: Boolean(meta.lgbt_mark),
+      };
+    },
+
+    async ensureSelfPubCatalogs() {
+      if (!this.pub.genreCatalog || !this.pub.genreCatalog.length) {
+        try {
+          const r = await fetch("/api/selfpub/genres");
+          if (r.ok) {
+            this.pub.genreCatalog = await r.json();
+            if (this.nav === "publish") this.renderAutoMetaPanel();
+          }
+        } catch {}
+      }
+      if (!this.pub.tagPool || !this.pub.tagPool.length) {
+        this.fetchSelfPubTags("");
+      }
+    },
+
+    async fetchSelfPubTags(query) {
+      const gids = (this.pub.metaEdits && this.pub.metaEdits.genres || []).map((g) => g.id).filter(Boolean).join(",");
+      try {
+        const r = await fetch(`/api/selfpub/tags?q=${encodeURIComponent(query || "")}&genres=${encodeURIComponent(gids)}`);
+        if (r.ok) {
+          this.pub.tagPool = await r.json();
+          const listEl = document.getElementById("spTagDropdown");
+          if (listEl) listEl.innerHTML = this.buildTagDropdownRows();
+        }
+      } catch {}
+    },
+
+    buildGenreDropdownRows() {
+      const ed = this.pub.metaEdits;
+      if (!ed) return "";
+      const selIds = new Set(ed.genres.map((g) => g.id));
+      const full = selIds.size >= 3;
+      const q = (this.pub.genreSearch || "").trim().toLowerCase();
+      const cat = this.pub.genreCatalog || [];
+      const matches = cat.filter((g) => !q || g.name.toLowerCase().includes(q) || (g.cat || "").toLowerCase().includes(q)).slice(0, 80);
+      if (!matches.length) return `<div style="padding:8px;font-size:11.6px;color:var(--muted)">${this.esc(this.t("cmd_empty"))}</div>`;
+      return matches.map((g) => {
+        const on = selIds.has(g.id);
+        const dis = !on && full;
+        return `<div class="sp-opt-row ${dis ? "disabled" : ""}" data-sp-gid="${g.id}" data-sp-gname="${this.esc(g.name)}">
+          <input type="checkbox" ${on ? "checked" : ""} ${dis ? "disabled" : ""} tabindex="-1"/>
+          <span>${this.esc(g.name)}</span>
+          ${g.cat ? `<span class="sp-opt-cat">${this.esc(g.cat)}</span>` : ""}
+        </div>`;
+      }).join("");
+    },
+
+    buildTagDropdownRows() {
+      const ed = this.pub.metaEdits;
+      if (!ed) return "";
+      const selNames = new Set(ed.tags.map((t) => t.name.toLowerCase()));
+      const full = selNames.size >= 5;
+      const q = (this.pub.tagSearch || "").trim().toLowerCase();
+      const pool = this.pub.tagPool || [];
+      const matches = pool.filter((t) => !q || t.name.toLowerCase().includes(q)).slice(0, 80);
+      if (!matches.length) return `<div style="padding:8px;font-size:11.6px;color:var(--muted)">${this.esc(this.t("cmd_empty"))}</div>`;
+      return matches.map((t) => {
+        const on = selNames.has(t.name.toLowerCase());
+        const dis = !on && full;
+        return `<div class="sp-opt-row ${dis ? "disabled" : ""}" data-sp-tid="${t.id || 0}" data-sp-tname="${this.esc(t.name)}">
+          <input type="checkbox" ${on ? "checked" : ""} ${dis ? "disabled" : ""} tabindex="-1"/>
+          <span>${this.esc(t.name)}</span>
+        </div>`;
+      }).join("");
+    },
+
+    renderAutoMetaPanel() {
+      const wrap = document.getElementById("spAutoMetaWrap");
+      if (wrap) {
+        wrap.innerHTML = this.renderAutoMetaHtml(this.pub.autoMeta);
+        this.bindAutoMetaEvents(wrap);
+      }
+    },
+
+    buildEffectivePubOpts() {
+      const opts = Object.assign({}, this.pub.opts, { selected_chapters: this.pub.selectedChapters });
+      const ed = this.pub.metaEdits;
+      if (ed) {
+        if (ed.annotation && ed.annotation.trim().length >= 70) opts.override_annotation = ed.annotation.trim();
+        if (Array.isArray(ed.genres) && ed.genres.length > 0) opts.override_genres = ed.genres.slice(0, 3).map((g) => Number(g.id)).filter((n) => n > 0);
+        if (Array.isArray(ed.tags) && ed.tags.length > 0) {
+          const validIds = ed.tags.slice(0, 5).map((t) => Number(t.id || 0)).filter((n) => n > 0);
+          if (validIds.length === ed.tags.slice(0, 5).length) opts.override_tags = validIds;
+          opts.override_tag_names = ed.tags.slice(0, 5).map((t) => t.name);
+        }
+        opts.override_obscene = Boolean(ed.obscene_language);
+        opts.override_lgbt = Boolean(ed.lgbt_mark);
+        opts.override_age = (ed.obscene_language || ed.lgbt_mark) ? 18 : Number(ed.age ?? 12);
+      }
+      return opts;
+    },
+
     renderAutoMetaHtml(meta) {
       if (!meta) return "";
-      const genres = Array.isArray(meta.genres) ? meta.genres : [];
-      const tags = (Array.isArray(meta.tags) && meta.tags.length)
-        ? meta.tags.map((x) => x.name || x)
-        : (Array.isArray(meta.tag_candidates) ? meta.tag_candidates : []);
-      const annLen = (meta.annotation || "").length;
-      const annPreview = (meta.annotation || "").length > 260 ? (meta.annotation || "").slice(0, 260) + "..." : (meta.annotation || "-");
-      return `<section class="card" style="display:flex;flex-direction:column;gap:8px">
+      if (!this.pub.metaEdits) this.initMetaEdits(meta);
+      const ed = this.pub.metaEdits;
+      const annLen = (ed.annotation || "").trim().length;
+      const annOk = annLen >= 70 && annLen <= 1000;
+      const ageLocked = Boolean(ed.obscene_language || ed.lgbt_mark);
+      const effAge = ageLocked ? 18 : Number(ed.age ?? 12);
+      return `<section class="card" style="display:flex;flex-direction:column;gap:10px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <strong>${this.esc(this.t("pub_meta_title"))}</strong>
           <div class="pub-chip-row">
@@ -1416,25 +1577,209 @@
         </div>
         <div class="pub-meta-grid">
           <div class="pub-meta-box">
-            <strong style="font-size:12px">${this.esc(this.t("pub_meta_ann"))} (${annLen})</strong>
-            <div style="font-size:12px;color:var(--muted);line-height:1.45">${this.esc(annPreview)}</div>
+            <div class="sp-picker-head">
+              <strong style="font-size:12px;color:var(--text)">${this.esc(this.t("pub_meta_ann"))}</strong>
+              <span class="tabular" id="spAnnCount" style="color:${annOk ? "var(--ok-color)" : "var(--err-color)"}">${annLen} / 1000</span>
+            </div>
+            <textarea class="storm-textarea" id="spAnnEdit" style="min-height:132px;font-size:12px;line-height:1.45">${this.esc(ed.annotation)}</textarea>
           </div>
           <div class="pub-meta-box">
-            <strong style="font-size:12px">${this.esc(this.t("pub_meta_genres_tags"))}</strong>
-            <div class="pub-chip-row">${genres.map((g) => `<span class="pub-chip">${this.esc(g.name || g)}</span>`).join("")}</div>
-            <div class="pub-chip-row">${tags.map((tg) => `<span class="pub-chip ok">${this.esc(tg)}</span>`).join("")}</div>
+            <div class="sp-picker">
+              <div class="sp-picker-head">
+                <strong style="font-size:12px;color:var(--text)">${this.esc(this.t("pub_genres_label"))}</strong>
+                <span class="tabular">${ed.genres.length} / 3</span>
+              </div>
+              <div class="sp-chip-list">
+                ${ed.genres.map((g) => `<span class="sp-sel-chip">${this.esc(g.name)} <button type="button" data-rm-gid="${g.id}">x</button></span>`).join("")}
+              </div>
+              <input class="storm-input" id="spGenreSearch" style="height:30px;font-size:12px" value="${this.esc(this.pub.genreSearch)}" placeholder="${this.esc(this.t("pub_search_genres"))}"/>
+              ${this.pub.genreOpen ? `<div class="sp-dropdown-panel" id="spGenreDropdown">${this.buildGenreDropdownRows()}</div>` : ""}
+            </div>
+            <div class="sp-picker" style="margin-top:6px">
+              <div class="sp-picker-head">
+                <strong style="font-size:12px;color:var(--text)">${this.esc(this.t("pub_tags_label"))}</strong>
+                <span class="tabular">${ed.tags.length} / 5</span>
+              </div>
+              <div class="sp-chip-list">
+                ${ed.tags.map((tg, i) => `<span class="sp-sel-chip tag">${this.esc(tg.name)} <button type="button" data-rm-tidx="${i}">x</button></span>`).join("")}
+              </div>
+              <input class="storm-input" id="spTagSearch" style="height:30px;font-size:12px" value="${this.esc(this.pub.tagSearch)}" placeholder="${this.esc(this.t("pub_search_tags"))}"/>
+              ${this.pub.tagOpen ? `<div class="sp-dropdown-panel" id="spTagDropdown">${this.buildTagDropdownRows()}</div>` : ""}
+            </div>
           </div>
           <div class="pub-meta-box">
             <strong style="font-size:12px">${this.esc(this.t("pub_meta_ratings"))}</strong>
-            <div class="pub-chip-row">
-              <span class="pub-chip">${this.esc(this.t("pub_age_label"))}: ${meta.age}+</span>
-              <span class="pub-chip ${meta.obscene_language ? "warn" : "ok"}">${this.esc(this.t("pub_obscene_label"))}: ${this.esc(this.t(meta.obscene_language ? "pub_yes" : "pub_no"))}</span>
-              <span class="pub-chip ${meta.lgbt_mark ? "warn" : "ok"}">${this.esc(this.t("pub_lgbt_label"))}: ${this.esc(this.t(meta.lgbt_mark ? "pub_yes" : "pub_no"))}</span>
+            <div class="field-block">
+              <label>${this.esc(this.t("pub_age_label"))}</label>
+              <select class="storm-select" id="spAgeSel" style="height:32px" ${ageLocked ? "disabled" : ""}>
+                ${[0, 6, 12, 16, 18].map((a) => `<option value="${a}" ${effAge === a ? "selected" : ""}>${a}+</option>`).join("")}
+              </select>
             </div>
-            ${meta.age_reason ? `<div style="font-size:11.2px;color:var(--muted)">${this.esc(meta.age_reason)}</div>` : ""}
+            <div class="field-block">
+              <label>${this.esc(this.t("pub_obscene_label"))}</label>
+              <select class="storm-select" id="spObsceneSel" style="height:32px">
+                <option value="0" ${!ed.obscene_language ? "selected" : ""}>${this.esc(this.t("pub_no"))}</option>
+                <option value="1" ${ed.obscene_language ? "selected" : ""}>${this.esc(this.t("pub_yes"))}</option>
+              </select>
+            </div>
+            <div class="field-block">
+              <label>${this.esc(this.t("pub_lgbt_label"))}</label>
+              <select class="storm-select" id="spLgbtSel" style="height:32px">
+                <option value="0" ${!ed.lgbt_mark ? "selected" : ""}>${this.esc(this.t("pub_no"))}</option>
+                <option value="1" ${ed.lgbt_mark ? "selected" : ""}>${this.esc(this.t("pub_yes"))}</option>
+              </select>
+            </div>
           </div>
         </div>
       </section>`;
+    },
+
+    bindAutoMetaEvents(scope) {
+      if (!scope || !this.pub.metaEdits) return;
+      const ed = this.pub.metaEdits;
+      const annEl = scope.querySelector("#spAnnEdit");
+      if (annEl) {
+        annEl.oninput = (e) => {
+          ed.annotation = e.target.value;
+          const cnt = scope.querySelector("#spAnnCount");
+          if (cnt) {
+            const len = ed.annotation.trim().length;
+            cnt.textContent = `${len} / 1000`;
+            cnt.style.color = (len >= 70 && len <= 1000) ? "var(--ok-color)" : "var(--err-color)";
+          }
+        };
+      }
+      const ageEl = scope.querySelector("#spAgeSel");
+      if (ageEl) ageEl.onchange = (e) => { ed.age = Number(e.target.value); };
+      const obsEl = scope.querySelector("#spObsceneSel");
+      if (obsEl) obsEl.onchange = (e) => {
+        ed.obscene_language = e.target.value === "1";
+        if (ed.obscene_language) ed.age = 18;
+        this.renderAutoMetaPanel();
+      };
+      const lgbtEl = scope.querySelector("#spLgbtSel");
+      if (lgbtEl) lgbtEl.onchange = (e) => {
+        ed.lgbt_mark = e.target.value === "1";
+        if (ed.lgbt_mark) ed.age = 18;
+        this.renderAutoMetaPanel();
+      };
+      scope.querySelectorAll("[data-rm-gid]").forEach((btn) => {
+        btn.onclick = () => {
+          const gid = Number(btn.dataset.rmGid);
+          ed.genres = ed.genres.filter((g) => g.id !== gid);
+          this.renderAutoMetaPanel();
+        };
+      });
+      scope.querySelectorAll("[data-rm-tidx]").forEach((btn) => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.rmTidx);
+          ed.tags = ed.tags.filter((_, i) => i !== idx);
+          this.renderAutoMetaPanel();
+        };
+      });
+      const gsInp = scope.querySelector("#spGenreSearch");
+      if (gsInp) {
+        gsInp.onfocus = () => {
+          if (!this.pub.genreOpen) {
+            this.pub.genreOpen = true;
+            this.ensureSelfPubCatalogs();
+            this.renderAutoMetaPanel();
+            const n = document.getElementById("spGenreSearch");
+            if (n) n.focus();
+          }
+        };
+        gsInp.oninput = (e) => {
+          this.pub.genreSearch = e.target.value;
+          this.pub.genreOpen = true;
+          let panel = document.getElementById("spGenreDropdown");
+          if (!panel) {
+            this.renderAutoMetaPanel();
+            const n = document.getElementById("spGenreSearch");
+            if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+            return;
+          }
+          panel.innerHTML = this.buildGenreDropdownRows();
+          this.bindGenreRows(panel);
+        };
+      }
+      const gPanel = scope.querySelector("#spGenreDropdown");
+      if (gPanel) this.bindGenreRows(gPanel);
+
+      const tsInp = scope.querySelector("#spTagSearch");
+      if (tsInp) {
+        tsInp.onfocus = () => {
+          if (!this.pub.tagOpen) {
+            this.pub.tagOpen = true;
+            this.fetchSelfPubTags(this.pub.tagSearch);
+            this.renderAutoMetaPanel();
+            const n = document.getElementById("spTagSearch");
+            if (n) n.focus();
+          }
+        };
+        tsInp.oninput = (e) => {
+          this.pub.tagSearch = e.target.value;
+          this.pub.tagOpen = true;
+          clearTimeout(this._tagSearchTimer);
+          this._tagSearchTimer = setTimeout(() => {
+            this.fetchSelfPubTags(this.pub.tagSearch).then(() => {
+              const p = document.getElementById("spTagDropdown");
+              if (p) this.bindTagRows(p);
+            });
+          }, 220);
+          let panel = document.getElementById("spTagDropdown");
+          if (panel) {
+            panel.innerHTML = this.buildTagDropdownRows();
+            this.bindTagRows(panel);
+          } else {
+            this.renderAutoMetaPanel();
+            const n = document.getElementById("spTagSearch");
+            if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+          }
+        };
+      }
+      const tPanel = scope.querySelector("#spTagDropdown");
+      if (tPanel) this.bindTagRows(tPanel);
+    },
+
+    bindGenreRows(panel) {
+      const ed = this.pub.metaEdits;
+      panel.querySelectorAll("[data-sp-gid]").forEach((row) => {
+        row.onclick = () => {
+          const gid = Number(row.dataset.spGid);
+          const name = row.dataset.spGname;
+          const exists = ed.genres.some((g) => g.id === gid);
+          if (exists) {
+            ed.genres = ed.genres.filter((g) => g.id !== gid);
+          } else if (ed.genres.length < 3) {
+            ed.genres = ed.genres.concat([{ id: gid, name }]);
+          } else {
+            window.__stormToast && window.__stormToast("info", this.t("pub_max_genres"));
+            return;
+          }
+          this.renderAutoMetaPanel();
+          this.fetchSelfPubTags(this.pub.tagSearch);
+        };
+      });
+    },
+
+    bindTagRows(panel) {
+      const ed = this.pub.metaEdits;
+      panel.querySelectorAll("[data-sp-tname]").forEach((row) => {
+        row.onclick = () => {
+          const tid = Number(row.dataset.spTid || 0);
+          const name = row.dataset.spTname;
+          const exists = ed.tags.some((t) => t.name.toLowerCase() === name.toLowerCase());
+          if (exists) {
+            ed.tags = ed.tags.filter((t) => t.name.toLowerCase() !== name.toLowerCase());
+          } else if (ed.tags.length < 5) {
+            ed.tags = ed.tags.concat([{ id: tid, name }]);
+          } else {
+            window.__stormToast && window.__stormToast("info", this.t("pub_max_tags"));
+            return;
+          }
+          this.renderAutoMetaPanel();
+        };
+      });
     },
 
     renderPublish(root) {
@@ -1534,7 +1879,7 @@
           </section>
         </div>
 
-        ${this.renderAutoMetaHtml(this.pub.autoMeta)}
+        <div id="spAutoMetaWrap">${this.renderAutoMetaHtml(this.pub.autoMeta)}</div>
 
         <!-- Step 3: Options & Execute -->
         <section class="card" style="display:flex;flex-direction:column;gap:12px">
@@ -1601,11 +1946,16 @@
         this.pub.selectedChapters = null;
         this.pub.preview = null;
         this.pub.autoMeta = null;
+        this.pub.metaEdits = null;
+        this.pub.genreOpen = false;
+        this.pub.tagOpen = false;
         this.pub.lastResult = null;
         this.pub.lastMetaSync = null;
         if (this.pub.bookId) this.requestSelfPubPreview();
         else this.render();
       };
+      this.ensureSelfPubCatalogs();
+      this.bindAutoMetaEvents(document.getElementById("spAutoMetaWrap"));
       const lp = document.getElementById("btnPubLoadPreview");
       if (lp && this.pub.bookId) lp.onclick = () => this.requestSelfPubPreview();
       if (this.pub.bookId && !this.pub.preview) this.requestSelfPubPreview();
@@ -1666,22 +2016,22 @@
         this.pub.opts.insert_trial_end_after_chapter = e.target.value === "" ? null : Number(e.target.value);
       };
       document.getElementById("btnPubPush").onclick = () => {
-        const opts = Object.assign({}, this.pub.opts, { selected_chapters: this.pub.selectedChapters });
+        const opts = this.buildEffectivePubOpts();
         this.pub.pushing = true;
         this.pub.lastResult = null;
         this.pub.lastMetaSync = null;
         this.pub.progressPct = 5;
-        this.pub.progressMsg = this.t("pub_preparing");
+        this.pub.progressMsg = this.t("pub_stage_prepare");
         this.render();
         this.ipc("selfpub_push", { book_id: this.pub.bookId, editor_url: this.pub.editorUrl, options: opts });
       };
       document.getElementById("btnPubSyncMeta").onclick = () => {
-        const opts = Object.assign({}, this.pub.opts, { selected_chapters: this.pub.selectedChapters });
+        const opts = this.buildEffectivePubOpts();
         this.pub.metaSyncing = true;
         this.pub.lastResult = null;
         this.pub.lastMetaSync = null;
         this.pub.progressPct = 10;
-        this.pub.progressMsg = this.t("pub_preparing");
+        this.pub.progressMsg = this.t("pub_stage_prepare");
         this.render();
         this.ipc("selfpub_sync_meta", { book_id: this.pub.bookId, editor_url: this.pub.editorUrl, options: opts });
       };
@@ -1942,6 +2292,9 @@
 
     openSettingsModal() {
       const s = this.state.settings;
+      if (!["appearance", "library", "system", "backup", "about"].includes(this.settingsTab)) {
+        this.settingsTab = "appearance";
+      }
       const tab = this.settingsTab;
       let body = "";
       if (tab === "appearance") {
@@ -1964,20 +2317,9 @@
             <input type="range" id="setScale" min="0.8" max="1.6" step="0.05" value="${s.ui_scale || 1}"/>
           </div>
         </div>`;
-      } else if (tab === "reading") {
-        body = `<div class="form-grid-2">
-          <div class="field-block"><label>${this.esc(this.t("reader_paper"))}</label>
-            <select class="storm-select" id="setPaper">${["sync", "day", "sepia", "twilight", "oled"].map((p) => `<option value="${p}" ${s.reader.paper_theme === p ? "selected" : ""}>${this.esc(this.t("paper_" + p))}</option>`).join("")}</select>
-          </div>
-          <div class="field-block"><label>${this.esc(this.t("reader_layout"))}</label>
-            <select class="storm-select" id="setLayout">${["paginated", "spread", "scroll"].map((m) => `<option value="${m}" ${s.reader.layout_mode === m ? "selected" : ""}>${this.esc(this.t("layout_" + m))}</option>`).join("")}</select>
-          </div>
-        </div>
-        <div class="field-block"><label>${this.esc(this.t("set_daily_goal"))}</label><input class="storm-input" id="setGoal" type="number" min="5" max="600" value="${s.daily_goal_minutes || 30}"/></div>
-        ${this.isAndroid() ? `<label class="pub-check"><input type="checkbox" id="setKeepScreen" ${s.reader.keep_screen_on !== false ? "checked" : ""}/> ${this.esc(this.t("mobile_keep_screen_on"))}</label>
-        <label class="pub-check"><input type="checkbox" id="setVolKeys" ${s.reader.volume_keys_turn !== false ? "checked" : ""}/> ${this.esc(this.t("mobile_volume_keys"))}</label>` : ""}`;
       } else if (tab === "library") {
-        body = `<label class="pub-check"><input type="checkbox" id="setSkipDup" ${s.skip_duplicates ? "checked" : ""}/> ${this.esc(this.t("set_skip_dup"))}</label>
+        body = `<div class="field-block"><label>${this.esc(this.t("set_daily_goal"))}</label><input class="storm-input" id="setGoal" type="number" min="5" max="600" value="${s.daily_goal_minutes || 30}"/></div>
+          <label class="pub-check"><input type="checkbox" id="setSkipDup" ${s.skip_duplicates ? "checked" : ""}/> ${this.esc(this.t("set_skip_dup"))}</label>
           <label class="pub-check"><input type="checkbox" id="setAutoScan" ${s.auto_scan_on_start ? "checked" : ""}/> ${this.esc(this.t("set_autoscan"))}</label>
           <label class="pub-check"><input type="checkbox" id="setScanRecDef" ${s.scan_recursive_default !== false ? "checked" : ""}/> ${this.esc(this.t("set_scan_recursive_default"))}</label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
@@ -2034,7 +2376,7 @@
         <div class="m-resize mrg-e" data-mdir="e"></div>
         <div class="m-resize mrg-se" data-mdir="se"></div>
         <div class="modal-head"><h3>${this.esc(this.t("settings_title"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
-        <div class="modal-tabs">${["appearance", "reading", "library", "system", "backup", "about"].map((k) => `<button class="modal-tab ${tab === k ? "active" : ""}" data-stab="${k}" type="button">${this.esc(this.t("tab_" + k))}</button>`).join("")}</div>
+        <div class="modal-tabs">${["appearance", "library", "system", "backup", "about"].map((k) => `<button class="modal-tab ${tab === k ? "active" : ""}" data-stab="${k}" type="button">${this.esc(this.t("tab_" + k))}</button>`).join("")}</div>
         <div class="modal-body">${body}</div>
         <div class="modal-foot"><button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`, "modal-settings");
 
@@ -2466,7 +2808,7 @@
     if (!stack) return;
     const el = document.createElement("div");
     el.className = "toast " + (kind || "info");
-    el.textContent = text;
+    el.textContent = APP.localizeBackendText(text);
     stack.appendChild(el);
     setTimeout(() => el.remove(), 3800);
   };
@@ -2520,7 +2862,10 @@
     const bar = document.getElementById("updProgBar");
     const txt = document.getElementById("updProgTxt");
     if (bar) bar.style.width = pct + "%";
-    if (txt) txt.textContent = `${pct}% (${status})`;
+    if (txt) txt.textContent = `${pct}% (${APP.localizeBackendText(status)})`;
+  };
+  window.__stormOnFontsUpdated = function (data, pickFamily) {
+    if (window.STORM_READER) window.STORM_READER.onFontsUpdated(data, pickFamily);
   };
   window.__stormSelfPubAuth = function (ok, data) {
     if (ok) {
@@ -2548,11 +2893,16 @@
   };
   window.__stormSelfPubAutoMeta = function (meta) {
     APP.pub.autoMeta = meta;
-    if (APP.nav === "publish") APP.render();
+    APP.initMetaEdits(meta);
+    if (APP.nav === "publish") APP.renderAutoMetaPanel();
   };
   window.__stormSelfPubProgress = function (stage, done, total, msg) {
     APP.pub.progressPct = total > 0 ? Math.min(96, Math.round((done / total) * 90) + 5) : 50;
-    APP.pub.progressMsg = msg || stage;
+    const stageKey = "pub_stage_" + String(stage || "prepare");
+    const stageLabel = APP.t(stageKey) !== stageKey ? APP.t(stageKey) : APP.localizeBackendText(msg || stage);
+    APP.pub.progressMsg = (msg && /^\d+\/\d+$/.test(String(msg).trim()))
+      ? `${stageLabel} (${msg})`
+      : (msg && stage === "upload_images" ? `${stageLabel} (${APP.localizeBackendText(msg)})` : stageLabel);
     const fill = document.getElementById("pubProgFill");
     const txt = document.getElementById("pubProgTxt");
     if (fill && txt) {
@@ -2566,22 +2916,28 @@
     APP.pub.pushing = false;
     if (ok) {
       APP.pub.lastResult = res;
-      if (res && res.meta_summary) APP.pub.autoMeta = res.meta_summary;
+      if (res && res.meta_summary) {
+        APP.pub.autoMeta = res.meta_summary;
+        APP.initMetaEdits(res.meta_summary);
+      }
       APP.pub.progressPct = 100;
       window.__stormToast("success", APP.t("pub_done_title"));
     } else {
-      window.__stormToast("error", String(res));
+      window.__stormToast("error", APP.localizeBackendText(res));
     }
     APP.render();
   };
   window.__stormSelfPubMetaSyncDone = function (ok, meta, verify) {
     APP.pub.metaSyncing = false;
     if (ok) {
-      if (meta) APP.pub.autoMeta = meta;
+      if (meta) {
+        APP.pub.autoMeta = meta;
+        APP.initMetaEdits(meta);
+      }
       APP.pub.lastMetaSync = { meta, verification: verify };
       window.__stormToast("success", APP.t("toast_meta_synced"));
     } else {
-      window.__stormToast("error", String(meta));
+      window.__stormToast("error", APP.localizeBackendText(meta));
     }
     APP.render();
   };

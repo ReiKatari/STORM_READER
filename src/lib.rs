@@ -1,3 +1,4 @@
+pub mod fonts;
 pub mod formats;
 pub mod ipc;
 pub mod library;
@@ -5,6 +6,7 @@ pub mod models;
 pub mod selfpub;
 pub mod selfpub_meta;
 pub mod storage;
+pub mod tts;
 pub mod updater;
 pub mod web;
 

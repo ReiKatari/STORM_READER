@@ -244,7 +244,7 @@ impl SelfPubClient {
             .map_err(|e| format!("SelfPub account info failed: {e}"))?;
         self.absorb_cookies(resp.headers());
         if !resp.status().is_success() {
-            return Err(format!("HTTP {} - session is not authenticated", resp.status()));
+            return Err("ERR:err_sp_not_auth".to_string());
         }
         let json: Value = resp
             .json()
@@ -287,7 +287,7 @@ impl SelfPubClient {
     pub async fn login(&self, email: &str, password: &str) -> Result<SelfPubStatus, String> {
         let email = email.trim();
         if email.is_empty() || password.is_empty() {
-            return Err("Email and password are required".to_string());
+            return Err("ERR:err_sp_creds_required".to_string());
         }
         self.ensure_csrf().await?;
         let body = json!({ "email": email, "password": password }).to_string();
@@ -316,7 +316,7 @@ impl SelfPubClient {
     pub async fn login_with_cookie_header(&self, raw_cookie: &str) -> Result<SelfPubStatus, String> {
         let trimmed = raw_cookie.trim();
         if trimmed.is_empty() {
-            return Err("Cookie string is empty".to_string());
+            return Err("ERR:err_sp_empty_cookie".to_string());
         }
         {
             let mut s = self.session.lock().unwrap_or_else(|e| e.into_inner());
@@ -429,7 +429,7 @@ impl SelfPubClient {
     pub async fn create_book(&self, name: &str, is_draft: bool) -> Result<SelfPubTarget, String> {
         let trimmed = name.trim();
         if trimmed.is_empty() {
-            return Err("Book title is required".to_string());
+            return Err("ERR:err_sp_title_required".to_string());
         }
         self.ensure_csrf().await?;
         let body = json!({
@@ -699,6 +699,140 @@ impl SelfPubClient {
         selfpub_meta::bundled_genres().to_vec()
     }
 
+    pub async fn search_tags(&self, term: &str, genre_ids: &[u64]) -> Vec<SelfPubTagEntry> {
+        let mut out: BTreeMap<u64, SelfPubTagEntry> = BTreeMap::new();
+        let trimmed = term.trim();
+
+        if !trimmed.is_empty() {
+            let encoded: String = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect();
+            let url = format!("{SELFPUB_ORIGIN}/api/books/tags/?term={encoded}&page=1&page_size=40");
+            if let Ok(resp) = self
+                .http
+                .get(&url)
+                .headers(self.build_headers(&format!("{SELFPUB_ORIGIN}/books/ebooks/"), false, false))
+                .timeout(Duration::from_secs(10))
+                .send()
+                .await
+            {
+                self.absorb_cookies(resp.headers());
+                if resp.status().is_success() {
+                    if let Ok(json) = resp.json::<Value>().await {
+                        let arr = json
+                            .pointer("/result/results")
+                            .or_else(|| json.get("result"))
+                            .and_then(|v| v.as_array());
+                        if let Some(items) = arr {
+                            for item in items {
+                                if let (Some(id), Some(name)) = (
+                                    item.get("id").and_then(|v| v.as_u64()),
+                                    item.get("name").and_then(|v| v.as_str()),
+                                ) {
+                                    let n = name.trim();
+                                    if !n.is_empty() {
+                                        out.entry(id).or_insert_with(|| SelfPubTagEntry {
+                                            id,
+                                            name: n.to_string(),
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if !genre_ids.is_empty() {
+            let gids: String = genre_ids
+                .iter()
+                .take(3)
+                .map(|g| g.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            if let Ok(resp) = self
+                .http
+                .get(format!("{SELFPUB_ORIGIN}/api/tags/?genres={gids}&limit=60"))
+                .headers(self.build_headers(&format!("{SELFPUB_ORIGIN}/books/ebooks/"), false, false))
+                .timeout(Duration::from_secs(10))
+                .send()
+                .await
+            {
+                self.absorb_cookies(resp.headers());
+                if resp.status().is_success() {
+                    if let Ok(json) = resp.json::<Value>().await {
+                        if let Some(arr) = json.get("result").and_then(|v| v.as_array()) {
+                            let ql = trimmed.to_lowercase();
+                            for item in arr {
+                                if let (Some(id), Some(name)) = (
+                                    item.get("id").and_then(|v| v.as_u64()),
+                                    item.get("name").and_then(|v| v.as_str()),
+                                ) {
+                                    let n = name.trim();
+                                    if !n.is_empty() && (ql.is_empty() || n.to_lowercase().contains(&ql)) {
+                                        out.entry(id).or_insert_with(|| SelfPubTagEntry {
+                                            id,
+                                            name: n.to_string(),
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if trimmed.is_empty() {
+            if let Ok(resp) = self
+                .http
+                .get(format!("{SELFPUB_ORIGIN}/api/books/tags/?page=1&page_size=60"))
+                .headers(self.build_headers(&format!("{SELFPUB_ORIGIN}/books/ebooks/"), false, false))
+                .timeout(Duration::from_secs(10))
+                .send()
+                .await
+            {
+                self.absorb_cookies(resp.headers());
+                if resp.status().is_success() {
+                    if let Ok(json) = resp.json::<Value>().await {
+                        let arr = json
+                            .pointer("/result/results")
+                            .or_else(|| json.get("result"))
+                            .and_then(|v| v.as_array());
+                        if let Some(items) = arr {
+                            for item in items {
+                                if let (Some(id), Some(name)) = (
+                                    item.get("id").and_then(|v| v.as_u64()),
+                                    item.get("name").and_then(|v| v.as_str()),
+                                ) {
+                                    let n = name.trim();
+                                    if !n.is_empty() {
+                                        out.entry(id).or_insert_with(|| SelfPubTagEntry {
+                                            id,
+                                            name: n.to_string(),
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut list: Vec<SelfPubTagEntry> = out.into_values().collect();
+        if list.is_empty() {
+            list = selfpub_meta::search_local_tags(trimmed, 60);
+        } else {
+            let existing: std::collections::BTreeSet<String> =
+                list.iter().map(|t| t.name.to_lowercase()).collect();
+            for local in selfpub_meta::search_local_tags(trimmed, 60) {
+                if !existing.contains(&local.name.to_lowercase()) && list.len() < 80 {
+                    list.push(local);
+                }
+            }
+        }
+        list.truncate(80);
+        list
+    }
+
     pub async fn resolve_five_tags(
         &self,
         genres: &[SelfPubGenreEntry],
@@ -864,7 +998,7 @@ impl SelfPubClient {
         ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
         let chosen: Vec<SelfPubTagEntry> = ranked.into_iter().take(5).map(|(_, e)| e).collect();
         if chosen.len() < 5 {
-            return Err(format!("Could only resolve {} valid SelfPub tags (need 5)", chosen.len()));
+            return Err(format!("ERR:err_sp_tags_count|{}", chosen.len()));
         }
         Ok(chosen)
     }
@@ -1001,13 +1135,15 @@ impl SelfPubClient {
                 })
                 .unwrap_or_default();
             let expected_gids: Vec<u64> = meta.genres.iter().map(|g| g.id).collect();
-            let g_ok = remote_genres.len() >= 3
+            let g_ok = !expected_gids.is_empty()
+                && expected_gids.len() <= 3
+                && remote_genres.len() == expected_gids.len()
                 && expected_gids.iter().all(|id| remote_genres.contains(id));
             items.push(SelfPubVerifyItem {
                 field: "genres".to_string(),
                 ok: g_ok,
-                expected: format!("{}/3 {:?}", expected_gids.len(), expected_gids),
-                actual: format!("{}/3 {:?}", remote_genres.len(), remote_genres),
+                expected: format!("{}/3", expected_gids.len()),
+                actual: format!("{}/3", remote_genres.len()),
             });
 
             let remote_tags: Vec<u64> = remote_meta
@@ -1020,13 +1156,15 @@ impl SelfPubClient {
                 })
                 .unwrap_or_default();
             let expected_tids: Vec<u64> = meta.tags.iter().map(|t| t.id).collect();
-            let t_ok = remote_tags.len() >= 5
+            let t_ok = !expected_tids.is_empty()
+                && expected_tids.len() <= 5
+                && remote_tags.len() == expected_tids.len()
                 && expected_tids.iter().all(|id| remote_tags.contains(id));
             items.push(SelfPubVerifyItem {
                 field: "tags".to_string(),
                 ok: t_ok,
-                expected: format!("{}/5 {:?}", expected_tids.len(), expected_tids),
-                actual: format!("{}/5 {:?}", remote_tags.len(), remote_tags),
+                expected: format!("{}/5", expected_tids.len()),
+                actual: format!("{}/5", remote_tags.len()),
             });
         }
 
@@ -1128,7 +1266,7 @@ impl SelfPubClient {
         opts: &SelfPubPushOptions,
     ) -> Result<(SelfPubAutoMeta, SelfPubVerifyReport), String> {
         if !self.status().authenticated {
-            return Err("Not authenticated in SelfPub.".to_string());
+            return Err("ERR:err_sp_not_auth".to_string());
         }
         let catalog = self.fetch_catalog_genres().await;
         let cover_raw = formats::extract_original_cover(book_path, book_format).or_else(|| {
@@ -1149,7 +1287,7 @@ impl SelfPubClient {
             prepared_cover.is_some(),
         );
 
-        // Apply optional manual overrides from UI
+        // Apply optional manual overrides from UI (1..=3 genres, 1..=5 tags)
         if let Some(ref ov_ann) = opts.override_annotation {
             let clean = selfpub_meta::clean_plain_text(ov_ann);
             if clean.chars().count() >= 70 {
@@ -1157,12 +1295,14 @@ impl SelfPubClient {
             }
         }
         if let Some(ref ov_gids) = opts.override_genres {
+            let mut seen_g = std::collections::BTreeSet::new();
             let picked: Vec<SelfPubGenreEntry> = ov_gids
                 .iter()
+                .filter(|id| seen_g.insert(**id))
                 .filter_map(|id| catalog.iter().find(|g| g.id == *id).cloned())
                 .take(3)
                 .collect();
-            if picked.len() == 3 {
+            if !picked.is_empty() {
                 auto_meta.genres = picked;
             }
         }
@@ -1180,37 +1320,63 @@ impl SelfPubClient {
             }
         }
 
-        // Resolve 5 valid server-side tags
+        // Resolve up to 5 valid server-side tags (honoring explicit user tag IDs & tag names)
         let full_text_lower = selfpub_meta::collect_full_plain_text(content).to_lowercase();
-        let resolved_tags = if let Some(ref ov_tids) = opts.override_tags {
-            if ov_tids.len() == 5 {
-                ov_tids
+        let mut resolved_tags: Vec<SelfPubTagEntry> = Vec::new();
+        let mut seen_tids: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
+
+        if let Some(ref ov_tids) = opts.override_tags {
+            let names_opt = opts.override_tag_names.as_deref().unwrap_or(&[]);
+            for (idx, &tid) in ov_tids.iter().take(5).enumerate() {
+                if tid > 0 && seen_tids.insert(tid) {
+                    let name = names_opt
+                        .get(idx)
+                        .filter(|s| !s.trim().is_empty())
+                        .cloned()
+                        .unwrap_or_else(|| format!("#{tid}"));
+                    resolved_tags.push(SelfPubTagEntry { id: tid, name });
+                }
+            }
+        }
+        if let Some(ref ov_names) = opts.override_tag_names {
+            for raw_name in ov_names.iter() {
+                if resolved_tags.len() >= 5 {
+                    break;
+                }
+                let clean_n = raw_name.trim();
+                if clean_n.is_empty() {
+                    continue;
+                }
+                let already = resolved_tags
                     .iter()
-                    .map(|id| SelfPubTagEntry {
-                        id: *id,
-                        name: format!("#{id}"),
-                    })
-                    .collect()
-            } else {
-                self.resolve_five_tags(
+                    .any(|t| t.name.eq_ignore_ascii_case(clean_n));
+                if already {
+                    continue;
+                }
+                let hits = self.search_tags(clean_n, &[]).await;
+                if let Some(exact) = hits
+                    .iter()
+                    .find(|t| t.id > 0 && t.name.to_lowercase() == clean_n.to_lowercase())
+                    .or_else(|| hits.iter().find(|t| t.id > 0))
+                {
+                    if seen_tids.insert(exact.id) {
+                        resolved_tags.push(exact.clone());
+                    }
+                }
+            }
+        }
+        if resolved_tags.is_empty() {
+            resolved_tags = self
+                .resolve_five_tags(
                     &auto_meta.genres,
                     &auto_meta.tag_candidates,
                     &auto_meta.title,
                     &auto_meta.annotation,
                     &full_text_lower,
                 )
-                .await?
-            }
-        } else {
-            self.resolve_five_tags(
-                &auto_meta.genres,
-                &auto_meta.tag_candidates,
-                &auto_meta.title,
-                &auto_meta.annotation,
-                &full_text_lower,
-            )
-            .await?
-        };
+                .await?;
+        }
+        resolved_tags.truncate(5);
         auto_meta.tags = resolved_tags;
 
         // Build master PATCH payload (always enforce without_audiobook)
@@ -1351,13 +1517,13 @@ impl SelfPubClient {
         F: Fn(String, usize, usize, String) + Send + Sync + 'static,
     {
         if !self.status().authenticated {
-            return Err("Not authenticated in SelfPub.".to_string());
+            return Err("ERR:err_sp_not_auth".to_string());
         }
         let target = parse_editor_url(editor_url_input)?;
         self.ensure_csrf().await?;
 
         let progress_cb = Arc::new(on_progress);
-        progress_cb("prepare".to_string(), 0, 1, "Reading existing editor state...".to_string());
+        progress_cb("prepare".to_string(), 0, 1, String::new());
         let mut existing_blocks = match self.get_editor_blocks(&target).await {
             Ok(b) => b,
             Err(_) if target.chapter_id.is_none() => {
@@ -1449,22 +1615,22 @@ impl SelfPubClient {
                             images_uploaded += 1;
                         }
                         Err(e) if e == "skip_tiny" => {}
-                        Err(e) => warnings.push(format!("Skipped image: {e}")),
+                        Err(e) => warnings.push(format!("ERR:warn_sp_skip_img|{e}")),
                     }
                 }
             }
         }
 
-        progress_cb("patch".to_string(), 1, 1, "Saving manuscript...".to_string());
+        progress_cb("patch".to_string(), 1, 1, String::new());
         let (chapters_count, paragraphs_count, total_blocks) = self
             .assemble_and_patch_blocks(&target, title_l1_block, &plan, &uploaded_urls)
             .await?;
 
-        // Sync master card (cover, annotation, 3 genres, 5 tags, age, obscene, lgbt, OWNER_ARCHIVE, without_audiobook) + 100% GET verify
+        // Sync master card (cover, annotation, up to 3 genres, up to 5 tags, age, obscene, lgbt, OWNER_ARCHIVE, without_audiobook) + 100% GET verify
         let mut meta_summary = None;
         let mut verification = None;
         if opts.sync_cover || opts.sync_annotation || opts.sync_genres_tags || opts.sync_ratings_flags {
-            progress_cb("verify".to_string(), 1, 1, "Syncing & verifying metadata...".to_string());
+            progress_cb("verify".to_string(), 1, 1, String::new());
             match self
                 .sync_book_master_card(
                     target.book_id,
@@ -1481,18 +1647,18 @@ impl SelfPubClient {
             {
                 Ok((m, v)) => {
                     if !v.all_verified {
-                        warnings.push("Some SelfPub metadata fields did not match post-save verification.".to_string());
+                        warnings.push("ERR:err_sp_verify_mismatch".to_string());
                     }
                     meta_summary = Some(m);
                     verification = Some(v);
                 }
                 Err(e) => {
-                    warnings.push(format!("Metadata sync warning: {e}"));
+                    warnings.push(format!("ERR:warn_sp_meta_sync|{e}"));
                 }
             }
         }
 
-        progress_cb("done".to_string(), 1, 1, "Done".to_string());
+        progress_cb("done".to_string(), 1, 1, String::new());
         Ok(SelfPubPushResult {
             book_id: target.book_id,
             chapter_id: target.chapter_id,
@@ -1514,18 +1680,18 @@ impl SelfPubClient {
 pub fn parse_editor_url(input: &str) -> Result<SelfPubTarget, String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
-        return Err("Enter a SelfPub editor URL or book ID".to_string());
+        return Err("ERR:err_sp_url_required".to_string());
     }
     static RE_ID: OnceLock<Regex> = OnceLock::new();
     static RE_CH: OnceLock<Regex> = OnceLock::new();
     let re_id = RE_ID.get_or_init(|| Regex::new(r"(?i)(?:selfpub\.ru/(?:books(?:/new-master)?)/(\d+)|^(\d+)$)").expect("valid url regex"));
     let cap = re_id
         .captures(trimmed)
-        .ok_or_else(|| "Unrecognized SelfPub URL. Example: https://selfpub.ru/books/123456/editor-concept/?".to_string())?;
+        .ok_or_else(|| "ERR:err_sp_url_invalid".to_string())?;
     let id_str = cap.get(1).or_else(|| cap.get(2)).map(|m| m.as_str()).unwrap_or("");
     let book_id = id_str
         .parse::<u64>()
-        .map_err(|_| "Invalid SelfPub book ID".to_string())?;
+        .map_err(|_| "ERR:err_sp_url_invalid".to_string())?;
     let re_ch = RE_CH.get_or_init(|| Regex::new(r"(?i)[?&]chapterId=(\d+)").expect("valid ch regex"));
     let chapter_id = re_ch
         .captures(trimmed)
@@ -1621,7 +1787,7 @@ pub fn prepare_selfpub_cover(raw_bytes: &[u8]) -> Result<Vec<u8>, String> {
     let img = image::load_from_memory(raw_bytes).map_err(|e| format!("Decode cover failed: {e}"))?;
     let (w, h) = img.dimensions();
     if w == 0 || h == 0 {
-        return Err("Empty cover image".to_string());
+        return Err("ERR:err_sp_cover_empty".to_string());
     }
     let mut work = img;
     // SelfPub requires >= 500x625 px
@@ -1651,7 +1817,7 @@ pub fn prepare_selfpub_cover(raw_bytes: &[u8]) -> Result<Vec<u8>, String> {
             return Ok(out);
         }
     }
-    Err("Cover exceeds SelfPub 20 MB limit".to_string())
+    Err("ERR:err_sp_cover_too_big".to_string())
 }
 
 pub fn prepare_selfpub_image(raw_bytes: &[u8]) -> Result<Option<(String, String, Vec<u8>)>, String> {
@@ -1725,7 +1891,7 @@ pub fn prepare_selfpub_image(raw_bytes: &[u8]) -> Result<Option<(String, String,
             return Ok(Some(("illustration.jpg".to_string(), "image/jpeg".to_string(), out)));
         }
     }
-    Err("Image exceeds SelfPub 5 MB limit even after compression".to_string())
+    Err("ERR:err_sp_img_too_big".to_string())
 }
 
 fn resolve_image_bytes(book_path: &Path, book_format: &str, source_ref: &str) -> Result<Option<(Vec<u8>, String)>, String> {

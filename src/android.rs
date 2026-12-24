@@ -121,6 +121,17 @@ impl HostBridge for AndroidHostBridge {
                 let bv = serde_json::to_value(&books).unwrap_or_else(|_| json!([]));
                 self.send_call("__stormSelfPubBooks", vec![json!(state), bv]);
             }
+            UserEvent::TtsProgress {
+                stage,
+                voice_id,
+                percent,
+                error,
+            } => {
+                self.send_call(
+                    "__stormTtsProgress",
+                    vec![json!(stage), json!(voice_id), json!(percent), json!(error)],
+                );
+            }
             UserEvent::SetFullscreen(on) => {
                 self.send_action("setImmersive", vec![json!(on)]);
             }
@@ -231,6 +242,10 @@ impl HostBridge for AndroidHostBridge {
             "__stormAndroidUpdateReady",
             vec![json!(path.to_string_lossy().to_string())],
         );
+    }
+
+    fn pick_custom_font(&self, _ctrl: AppController) {
+        self.send_action("pickFont", vec![]);
     }
 }
 
