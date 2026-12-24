@@ -449,6 +449,7 @@ pub fn load_docx_content(book_id: &str, path: &Path) -> Result<BookContent, Stri
         drm_protected: false,
         warning: None,
         raw_url: None,
+        description: meta.description,
     })
 }
 
@@ -640,5 +641,6 @@ pub fn load_odt_content(book_id: &str, path: &Path) -> Result<BookContent, Strin
         drm_protected: false,
         warning: None,
         raw_url: None,
+        description: meta.description,
     })
 }

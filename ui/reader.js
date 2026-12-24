@@ -304,7 +304,7 @@
           this.updateBottomBar(tab);
         });
       } else {
-        root.innerHTML = `<div class="reader-content-paged" id="rPagedBox"><div class="reader-columns reader-prose" id="rCols">${htmlWithHighlights}</div></div>`;
+        root.innerHTML = `<div class="reader-content-paged" id="rPagedBox"><div class="reader-columns reader-prose ${mode === "spread" ? "spread-2" : ""}" id="rCols">${htmlWithHighlights}</div></div>`;
         this.recalcColumns(tab, mode === "spread" ? 2 : 1);
       }
 
@@ -655,7 +655,7 @@
       const prog = this.computeProgress(tab);
       const pct = Math.round(prog * 100);
       const scrub = document.getElementById("readerScrubber");
-      if (scrub) scrub.value = String(Math.round(prog * 1000));
+      if (scrub) { scrub.value = String(Math.round(prog * 1000)); window.stormSyncRange && window.stormSyncRange(scrub); }
       const chLbl = document.getElementById("readerChapterLabel");
       if (chLbl) {
         if (tab.content.mode === "pdf") chLbl.textContent = `${this.t("reader_page")} ${tab.pdfPage} ${this.t("reader_of")} ${tab.content.total_pages}`;
@@ -885,6 +885,7 @@
         const cf = document.getElementById("rsComicFit");
         if (cf) cf.onchange = (e) => this.patchReader({ comic_fit: e.target.value }, true);
       }
+      window.stormSyncAllRanges && window.stormSyncAllRanges(drawer);
     },
 
     patchReader(patch, rerenderContent) {

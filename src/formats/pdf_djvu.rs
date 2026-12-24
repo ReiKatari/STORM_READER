@@ -134,6 +134,7 @@ pub fn load_pdf_content(book_id: &str, path: &Path) -> Result<BookContent, Strin
         drm_protected: false,
         warning: None,
         raw_url: Some(format!("/api/book/{book_id}/raw")),
+        description: None,
     })
 }
 
@@ -191,5 +192,6 @@ pub fn load_djvu_content(book_id: &str, path: &Path) -> Result<BookContent, Stri
         drm_protected: false,
         warning: None,
         raw_url: Some(format!("/api/book/{book_id}/raw")),
+        description: None,
     })
 }

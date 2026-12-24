@@ -34,6 +34,8 @@ pub struct AppSettings {
     pub window_w: Option<u32>,
     pub window_h: Option<u32>,
     pub window_maximized: bool,
+    pub settings_modal_w: Option<u32>,
+    pub settings_modal_h: Option<u32>,
     pub reader: ReaderSettings,
 }
 
@@ -62,6 +64,8 @@ impl Default for AppSettings {
             window_w: Some(1360),
             window_h: Some(840),
             window_maximized: false,
+            settings_modal_w: Some(780),
+            settings_modal_h: Some(540),
             reader: ReaderSettings::default(),
         }
     }
@@ -340,6 +344,8 @@ pub struct BookContent {
     pub drm_protected: bool,
     pub warning: Option<String>,
     pub raw_url: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -419,7 +425,7 @@ impl Default for SelfPubPushOptions {
         Self {
             skip_cover_and_titlepage: true,
             include_images: true,
-            include_captions: true,
+            include_captions: false,
             include_footnotes: true,
             normalize_hyphens: true,
             update_title_block: false,

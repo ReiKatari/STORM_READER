@@ -210,7 +210,7 @@
     pub_load_books: "Загрузить список",
     pub_create_new: "Создать книгу на SelfPub",
     pub_step_opts: "3. Параметры переноса",
-    pub_opt_skip_fm: "Пропустить обложку и титульный лист",
+    pub_opt_skip_fm: "Пропускать обложку и аннотацию (весь текст после аннотации)",
     pub_opt_images: "Загружать иллюстрации (PNG/JPG до 5 МБ)",
     pub_opt_captions: "Добавлять подписи под изображениями (курсив)",
     pub_opt_footnotes: "Конвертировать сноски во всплывающие подсказки",
@@ -441,7 +441,7 @@
     pub_load_books: "Load Books",
     pub_create_new: "Create Book on SelfPub",
     pub_step_opts: "3. Conversion Options",
-    pub_opt_skip_fm: "Skip cover and title page",
+    pub_opt_skip_fm: "Skip cover and annotation (push text after annotation)",
     pub_opt_images: "Upload illustrations (PNG/JPG up to 5 MB)",
     pub_opt_captions: "Include image captions (italic)",
     pub_opt_footnotes: "Convert footnotes to editor tooltips",
@@ -859,15 +859,15 @@
 
   window.STORM_UI_FONTS = [
     { id: "inter", label: "Inter", css: "'Inter', 'Segoe UI', system-ui, sans-serif" },
-    { id: "jakarta", label: "Plus Jakarta Sans", css: "'Plus Jakarta Sans', 'Segoe UI', sans-serif" },
-    { id: "geist", label: "Geist / System", css: "system-ui, 'Segoe UI', sans-serif" },
-    { id: "manrope", label: "Manrope", css: "'Manrope', 'Segoe UI', sans-serif" },
-    { id: "outfit", label: "Outfit", css: "'Outfit', 'Segoe UI', sans-serif" },
-    { id: "montserrat", label: "Montserrat", css: "'Montserrat', 'Segoe UI', sans-serif" },
-    { id: "rubik", label: "Rubik", css: "'Rubik', 'Segoe UI', sans-serif" },
-    { id: "orbitron", label: "Orbitron", css: "'Orbitron', 'Segoe UI', sans-serif" },
-    { id: "jetbrains", label: "JetBrains Mono", css: "'JetBrains Mono', monospace" },
-    { id: "cascadia", label: "Cascadia / Consolas", css: "'Cascadia Code', Consolas, monospace" }
+    { id: "jakarta", label: "Plus Jakarta Sans", css: "'Plus Jakarta Sans', 'Bahnschrift', 'Segoe UI', sans-serif" },
+    { id: "geist", label: "Geist", css: "'Geist', 'Calibri', 'Segoe UI', sans-serif" },
+    { id: "manrope", label: "Manrope", css: "'Manrope', 'Corbel', 'Segoe UI', sans-serif" },
+    { id: "outfit", label: "Outfit", css: "'Outfit', 'Rubik', 'Candara', sans-serif" },
+    { id: "montserrat", label: "Montserrat", css: "'Montserrat', 'Trebuchet MS', 'Segoe UI', sans-serif" },
+    { id: "rubik", label: "Rubik", css: "'Rubik', 'Verdana', 'Segoe UI', sans-serif" },
+    { id: "orbitron", label: "Orbitron", css: "'Orbitron', 'Jura', 'Franklin Gothic Medium', sans-serif" },
+    { id: "jetbrains", label: "JetBrains Mono", css: "'JetBrains Mono', 'Consolas', monospace" },
+    { id: "cascadia", label: "Fira Code", css: "'Fira Code', 'Cascadia Code', 'Courier New', monospace" }
   ];
 
   window.STORM_READER_FONTS = [

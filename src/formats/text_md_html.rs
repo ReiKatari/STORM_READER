@@ -139,6 +139,7 @@ pub fn load_txt_content(book_id: &str, path: &Path) -> Result<BookContent, Strin
         drm_protected: false,
         warning: None,
         raw_url: None,
+        description: None,
     })
 }
 
@@ -384,6 +385,7 @@ pub fn load_md_content(book_id: &str, path: &Path) -> Result<BookContent, String
         drm_protected: false,
         warning: None,
         raw_url: None,
+        description: None,
     })
 }
 
@@ -463,5 +465,6 @@ pub fn load_html_content(book_id: &str, path: &Path) -> Result<BookContent, Stri
         drm_protected: false,
         warning: None,
         raw_url: None,
+        description: None,
     })
 }

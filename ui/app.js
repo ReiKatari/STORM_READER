@@ -4,7 +4,7 @@
 
   const APP = {
     state: {
-      version: "1.0.0",
+      version: "1.0.1",
       settings: {
         theme: "midnight",
         accent: "#8b5cf6",
@@ -19,6 +19,8 @@
         skip_duplicates: true,
         auto_scan_on_start: false,
         auto_check_updates: true,
+        settings_modal_w: 780,
+        settings_modal_h: 540,
         reader: {
           paper_theme: "sync",
           layout_mode: "paginated",
@@ -65,7 +67,7 @@
       opts: {
         skip_cover_and_titlepage: true,
         include_images: true,
-        include_captions: true,
+        include_captions: false,
         include_footnotes: true,
         normalize_hyphens: true,
         update_title_block: false,
@@ -109,8 +111,12 @@
       const acc = (window.STORM_ACCENTS || []).find((a) => a.hex.toLowerCase() === (s.accent || "").toLowerCase()) || window.STORM_ACCENTS[0];
       document.documentElement.style.setProperty("--accent", acc.hex);
       document.documentElement.style.setProperty("--accent-rgb", acc.rgb);
+      const [ar, ag, ab] = acc.rgb.split(",").map((x) => Number(x.trim()));
+      const accFg = (0.299 * ar + 0.587 * ag + 0.114 * ab) > 175 ? "#0f172a" : "#ffffff";
+      document.documentElement.style.setProperty("--accent-fg", accFg);
       const font = (window.STORM_UI_FONTS || []).find((f) => f.id === s.font) || window.STORM_UI_FONTS[0];
       document.documentElement.style.setProperty("--font-family", font.css);
+      document.body.style.fontFamily = font.css;
       document.documentElement.style.setProperty("--ui-scale", String(s.ui_scale || 1));
 
       document.getElementById("titleText").textContent = `STORM READER ${this.state.version}`;
@@ -254,13 +260,14 @@
       this.updateSidebar();
       const root = document.getElementById("mainScroll");
 
-      if (this.nav === "authors") return this.renderAuthors(root);
-      if (this.nav === "series") return this.renderSeries(root);
-      if (this.nav === "folders") return this.renderFolders(root);
-      if (this.nav === "quotes") return this.renderQuotes(root);
-      if (this.nav === "stats") return this.renderStats(root);
-      if (this.nav === "publish") return this.renderPublish(root);
-      this.renderLibrary(root);
+      if (this.nav === "authors") this.renderAuthors(root);
+      else if (this.nav === "series") this.renderSeries(root);
+      else if (this.nav === "folders") this.renderFolders(root);
+      else if (this.nav === "quotes") this.renderQuotes(root);
+      else if (this.nav === "stats") this.renderStats(root);
+      else if (this.nav === "publish") this.renderPublish(root);
+      else this.renderLibrary(root);
+      window.stormSyncAllRanges && window.stormSyncAllRanges(document);
     },
 
     renderLibrary(root) {
@@ -768,7 +775,7 @@
                 ? this.pub.selectedChapters.includes(ch.index)
                 : !(o.skip_cover_and_titlepage && ch.skipped_by_default);
               return `<div class="pub-ch-item">
-                <input type="checkbox" id="pubCh_${ch.index}" data-pub-ch="${ch.index}" ${checked ? "checked" : ""} style="accent-color:var(--accent)"/>
+                <input type="checkbox" id="pubCh_${ch.index}" data-pub-ch="${ch.index}" ${checked ? "checked" : ""}/>
                 <label for="pubCh_${ch.index}">${this.esc(ch.title)}</label>
                 <span class="pub-ch-meta tabular">${ch.paragraphs}p / ${ch.images}img</span>
               </div>`;
@@ -806,7 +813,6 @@
           <div class="pub-check-grid">
             <label class="pub-check"><input type="checkbox" id="optSkipFm" ${o.skip_cover_and_titlepage ? "checked" : ""}/> ${this.t("pub_opt_skip_fm")}</label>
             <label class="pub-check"><input type="checkbox" id="optImages" ${o.include_images ? "checked" : ""}/> ${this.t("pub_opt_images")}</label>
-            <label class="pub-check"><input type="checkbox" id="optCaptions" ${o.include_captions ? "checked" : ""}/> ${this.t("pub_opt_captions")}</label>
             <label class="pub-check"><input type="checkbox" id="optFootnotes" ${o.include_footnotes ? "checked" : ""}/> ${this.t("pub_opt_footnotes")}</label>
             <label class="pub-check"><input type="checkbox" id="optHyphens" ${o.normalize_hyphens ? "checked" : ""}/> ${this.t("pub_opt_hyphens")}</label>
             <label class="pub-check"><input type="checkbox" id="optTitle" ${o.update_title_block ? "checked" : ""}/> ${this.t("pub_opt_title")}</label>
@@ -894,7 +900,6 @@
       };
       syncOpt("optSkipFm", "skip_cover_and_titlepage", true);
       syncOpt("optImages", "include_images", true);
-      syncOpt("optCaptions", "include_captions", false);
       syncOpt("optFootnotes", "include_footnotes", false);
       syncOpt("optHyphens", "normalize_hyphens", false);
       syncOpt("optTitle", "update_title_block", false);
@@ -936,7 +941,7 @@
         <div class="ctx-sep"></div>
         ${this.state.collections.map((c) => {
           const has = (b.collection_ids || []).includes(c.id);
-          return `<button class="ctx-item" data-col="${c.id}">${has ? "[x] " : "[ ] "}${this.esc(c.name)}</button>`;
+          return `<button class="ctx-item" data-col="${c.id}"><span class="ctx-sq ${has ? "on" : ""}"></span>${this.esc(c.name)}</button>`;
         }).join("")}
         <div class="ctx-sep"></div>
         ${b.status === "trash"
@@ -984,6 +989,9 @@
     },
 
     closeModal() {
+      const card = document.getElementById("modalCard");
+      card.style.width = "";
+      card.style.height = "";
       document.getElementById("modalBackdrop").classList.add("hidden");
     },
 
@@ -1118,8 +1126,8 @@
           <div class="field-block"><label>${this.t("set_font")}</label>
             <select class="storm-select" id="setFont">${window.STORM_UI_FONTS.map((f) => `<option value="${f.id}" ${s.font === f.id ? "selected" : ""}>${f.label}</option>`).join("")}</select>
           </div>
-          <div class="field-block"><label>${this.t("set_scale")}: ${Math.round((s.ui_scale || 1) * 100)}%</label>
-            <input type="range" id="setScale" min="0.8" max="1.6" step="0.05" value="${s.ui_scale || 1}" style="accent-color:var(--accent)"/>
+          <div class="field-block"><label>${this.t("set_scale")}: <span id="setScaleVal">${Math.round((s.ui_scale || 1) * 100)}%</span></label>
+            <input type="range" id="setScale" min="0.8" max="1.6" step="0.05" value="${s.ui_scale || 1}"/>
           </div>
         </div>`;
       } else if (tab === "reading") {
@@ -1162,10 +1170,63 @@
         </div>`;
       }
 
-      this.openModal(`<div class="modal-head"><h3>${this.t("settings_title")}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+      this.openModal(`<div class="m-resize mrg-n" data-mdir="n"></div>
+        <div class="m-resize mrg-s" data-mdir="s"></div>
+        <div class="m-resize mrg-w" data-mdir="w"></div>
+        <div class="m-resize mrg-e" data-mdir="e"></div>
+        <div class="m-resize mrg-se" data-mdir="se"></div>
+        <div class="modal-head"><h3>${this.t("settings_title")}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
         <div class="modal-tabs">${["appearance", "reading", "library", "system", "backup", "about"].map((k) => `<button class="modal-tab ${tab === k ? "active" : ""}" data-stab="${k}" type="button">${this.t("tab_" + k)}</button>`).join("")}</div>
         <div class="modal-body">${body}</div>
-        <div class="modal-foot"><button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.t("close")}</button></div>`, "modal-lg");
+        <div class="modal-foot"><button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.t("close")}</button></div>`, "modal-settings");
+
+      const card = document.getElementById("modalCard");
+      const maxW = Math.max(540, window.innerWidth - 32);
+      const maxH = Math.max(420, window.innerHeight - 32);
+      const initW = Math.max(540, Math.min(maxW, Number(s.settings_modal_w) || 780));
+      const initH = Math.max(420, Math.min(maxH, Number(s.settings_modal_h) || 540));
+      card.style.width = initW + "px";
+      card.style.height = initH + "px";
+
+      card.querySelectorAll(".m-resize").forEach((handle) => {
+        handle.onmousedown = (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const dir = handle.dataset.mdir || "se";
+          const startX = ev.clientX;
+          const startY = ev.clientY;
+          const rect = card.getBoundingClientRect();
+          const startW = rect.width;
+          const startH = rect.height;
+          let finalW = startW;
+          let finalH = startH;
+          const onMove = (mv) => {
+            const dx = mv.clientX - startX;
+            const dy = mv.clientY - startY;
+            const limW = Math.max(540, window.innerWidth - 32);
+            const limH = Math.max(420, window.innerHeight - 32);
+            let nw = startW;
+            let nh = startH;
+            if (dir.includes("e")) nw = startW + dx * 2;
+            else if (dir.includes("w")) nw = startW - dx * 2;
+            if (dir.includes("s")) nh = startH + dy * 2;
+            else if (dir.includes("n")) nh = startH - dy * 2;
+            finalW = Math.max(540, Math.min(limW, nw));
+            finalH = Math.max(420, Math.min(limH, nh));
+            card.style.width = Math.round(finalW) + "px";
+            card.style.height = Math.round(finalH) + "px";
+          };
+          const onUp = () => {
+            window.removeEventListener("mousemove", onMove);
+            window.removeEventListener("mouseup", onUp);
+            this.state.settings.settings_modal_w = Math.round(finalW);
+            this.state.settings.settings_modal_h = Math.round(finalH);
+            this.ipc("update_settings", this.state.settings);
+          };
+          window.addEventListener("mousemove", onMove);
+          window.addEventListener("mouseup", onUp);
+        };
+      });
 
       document.getElementById("mClose").onclick = () => this.closeModal();
       document.getElementById("mCloseFoot").onclick = () => this.closeModal();
@@ -1180,7 +1241,18 @@
       const fn = document.getElementById("setFont");
       if (fn) fn.onchange = (e) => { this.state.settings.font = e.target.value; save(); };
       const sc = document.getElementById("setScale");
-      if (sc) sc.oninput = (e) => { this.state.settings.ui_scale = Number(e.target.value); save(); };
+      if (sc) {
+        sc.oninput = (e) => {
+          const val = Number(e.target.value);
+          this.state.settings.ui_scale = val;
+          const lbl = document.getElementById("setScaleVal");
+          if (lbl) lbl.textContent = Math.round(val * 100) + "%";
+          this.applyTheme();
+          window.stormSyncRange && window.stormSyncRange(sc);
+        };
+        sc.onchange = () => this.ipc("update_settings", this.state.settings);
+      }
+      window.stormSyncAllRanges && window.stormSyncAllRanges(card);
       document.querySelectorAll("[data-set-acc]").forEach((sw) => {
         sw.onclick = () => { this.state.settings.accent = sw.dataset.setAcc; save(); this.openSettingsModal(); };
       });
@@ -1318,6 +1390,23 @@
     },
   };
 
+  window.stormSyncRange = function (el) {
+    if (!el || el.type !== "range") return;
+    const min = el.min !== "" ? Number(el.min) : 0;
+    const max = el.max !== "" ? Number(el.max) : 100;
+    const val = el.value !== "" ? Number(el.value) : min;
+    const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+    el.style.setProperty("--range-pct", pct.toFixed(2) + "%");
+  };
+  window.stormSyncAllRanges = function (root) {
+    (root || document).querySelectorAll('input[type="range"]').forEach((el) => {
+      window.stormSyncRange(el);
+      if (!el.dataset.rangeBound) {
+        el.dataset.rangeBound = "1";
+        el.addEventListener("input", () => window.stormSyncRange(el));
+      }
+    });
+  };
   window.STORM_APP = APP;
 
   // Backend callbacks

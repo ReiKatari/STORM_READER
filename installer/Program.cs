@@ -71,10 +71,63 @@ namespace StormReader.Installer
         }
     }
 
+    public sealed class StormCheckBox : CheckBox
+    {
+        public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
+        public bool IsDayTheme { get; set; } = false;
+        private bool _hover = false;
+
+        public StormCheckBox()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+            AutoSize = false;
+            Height = 22;
+            Width = 780;
+            UseMnemonic = false;
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnCheckedChanged(EventArgs e) { Invalidate(); base.OnCheckedChanged(e); }
+
+        protected override void OnPaint(PaintEventArgs pevent)
+        {
+            var g = pevent.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent?.BackColor ?? Color.FromArgb(13, 11, 24));
+
+            int boxSize = 16;
+            int by = (Height - boxSize) / 2;
+            var boxRect = new Rectangle(1, by, boxSize, boxSize);
+            using var boxPath = InstallerForm.GetRoundedRectPath(boxRect, 3);
+
+            if (Checked)
+            {
+                using var fill = new SolidBrush(AccentColor);
+                g.FillPath(fill, boxPath);
+                using var topPen = new Pen(Color.FromArgb(90, 255, 255, 255), 1f);
+                g.DrawPath(topPen, boxPath);
+            }
+            else
+            {
+                Color bg = IsDayTheme ? Color.White : Color.FromArgb(24, 20, 44);
+                Color border = _hover ? AccentColor : (IsDayTheme ? Color.FromArgb(120, 130, 145) : Color.FromArgb(148, 136, 188));
+                using var fill = new SolidBrush(bg);
+                g.FillPath(fill, boxPath);
+                using var pen = new Pen(border, 1.5f);
+                g.DrawPath(pen, boxPath);
+            }
+
+            var textRect = new Rectangle(boxSize + 10, 0, Math.Max(10, Width - boxSize - 12), Height);
+            TextRenderer.DrawText(g, Text, Font, textRect, ForeColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        }
+    }
+
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM READER";
-        private const string AppVersion = "1.0.0";
+        private const string AppVersion = "1.0.1";
         private const string AppFolderName = "STORM READER";
         private const string ExeName = "STORM READER.exe";
         private const string UninstallSubKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM READER";
@@ -93,12 +146,12 @@ namespace StormReader.Installer
         private Label lblDropHint = null!;
         private Label lblOptionsTitle = null!;
 
-        private CheckBox chkDesktop = null!;
-        private CheckBox chkStartMenu = null!;
-        private CheckBox chkAssociate = null!;
-        private CheckBox chkFirewall = null!;
-        private CheckBox chkInstallCert = null!;
-        private CheckBox chkRunAfter = null!;
+        private StormCheckBox chkDesktop = null!;
+        private StormCheckBox chkStartMenu = null!;
+        private StormCheckBox chkAssociate = null!;
+        private StormCheckBox chkFirewall = null!;
+        private StormCheckBox chkInstallCert = null!;
+        private StormCheckBox chkRunAfter = null!;
 
         private ComboBox cmbLang = null!;
         private ComboBox cmbTheme = null!;
@@ -614,12 +667,12 @@ namespace StormReader.Installer
             lblOptionsTitle = new Label { Text = "Параметры интеграции:", Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), ForeColor = Color.FromArgb(226, 232, 240), Location = new Point(0, 162), UseMnemonic = false, AutoSize = true };
             bodyPanel.Controls.Add(lblOptionsTitle);
 
-            chkDesktop = new CheckBox { Checked = true, Location = new Point(8, 186), UseMnemonic = false, AutoSize = true, ForeColor = Color.White };
-            chkStartMenu = new CheckBox { Checked = true, Location = new Point(8, 210), UseMnemonic = false, AutoSize = true, ForeColor = Color.White };
-            chkAssociate = new CheckBox { Checked = true, Location = new Point(8, 234), UseMnemonic = false, AutoSize = true, ForeColor = Color.FromArgb(34, 211, 238) };
-            chkFirewall = new CheckBox { Checked = true, Location = new Point(8, 258), UseMnemonic = false, AutoSize = true, ForeColor = Color.FromArgb(56, 189, 248) };
-            chkInstallCert = new CheckBox { Checked = true, Location = new Point(8, 282), UseMnemonic = false, AutoSize = true, ForeColor = Color.FromArgb(52, 211, 153) };
-            chkRunAfter = new CheckBox { Checked = true, Location = new Point(8, 306), UseMnemonic = false, AutoSize = true, ForeColor = Color.FromArgb(250, 204, 21) };
+            chkDesktop = new StormCheckBox { Checked = true, Location = new Point(8, 186), Size = new Size(780, 22), ForeColor = Color.White };
+            chkStartMenu = new StormCheckBox { Checked = true, Location = new Point(8, 210), Size = new Size(780, 22), ForeColor = Color.White };
+            chkAssociate = new StormCheckBox { Checked = true, Location = new Point(8, 234), Size = new Size(780, 22), ForeColor = Color.FromArgb(34, 211, 238) };
+            chkFirewall = new StormCheckBox { Checked = true, Location = new Point(8, 258), Size = new Size(780, 22), ForeColor = Color.FromArgb(56, 189, 248) };
+            chkInstallCert = new StormCheckBox { Checked = true, Location = new Point(8, 282), Size = new Size(780, 22), ForeColor = Color.FromArgb(52, 211, 153) };
+            chkRunAfter = new StormCheckBox { Checked = true, Location = new Point(8, 306), Size = new Size(780, 22), ForeColor = Color.FromArgb(250, 204, 21) };
             bodyPanel.Controls.AddRange(new Control[] { chkDesktop, chkStartMenu, chkAssociate, chkFirewall, chkInstallCert, chkRunAfter });
 
             progressBar = new ProgressBar { Location = new Point(4, 336), Size = new Size(788, 14), Style = ProgressBarStyle.Continuous, Value = 0, Visible = false };
@@ -695,6 +748,11 @@ namespace StormReader.Installer
             Color cbBg = isDayTheme ? Color.White : Color.FromArgb(28, 24, 48);
             cmbLang.BackColor = cbBg; cmbTheme.BackColor = cbBg; cmbAccent.BackColor = cbBg;
             cmbLang.ForeColor = fg; cmbTheme.ForeColor = fg; cmbAccent.ForeColor = fg;
+            foreach (var cb in new[] { chkDesktop, chkStartMenu, chkAssociate, chkFirewall, chkInstallCert, chkRunAfter })
+            {
+                cb.IsDayTheme = isDayTheme;
+                cb.Invalidate();
+            }
             headerPanel.Invalidate(); btnBrowse.Invalidate(); btnCancel.Invalidate(); btnInstall.Invalidate();
         }
 
@@ -711,6 +769,11 @@ namespace StormReader.Installer
             currentAccent = accents[Math.Clamp(index, 0, accents.Length - 1)];
             btnInstall.PrimaryColor = currentAccent;
             lblSubtitle.ForeColor = currentAccent;
+            foreach (var cb in new[] { chkDesktop, chkStartMenu, chkAssociate, chkFirewall, chkInstallCert, chkRunAfter })
+            {
+                cb.AccentColor = currentAccent;
+                cb.Invalidate();
+            }
             headerPanel.Invalidate(); btnInstall.Invalidate();
         }
 

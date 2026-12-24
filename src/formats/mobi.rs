@@ -315,6 +315,7 @@ pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
             drm_protected: true,
             warning: Some("DRM-protected MOBI/AZW file".to_string()),
             raw_url: None,
+            description: None,
         });
     }
 
@@ -350,6 +351,7 @@ pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
                 drm_protected: false,
                 warning: Some("Unsupported MOBI HUFF/CDIC compression".to_string()),
                 raw_url: None,
+                description: None,
             });
         }
     }
@@ -423,5 +425,6 @@ pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
         drm_protected: false,
         warning: None,
         raw_url: None,
+        description: None,
     })
 }

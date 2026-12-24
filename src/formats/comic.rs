@@ -100,5 +100,6 @@ pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
         drm_protected: false,
         warning: None,
         raw_url: None,
+        description: None,
     })
 }

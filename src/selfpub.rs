@@ -26,6 +26,8 @@ use crate::storage;
 
 const SELFPUB_ORIGIN: &str = "https://selfpub.ru";
 const MAX_IMAGE_BYTES: usize = 4_800_000;
+const TARGET_IMG_W: u32 = 1280;
+const TARGET_IMG_H: u32 = 720;
 const EMPTY_FB2_XML: &str = r#"<?xml version="1.0" encoding="utf8"?>
 <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:xlink="http://www.w3.org/1999/xlink">
  <description>
@@ -83,6 +85,7 @@ pub enum PlannedBlock {
     Image {
         id: String,
         source_ref: String,
+        #[allow(dead_code)]
         caption: String,
     },
     TrialEnd {
@@ -775,7 +778,7 @@ impl SelfPubClient {
                     PlannedBlock::Quote { id, main_text, secondary_text } => {
                         final_blocks.push(json!({ "id": id, "type": "quote", "data": { "mainText": main_text, "secondaryText": secondary_text } }));
                     }
-                    PlannedBlock::Image { id, source_ref, caption } => {
+                    PlannedBlock::Image { id, source_ref, .. } => {
                         let maybe_url = if source_ref.starts_with("http://") || source_ref.starts_with("https://") {
                             Some(source_ref.as_str())
                         } else {
@@ -793,14 +796,6 @@ impl SelfPubClient {
                                     "withBackground": false
                                 }
                             }));
-                            if opts.include_captions && !caption.trim().is_empty() {
-                                paragraphs_count += 1;
-                                final_blocks.push(json!({
-                                    "id": gen_block_id(),
-                                    "type": "paragraph",
-                                    "data": { "text": format!("<i>{}</i>", caption.trim()) }
-                                }));
-                            }
                         }
                     }
                     PlannedBlock::TrialEnd { id } => {
@@ -1042,43 +1037,71 @@ pub fn prepare_selfpub_image(raw_bytes: &[u8]) -> Result<Option<(String, String,
         return Ok(None); // skip tiny decorative spacers/glyphs
     }
 
-    // Preserve valid PNG/JPEG under 4.8 MB directly
-    let is_jpeg = raw_bytes.starts_with(&[0xFF, 0xD8, 0xFF]);
-    let is_png = raw_bytes.starts_with(&[0x89, b'P', b'N', b'G']);
-    if raw_bytes.len() <= MAX_IMAGE_BYTES && is_jpeg {
-        return Ok(Some(("illustration.jpg".to_string(), "image/jpeg".to_string(), raw_bytes.to_vec())));
-    }
-    if raw_bytes.len() <= MAX_IMAGE_BYTES && is_png {
-        return Ok(Some(("illustration.png".to_string(), "image/png".to_string(), raw_bytes.to_vec())));
+    let ar = w as f64 / h as f64;
+    let target_ar = TARGET_IMG_W as f64 / TARGET_IMG_H as f64;
+
+    if (ar - target_ar).abs() <= 0.10 {
+        let fixed = if w == TARGET_IMG_W && h == TARGET_IMG_H {
+            img
+        } else {
+            img.resize_exact(TARGET_IMG_W, TARGET_IMG_H, FilterType::Lanczos3)
+        };
+        let rgb = fixed.to_rgb8();
+        for quality in [88u8, 80, 72, 62] {
+            let mut out = Vec::new();
+            {
+                let mut cursor = Cursor::new(&mut out);
+                let mut enc = JpegEncoder::new_with_quality(&mut cursor, quality);
+                enc.encode_image(&rgb)
+                    .map_err(|e| format!("JPEG encode failed: {e}"))?;
+            }
+            if out.len() <= MAX_IMAGE_BYTES {
+                return Ok(Some(("illustration.jpg".to_string(), "image/jpeg".to_string(), out)));
+            }
+        }
+        let mut out = Vec::new();
+        {
+            let mut cursor = Cursor::new(&mut out);
+            let mut enc = JpegEncoder::new_with_quality(&mut cursor, 52);
+            enc.encode_image(&rgb)
+                .map_err(|e| format!("Final JPEG encode failed: {e}"))?;
+        }
+        return Ok(Some(("illustration.jpg".to_string(), "image/jpeg".to_string(), out)));
     }
 
-    // Resize / re-encode as JPEG strictly below SelfPub's 5 MB limit
-    let mut cur = if w > 1920 || h > 1920 {
-        img.resize(1920, 1920, FilterType::Lanczos3)
-    } else {
-        img
-    };
-    for quality in [88u8, 80, 72] {
+    // Non-16:9 illustration: fit proportionally centered on a fixed 1280x720 canvas (zero crop, zero distortion)
+    let scaled = img.resize(TARGET_IMG_W, TARGET_IMG_H, FilterType::Lanczos3);
+    let (sw, sh) = scaled.dimensions();
+    let ox = ((TARGET_IMG_W.saturating_sub(sw)) / 2) as i64;
+    let oy = ((TARGET_IMG_H.saturating_sub(sh)) / 2) as i64;
+
+    let mut rgba_canvas = image::RgbaImage::from_pixel(TARGET_IMG_W, TARGET_IMG_H, image::Rgba([0, 0, 0, 0]));
+    image::imageops::overlay(&mut rgba_canvas, &scaled.to_rgba8(), ox, oy);
+    let mut png_bytes = Vec::new();
+    image::DynamicImage::ImageRgba8(rgba_canvas)
+        .write_to(&mut Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+        .map_err(|e| format!("PNG encode failed: {e}"))?;
+    if png_bytes.len() <= MAX_IMAGE_BYTES {
+        return Ok(Some(("illustration.png".to_string(), "image/png".to_string(), png_bytes)));
+    }
+
+    // Fallback when PNG exceeds 4.8 MB: composite onto clean white 1280x720 RGB JPEG
+    let mut white_canvas = image::RgbaImage::from_pixel(TARGET_IMG_W, TARGET_IMG_H, image::Rgba([255, 255, 255, 255]));
+    image::imageops::overlay(&mut white_canvas, &scaled.to_rgba8(), ox, oy);
+    let rgb = image::DynamicImage::ImageRgba8(white_canvas).to_rgb8();
+    for quality in [86u8, 78, 70, 58] {
         let mut out = Vec::new();
         {
             let mut cursor = Cursor::new(&mut out);
             let mut enc = JpegEncoder::new_with_quality(&mut cursor, quality);
-            enc.encode_image(&cur.to_rgb8())
+            enc.encode_image(&rgb)
                 .map_err(|e| format!("JPEG encode failed: {e}"))?;
         }
         if out.len() <= MAX_IMAGE_BYTES {
             return Ok(Some(("illustration.jpg".to_string(), "image/jpeg".to_string(), out)));
         }
-        cur = cur.resize((cur.width() * 3) / 4, (cur.height() * 3) / 4, FilterType::Lanczos3);
     }
-    let mut out = Vec::new();
-    {
-        let mut cursor = Cursor::new(&mut out);
-        let mut enc = JpegEncoder::new_with_quality(&mut cursor, 68);
-        enc.encode_image(&cur.to_rgb8())
-            .map_err(|e| format!("Final JPEG encode failed: {e}"))?;
-    }
-    Ok(Some(("illustration.jpg".to_string(), "image/jpeg".to_string(), out)))
+    Err("Image exceeds SelfPub 5 MB limit even after compression".to_string())
 }
 
 fn resolve_image_bytes(book_path: &Path, book_format: &str, source_ref: &str) -> Result<Option<(Vec<u8>, String)>, String> {
@@ -1218,20 +1241,281 @@ fn sanitize_selfpub_inline(
     re_ws.replace_all(s.trim(), " ").into_owned()
 }
 
-pub fn is_frontmatter_chapter(href: &str, title: &str, html: &str, word_count: usize) -> bool {
+fn norm_match_text(s: &str) -> String {
+    formats::strip_html_tags(s)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn is_explicit_annotation_title(title: &str) -> bool {
+    let tl = title.trim().trim_end_matches(':').trim().to_lowercase();
+    matches!(
+        tl.as_str(),
+        "аннотация" | "annotation" | "титульный лист" | "титульная страница" | "титул"
+            | "title page" | "titlepage" | "о книге" | "синопсис" | "synopsis" | "abstract"
+    ) || tl.starts_with("аннотация ")
+        || tl.starts_with("annotation ")
+}
+
+fn is_story_chapter_title(title: &str) -> bool {
+    let re = Regex::new(r"(?i)^(глава|пролог|эпилог|часть|книга|том|chapter|prologue|epilogue|part|[IVXLCDM]+\.\s|\d+\.\s)").unwrap();
+    re.is_match(title.trim())
+}
+
+pub fn is_cover_chapter(href: &str, title: &str, html: &str, word_count: usize) -> bool {
     let hl = href.to_ascii_lowercase();
-    let tl = title.to_ascii_lowercase();
-    if hl.contains("cover.") || hl.ends_with("/cover") || tl == "обложка" || tl == "cover" {
+    let tl = title.trim().to_lowercase();
+    let hlow = html.to_ascii_lowercase();
+    if hl.contains("cover.") || hl.ends_with("/cover") || hl == "cover"
+        || tl == "обложка" || tl == "cover"
+        || hlow.contains(r#"epub:type="cover""#)
+        || hlow.contains(r#"epub:type='cover'"#)
+        || hlow.contains(r#"id="cover""#)
+        || hlow.contains(r#"class="cover""#)
+    {
         return true;
     }
-    if hl.contains("titlepage") || hl.contains("/title.") || hl == "title.xhtml" || tl == "аннотация" || tl == "титульный лист" {
-        return true;
-    }
-    let has_img = html.to_ascii_lowercase().contains("<img");
-    if has_img && word_count <= 4 && !html.to_ascii_lowercase().contains("<h2") && !html.to_ascii_lowercase().contains("<h1") {
+    let has_img = hlow.contains("<img");
+    if has_img && word_count <= 8 && !hlow.contains("<h2") && !hlow.contains("<h1") {
         return true;
     }
     false
+}
+
+pub fn is_annotation_chapter(href: &str, title: &str, html: &str, book_desc: Option<&str>) -> bool {
+    let hl = href.to_ascii_lowercase();
+    let hlow = html.to_ascii_lowercase();
+    if hl.contains("titlepage")
+        || hl.contains("/title.")
+        || hl == "title.xhtml"
+        || hl == "title.htm"
+        || hl.contains("annot")
+        || hl.contains("abstract")
+        || hl.contains("synopsis")
+        || hl.contains("about.xhtml")
+    {
+        return true;
+    }
+    if is_explicit_annotation_title(title) {
+        return true;
+    }
+    let re_ann_attr = Regex::new(r#"(?i)(?:epub:type\s*=\s*["']titlepage["']|(?:class|id)\s*=\s*["'][^"']*(?:title-page|titlepage|book-annotation|titlepage-annotation|annotation)[^"']*["'])"#).unwrap();
+    if re_ann_attr.is_match(html) {
+        return true;
+    }
+    let re_story_h = Regex::new(r"(?is)<h[1-6][^>]*>\s*(?:глава|пролог|эпилог|часть|chapter|prologue|epilogue|part)\b").unwrap();
+    let re_ann_h = Regex::new(r"(?is)<h[1-6][^>]*>\s*(?:аннотация|annotation|о книге|синопсис)\s*:?\s*</h[1-6]>").unwrap();
+    if re_ann_h.is_match(html) && !is_story_chapter_title(title) && !re_story_h.is_match(html) {
+        return true;
+    }
+    if let Some(desc) = book_desc {
+        let d_norm = norm_match_text(desc);
+        if d_norm.chars().count() >= 40 {
+            let prefix: String = d_norm.chars().take(60).collect();
+            let p_norm = norm_match_text(html);
+            if p_norm.contains(&prefix) && !hlow.contains("глава 1") && !hlow.contains("chapter 1") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub fn is_frontmatter_chapter(href: &str, title: &str, html: &str, word_count: usize) -> bool {
+    if is_cover_chapter(href, title, html, word_count) {
+        return true;
+    }
+    if is_annotation_chapter(href, title, html, None) {
+        return true;
+    }
+    let hl = href.to_ascii_lowercase();
+    let tl = title.trim().to_lowercase();
+    let hlow = html.to_ascii_lowercase();
+    if hl.contains("copyright")
+        || hl.contains("colophon")
+        || hl.ends_with("nav.xhtml")
+        || hl.ends_with("toc.xhtml")
+        || matches!(tl.as_str(), "содержание" | "оглавление" | "выходные данные" | "copyright" | "contents")
+        || hlow.contains(r#"epub:type="frontmatter""#)
+        || hlow.contains(r#"epub:type="copyright-page""#)
+    {
+        return true;
+    }
+    false
+}
+
+fn find_matching_close_tag(html: &str, open_end: usize, tag: &str) -> Option<usize> {
+    let re = Regex::new(&format!(r"(?is)<(/?){}\b[^>]*>", regex::escape(tag))).ok()?;
+    let mut depth = 1usize;
+    for m in re.find_iter(&html[open_end..]) {
+        let s = m.as_str();
+        if s.starts_with("</") {
+            depth -= 1;
+            if depth == 0 {
+                return Some(open_end + m.end());
+            }
+        } else if !s.ends_with("/>") {
+            depth += 1;
+        }
+    }
+    None
+}
+
+fn has_meaningful_content(html: &str) -> bool {
+    let plain = formats::strip_html_tags(html);
+    plain.split_whitespace().count() >= 2 || html.to_ascii_lowercase().contains("<img")
+}
+
+fn trim_inline_frontmatter_and_annotation(html: &str, book_desc: Option<&str>) -> String {
+    let mut work = html.to_string();
+
+    // 1. Strip opening <section>/<div class="...title-page/annotation..."> container if in first 40%
+    let re_cont = Regex::new(
+        r#"(?is)<(section|div)\b[^>]*(?:epub:type\s*=\s*["']titlepage["']|(?:class|id)\s*=\s*["'][^"']*(?:title-page|titlepage|book-annotation|titlepage-annotation|annotation)[^"']*["'])[^>]*>"#,
+    )
+    .unwrap();
+    let max_open = ((work.len() as f64) * 0.40) as usize;
+    if let Some(m) = re_cont.captures(&work) {
+        let whole = m.get(0).unwrap();
+        let tag = m.get(1).unwrap().as_str();
+        if whole.start() <= max_open {
+            if let Some(end_pos) = find_matching_close_tag(&work, whole.end(), tag) {
+                let rest = work[end_pos..].to_string();
+                if has_meaningful_content(&rest) {
+                    work = rest;
+                }
+            }
+        }
+    }
+
+    // 2. Strip inline heading/paragraph annotation block in opening region
+    let re_tok = Regex::new(
+        r#"(?is)<figure\b[^>]*>.*?</figure>|<hr\b[^>]*/?>|<(h[1-6]|p)\b[^>]*>(.*?)</(?:h[1-6]|p)>"#,
+    )
+    .unwrap();
+    let toks: Vec<(usize, usize, String, String)> = re_tok
+        .captures_iter(&work)
+        .take(25)
+        .map(|c| {
+            let m = c.get(0).unwrap();
+            let raw = m.as_str().to_string();
+            let tag = if raw.to_ascii_lowercase().starts_with("<figure") {
+                "figure".to_string()
+            } else if raw.to_ascii_lowercase().starts_with("<hr") {
+                "hr".to_string()
+            } else {
+                c.get(1).map(|x| x.as_str().to_ascii_lowercase()).unwrap_or_default()
+            };
+            let inner = c.get(2).map(|x| x.as_str().to_string()).unwrap_or_default();
+            (m.start(), m.end(), tag, inner)
+        })
+        .collect();
+
+    let desc_norm = book_desc.map(norm_match_text).filter(|d| d.chars().count() >= 40);
+    let desc_prefix: Option<String> = desc_norm.as_ref().map(|d| d.chars().take(55).collect());
+
+    let mut cut_at: Option<usize> = None;
+
+    // 2a. Explicit "Аннотация" / "Annotation" / "О книге" / "Синопсис" marker
+    for (idx, (_, end, tag, inner)) in toks.iter().enumerate() {
+        if tag == "figure" || tag == "hr" {
+            continue;
+        }
+        let plain = norm_match_text(inner).trim_end_matches(':').trim().to_string();
+        if matches!(plain.as_str(), "аннотация" | "annotation" | "о книге" | "синопсис" | "synopsis") {
+            let mut end_cut = *end;
+            let mut consumed_desc = 0usize;
+            for (next_idx, (_, nend, ntag, ninner)) in toks.iter().enumerate().skip(idx + 1) {
+                if ntag.starts_with('h') || ntag == "hr" {
+                    if ntag == "hr" {
+                        end_cut = *nend;
+                    }
+                    break;
+                }
+                let nplain = norm_match_text(ninner);
+                if nplain.is_empty() {
+                    end_cut = *nend;
+                    continue;
+                }
+                if is_story_chapter_title(&nplain) {
+                    break;
+                }
+                if let Some(ref dn) = desc_norm {
+                    if dn.contains(&nplain) || consumed_desc < dn.chars().count() {
+                        end_cut = *nend;
+                        consumed_desc += nplain.chars().count() + 1;
+                        continue;
+                    }
+                    break;
+                } else if next_idx - idx <= 6 {
+                    end_cut = *nend;
+                } else {
+                    break;
+                }
+            }
+            if has_meaningful_content(&work[end_cut..]) {
+                cut_at = Some(end_cut);
+            }
+            break;
+        }
+    }
+
+    // 2b. Fallback: match book description prefix in opening 15 blocks
+    if cut_at.is_none() {
+        if let (Some(ref dn), Some(ref pref)) = (&desc_norm, &desc_prefix) {
+            for (idx, (_, end, tag, inner)) in toks.iter().take(15).enumerate() {
+                if tag == "figure" || tag == "hr" {
+                    continue;
+                }
+                let pnorm = norm_match_text(inner);
+                let p_short: String = pnorm.chars().take(55).collect();
+                if pnorm.chars().count() >= 25 && (pnorm.contains(pref) || dn.starts_with(&p_short)) {
+                    let mut end_cut = *end;
+                    let mut consumed = pnorm.chars().count();
+                    for (_, nend, ntag, ninner) in toks.iter().skip(idx + 1) {
+                        if ntag.starts_with('h') || ntag == "hr" {
+                            break;
+                        }
+                        let nplain = norm_match_text(ninner);
+                        if nplain.is_empty() {
+                            end_cut = *nend;
+                            continue;
+                        }
+                        let nshort: String = nplain.chars().take(40).collect();
+                        if consumed < dn.chars().count() && dn.contains(&nshort) {
+                            end_cut = *nend;
+                            consumed += nplain.chars().count() + 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if has_meaningful_content(&work[end_cut..]) {
+                        cut_at = Some(end_cut);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    if let Some(pos) = cut_at {
+        work = work[pos..].to_string();
+    }
+
+    // 3. Strip leading cover <figure>/<p> containing <img src="...cover..."> before first story text
+    let re_lead_cover = Regex::new(r#"(?is)^\s*<(figure|p)\b[^>]*>\s*(?:<[^>]+>\s*)*<img[^>]+src=["'][^"']*cover[^"']*["'][^>]*>\s*(?:</[^>]+>\s*)*</(?:figure|p)>"#).unwrap();
+    while let Some(m) = re_lead_cover.find(&work) {
+        let rest = work[m.end()..].to_string();
+        if has_meaningful_content(&rest) {
+            work = rest;
+        } else {
+            break;
+        }
+    }
+
+    work
 }
 
 pub fn build_editorjs_plan(content: &BookContent, opts: &SelfPubPushOptions) -> EditorJsPlan {
@@ -1261,18 +1545,56 @@ pub fn build_editorjs_plan(content: &BookContent, opts: &SelfPubPushOptions) -> 
     )
     .unwrap();
     let re_img = Regex::new(r#"(?is)<img[^>]+src=["']([^"']+)["'][^>]*>"#).unwrap();
-    let re_caption = Regex::new(r"(?is)<figcaption[^>]*>(.*?)</figcaption>").unwrap();
+
+    // Detect chapter-level annotation cutoff within opening chapters (index <= 5)
+    let mut last_annotation_idx: Option<usize> = None;
+    let mut hit_story = false;
+    for ch in &content.chapters {
+        if ch.index > 5 {
+            break;
+        }
+        let is_ann = is_annotation_chapter(&ch.href, &ch.title, &ch.html, content.description.as_deref());
+        if is_ann && (!hit_story || is_explicit_annotation_title(&ch.title)) {
+            last_annotation_idx = Some(ch.index);
+        } else if is_story_chapter_title(&ch.title) && !is_ann {
+            hit_story = true;
+        }
+    }
+    // Never skip every chapter in the book
+    if let Some(ann_idx) = last_annotation_idx {
+        if ann_idx + 1 >= content.chapters.len() {
+            last_annotation_idx = None;
+        }
+    }
 
     let mut total_chapters = 0usize;
     let mut total_paragraphs = 0usize;
     let mut total_images = 0usize;
     let mut total_chars = 0usize;
+    let mut did_inline_trim = false;
 
     for ch in &content.chapters {
-        let skipped_default = is_frontmatter_chapter(&ch.href, &ch.title, &ch.html, ch.word_count);
+        let skipped_default = if content.chapters.len() <= 1 {
+            false
+        } else if let Some(ann_idx) = last_annotation_idx {
+            ch.index <= ann_idx
+        } else {
+            is_frontmatter_chapter(&ch.href, &ch.title, &ch.html, ch.word_count)
+        };
         let selected = match &opts.selected_chapters {
             Some(list) => list.contains(&ch.index),
             None => !(opts.skip_cover_and_titlepage && skipped_default),
+        };
+
+        let effective_html = if !skipped_default
+            && opts.skip_cover_and_titlepage
+            && last_annotation_idx.is_none()
+            && !did_inline_trim
+        {
+            did_inline_trim = true;
+            trim_inline_frontmatter_and_annotation(&ch.html, content.description.as_deref())
+        } else {
+            ch.html.clone()
         };
 
         let mut ch_paras = 0usize;
@@ -1280,48 +1602,18 @@ pub fn build_editorjs_plan(content: &BookContent, opts: &SelfPubPushOptions) -> 
         let mut ch_chars = 0usize;
         let mut ch_blocks: Vec<PlannedBlock> = Vec::new();
 
-        // Check whether chapter HTML already starts with an h1/h2 matching chapter title
-        let first_h_matches = {
-            let re_fh = Regex::new(r"(?is)^\s*<(h[12])[^>]*>(.*?)</h[12]>").unwrap();
-            re_fh.captures(&ch.html).is_some()
-        };
-        if !first_h_matches && !ch.title.trim().is_empty() && !skipped_default {
-            let ht = normalize_text(ch.title.trim(), opts.normalize_hyphens);
-            ch_chars += ht.chars().count();
-            ch_blocks.push(PlannedBlock::Header {
-                id: gen_block_id(),
-                level: 2,
-                text: ht,
-            });
-        }
-
-        for cap in re_block.captures_iter(&ch.html) {
-            // Figure (illustration + optional caption)
+        for cap in re_block.captures_iter(&effective_html) {
+            // Figure (illustration ONLY - strictly ZERO captions pushed to LitRes Authors)
             if let Some(fig_inner) = cap.get(1) {
                 if opts.include_images {
                     if let Some(ic) = re_img.captures(fig_inner.as_str()) {
                         let src = ic[1].trim().to_string();
                         if !src.is_empty() {
                             ch_imgs += 1;
-                            let caption = if opts.include_captions {
-                                re_caption
-                                    .captures(fig_inner.as_str())
-                                    .map(|cc| {
-                                        sanitize_selfpub_inline(
-                                            &cc[1],
-                                            &content.footnotes,
-                                            opts.include_footnotes,
-                                            opts.normalize_hyphens,
-                                        )
-                                    })
-                                    .unwrap_or_default()
-                            } else {
-                                String::new()
-                            };
                             ch_blocks.push(PlannedBlock::Image {
                                 id: gen_block_id(),
                                 source_ref: src,
-                                caption,
+                                caption: String::new(),
                             });
                         }
                     }
@@ -1387,7 +1679,8 @@ pub fn build_editorjs_plan(content: &BookContent, opts: &SelfPubPushOptions) -> 
             if let (Some(tag_m), Some(attrs_m), Some(inner_m)) = (cap.get(5), cap.get(6), cap.get(7)) {
                 let tag = tag_m.as_str().to_ascii_lowercase();
                 let attrs = attrs_m.as_str().to_ascii_lowercase();
-                if attrs.contains("caption-spacer") {
+                // Skip caption spacers and all illustration caption paragraphs
+                if attrs.contains("caption") || attrs.contains("figcaption") {
                     continue;
                 }
                 let inner_raw = inner_m.as_str();
@@ -1442,6 +1735,25 @@ pub fn build_editorjs_plan(content: &BookContent, opts: &SelfPubPushOptions) -> 
                     }
                 }
             }
+        }
+
+        // Prevent duplicate chapter header if HTML already starts with a heading (even inside a wrapper div)
+        let has_leading_header = ch_blocks
+            .iter()
+            .take(2)
+            .take_while(|b| !matches!(b, PlannedBlock::Paragraph { .. }))
+            .any(|b| matches!(b, PlannedBlock::Header { .. }));
+        if !has_leading_header && !ch.title.trim().is_empty() && !skipped_default && !ch_blocks.is_empty() {
+            let ht = normalize_text(ch.title.trim(), opts.normalize_hyphens);
+            ch_chars += ht.chars().count();
+            ch_blocks.insert(
+                0,
+                PlannedBlock::Header {
+                    id: gen_block_id(),
+                    level: 2,
+                    text: ht,
+                },
+            );
         }
 
         preview_chapters.push(SelfPubPreviewChapter {
@@ -1513,76 +1825,149 @@ mod tests {
     }
 
     #[test]
-    fn editorjs_plan_preserves_structure_and_sanitizes() {
+    fn editorjs_plan_skips_cover_and_annotation_drops_captions_and_dedups_headers() {
         let mut footnotes = BTreeMap::new();
         footnotes.insert("n1".to_string(), "Explanation note".to_string());
         let content = BookContent {
             book_id: "b1".to_string(),
-            format: "fb2".to_string(),
+            format: "epub".to_string(),
             mode: "reflow".to_string(),
             title: "Sleeping Herbarium".to_string(),
             authors: vec!["Author".to_string()],
+            description: Some("A quiet botanical mystery unfolds inside an old glasshouse.".to_string()),
             chapters: vec![
                 BookChapter {
                     index: 0,
                     id: "cover".to_string(),
-                    title: "Cover".to_string(),
-                    href: "cover.xhtml".to_string(),
-                    html: "<figure><img src=\"/api/book/b1/res/cover.jpg\"/></figure>".to_string(),
+                    title: "Обложка".to_string(),
+                    href: "OEBPS/cover.xhtml".to_string(),
+                    html: r#"<figure><img src="/api/book/b1/res/cover.jpg"/></figure>"#.to_string(),
                     word_count: 0,
                 },
                 BookChapter {
                     index: 1,
-                    id: "ch1".to_string(),
-                    title: "Chapter 1".to_string(),
-                    href: "chapter01.xhtml".to_string(),
-                    html: r#"<h2>Chapter 1</h2><figure><img src="/api/book/b1/res/fig1.png"/><figcaption>Caption text</figcaption></figure><p class="caption-spacer">&#160;</p><p>Hello <strong>world</strong> \u{2014} test <a data-footnote-id="n1">[1]</a></p><blockquote class="fb2-epigraph"><p>Epigraph line</p></blockquote>"#.replace("\\u{2014}", "\u{2014}"),
+                    id: "title".to_string(),
+                    title: "Аннотация".to_string(),
+                    href: "OEBPS/titlepage.xhtml".to_string(),
+                    html: r#"<section epub:type="titlepage"><h1>Sleeping Herbarium</h1><p>A quiet botanical mystery unfolds inside an old glasshouse.</p></section>"#.to_string(),
                     word_count: 10,
+                },
+                BookChapter {
+                    index: 2,
+                    id: "ch1".to_string(),
+                    title: "Глава 1".to_string(),
+                    href: "OEBPS/chapter01.xhtml".to_string(),
+                    html: r#"<div class="chapter-header"><h1>Глава 1</h1></div><figure><img src="/api/book/b1/res/fig1.png"/><figcaption>DO NOT PUSH CAPTION</figcaption></figure><p class="caption-spacer">&#160;</p><p class="img-caption">Second caption</p><p>Hello <strong>world</strong> \u{2014} test <a data-footnote-id="n1">[1]</a></p><blockquote class="fb2-epigraph"><p>Epigraph line</p></blockquote>"#.replace("\\u{2014}", "\u{2014}"),
+                    word_count: 12,
+                },
+                BookChapter {
+                    index: 3,
+                    id: "ch2".to_string(),
+                    title: "Глава 2".to_string(),
+                    href: "OEBPS/chapter02.xhtml".to_string(),
+                    html: r#"<h2>Глава 2</h2><p>Next chapter text.</p>"#.to_string(),
+                    word_count: 5,
                 },
             ],
             toc: Vec::new(),
             footnotes,
             comic_pages: Vec::new(),
-            total_pages: 1,
-            word_count: 10,
+            total_pages: 2,
+            word_count: 27,
             drm_protected: false,
             warning: None,
             raw_url: None,
         };
 
         let opts = SelfPubPushOptions {
-            insert_trial_end_after_chapter: Some(1),
+            insert_trial_end_after_chapter: Some(2),
             ..Default::default()
         };
         let plan = build_editorjs_plan(&content, &opts);
-        assert_eq!(plan.total_chapters, 1);
+        assert_eq!(plan.total_chapters, 2);
         assert_eq!(plan.total_images, 1);
-        assert!(plan.blocks.iter().any(|b| matches!(b, PlannedBlock::Header { level: 2, text, .. } if text == "Chapter 1")));
+        assert!(plan.chapters[0].skipped_by_default);
+        assert!(plan.chapters[1].skipped_by_default);
+        assert!(!plan.chapters[2].skipped_by_default);
+        assert!(!plan.chapters[3].skipped_by_default);
+        let ch1_headers = plan.blocks.iter().filter(|b| matches!(b, PlannedBlock::Header { level: 2, text, .. } if text == "Глава 1")).count();
+        assert_eq!(ch1_headers, 1);
+        assert!(plan.blocks.iter().all(|b| match b {
+            PlannedBlock::Image { caption, .. } => caption.is_empty(),
+            PlannedBlock::Paragraph { text, .. } => !text.contains("DO NOT PUSH CAPTION") && !text.contains("Second caption"),
+            _ => true,
+        }));
+        assert!(!plan.blocks.iter().any(|b| matches!(b, PlannedBlock::Paragraph { text, .. } if text.contains("botanical mystery"))));
         assert!(plan.blocks.iter().any(|b| matches!(b, PlannedBlock::Paragraph { text, .. } if text.contains("<b>world</b>") && text.contains(" - ") && text.contains("cdx-tooltip"))));
         assert!(plan.blocks.iter().any(|b| matches!(b, PlannedBlock::Epigraph { .. })));
         assert!(plan.blocks.iter().any(|b| matches!(b, PlannedBlock::TrialEnd { .. })));
-        assert!(!plan.blocks.iter().any(|b| matches!(b, PlannedBlock::Paragraph { text, .. } if text.trim().is_empty())));
     }
 
     #[test]
-    fn multipart_and_image_prep() {
-        let mut img = image::RgbaImage::new(64, 64);
-        img.put_pixel(10, 10, image::Rgba([0, 200, 255, 255]));
-        let mut png = Vec::new();
-        image::DynamicImage::ImageRgba8(img)
-            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+    fn inline_annotation_trimmer_keeps_post_annotation_story_and_images() {
+        let content = BookContent {
+            book_id: "b2".to_string(),
+            format: "docx".to_string(),
+            mode: "reflow".to_string(),
+            title: "Book".to_string(),
+            authors: vec!["Author".to_string()],
+            description: Some("Long book summary text that should be skipped before the story begins.".to_string()),
+            chapters: vec![BookChapter {
+                index: 0,
+                id: "docx-0".to_string(),
+                title: "Book".to_string(),
+                href: "docx-0".to_string(),
+                html: r#"<figure><img src="/api/book/b2/res/cover.jpg"/></figure><h1>Book</h1><h2>Аннотация</h2><p>Long book summary text that should be skipped before the story begins.</p><h2>Глава 1</h2><figure><img src="/api/book/b2/res/scene1.png"/><figcaption>Skip me</figcaption></figure><p class="caption">Also skip</p><p>The actual story begins right here.</p>"#.to_string(),
+                word_count: 30,
+            }],
+            toc: Vec::new(),
+            footnotes: BTreeMap::new(),
+            comic_pages: Vec::new(),
+            total_pages: 1,
+            word_count: 30,
+            drm_protected: false,
+            warning: None,
+            raw_url: None,
+        };
+        let opts = SelfPubPushOptions::default();
+        let plan = build_editorjs_plan(&content, &opts);
+        assert_eq!(plan.total_chapters, 1);
+        assert_eq!(plan.total_images, 1);
+        assert!(!plan.blocks.iter().any(|b| matches!(b, PlannedBlock::Paragraph { text, .. } if text.contains("summary text") || text.contains("Skip me") || text.contains("Also skip"))));
+        assert!(plan.blocks.iter().any(|b| matches!(b, PlannedBlock::Paragraph { text, .. } if text.contains("actual story begins"))));
+        assert!(plan.blocks.iter().any(|b| matches!(b, PlannedBlock::Image { source_ref, caption, .. } if source_ref.contains("scene1.png") && caption.is_empty())));
+    }
+
+    #[test]
+    fn multipart_and_fixed_1280x720_image_prep() {
+        let mut sq = image::RgbaImage::new(64, 64);
+        sq.put_pixel(10, 10, image::Rgba([0, 200, 255, 255]));
+        let mut sq_png = Vec::new();
+        image::DynamicImage::ImageRgba8(sq)
+            .write_to(&mut Cursor::new(&mut sq_png), image::ImageFormat::Png)
             .unwrap();
-        let (fname, mime, bytes) = prepare_selfpub_image(&png).unwrap().unwrap();
+        let (fname, mime, bytes) = prepare_selfpub_image(&sq_png).unwrap().unwrap();
         assert_eq!(fname, "illustration.png");
         assert_eq!(mime, "image/png");
-        assert!(!bytes.is_empty());
+        let decoded_sq = image::load_from_memory(&bytes).unwrap();
+        assert_eq!(decoded_sq.dimensions(), (TARGET_IMG_W, TARGET_IMG_H));
+
+        let wide = image::RgbImage::from_pixel(1920, 1080, image::Rgb([32, 48, 80]));
+        let mut wide_jpg = Vec::new();
+        image::DynamicImage::ImageRgb8(wide)
+            .write_to(&mut Cursor::new(&mut wide_jpg), image::ImageFormat::Jpeg)
+            .unwrap();
+        let (wf, wm, wb) = prepare_selfpub_image(&wide_jpg).unwrap().unwrap();
+        assert_eq!(wf, "illustration.jpg");
+        assert_eq!(wm, "image/jpeg");
+        let decoded_w = image::load_from_memory(&wb).unwrap();
+        assert_eq!(decoded_w.dimensions(), (TARGET_IMG_W, TARGET_IMG_H));
 
         let mp = build_multipart_image("BOUND123", &fname, &mime, &bytes);
         let mp_str = String::from_utf8_lossy(&mp);
         assert!(mp_str.contains("name=\"image\""));
         assert!(mp_str.contains("--BOUND123--"));
 
-        // Tiny ornament skipped
         let tiny = image::RgbaImage::new(8, 8);
         let mut tpng = Vec::new();
         image::DynamicImage::ImageRgba8(tiny)
