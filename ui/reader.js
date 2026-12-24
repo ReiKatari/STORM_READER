@@ -928,6 +928,7 @@
       this.renderRsvpWord();
       this.toggleRsvpPlay(true);
       this.syncMobileToolsBar();
+      window.stormSyncAllSelects && window.stormSyncAllSelects(document.getElementById("rsvpOverlay"));
     },
 
     renderRsvpWord() {
@@ -1026,7 +1027,7 @@
       const app = window.STORM_APP;
       if (!app || !app.openModal) return;
       const minUnit = this.t("min_short");
-      app.openModal(`<div class="modal-head"><h3>${app.esc(this.t("reader_timer"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+      app.openModal(`<div class="modal-head"><h3>${app.esc(this.t("reader_timer"))}</h3></div>
         <div class="modal-body" style="gap:14px">
           <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px">
             ${[15, 25, 45, 60].map((m) => `<button class="btn-3d btn-primary" data-tmin="${m}" type="button">${m} ${app.esc(minUnit)}</button>`).join("")}
@@ -1037,8 +1038,9 @@
             <span style="font-size:12.5px;color:var(--muted)">${app.esc(minUnit)}</span>
             <button class="btn-3d btn-sm btn-emerald" id="mCustomTimerGo" type="button">${app.esc(this.t("timer_start"))}</button>
           </div>
-        </div>`, "modal-sm");
-      document.getElementById("mClose").onclick = () => app.closeModal();
+        </div>
+        <div class="modal-foot"><button class="btn-3d btn-ghost" id="mCloseFoot" type="button">${app.esc(this.t("close"))}</button></div>`, "modal-sm");
+      document.getElementById("mCloseFoot").onclick = () => app.closeModal();
       document.querySelectorAll("[data-tmin]").forEach((btn) => {
         btn.onclick = () => {
           const mins = Number(btn.dataset.tmin || 0);
@@ -1900,6 +1902,7 @@
         }
       }
       window.stormSyncAllRanges && window.stormSyncAllRanges(drawer);
+      window.stormSyncAllSelects && window.stormSyncAllSelects(drawer);
     },
 
     patchReader(patch, rerenderContent, rebuildDrawer) {

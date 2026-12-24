@@ -545,7 +545,16 @@
     "reader_scroll_short": "Scroll",
     "mobile_menu_actions": "Aktionen",
     "collections_empty": "Noch keine Sammlungen vorhanden. Erstellen Sie die erste.",
-    "back_to_collections": "Sammlungen"
+    "back_to_collections": "Sammlungen",
+    "update_current_label": "Aktuell",
+    "update_new_label": "Neu",
+    "update_whats_new": "Was ist neu",
+    "update_source_label": "Update-Quelle",
+    "update_up_to_date_title": "Auf dem neuesten Stand",
+    "update_error_title": "Update-Fehler",
+    "update_error_default": "Updates konnten nicht geprüft werden. Bitte Internetverbindung prüfen.",
+    "update_retry": "Erneut versuchen",
+    "ok_btn": "OK"
   },
   "en": {
     "subtitle": "Modern library and e-book reader",
@@ -1089,7 +1098,16 @@
     "reader_scroll_short": "Scroll",
     "mobile_menu_actions": "Actions",
     "collections_empty": "No collections yet. Create your first collection.",
-    "back_to_collections": "Collections"
+    "back_to_collections": "Collections",
+    "update_current_label": "Current",
+    "update_new_label": "New",
+    "update_whats_new": "What's New",
+    "update_source_label": "Update Source",
+    "update_up_to_date_title": "You're up to date",
+    "update_error_title": "Update Error",
+    "update_error_default": "Could not check for updates. Please verify your internet connection.",
+    "update_retry": "Retry",
+    "ok_btn": "OK"
   },
   "es": {
     "subtitle": "Biblioteca moderna y lector de libros",
@@ -1633,7 +1651,16 @@
     "reader_scroll_short": "Desplazar",
     "mobile_menu_actions": "Acciones",
     "collections_empty": "Aún no hay colecciones. Crea tu primera colección.",
-    "back_to_collections": "Colecciones"
+    "back_to_collections": "Colecciones",
+    "update_current_label": "Actual",
+    "update_new_label": "Nueva",
+    "update_whats_new": "Novedades",
+    "update_source_label": "Origen de actualización",
+    "update_up_to_date_title": "Versión actualizada",
+    "update_error_title": "Error de actualización",
+    "update_error_default": "No se pudieron comprobar las actualizaciones. Verifica tu conexión.",
+    "update_retry": "Reintentar",
+    "ok_btn": "OK"
   },
   "fr": {
     "subtitle": "Bibliothèque moderne et liseuse",
@@ -2177,7 +2204,16 @@
     "reader_scroll_short": "Défiler",
     "mobile_menu_actions": "Actions",
     "collections_empty": "Aucune collection pour le moment. Créez la première.",
-    "back_to_collections": "Collections"
+    "back_to_collections": "Collections",
+    "update_current_label": "Actuelle",
+    "update_new_label": "Nouvelle",
+    "update_whats_new": "Nouveautés",
+    "update_source_label": "Source de mise à jour",
+    "update_up_to_date_title": "Version à jour",
+    "update_error_title": "Erreur de mise à jour",
+    "update_error_default": "Impossible de vérifier les mises à jour. Vérifiez votre connexion.",
+    "update_retry": "Réessayer",
+    "ok_btn": "OK"
   },
   "it": {
     "subtitle": "Libreria moderna e lettore e-book",
@@ -2721,7 +2757,16 @@
     "reader_scroll_short": "Scorri",
     "mobile_menu_actions": "Azioni",
     "collections_empty": "Nessuna collezione al momento. Crea la prima.",
-    "back_to_collections": "Collezioni"
+    "back_to_collections": "Collezioni",
+    "update_current_label": "Attuale",
+    "update_new_label": "Nuova",
+    "update_whats_new": "Novità",
+    "update_source_label": "Sorgente aggiornamento",
+    "update_up_to_date_title": "Versione aggiornata",
+    "update_error_title": "Errore aggiornamento",
+    "update_error_default": "Impossibile verificare gli aggiornamenti. Controlla la connessione.",
+    "update_retry": "Riprova",
+    "ok_btn": "OK"
   },
   "pt-BR": {
     "subtitle": "Biblioteca moderna e leitor de e-books",
@@ -3265,7 +3310,16 @@
     "reader_scroll_short": "Rolar",
     "mobile_menu_actions": "Ações",
     "collections_empty": "Ainda não há coleções. Crie a sua primeira.",
-    "back_to_collections": "Coleções"
+    "back_to_collections": "Coleções",
+    "update_current_label": "Atual",
+    "update_new_label": "Nova",
+    "update_whats_new": "Novidades",
+    "update_source_label": "Fonte de atualização",
+    "update_up_to_date_title": "Tudo atualizado",
+    "update_error_title": "Erro de atualização",
+    "update_error_default": "Não foi possível verificar atualizações. Verifique sua conexão.",
+    "update_retry": "Tentar novamente",
+    "ok_btn": "OK"
   },
   "vi": {
     "subtitle": "Thư viện hiện đại và trình đọc sách điện tử",
@@ -3809,7 +3863,16 @@
     "reader_scroll_short": "Cuộn",
     "mobile_menu_actions": "Thao tác",
     "collections_empty": "Chưa có bộ sưu tập nào. Hãy tạo bộ đầu tiên.",
-    "back_to_collections": "Bộ sưu tập"
+    "back_to_collections": "Bộ sưu tập",
+    "update_current_label": "Hiện tại",
+    "update_new_label": "Mới",
+    "update_whats_new": "Điểm mới",
+    "update_source_label": "Nguồn cập nhật",
+    "update_up_to_date_title": "Đã là bản mới nhất",
+    "update_error_title": "Lỗi cập nhật",
+    "update_error_default": "Không thể kiểm tra cập nhật. Vui lòng kiểm tra kết nối mạng.",
+    "update_retry": "Thử lại",
+    "ok_btn": "OK"
   },
   "be": {
     "subtitle": "Сучасная бібліятэка і чыталка",
@@ -4353,7 +4416,16 @@
     "reader_scroll_short": "Пракрутка",
     "mobile_menu_actions": "Дзеянні",
     "collections_empty": "Пакуль няма калекцый. Стварыце першую.",
-    "back_to_collections": "Калекцыі"
+    "back_to_collections": "Калекцыі",
+    "update_current_label": "Бягучая",
+    "update_new_label": "Новая",
+    "update_whats_new": "Што новага",
+    "update_source_label": "Крыніца абнаўлення",
+    "update_up_to_date_title": "Актуальная версія",
+    "update_error_title": "Памылка абнаўлення",
+    "update_error_default": "Не ўдалося праверыць абнаўленні. Праверце падключэнне да інтэрнэту.",
+    "update_retry": "Паўтарыць",
+    "ok_btn": "ОК"
   },
   "ru": {
     "subtitle": "Современная библиотека и читалка",
@@ -4897,7 +4969,16 @@
     "reader_scroll_short": "Прокрутка",
     "mobile_menu_actions": "Действия",
     "collections_empty": "Коллекций пока нет. Создайте первую.",
-    "back_to_collections": "Коллекции"
+    "back_to_collections": "Коллекции",
+    "update_current_label": "Текущая",
+    "update_new_label": "Новая",
+    "update_whats_new": "Что нового",
+    "update_source_label": "Источник обновления",
+    "update_up_to_date_title": "Актуальная версия",
+    "update_error_title": "Ошибка обновления",
+    "update_error_default": "Не удалось проверить обновления. Проверьте подключение к интернету.",
+    "update_retry": "Повторить",
+    "ok_btn": "ОК"
   },
   "uk": {
     "subtitle": "Сучасна бібліотека та читалка",
@@ -5441,7 +5522,16 @@
     "reader_scroll_short": "Прокрутка",
     "mobile_menu_actions": "Дії",
     "collections_empty": "Колекцій ще немає. Створіть першу.",
-    "back_to_collections": "Колекції"
+    "back_to_collections": "Колекції",
+    "update_current_label": "Поточна",
+    "update_new_label": "Нова",
+    "update_whats_new": "Що нового",
+    "update_source_label": "Джерело оновлення",
+    "update_up_to_date_title": "Актуальна версія",
+    "update_error_title": "Помилка оновлення",
+    "update_error_default": "Не вдалося перевірити оновлення. Перевірте підключення до інтернету.",
+    "update_retry": "Повторити",
+    "ok_btn": "ОК"
   },
   "ur": {
     "subtitle": "جدید لائبریری اور ای بک ریڈر",
@@ -5985,7 +6075,16 @@
     "reader_scroll_short": "اسکرول",
     "mobile_menu_actions": "اعمال",
     "collections_empty": "ابھی کوئی مجموعہ نہیں۔ پہلا مجموعہ بنائیں۔",
-    "back_to_collections": "مجموعے"
+    "back_to_collections": "مجموعے",
+    "update_current_label": "موجودہ",
+    "update_new_label": "نیا",
+    "update_whats_new": "نئی خصوصیات",
+    "update_source_label": "اپ ڈیٹ کا ذریعہ",
+    "update_up_to_date_title": "تازہ ترین ورژن",
+    "update_error_title": "اپ ڈیٹ کی خرابی",
+    "update_error_default": "اپ ڈیٹس کی جانچ نہیں ہو سکی۔ براہ کرم انٹرنیٹ کنکشن چیک کریں۔",
+    "update_retry": "دوبارہ کوشش کریں",
+    "ok_btn": "ٹھیک ہے"
   },
   "ar": {
     "subtitle": "مكتبة حديثة وقارئ كتب إلكترونية",
@@ -6529,7 +6628,16 @@
     "reader_scroll_short": "تمرير",
     "mobile_menu_actions": "إجراءات",
     "collections_empty": "لا توجد مجموعات بعد. أنشئ مجموعتك الأولى.",
-    "back_to_collections": "المجموعات"
+    "back_to_collections": "المجموعات",
+    "update_current_label": "الحالية",
+    "update_new_label": "الجديدة",
+    "update_whats_new": "ما الجديد",
+    "update_source_label": "مصدر التحديث",
+    "update_up_to_date_title": "الإصدار محدّث",
+    "update_error_title": "خطأ في التحديث",
+    "update_error_default": "تعذّر التحقق من التحديثات. يرجى التحقق من اتصال الإنترنت.",
+    "update_retry": "إعادة المحاولة",
+    "ok_btn": "موافق"
   },
   "hi": {
     "subtitle": "आधुनिक पुस्तकालय और ई-बुक रीडर",
@@ -7073,7 +7181,16 @@
     "reader_scroll_short": "स्क्रॉल",
     "mobile_menu_actions": "क्रियाएँ",
     "collections_empty": "अभी कोई संग्रह नहीं है। अपना पहला संग्रह बनाएँ।",
-    "back_to_collections": "संग्रह"
+    "back_to_collections": "संग्रह",
+    "update_current_label": "वर्तमान",
+    "update_new_label": "नया",
+    "update_whats_new": "नया क्या है",
+    "update_source_label": "अपडेट स्रोत",
+    "update_up_to_date_title": "नवीनतम संस्करण",
+    "update_error_title": "अपडेट त्रुटि",
+    "update_error_default": "अपडेट की जाँच नहीं हो सकी। कृपया इंटरनेट कनेक्शन जांचें।",
+    "update_retry": "पुनः प्रयास करें",
+    "ok_btn": "ठीक है"
   },
   "bn": {
     "subtitle": "আধুনিক লাইব্রেরি ও ই-বুক রিডার",
@@ -7617,7 +7734,16 @@
     "reader_scroll_short": "স্ক্রল",
     "mobile_menu_actions": "কার্যক্রম",
     "collections_empty": "এখনও কোনো সংগ্রহ নেই। প্রথমটি তৈরি করুন।",
-    "back_to_collections": "সংগ্রহ"
+    "back_to_collections": "সংগ্রহ",
+    "update_current_label": "বর্তমান",
+    "update_new_label": "নতুন",
+    "update_whats_new": "নতুন কী আছে",
+    "update_source_label": "আপডেটের উৎস",
+    "update_up_to_date_title": "সর্বশেষ সংস্করণ",
+    "update_error_title": "আপডেট ত্রুটি",
+    "update_error_default": "আপডেট যাচাই করা যায়নি। অনুগ্রহ করে ইন্টারনেট সংযোগ পরীক্ষা করুন।",
+    "update_retry": "আবার চেষ্টা করুন",
+    "ok_btn": "ঠিক আছে"
   },
   "ja": {
     "subtitle": "モダンなライブラリと電子書籍リーダー",
@@ -8161,7 +8287,16 @@
     "reader_scroll_short": "スクロール",
     "mobile_menu_actions": "操作",
     "collections_empty": "コレクションはまだありません。最初の項目を作成しましょう。",
-    "back_to_collections": "コレクション"
+    "back_to_collections": "コレクション",
+    "update_current_label": "現在",
+    "update_new_label": "最新",
+    "update_whats_new": "更新内容",
+    "update_source_label": "更新元",
+    "update_up_to_date_title": "最新バージョンです",
+    "update_error_title": "更新エラー",
+    "update_error_default": "更新を確認できませんでした。インターネット接続を確認してください。",
+    "update_retry": "再試行",
+    "ok_btn": "OK"
   },
   "zh": {
     "subtitle": "现代电子书库与阅读器",
@@ -8705,7 +8840,16 @@
     "reader_scroll_short": "滚动",
     "mobile_menu_actions": "操作",
     "collections_empty": "暂无合集，请创建第一个合集。",
-    "back_to_collections": "合集"
+    "back_to_collections": "合集",
+    "update_current_label": "当前",
+    "update_new_label": "新版本",
+    "update_whats_new": "更新内容",
+    "update_source_label": "更新源",
+    "update_up_to_date_title": "已是最新版本",
+    "update_error_title": "更新错误",
+    "update_error_default": "无法检查更新，请检查网络连接。",
+    "update_retry": "重试",
+    "ok_btn": "确定"
   }
 };
 

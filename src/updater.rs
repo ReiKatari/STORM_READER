@@ -41,9 +41,9 @@ pub fn is_newer_version(remote: &str, current: &str) -> bool {
     r > c
 }
 
-fn find_setup_asset(assets: &[Value]) -> (String, String) {
+fn find_setup_asset(assets: &[Value]) -> (String, String, u64) {
     #[cfg_attr(target_os = "android", allow(unused_mut))]
-    let mut fallback = (String::new(), String::new());
+    let mut fallback = (String::new(), String::new(), 0u64);
     for a in assets {
         let name = a
             .get("name")
@@ -57,6 +57,12 @@ fn find_setup_asset(assets: &[Value]) -> (String, String) {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
+        let size = a
+            .get("size")
+            .or_else(|| a.get("sizeBytes"))
+            .or_else(|| a.get("size_bytes"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
         if url.is_empty() || name.is_empty() {
             continue;
         }
@@ -64,16 +70,16 @@ fn find_setup_asset(assets: &[Value]) -> (String, String) {
         #[cfg(target_os = "android")]
         {
             if lower.ends_with(".apk") {
-                return (name, url);
+                return (name, url, size);
             }
         }
         #[cfg(not(target_os = "android"))]
         {
             if lower.ends_with("_setup.exe") || lower.ends_with("setup.exe") {
-                return (name, url);
+                return (name, url, size);
             }
             if fallback.0.is_empty() && lower.ends_with(".exe") {
-                fallback = (name, url);
+                fallback = (name, url, size);
             }
         }
     }
@@ -108,12 +114,47 @@ fn parse_release_json(json: &Value, source: &str) -> Option<UpdateInfo> {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    let published_at = rel
+        .get("published_at")
+        .or_else(|| rel.get("createdAt"))
+        .or_else(|| rel.get("created_at"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let default_url = if source == "github" {
+        format!("https://github.com/ReiKatari/STORM_READER/releases/tag/{tag}")
+    } else {
+        "https://stormgamesworld.ru/programs?repo=STORM_READER".to_string()
+    };
+    let release_url = rel
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .filter(|s| s.starts_with("https://"))
+        .map(|s| {
+            if s.contains("0.0.0.0") {
+                default_url.clone()
+            } else {
+                s.to_string()
+            }
+        })
+        .unwrap_or(default_url);
     let assets = rel
         .get("assets")
         .and_then(|v| v.as_array())
         .map(|v| v.as_slice())
         .unwrap_or(&[]);
-    let (asset_name, download_url) = find_setup_asset(assets);
+    let (asset_name, download_url, asset_size) = find_setup_asset(assets);
+
+    let (sgw_download_url, sgw_asset_name, sgw_asset_size, sgw_release_url) = if source == "stormgamesworld" {
+        (download_url.clone(), asset_name.clone(), asset_size, release_url.clone())
+    } else {
+        (String::new(), String::new(), 0, String::new())
+    };
+    let (github_download_url, github_asset_name, github_asset_size, github_release_url) = if source == "github" {
+        (download_url.clone(), asset_name.clone(), asset_size, release_url.clone())
+    } else {
+        (String::new(), String::new(), 0, String::new())
+    };
 
     Some(UpdateInfo {
         current_version: current,
@@ -125,59 +166,102 @@ fn parse_release_json(json: &Value, source: &str) -> Option<UpdateInfo> {
         source: source.to_string(),
         asset_name,
         checked_at: Utc::now().to_rfc3339(),
+        published_at,
+        asset_size,
+        release_url,
+        sgw_download_url,
+        sgw_asset_name,
+        sgw_asset_size,
+        sgw_release_url,
+        github_download_url,
+        github_asset_name,
+        github_asset_size,
+        github_release_url,
+        error: String::new(),
     })
+}
+
+async fn fetch_mirror(client: &reqwest::Client, url: &str, source: &str) -> Option<UpdateInfo> {
+    let mut req = client
+        .get(url)
+        .timeout(Duration::from_secs(7))
+        .header("User-Agent", format!("STORM-READER/{}", current_version()));
+    if source == "github" {
+        req = req.header("Accept", "application/vnd.github+json");
+    }
+    let resp = req.send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let json = resp.json::<Value>().await.ok()?;
+    parse_release_json(&json, source)
 }
 
 pub async fn check_for_updates(client: &reqwest::Client) -> UpdateInfo {
     let cur = current_version().to_string();
-    let fallback_info = UpdateInfo {
-        current_version: cur.clone(),
-        latest_version: cur,
-        has_update: false,
-        title: String::new(),
-        notes: String::new(),
-        download_url: String::new(),
-        source: "offline".to_string(),
-        asset_name: String::new(),
-        checked_at: Utc::now().to_rfc3339(),
+    let (sgw_opt, gh_opt) = tokio::join!(
+        fetch_mirror(client, SGW_LATEST_URL, "stormgamesworld"),
+        fetch_mirror(client, GITHUB_LATEST_URL, "github")
+    );
+
+    let mut chosen = match (sgw_opt.as_ref(), gh_opt.as_ref()) {
+        (Some(s), Some(g)) => {
+            let sv = normalize_semver(&s.latest_version).unwrap_or((0, 0, 0));
+            let gv = normalize_semver(&g.latest_version).unwrap_or((0, 0, 0));
+            if gv > sv {
+                g.clone()
+            } else {
+                s.clone()
+            }
+        }
+        (Some(s), None) => s.clone(),
+        (None, Some(g)) => g.clone(),
+        (None, None) => {
+            return UpdateInfo {
+                current_version: cur.clone(),
+                latest_version: cur,
+                has_update: false,
+                title: String::new(),
+                notes: String::new(),
+                download_url: String::new(),
+                source: "error".to_string(),
+                asset_name: String::new(),
+                checked_at: Utc::now().to_rfc3339(),
+                published_at: String::new(),
+                asset_size: 0,
+                release_url: String::new(),
+                sgw_download_url: String::new(),
+                sgw_asset_name: String::new(),
+                sgw_asset_size: 0,
+                sgw_release_url: String::new(),
+                github_download_url: String::new(),
+                github_asset_name: String::new(),
+                github_asset_size: 0,
+                github_release_url: String::new(),
+                error: "ERR:update_error_default".to_string(),
+            };
+        }
     };
 
-    // Primary: autonomous STORM GAMES WORLD endpoint
-    if let Ok(resp) = client
-        .get(SGW_LATEST_URL)
-        .timeout(Duration::from_secs(7))
-        .header("User-Agent", format!("STORM-READER/{}", current_version()))
-        .send()
-        .await
-    {
-        if resp.status().is_success() {
-            if let Ok(json) = resp.json::<Value>().await {
-                if let Some(info) = parse_release_json(&json, "stormgamesworld") {
-                    return info;
-                }
-            }
+    if let Some(s) = sgw_opt {
+        chosen.sgw_download_url = s.download_url;
+        chosen.sgw_asset_name = s.asset_name;
+        chosen.sgw_asset_size = s.asset_size;
+        chosen.sgw_release_url = s.release_url;
+        if chosen.published_at.is_empty() {
+            chosen.published_at = s.published_at;
         }
     }
-
-    // Fallback: GitHub Releases API
-    if let Ok(resp) = client
-        .get(GITHUB_LATEST_URL)
-        .timeout(Duration::from_secs(7))
-        .header("User-Agent", format!("STORM-READER/{}", current_version()))
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-    {
-        if resp.status().is_success() {
-            if let Ok(json) = resp.json::<Value>().await {
-                if let Some(info) = parse_release_json(&json, "github") {
-                    return info;
-                }
-            }
+    if let Some(g) = gh_opt {
+        chosen.github_download_url = g.download_url;
+        chosen.github_asset_name = g.asset_name;
+        chosen.github_asset_size = g.asset_size;
+        chosen.github_release_url = g.release_url;
+        if chosen.published_at.is_empty() {
+            chosen.published_at = g.published_at;
         }
     }
-
-    fallback_info
+    chosen
 }
 
 pub fn is_allowed_download_url(raw_url: &str) -> bool {
@@ -391,5 +475,31 @@ mod tests {
         let sha = "a".repeat(64);
         let notes = format!("- `STORM_READER_1.0.2_Setup.exe`: `{sha}`\n");
         assert_eq!(extract_expected_sha256(&notes, "STORM_READER_1.0.2_Setup.exe"), Some(sha));
+    }
+
+    #[test]
+    fn parse_release_populates_dual_mirror_metadata() {
+        let raw = serde_json::json!({
+            "release": {
+                "version": "9.9.9",
+                "title": "STORM READER 9.9.9",
+                "notes": "> *Тестовый релиз.*",
+                "createdAt": "2026-12-24T12:00:00Z",
+                "html_url": "https://0.0.0.0:4000/programs/STORM_READER?tab=releases",
+                "assets": [
+                    {
+                        "name": "STORM_READER_9.9.9_Setup.exe",
+                        "download_url": "https://stormgamesworld.ru/files/STORM_READER_9.9.9_Setup.exe",
+                        "sizeBytes": 58000000
+                    }
+                ]
+            }
+        });
+        let info = parse_release_json(&raw, "stormgamesworld").expect("parsed");
+        assert!(info.has_update);
+        assert_eq!(info.published_at, "2026-12-24T12:00:00Z");
+        assert_eq!(info.sgw_release_url, "https://stormgamesworld.ru/programs?repo=STORM_READER");
+        assert!(!info.sgw_download_url.is_empty());
+        assert_eq!(info.sgw_asset_size, 58000000);
     }
 }

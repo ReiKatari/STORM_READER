@@ -115,13 +115,13 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = Color.parseColor("#0D0B18")
-        window.navigationBarColor = Color.parseColor("#0D0B18")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
         }
+        applyImmersiveFullscreen()
         enablePhoneGameBoosterIntegration()
 
         storagePromoted = hasAllFilesAccess()
@@ -175,6 +175,8 @@ class MainActivity : Activity() {
         }
         webView.addJavascriptInterface(AndroidBridge(), "StormAndroid")
         setContentView(webView)
+        applyImmersiveFullscreen()
+        window.decorView.post { if (!isFinishing && !isDestroyed) applyImmersiveFullscreen() }
 
         webView.setOnApplyWindowInsetsListener { _, insets ->
             pushSafeInsets(insets)
@@ -199,10 +201,66 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        window.decorView.post { if (!isFinishing && !isDestroyed && !isKeyboardVisible()) applyImmersiveFullscreen() }
         if (!storagePromoted && hasAllFilesAccess()) {
             storagePromoted = true
             ensureSubdirs(stormRoot)
             RustCore.onStorageReady(stormRoot.absolutePath)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && !isKeyboardVisible()) {
+            applyImmersiveFullscreen()
+        }
+    }
+
+    private fun isKeyboardVisible(insets: WindowInsets? = null): Boolean {
+        val wi = insets ?: if (::webView.isInitialized) webView.rootWindowInsets else null ?: return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wi.isVisible(WindowInsets.Type.ime())
+        } else {
+            @Suppress("DEPRECATION")
+            wi.systemWindowInsetBottom > (resources.displayMetrics.heightPixels * 0.15f)
+        }
+    }
+
+    private fun applyImmersiveFullscreen() {
+        @Suppress("DEPRECATION")
+        run {
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let { ctrl ->
+                ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+            )
         }
     }
 
@@ -214,21 +272,27 @@ class MainActivity : Activity() {
         var leftPx = 0
         var rightPx = 0
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val sb = wi.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout())
-            val nb = wi.getInsets(WindowInsets.Type.navigationBars())
-            topPx = sb.top
-            botPx = nb.bottom
-            leftPx = maxOf(sb.left, nb.left)
-            rightPx = maxOf(sb.right, nb.right)
+            val cutout = wi.getInsets(WindowInsets.Type.displayCutout())
+            val sbVis = wi.isVisible(WindowInsets.Type.statusBars())
+            val navVis = wi.isVisible(WindowInsets.Type.navigationBars())
+            val imeVis = wi.isVisible(WindowInsets.Type.ime())
+            val sbTop = if (sbVis) wi.getInsets(WindowInsets.Type.statusBars()).top else 0
+            val navBot = if (navVis) wi.getInsets(WindowInsets.Type.navigationBars()).bottom else 0
+            val imeBot = if (imeVis) wi.getInsets(WindowInsets.Type.ime()).bottom else 0
+            topPx = maxOf(cutout.top, sbTop)
+            botPx = maxOf(cutout.bottom, if (imeVis) imeBot else navBot)
+            leftPx = maxOf(cutout.left, if (navVis) wi.getInsets(WindowInsets.Type.navigationBars()).left else 0)
+            rightPx = maxOf(cutout.right, if (navVis) wi.getInsets(WindowInsets.Type.navigationBars()).right else 0)
         } else {
+            val cutoutTop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) wi.displayCutout?.safeInsetTop ?: 0 else 0
+            val cutoutLeft = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) wi.displayCutout?.safeInsetLeft ?: 0 else 0
+            val cutoutRight = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) wi.displayCutout?.safeInsetRight ?: 0 else 0
+            val kb = isKeyboardVisible(wi)
+            topPx = cutoutTop
             @Suppress("DEPRECATION")
-            topPx = wi.systemWindowInsetTop
-            @Suppress("DEPRECATION")
-            botPx = wi.systemWindowInsetBottom
-            @Suppress("DEPRECATION")
-            leftPx = wi.systemWindowInsetLeft
-            @Suppress("DEPRECATION")
-            rightPx = wi.systemWindowInsetRight
+            botPx = if (kb) wi.systemWindowInsetBottom else 0
+            leftPx = cutoutLeft
+            rightPx = cutoutRight
         }
         val t = (topPx / density).toInt()
         val b = (botPx / density).toInt()
@@ -540,26 +604,9 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun setImmersive(on: Boolean) {
+        fun setImmersive(@Suppress("UNUSED_PARAMETER") on: Boolean) {
             runOnUiThread {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val ctrl = window.insetsController ?: return@runOnUiThread
-                    if (on) {
-                        ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-                        ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    } else {
-                        ctrl.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    window.decorView.systemUiVisibility = if (on) {
-                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                            View.SYSTEM_UI_FLAG_FULLSCREEN
-                    } else {
-                        View.SYSTEM_UI_FLAG_VISIBLE
-                    }
-                }
+                applyImmersiveFullscreen()
             }
         }
 

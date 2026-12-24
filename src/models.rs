@@ -471,6 +471,30 @@ pub struct UpdateInfo {
     pub source: String,
     pub asset_name: String,
     pub checked_at: String,
+    #[serde(default)]
+    pub published_at: String,
+    #[serde(default)]
+    pub asset_size: u64,
+    #[serde(default)]
+    pub release_url: String,
+    #[serde(default)]
+    pub sgw_download_url: String,
+    #[serde(default)]
+    pub sgw_asset_name: String,
+    #[serde(default)]
+    pub sgw_asset_size: u64,
+    #[serde(default)]
+    pub sgw_release_url: String,
+    #[serde(default)]
+    pub github_download_url: String,
+    #[serde(default)]
+    pub github_asset_name: String,
+    #[serde(default)]
+    pub github_asset_size: u64,
+    #[serde(default)]
+    pub github_release_url: String,
+    #[serde(default)]
+    pub error: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

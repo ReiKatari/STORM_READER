@@ -102,7 +102,7 @@
 
   const APP = {
     state: {
-      version: "1.0.7",
+      version: "1.0.8",
       platform: "windows",
       settings: {
         theme: "midnight",
@@ -624,6 +624,7 @@
       else if (this.nav === "guide" && window.STORM_GUIDE) window.STORM_GUIDE.render(root, this);
       else this.renderLibrary(root);
       if (window.stormSyncAllRanges) window.stormSyncAllRanges(document);
+      if (window.stormSyncAllSelects) window.stormSyncAllSelects(document);
     },
 
     renderLibrary(root) {
@@ -1039,7 +1040,7 @@
       };
       root.innerHTML = `<div class="page-head">
         <h2 style="font-size:20px">${this.esc(this.t("mobile_nav_collections"))}</h2>
-        <button class="btn-3d btn-sm btn-primary" id="btnColPageAdd" type="button">+ ${this.esc(this.t("new_collection"))}</button>
+        ${cols.length ? `<button class="btn-3d btn-sm btn-primary" id="btnColPageAdd" type="button">+ ${this.esc(this.t("new_collection"))}</button>` : ""}
       </div>
       ${cols.length ? `<div class="col-page-grid">${cols.map((c) => {
         const list = alive.filter((b) => (b.collection_ids || []).includes(c.id));
@@ -1111,9 +1112,7 @@
         { nav: "guide", cls: "ico-amber", label: "nav_guide", svg: `<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>` },
       ];
       const actTiles = [
-        { act: "add", cls: "ico-violet", label: "add_books", svg: `<path d="M12 5v14M5 12h14"/>` },
         { act: "scan", cls: "ico-cyan", label: "scan_folder", svg: `<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6M9 14h6"/>` },
-        { act: "settings", cls: "ico-emerald", label: "settings_title", svg: `<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>` },
       ];
       const renderTile = (t) => `<button class="mmenu-tile" ${t.nav ? `data-mm-nav="${t.nav}"` : `data-mm-act="${t.act}"`} type="button">
         <span class="mmenu-ico ${t.cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${t.svg}</svg></span>
@@ -1251,7 +1250,7 @@
     openScanFolderModal(defaultWatch) {
       let recursive = this.state.settings.scan_recursive_default !== false;
       let addWatch = Boolean(defaultWatch);
-      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("scan_modal_title"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("scan_modal_title"))}</h3></div>
         <div class="modal-body">
           <p style="font-size:12.6px;color:var(--muted)">${this.esc(this.t("scan_modal_sub"))}</p>
           <div class="scan-mode-grid">
@@ -1278,7 +1277,6 @@
       document.getElementById("btnScanRec").onclick = () => { recursive = true; syncCards(); };
       document.getElementById("btnScanFlat").onclick = () => { recursive = false; syncCards(); };
       document.getElementById("chkScanWatch").onchange = (e) => { addWatch = e.target.checked; };
-      document.getElementById("mClose").onclick = () => this.closeModal();
       document.getElementById("mCancel").onclick = () => this.closeModal();
       const sdm = document.getElementById("btnScanDeviceModal");
       if (sdm) sdm.onclick = () => { this.closeModal(); this.ipc("scan_device_books"); };
@@ -1307,11 +1305,12 @@
       ];
       let activeIdx = 0;
       let flat = [];
-      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("cmd_title"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("cmd_title"))}</h3></div>
         <div class="modal-body" style="gap:6px">
           <input class="storm-input cmd-input" id="cmdInp" placeholder="${this.esc(this.t("cmd_placeholder"))}"/>
           <div class="cmd-list" id="cmdList"></div>
-        </div>`, "cmd-modal");
+        </div>
+        <div class="modal-foot"><button class="btn-3d btn-ghost" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`, "cmd-modal");
       const listEl = document.getElementById("cmdList");
       const inp = document.getElementById("cmdInp");
       const rebuild = () => {
@@ -1377,7 +1376,7 @@
           item.run && item.run();
         }
       };
-      document.getElementById("mClose").onclick = () => this.closeModal();
+      document.getElementById("mCloseFoot").onclick = () => this.closeModal();
       rebuild();
       setTimeout(() => inp.focus(), 20);
     },
@@ -2250,11 +2249,13 @@
 
     openModal(html, sizeClass) {
       this.cleanupModalListeners();
+      window.stormCloseSelectMenu && window.stormCloseSelectMenu();
       const bd = document.getElementById("modalBackdrop");
       const card = document.getElementById("modalCard");
       card.className = "modal-card " + (sizeClass || "");
       card.innerHTML = html;
       bd.classList.remove("hidden");
+      if (window.stormSyncAllSelects) window.stormSyncAllSelects(card);
     },
 
     cleanupModalListeners() {
@@ -2270,6 +2271,7 @@
 
     closeModal() {
       this.cleanupModalListeners();
+      window.stormCloseSelectMenu && window.stormCloseSelectMenu();
       const card = document.getElementById("modalCard");
       card.style.width = "";
       card.style.height = "";
@@ -2277,7 +2279,7 @@
     },
 
     stormConfirm(message, onYes, isDanger) {
-      this.openModal(`<div class="modal-head"><h3>STORM READER</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+      this.openModal(`<div class="modal-head"><h3>STORM READER</h3></div>
         <div class="modal-body"><p style="font-size:13.2px;line-height:1.5;color:var(--text)">${this.esc(message)}</p></div>
         <div class="modal-foot">
           <button class="btn-3d btn-ghost" id="mNo" type="button">${this.esc(this.t("cancel"))}</button>
@@ -2287,7 +2289,6 @@
         this.closeModal();
         if (ok && onYes) onYes();
       };
-      document.getElementById("mClose").onclick = () => finish(false);
       document.getElementById("mNo").onclick = () => finish(false);
       document.getElementById("mYes").onclick = () => finish(true);
       const onKey = (e) => {
@@ -2299,7 +2300,7 @@
     },
 
     stormPrompt(title, defaultVal, onSubmit) {
-      this.openModal(`<div class="modal-head"><h3>${this.esc(title)}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+      this.openModal(`<div class="modal-head"><h3>${this.esc(title)}</h3></div>
         <div class="modal-body"><input class="storm-input" id="mPromptInp" value="${this.esc(defaultVal || "")}"/></div>
         <div class="modal-foot">
           <button class="btn-3d btn-ghost" id="mCancel" type="button">${this.esc(this.t("cancel"))}</button>
@@ -2311,7 +2312,6 @@
         this.closeModal();
         if (onSubmit) onSubmit(val);
       };
-      document.getElementById("mClose").onclick = () => this.closeModal();
       document.getElementById("mCancel").onclick = () => this.closeModal();
       document.getElementById("mOk").onclick = submit;
       inp.onkeydown = (e) => {
@@ -2323,7 +2323,7 @@
     openCollectionModal(existing) {
       const palette = ["#8b5cf6", "#06b6d4", "#3b82f6", "#10b981", "#f59e0b", "#f97316", "#ef4444", "#ec4899"];
       const selColor = existing ? existing.color : palette[0];
-      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("col_modal_title"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("col_modal_title"))}</h3></div>
         <div class="modal-body">
           <div class="field-block"><label>${this.esc(this.t("col_name"))}</label><input class="storm-input" id="colName" value="${this.esc(existing ? existing.name : "")}"/></div>
           <div class="field-block"><label>${this.esc(this.t("col_desc"))}</label><textarea class="storm-textarea" id="colDesc">${this.esc(existing ? existing.description : "")}</textarea></div>
@@ -2342,7 +2342,6 @@
           document.querySelectorAll("[data-sc]").forEach((x) => x.classList.toggle("active", x === s));
         };
       });
-      document.getElementById("mClose").onclick = () => this.closeModal();
       document.getElementById("mCancel").onclick = () => this.closeModal();
       document.getElementById("mSave").onclick = () => {
         const name = document.getElementById("colName").value.trim();
@@ -2357,7 +2356,7 @@
     openBookDetailsModal(b) {
       let rating = b.rating || 0;
       const selCols = new Set(b.collection_ids || []);
-      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("book_details"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("book_details"))}</h3></div>
         <div class="modal-body">
           <div class="form-grid-2">
             <div class="field-block"><label>${this.esc(this.t("field_title"))}</label><input class="storm-input" id="bdTitle" value="${this.esc(b.title)}"/></div>
@@ -2388,15 +2387,12 @@
           </div>
           <div style="font-size:11px;color:var(--muted);font-family:var(--mono-family);word-break:break-all">${this.esc(b.file_path)}</div>
         </div>
-        <div class="modal-foot" style="justify-content:space-between">
+        <div class="modal-foot">
           <button class="btn-3d btn-sm btn-ghost" id="bdCoverBtn" type="button">${this.esc(this.t("change_cover"))}</button>
-          <div style="display:flex;gap:8px">
-            <button class="btn-3d btn-ghost" id="mCancel" type="button">${this.esc(this.t("cancel"))}</button>
-            <button class="btn-3d btn-primary" id="mSave" type="button">${this.esc(this.t("save"))}</button>
-          </div>
+          <button class="btn-3d btn-ghost" id="mCancel" type="button">${this.esc(this.t("cancel"))}</button>
+          <button class="btn-3d btn-primary" id="mSave" type="button">${this.esc(this.t("save"))}</button>
         </div>`, "modal-lg");
 
-      document.getElementById("mClose").onclick = () => this.closeModal();
       document.getElementById("mCancel").onclick = () => this.closeModal();
       document.getElementById("bdCoverBtn").onclick = () => this.ipc("pick_book_cover", { id: b.id });
       document.querySelectorAll("#bdStars .star-btn").forEach((s) => {
@@ -2516,7 +2512,7 @@
         <div class="m-resize mrg-w" data-mdir="w"></div>
         <div class="m-resize mrg-e" data-mdir="e"></div>
         <div class="m-resize mrg-se" data-mdir="se"></div>
-        <div class="modal-head"><h3>${this.esc(this.t("settings_title"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+        <div class="modal-head"><h3>${this.esc(this.t("settings_title"))}</h3></div>
         <div class="modal-tabs">${["appearance", "library", "system", "backup", "about"].map((k) => `<button class="modal-tab ${tab === k ? "active" : ""}" data-stab="${k}" type="button">${this.esc(this.t("tab_" + k))}</button>`).join("")}</div>
         <div class="modal-body">${body}</div>
         <div class="modal-foot"><button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`, "modal-settings");
@@ -2579,7 +2575,6 @@
         };
       });
 
-      document.getElementById("mClose").onclick = () => this.closeModal();
       document.getElementById("mCloseFoot").onclick = () => this.closeModal();
       document.querySelectorAll("[data-stab]").forEach((b) => {
         b.onclick = () => { this.settingsTab = b.dataset.stab; this.openSettingsModal(); };
@@ -2653,49 +2648,163 @@
       const lang = this.lang();
       const locNotes = selectLocalizedReleaseNotes(info.notes || "", lang);
       const mdHtml = renderReleaseMd(locNotes, (x) => this.esc(x));
-      const mirror = info.source || (info.download_url && info.download_url.includes("github") ? "GitHub" : "stormgamesworld.ru");
-      const sizeStr = info.asset_size ? this.fmtSize(info.asset_size) : "";
-      const releasePage = info.release_url || "https://stormgamesworld.ru/programs?repo=STORM_READER";
       const curVer = String(this.state.version || "").replace(/^[vV]/, "");
       const newVer = String(info.latest_version || "").replace(/^[vV]/, "");
 
-      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("update_available"))} - STORM READER ${this.esc(newVer)}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
-        <div class="modal-body">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-            <div style="font-size:13.5px;font-weight:700">${this.esc(curVer)} -> <strong>${this.esc(newVer)}</strong></div>
-            <div class="upd-meta-chips">
-              <span class="pub-chip">${this.esc(this.t("update_mirror"))}: ${this.esc(mirror)}</span>
-              ${sizeStr ? `<span class="pub-chip">${this.esc(this.t("update_size"))}: ${this.esc(sizeStr)}</span>` : ""}
+      const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
+      const sgwName = info.sgw_asset_name || (info.source === "stormgamesworld" ? info.asset_name : "");
+      const sgwSize = Number(info.sgw_asset_size || (info.source === "stormgamesworld" ? info.asset_size : 0) || 0);
+      const sgwPage = info.sgw_release_url || "https://stormgamesworld.ru/programs?repo=STORM_READER";
+
+      const ghUrl = info.github_download_url || (info.source === "github" ? info.download_url : "");
+      const ghName = info.github_asset_name || (info.source === "github" ? info.asset_name : "");
+      const ghSize = Number(info.github_asset_size || (info.source === "github" ? info.asset_size : 0) || 0);
+      const ghPage = info.github_release_url || `https://github.com/ReiKatari/STORM_READER/releases/tag/${newVer}`;
+
+      const hasSgw = Boolean(sgwUrl) || info.source === "stormgamesworld";
+      const hasGh = Boolean(ghUrl) || info.source === "github";
+      let selected = info.source === "github" && hasGh ? "github" : (hasSgw ? "storm" : "github");
+
+      let dateStr = "";
+      if (info.published_at) {
+        try {
+          const d = new Date(info.published_at);
+          if (!isNaN(d.getTime())) dateStr = d.toLocaleDateString(lang === "pt-BR" ? "pt-BR" : lang, { day: "2-digit", month: "short", year: "numeric" });
+        } catch {}
+      }
+
+      const activeMeta = () => {
+        if (selected === "github") {
+          return { label: "GitHub", url: ghUrl || info.download_url || "", name: ghName || info.asset_name || "", size: ghSize || Number(info.asset_size || 0), page: ghPage || info.release_url || "" };
+        }
+        return { label: "STORM GAMES WORLD", url: sgwUrl || info.download_url || "", name: sgwName || info.asset_name || "", size: sgwSize || Number(info.asset_size || 0), page: sgwPage || info.release_url || "" };
+      };
+
+      const renderInner = () => {
+        const m = activeMeta();
+        const sizeStr = m.size > 0 ? this.fmtSize(m.size) : "";
+        return `<div class="storm-upd-head">
+            <div class="storm-upd-icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            </div>
+            <div class="storm-upd-title-col">
+              <h3>${this.esc(this.t("update_available"))}</h3>
+              <span class="storm-upd-sub">STORM READER</span>
             </div>
           </div>
-          <div class="upd-md">${mdHtml || "-"}</div>
-          <a class="upd-link" id="mOpenRelPage">${this.esc(this.t("update_open_page"))}</a>
-          <div id="updProgWrap" class="hidden"><div class="progress-track"><div class="progress-fill" id="updProgBar" style="width:0%"></div></div><div id="updProgTxt" style="font-size:12px;margin-top:4px"></div></div>
-        </div>
-        <div class="modal-foot" style="justify-content:space-between">
-          <button class="btn-3d btn-sm btn-ghost" id="mSkipVer" type="button">${this.esc(this.t("update_skip"))}</button>
-          <div style="display:flex;gap:8px">
-            <button class="btn-3d btn-ghost" id="mLater" type="button">${this.esc(this.t("update_later"))}</button>
-            <button class="btn-3d btn-primary" id="mUpdateNow" type="button">${this.esc(this.t("update_now"))}</button>
+          <div class="modal-body storm-upd-body">
+            <div class="storm-upd-ver-card">
+              <div class="storm-upd-ver-col">
+                <span class="storm-upd-kicker">${this.esc(this.t("update_current_label"))}</span>
+                <strong class="storm-upd-ver tabular">${this.esc(curVer)}</strong>
+              </div>
+              <div class="storm-upd-arrow">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+              </div>
+              <div class="storm-upd-ver-col right">
+                <span class="storm-upd-kicker">${this.esc(this.t("update_new_label"))}</span>
+                <strong class="storm-upd-ver accent tabular">${this.esc(newVer)}</strong>
+              </div>
+            </div>
+
+            <div class="upd-meta-chips">
+              <span class="storm-upd-chip active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>${this.esc(m.label)}</span>
+              ${sizeStr ? `<span class="storm-upd-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg><span class="tabular">${this.esc(sizeStr)}</span></span>` : ""}
+              ${dateStr ? `<span class="storm-upd-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>${this.esc(dateStr)}</span>` : ""}
+            </div>
+
+            <div class="storm-upd-kicker" style="margin-top:2px">${this.esc(this.t("update_whats_new"))}</div>
+            <div class="upd-md">${mdHtml || "-"}</div>
+
+            <div class="storm-upd-kicker">${this.esc(this.t("update_source_label"))}</div>
+            <div class="storm-upd-mirrors">
+              <button class="storm-upd-mirror ${selected === "github" ? "active" : ""}" data-umir="github" type="button" ${!hasGh ? "disabled" : ""}>GitHub</button>
+              <button class="storm-upd-mirror ${selected === "storm" ? "active" : ""}" data-umir="storm" type="button" ${!hasSgw ? "disabled" : ""}>STORM GAMES WORLD</button>
+            </div>
+
+            <div id="updProgWrap" class="hidden storm-upd-prog">
+              <div class="progress-track"><div class="progress-fill" id="updProgBar" style="width:0%"></div></div>
+              <div id="updProgTxt" class="tabular" style="font-size:11.8px;margin-top:5px;color:var(--muted)"></div>
+            </div>
+
+            <button class="btn-3d btn-primary full-width storm-upd-cta" id="mUpdateNow" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>${this.esc(this.t("update_now"))}</span>
+            </button>
+
+            <div class="storm-upd-secondary">
+              <button class="btn-3d btn-ghost" id="mLater" type="button">${this.esc(this.t("update_later"))}</button>
+              <button class="btn-3d btn-ghost" id="mSkipVer" type="button">${this.esc(this.t("update_skip"))}</button>
+            </div>
+
+            <button class="storm-upd-link-btn" id="mOpenRelPage" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              <span>${this.esc(this.t("update_open_page"))}</span>
+            </button>
+          </div>`;
+      };
+
+      const wire = () => {
+        const card = document.getElementById("modalCard");
+        card.querySelectorAll("[data-umir]").forEach((b) => {
+          b.onclick = () => {
+            if (b.disabled) return;
+            selected = b.dataset.umir;
+            card.innerHTML = renderInner();
+            wire();
+          };
+        });
+        document.getElementById("mLater").onclick = () => this.closeModal();
+        document.getElementById("mSkipVer").onclick = () => {
+          try { localStorage.setItem("storm_skipped_ver", newVer); } catch {}
+          this.updateSidebar();
+          this.closeModal();
+        };
+        document.getElementById("mOpenRelPage").onclick = () => this.ipc("open_url", { url: activeMeta().page });
+        document.getElementById("mUpdateNow").onclick = () => {
+          const m = activeMeta();
+          if (!m.url) {
+            this.ipc("open_url", { url: m.page });
+            return;
+          }
+          document.getElementById("updProgWrap").classList.remove("hidden");
+          document.getElementById("mUpdateNow").disabled = true;
+          this.ipc("download_update", { url: m.url, asset_name: m.name });
+        };
+      };
+
+      this.openModal(renderInner(), "storm-upd-modal");
+      wire();
+    },
+
+    openUpdateInfoModal(mode, message) {
+      const isErr = mode === "error";
+      const curVer = String(this.state.version || "").replace(/^[vV]/, "");
+      const bodyText = isErr
+        ? (message ? this.localizeBackendText(message) : this.t("update_error_default"))
+        : `${this.t("update_current_ok")}`;
+      this.openModal(`<div class="storm-upd-head">
+          <div class="storm-upd-icon-box ${isErr ? "err" : "ok"}">
+            ${isErr
+              ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`
+              : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`}
           </div>
-        </div>`, "modal-lg");
-      document.getElementById("mClose").onclick = () => this.closeModal();
-      document.getElementById("mLater").onclick = () => this.closeModal();
-      document.getElementById("mSkipVer").onclick = () => {
-        try { localStorage.setItem("storm_skipped_ver", newVer); } catch {}
-        this.updateSidebar();
-        this.closeModal();
-      };
-      document.getElementById("mOpenRelPage").onclick = () => this.ipc("open_url", { url: releasePage });
-      document.getElementById("mUpdateNow").onclick = () => {
-        if (!info.download_url) {
-          this.ipc("open_url", { url: releasePage });
-          return;
-        }
-        document.getElementById("updProgWrap").classList.remove("hidden");
-        document.getElementById("mUpdateNow").disabled = true;
-        this.ipc("download_update", { url: info.download_url, asset_name: info.asset_name });
-      };
+          <div class="storm-upd-title-col">
+            <h3>${this.esc(this.t(isErr ? "update_error_title" : "update_up_to_date_title"))}</h3>
+            <span class="storm-upd-sub">STORM READER</span>
+          </div>
+        </div>
+        <div class="modal-body storm-upd-body">
+          ${!isErr ? `<span class="storm-upd-chip active tabular" style="align-self:flex-start">${this.esc(curVer)}</span>` : ""}
+          <p style="font-size:13.2px;line-height:1.5;color:var(--text)">${this.esc(bodyText)}</p>
+        </div>
+        <div class="modal-foot">
+          ${isErr ? `<button class="btn-3d btn-ghost" id="mUpdRetry" type="button">${this.esc(this.t("update_retry"))}</button>` : ""}
+          <button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.esc(this.t("ok_btn"))}</button>
+        </div>`, "modal-sm");
+      const retry = document.getElementById("mUpdRetry");
+      if (retry) retry.onclick = () => { this.closeModal(); this.ipc("check_updates"); };
+      document.getElementById("mCloseFoot").onclick = () => this.closeModal();
     },
 
     init() {
@@ -2774,6 +2883,8 @@
 
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
+          const sp = document.getElementById("stormSelectPortal");
+          if (sp) { window.stormCloseSelectMenu && window.stormCloseSelectMenu(); return; }
           if (!document.getElementById("modalBackdrop").classList.contains("hidden")) {
             this.closeModal();
             return;
@@ -2885,6 +2996,145 @@
       }
     });
   };
+  window.stormCloseSelectMenu = function () {
+    const old = document.getElementById("stormSelectPortal");
+    if (old) old.remove();
+    document.querySelectorAll(".storm-select-trigger.open").forEach((t) => t.classList.remove("open"));
+  };
+  window.stormOpenSelectMenu = function (sel, trigger) {
+    const wasOpen = trigger.classList.contains("open");
+    window.stormCloseSelectMenu();
+    if (wasOpen || sel.disabled) return;
+    trigger.classList.add("open");
+
+    const portal = document.createElement("div");
+    portal.id = "stormSelectPortal";
+    const isMobile = window.innerWidth <= 860;
+    portal.className = isMobile ? "ss-portal ss-mobile" : "ss-portal ss-desktop";
+
+    const rShell = document.getElementById("readerShell");
+    if (sel.closest("#readerShell") && rShell) {
+      for (const cls of rShell.classList) {
+        if (cls.startsWith("paper-")) portal.classList.add(cls);
+      }
+    }
+
+    const menu = document.createElement("div");
+    menu.className = "ss-menu";
+    menu.setAttribute("role", "listbox");
+
+    const opts = Array.from(sel.options || []);
+    for (const opt of opts) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ss-item" + (opt.value === sel.value ? " active" : "");
+      btn.disabled = opt.disabled;
+      const sq = document.createElement("span");
+      sq.className = "ss-mark";
+      const lbl = document.createElement("span");
+      lbl.className = "ss-label";
+      lbl.textContent = opt.textContent || "";
+      btn.appendChild(sq);
+      btn.appendChild(lbl);
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        if (opt.disabled) return;
+        sel.value = opt.value;
+        const tLbl = trigger.querySelector(".ss-trig-label");
+        if (tLbl) tLbl.textContent = opt.textContent || "";
+        window.stormCloseSelectMenu();
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      menu.appendChild(btn);
+    }
+
+    portal.appendChild(menu);
+    portal.onclick = (ev) => {
+      if (ev.target === portal) window.stormCloseSelectMenu();
+    };
+    document.body.appendChild(portal);
+
+    if (!isMobile) {
+      const rect = trigger.getBoundingClientRect();
+      const mw = Math.max(rect.width, 170);
+      menu.style.minWidth = Math.min(mw, window.innerWidth - 20) + "px";
+      menu.style.maxWidth = Math.min(380, window.innerWidth - 20) + "px";
+      const mr = menu.getBoundingClientRect();
+      let top = rect.bottom + 6;
+      if (top + mr.height > window.innerHeight - 12 && rect.top - mr.height - 6 > 12) {
+        top = rect.top - mr.height - 6;
+      }
+      let left = document.documentElement.dir === "rtl" ? rect.right - mr.width : rect.left;
+      left = Math.max(10, Math.min(window.innerWidth - mr.width - 10, left));
+      menu.style.top = Math.round(top) + "px";
+      menu.style.left = Math.round(left) + "px";
+    }
+
+    const activeEl = menu.querySelector(".ss-item.active");
+    if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
+  };
+  window.stormSyncAllSelects = function (root) {
+    (root || document).querySelectorAll("select.storm-select").forEach((sel) => {
+      if (sel.dataset.ssEnhanced === "1") {
+        const trig = sel.nextElementSibling;
+        if (trig && trig.classList.contains("storm-select-trigger")) {
+          const cur = sel.options[sel.selectedIndex];
+          const lbl = trig.querySelector(".ss-trig-label");
+          if (lbl) lbl.textContent = cur ? cur.textContent : "";
+          trig.disabled = sel.disabled;
+        }
+        return;
+      }
+      sel.dataset.ssEnhanced = "1";
+      const wrap = document.createElement("div");
+      wrap.className = "storm-select-wrap";
+      if (sel.style.flex) wrap.style.flex = sel.style.flex;
+      if (sel.style.width) wrap.style.width = sel.style.width;
+      if (sel.style.minWidth) wrap.style.minWidth = sel.style.minWidth;
+
+      const trig = document.createElement("button");
+      trig.type = "button";
+      trig.className = "storm-select-trigger";
+      if (sel.style.height) trig.style.height = sel.style.height;
+      trig.disabled = sel.disabled;
+
+      const cur = sel.options[sel.selectedIndex];
+      const lbl = document.createElement("span");
+      lbl.className = "ss-trig-label";
+      lbl.textContent = cur ? cur.textContent : "";
+
+      const chev = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      chev.setAttribute("viewBox", "0 0 24 24");
+      chev.setAttribute("fill", "none");
+      chev.setAttribute("stroke", "currentColor");
+      chev.setAttribute("stroke-width", "2.2");
+      chev.setAttribute("stroke-linecap", "round");
+      chev.setAttribute("stroke-linejoin", "round");
+      chev.setAttribute("class", "ss-chev");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", "m6 9 6 6 6-6");
+      chev.appendChild(path);
+
+      trig.appendChild(lbl);
+      trig.appendChild(chev);
+      trig.onclick = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        window.stormOpenSelectMenu(sel, trig);
+      };
+
+      sel.parentNode.insertBefore(wrap, sel);
+      wrap.appendChild(sel);
+      wrap.appendChild(trig);
+      sel.classList.add("storm-select-native");
+      sel.tabIndex = -1;
+      sel.setAttribute("aria-hidden", "true");
+    });
+  };
+  document.addEventListener("scroll", () => {
+    const p = document.getElementById("stormSelectPortal");
+    if (p && p.classList.contains("ss-desktop")) window.stormCloseSelectMenu();
+  }, true);
   window.STORM_APP = APP;
 
   // Backend callbacks
@@ -2985,8 +3235,10 @@
       APP.state.update_info = info;
       APP.updateSidebar();
       APP.openUpdateModal(info);
+    } else if (info && info.source === "error") {
+      APP.openUpdateInfoModal("error", info.error || "");
     } else {
-      window.__stormToast("info", `${APP.t("update_current_ok")} (${APP.state.version})`);
+      APP.openUpdateInfoModal("up_to_date", "");
     }
   };
   window.__stormUpdateDownload = function (d, total, pct, status) {
@@ -3077,6 +3329,8 @@
     else window.__stormToast("error", String(info));
   };
   window.__stormHandleBack = function () {
+    const sp = document.getElementById("stormSelectPortal");
+    if (sp) { window.stormCloseSelectMenu && window.stormCloseSelectMenu(); return true; }
     const cm = document.getElementById("ctxMenu");
     if (cm && !cm.classList.contains("hidden")) { cm.classList.add("hidden"); return true; }
     const mb = document.getElementById("modalBackdrop");

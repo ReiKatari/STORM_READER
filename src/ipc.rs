@@ -893,7 +893,25 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .clone();
-            if let Some(info) = maybe_info {
+            if let Some(mut info) = maybe_info {
+                let req_url = msg
+                    .payload
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default();
+                let req_name = msg
+                    .payload
+                    .get("asset_name")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default();
+                if !req_url.is_empty() && updater::is_allowed_download_url(&req_url) {
+                    info.download_url = req_url;
+                    if !req_name.is_empty() {
+                        info.asset_name = req_name;
+                    }
+                }
                 if !info.download_url.is_empty() && info.has_update {
                     let ctrl_c = ctrl.clone();
                     ctrl.rt.spawn(async move {
