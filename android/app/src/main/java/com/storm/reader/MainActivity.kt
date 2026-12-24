@@ -121,7 +121,6 @@ class MainActivity : Activity() {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
         }
-        applyImmersiveFullscreen()
         enablePhoneGameBoosterIntegration()
 
         storagePromoted = hasAllFilesAccess()
@@ -217,7 +216,7 @@ class MainActivity : Activity() {
     }
 
     private fun isKeyboardVisible(insets: WindowInsets? = null): Boolean {
-        val wi = insets ?: if (::webView.isInitialized) webView.rootWindowInsets else null ?: return false
+        val wi = (insets ?: if (::webView.isInitialized) webView.rootWindowInsets else null) ?: return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             wi.isVisible(WindowInsets.Type.ime())
         } else {
@@ -227,6 +226,7 @@ class MainActivity : Activity() {
     }
 
     private fun applyImmersiveFullscreen() {
+        val decor = window.peekDecorView() ?: return
         @Suppress("DEPRECATION")
         run {
             window.statusBarColor = Color.TRANSPARENT
@@ -246,14 +246,16 @@ class MainActivity : Activity() {
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
-            window.insetsController?.let { ctrl ->
-                ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+            runCatching {
+                window.setDecorFitsSystemWindows(false)
+                (decor.windowInsetsController ?: window.insetsController)?.let { ctrl ->
+                    ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                }
             }
         } else {
             @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = (
+            decor.systemUiVisibility = (
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
                     View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
                     View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
@@ -265,6 +267,7 @@ class MainActivity : Activity() {
     }
 
     private fun pushSafeInsets(insets: WindowInsets? = null) {
+        if (!::webView.isInitialized) return
         val density = resources.displayMetrics.density.coerceAtLeast(1f)
         val wi = insets ?: webView.rootWindowInsets ?: return
         var topPx = 0
