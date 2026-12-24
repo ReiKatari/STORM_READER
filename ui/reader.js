@@ -119,6 +119,7 @@
       if (tab) this.flushProgress(tab);
       this.stopAutoScroll();
       this.stopTts();
+      this.closeRsvp();
       this.setZen(false);
       document.getElementById("readerShell").classList.add("hidden");
       document.getElementById("selPopover").classList.add("hidden");
@@ -245,6 +246,8 @@
 
       const showBars = rs.show_header_footer !== false;
       document.getElementById("readerBottombar").classList.toggle("hidden", !showBars && !this.zenMode);
+      const ruler = document.getElementById("readingRuler");
+      if (ruler) ruler.classList.toggle("hidden", !rs.reading_ruler);
     },
 
     renderTabs() {
@@ -319,6 +322,7 @@
       // Wire footnotes & internal EPUB links
       const prose = root.querySelector(".reader-prose");
       if (prose) {
+        if (rs.bionic_reading) this.applyBionicToDom(prose);
         prose.querySelectorAll("a[data-footnote-id]").forEach((a) => {
           a.addEventListener("click", (ev) => {
             ev.preventDefault();
@@ -712,11 +716,198 @@
       }
     },
 
+    applyBionicToDom(rootEl) {
+      if (!rootEl) return;
+      const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, null);
+      const nodes = [];
+      let n;
+      while ((n = walker.nextNode())) {
+        const p = n.parentElement;
+        if (!p) continue;
+        const tag = p.tagName;
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "CODE" || tag === "PRE" || tag === "B" || tag === "STRONG") continue;
+        if (p.closest && p.closest("h1, h2, h3, pre, code")) continue;
+        if (n.nodeValue && n.nodeValue.trim().length > 1) nodes.push(n);
+      }
+      const wordRe = /[\p{L}\p{N}]+/gu;
+      for (const textNode of nodes) {
+        const txt = textNode.nodeValue;
+        let lastIdx = 0;
+        let matched = false;
+        const frag = document.createDocumentFragment();
+        let m;
+        wordRe.lastIndex = 0;
+        while ((m = wordRe.exec(txt)) !== null) {
+          const w = m[0];
+          const chars = Array.from(w);
+          if (chars.length < 2) continue;
+          matched = true;
+          if (m.index > lastIdx) frag.appendChild(document.createTextNode(txt.slice(lastIdx, m.index)));
+          const boldLen = chars.length <= 3 ? 1 : chars.length <= 6 ? 2 : Math.ceil(chars.length * 0.42);
+          const sp = document.createElement("span");
+          sp.className = "bionic-b";
+          sp.textContent = chars.slice(0, boldLen).join("");
+          frag.appendChild(sp);
+          frag.appendChild(document.createTextNode(chars.slice(boldLen).join("")));
+          lastIdx = m.index + w.length;
+        }
+        if (matched) {
+          if (lastIdx < txt.length) frag.appendChild(document.createTextNode(txt.slice(lastIdx)));
+          textNode.parentNode.replaceChild(frag, textNode);
+        }
+      }
+    },
+
+    openRsvp() {
+      const tab = this.getActive();
+      if (!tab) return;
+      const prose = document.getElementById("rCols") || document.getElementById("rProse");
+      let rawText = "";
+      if (prose) {
+        rawText = (prose.innerText || prose.textContent || "").trim();
+      } else if (tab.content && tab.content.chapters && tab.content.chapters[tab.chapterIdx]) {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = tab.content.chapters[tab.chapterIdx].html || "";
+        rawText = (tmp.textContent || "").trim();
+      }
+      const words = rawText.split(/\s+/).filter(Boolean);
+      if (!words.length) return;
+      this._rsvpWords = words;
+      this._rsvpIdx = 0;
+      this._rsvpPlaying = false;
+      this._rsvpWpm = this._rsvpWpm || Math.max(150, Math.min(900, this.getSettings().reading_wpm || 320));
+      document.getElementById("rsvpWpm").value = String(this._rsvpWpm);
+      document.getElementById("rsvpWpmVal").textContent = String(this._rsvpWpm);
+      window.stormSyncRange && window.stormSyncRange(document.getElementById("rsvpWpm"));
+      document.getElementById("rsvpOverlay").classList.remove("hidden");
+      this.renderRsvpWord();
+      this.toggleRsvpPlay(true);
+    },
+
+    renderRsvpWord() {
+      const words = this._rsvpWords || [];
+      const wEl = document.getElementById("rsvpWord");
+      const cEl = document.getElementById("rsvpCounter");
+      if (!wEl || !words.length) return;
+      const idx = Math.max(0, Math.min(words.length - 1, this._rsvpIdx || 0));
+      this._rsvpIdx = idx;
+      const word = words[idx];
+      const chars = Array.from(word);
+      const orp = chars.length <= 1 ? 0 : chars.length <= 5 ? 1 : chars.length <= 9 ? 2 : 3;
+      const pre = this.esc(chars.slice(0, orp).join(""));
+      const mid = this.esc(chars[orp] || "");
+      const post = this.esc(chars.slice(orp + 1).join(""));
+      wEl.innerHTML = `${pre}<span class="rsvp-orp">${mid}</span>${post}`;
+      if (cEl) cEl.textContent = `${idx + 1} / ${words.length}`;
+      const pBtn = document.getElementById("btnRsvpPlay");
+      if (pBtn) pBtn.textContent = this.t(this._rsvpPlaying ? "rsvp_pause" : "rsvp_play");
+    },
+
+    toggleRsvpPlay(forceState) {
+      this._rsvpPlaying = typeof forceState === "boolean" ? forceState : !this._rsvpPlaying;
+      if (this._rsvpTimer) { clearTimeout(this._rsvpTimer); this._rsvpTimer = 0; }
+      this.renderRsvpWord();
+      if (!this._rsvpPlaying) return;
+      const step = () => {
+        if (!this._rsvpPlaying) return;
+        const words = this._rsvpWords || [];
+        if (this._rsvpIdx >= words.length - 1) {
+          this._rsvpPlaying = false;
+          this.renderRsvpWord();
+          return;
+        }
+        const cur = words[this._rsvpIdx] || "";
+        let delay = 60000 / Math.max(150, this._rsvpWpm || 320);
+        if (/[.!?…]$/.test(cur)) delay *= 1.8;
+        else if (/[,;:]$/.test(cur)) delay *= 1.35;
+        else if (cur.length > 10) delay *= 1.2;
+        this._rsvpIdx += 1;
+        this.renderRsvpWord();
+        this._rsvpTimer = setTimeout(step, delay);
+      };
+      this._rsvpTimer = setTimeout(step, 60000 / Math.max(150, this._rsvpWpm || 320));
+    },
+
+    jumpRsvpSentence(dir) {
+      const words = this._rsvpWords || [];
+      if (!words.length) return;
+      const step = dir > 0 ? 12 : -12;
+      this._rsvpIdx = Math.max(0, Math.min(words.length - 1, (this._rsvpIdx || 0) + step));
+      this.renderRsvpWord();
+    },
+
+    closeRsvp() {
+      this._rsvpPlaying = false;
+      if (this._rsvpTimer) { clearTimeout(this._rsvpTimer); this._rsvpTimer = 0; }
+      const ov = document.getElementById("rsvpOverlay");
+      if (ov) ov.classList.add("hidden");
+    },
+
+    openTimerModal() {
+      const app = window.STORM_APP;
+      if (!app || !app.openModal) return;
+      app.openModal(`<div class="modal-head"><h3>${app.esc(this.t("reader_timer"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+        <div class="modal-body" style="flex-direction:row;flex-wrap:wrap;justify-content:center;gap:10px">
+          <button class="btn-3d btn-primary" data-tmin="15" type="button">15 min</button>
+          <button class="btn-3d btn-primary" data-tmin="25" type="button">25 min</button>
+          <button class="btn-3d btn-primary" data-tmin="45" type="button">45 min</button>
+          <button class="btn-3d btn-ghost" data-tmin="0" type="button">${app.esc(this.t("timer_off"))}</button>
+        </div>`, "modal-sm");
+      document.getElementById("mClose").onclick = () => app.closeModal();
+      document.querySelectorAll("[data-tmin]").forEach((btn) => {
+        btn.onclick = () => {
+          const mins = Number(btn.dataset.tmin || 0);
+          this.startFocusTimer(mins);
+          app.closeModal();
+        };
+      });
+    },
+
+    startFocusTimer(mins) {
+      if (this._focusInterval) { clearInterval(this._focusInterval); this._focusInterval = 0; }
+      const pill = document.getElementById("readerTimerPill");
+      if (!mins || mins <= 0) {
+        if (pill) pill.classList.add("hidden");
+        return;
+      }
+      this._focusRemainSec = mins * 60;
+      const paint = () => {
+        if (!pill) return;
+        const m = Math.floor(this._focusRemainSec / 60);
+        const s = this._focusRemainSec % 60;
+        pill.textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+        pill.classList.remove("hidden");
+      };
+      paint();
+      this._focusInterval = setInterval(() => {
+        this._focusRemainSec -= 1;
+        if (this._focusRemainSec <= 0) {
+          clearInterval(this._focusInterval);
+          this._focusInterval = 0;
+          if (pill) pill.classList.add("hidden");
+          window.__stormToast && window.__stormToast("success", this.t("timer_done"));
+          return;
+        }
+        paint();
+      }, 1000);
+    },
+
     updateBottomBar(tab) {
       const prog = this.computeProgress(tab);
       const pct = Math.round(prog * 100);
       const scrub = document.getElementById("readerScrubber");
       if (scrub) { scrub.value = String(Math.round(prog * 1000)); window.stormSyncRange && window.stormSyncRange(scrub); }
+      const tl = document.getElementById("readerTimeLeft");
+      if (tl) {
+        const wpm = Math.max(80, this.getSettings().reading_wpm || 220);
+        const totalWords = tab.content.word_count || 0;
+        if (totalWords > 0) {
+          const remMin = Math.max(1, Math.round((totalWords * (1 - prog)) / wpm));
+          tl.textContent = prog >= 0.995 ? "" : `~${remMin} ${this.t("time_left_min")}`;
+        } else {
+          tl.textContent = "";
+        }
+      }
       const chLbl = document.getElementById("readerChapterLabel");
       if (chLbl) {
         if (tab.content.mode === "pdf") chLbl.textContent = `${this.t("reader_page")} ${tab.pdfPage} ${this.t("reader_of")} ${tab.content.total_pages}`;
@@ -891,6 +1082,12 @@
           <div class="setting-row"><label>${this.t("reader_indent")}: ${rs.first_line_indent ?? 1.5}em</label>
             <input type="range" id="rsIndent" min="0" max="3" step="0.25" value="${rs.first_line_indent ?? 1.5}"/>
           </div>
+          <div class="setting-row"><label>${this.t("reader_p_gap")}: ${rs.paragraph_spacing ?? 0.65}em</label>
+            <input type="range" id="rsPGap" min="0" max="1.6" step="0.05" value="${rs.paragraph_spacing ?? 0.65}"/>
+          </div>
+          <div class="setting-row"><label>${this.t("reader_letter_spacing")}: ${rs.letter_spacing ?? 0}px</label>
+            <input type="range" id="rsLs" min="-0.5" max="2.5" step="0.1" value="${rs.letter_spacing ?? 0}"/>
+          </div>
           <div class="setting-row"><label>${this.t("reader_brightness")}: ${Math.round((rs.brightness ?? 1) * 100)}%</label>
             <input type="range" id="rsBright" min="0.4" max="1.2" step="0.05" value="${rs.brightness ?? 1}"/>
           </div>
@@ -898,6 +1095,8 @@
             <input type="range" id="rsWarm" min="0" max="0.45" step="0.03" value="${rs.warmth || 0}"/>
           </div>
           <label class="pub-check"><input type="checkbox" id="rsHyphens" ${rs.hyphens !== false ? "checked" : ""}/> ${this.t("reader_hyphens")}</label>
+          <label class="pub-check"><input type="checkbox" id="rsBionic" ${rs.bionic_reading ? "checked" : ""}/> ${this.t("reader_bionic")}</label>
+          <label class="pub-check"><input type="checkbox" id="rsRuler" ${rs.reading_ruler ? "checked" : ""}/> ${this.t("reader_ruler")}</label>
           <div class="setting-row-inline"><span>${this.t("reader_align")}</span>
             <select class="storm-select" id="rsAlign" style="height:30px">
               <option value="justify" ${rs.text_align === "justify" ? "selected" : ""}>${this.t("align_justify")}</option>
@@ -933,9 +1132,13 @@
         document.getElementById("rsLh").oninput = (e) => this.patchReader({ line_height: Number(e.target.value) }, true);
         document.getElementById("rsMargin").oninput = (e) => this.patchReader({ margin_x: Number(e.target.value) }, true);
         document.getElementById("rsIndent").oninput = (e) => this.patchReader({ first_line_indent: Number(e.target.value) }, false);
+        document.getElementById("rsPGap").oninput = (e) => this.patchReader({ paragraph_spacing: Number(e.target.value) }, false);
+        document.getElementById("rsLs").oninput = (e) => this.patchReader({ letter_spacing: Number(e.target.value) }, false);
         document.getElementById("rsBright").oninput = (e) => this.patchReader({ brightness: Number(e.target.value) }, false);
         document.getElementById("rsWarm").oninput = (e) => this.patchReader({ warmth: Number(e.target.value) }, false);
         document.getElementById("rsHyphens").onchange = (e) => this.patchReader({ hyphens: e.target.checked }, false);
+        document.getElementById("rsBionic").onchange = (e) => this.patchReader({ bionic_reading: e.target.checked }, true);
+        document.getElementById("rsRuler").onchange = (e) => this.patchReader({ reading_ruler: e.target.checked }, false);
         document.getElementById("rsAlign").onchange = (e) => this.patchReader({ text_align: e.target.value }, false);
         const pz = document.getElementById("rsPdfZoom");
         if (pz) pz.oninput = (e) => this.patchReader({ pdf_zoom: Number(e.target.value) }, true);
@@ -1040,7 +1243,19 @@
       document.getElementById("btnReaderToc").onclick = () => this.toggleDrawer("toc");
       document.getElementById("btnReaderBookmark").onclick = () => this.toggleDrawer("bookmarks");
       document.getElementById("btnReaderSearch").onclick = () => this.toggleDrawer("search");
+      document.getElementById("btnReaderRsvp").onclick = () => this.openRsvp();
+      document.getElementById("btnReaderTimer").onclick = () => this.openTimerModal();
       document.getElementById("btnReaderTts").onclick = () => this.toggleDrawer("tts");
+      document.getElementById("btnRsvpClose").onclick = () => this.closeRsvp();
+      document.getElementById("btnRsvpPlay").onclick = () => this.toggleRsvpPlay();
+      document.getElementById("btnRsvpPrev").onclick = () => this.jumpRsvpSentence(-1);
+      document.getElementById("btnRsvpNext").onclick = () => this.jumpRsvpSentence(1);
+      document.getElementById("rsvpWpm").oninput = (e) => {
+        this._rsvpWpm = Number(e.target.value);
+        document.getElementById("rsvpWpmVal").textContent = String(this._rsvpWpm);
+        window.stormSyncRange && window.stormSyncRange(e.target);
+        this.patchReader({ reading_wpm: this._rsvpWpm }, false);
+      };
       document.getElementById("btnReaderAutoScroll").onclick = () => this.toggleAutoScroll();
       document.getElementById("btnReaderSettings").onclick = () => this.toggleDrawer("settings");
       document.getElementById("btnReaderZen").onclick = () => this.setZen(!this.zenMode);
@@ -1145,10 +1360,31 @@
         this.ipc("copy_text", { text: quote });
         document.getElementById("selPopover").classList.add("hidden");
       };
+      const cardBtn = document.getElementById("btnSelCard");
+      if (cardBtn) {
+        cardBtn.onclick = () => {
+          const tab = this.getActive();
+          const quote = document.getElementById("selPopover").dataset.quote || "";
+          document.getElementById("selPopover").classList.add("hidden");
+          if (tab && quote && window.STORM_APP && window.STORM_APP.generateQuoteCard) {
+            const title = (tab.content && tab.content.title) || (tab.book && tab.book.title) || "";
+            const author = (tab.book && tab.book.authors || []).join(", ");
+            window.STORM_APP.generateQuoteCard(quote, title, author);
+          }
+        };
+      }
       document.getElementById("btnSelSpeak").onclick = () => {
         this.speakText(document.getElementById("selPopover").dataset.quote || "");
         document.getElementById("selPopover").classList.add("hidden");
       };
+
+      // Reading Ruler follows pointer inside reader viewport
+      vp.addEventListener("mousemove", (e) => {
+        const ruler = document.getElementById("readingRuler");
+        if (!ruler || ruler.classList.contains("hidden")) return;
+        const rect = vp.getBoundingClientRect();
+        ruler.style.top = Math.max(20, Math.min(rect.height - 20, e.clientY - rect.top)) + "px";
+      });
 
       // Peek chrome in Zen mode
       document.getElementById("readerShell").addEventListener("mousemove", (e) => {

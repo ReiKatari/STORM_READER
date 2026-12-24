@@ -102,7 +102,7 @@
 
   const APP = {
     state: {
-      version: "1.0.2",
+      version: "1.0.3",
       settings: {
         theme: "midnight",
         accent: "#8b5cf6",
@@ -113,6 +113,7 @@
         sort_by: "last_opened_at",
         sort_dir: "desc",
         watch_folders: [],
+        scan_recursive_default: true,
         daily_goal_minutes: 30,
         skip_duplicates: true,
         auto_scan_on_start: false,
@@ -158,6 +159,9 @@
     settingsTab: "appearance",
     _searchTimer: 0,
     _renderLimit: INITIAL_CHUNK,
+    _lastSelectedId: null,
+    _sentinelObserver: null,
+    _coverEpoch: 1,
     _modalResizeCleanup: null,
     _modalKeyCleanup: null,
     pub: {
@@ -347,6 +351,14 @@
       });
     },
 
+    prepareSearchIndex() {
+      for (const b of (this.state.books || [])) {
+        b._searchKey = [b.title, ...(b.authors || []), b.series || "", ...(b.tags || []), b.format, b.file_name]
+          .join(" ")
+          .toLowerCase();
+      }
+    },
+
     filteredBooks() {
       let list = (this.state.books || []).slice();
       if (this.nav === "trash") list = list.filter((b) => b.status === "trash");
@@ -367,11 +379,32 @@
 
       const q = this.search.trim().toLowerCase();
       if (q) {
+        const tokens = q.split(/\s+/).filter(Boolean);
         list = list.filter((b) => {
-          const hay = [b.title, ...(b.authors || []), b.series || "", ...(b.tags || []), b.format, b.file_name]
+          const hay = b._searchKey || [b.title, ...(b.authors || []), b.series || "", ...(b.tags || []), b.format, b.file_name]
             .join(" ")
             .toLowerCase();
-          return hay.includes(q);
+          for (const tk of tokens) {
+            if (tk.startsWith("author:")) {
+              const v = tk.slice(7);
+              if (!(b.authors || []).some((a) => a.toLowerCase().includes(v))) return false;
+            } else if (tk.startsWith("tag:")) {
+              const v = tk.slice(4);
+              if (!(b.tags || []).some((t) => t.toLowerCase().includes(v))) return false;
+            } else if (tk.startsWith("series:")) {
+              const v = tk.slice(7);
+              if (!String(b.series || "").toLowerCase().includes(v)) return false;
+            } else if (tk.startsWith("fmt:")) {
+              if (String(b.format || "").toLowerCase() !== tk.slice(4)) return false;
+            } else if (tk === "fav" || tk === "favorite") {
+              if (!b.favorite) return false;
+            } else if (tk === "unread" || tk === "reading" || tk === "finished" || tk === "to_read") {
+              if (b.status !== tk) return false;
+            } else if (!hay.includes(tk)) {
+              return false;
+            }
+          }
+          return true;
         });
       }
 
@@ -392,7 +425,7 @@
 
     coverHtml(b, cls) {
       if (b.has_cover) {
-        return `<img class="${cls || ""}" src="/api/cover/${encodeURIComponent(b.id)}" alt="${this.esc(b.title)}" loading="lazy"/>`;
+        return `<img class="${cls || ""}" src="/api/cover/${encodeURIComponent(b.id)}?v=${this._coverEpoch}" alt="${this.esc(b.title)}" loading="lazy"/>`;
       }
       return `<div class="book-cover-fallback" style="background-color:${this.esc(b.cover_color || "#4c1d95")}">
         <span class="fb-title">${this.esc(b.title)}</span>
@@ -462,6 +495,9 @@
             .map(([k, lk]) => `<option value="${k}" ${this.state.settings.sort_by === k ? "selected" : ""}>${this.esc(this.t(lk))}</option>`)
             .join("")}
         </select>
+        <button class="sort-dir-btn" id="btnSortDir" type="button" title="${this.esc(this.t(this.state.settings.sort_dir === "asc" ? "sort_asc" : "sort_desc"))}">${this.state.settings.sort_dir === "asc" ? "&#8593;" : "&#8595;"}</button>
+        ${allBooks.length > 0 ? `<button class="btn-3d btn-sm btn-ghost sel-all-btn" id="btnSelectAllToggle" type="button">${this.esc(this.t(allBooks.every((b) => this.selectedIds.has(b.id)) ? "deselect_all" : "select_all"))}</button>` : ""}
+        ${this.nav === "trash" && allBooks.length > 0 ? `<button class="btn-3d btn-sm btn-danger sel-all-btn" id="btnEmptyTrash" type="button">${this.esc(this.t("empty_trash"))}</button>` : ""}
         <div class="view-toggle">
           <button class="view-btn ${view === "grid" ? "active" : ""}" data-view="grid" title="${this.esc(this.t("view_grid"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></button>
           <button class="view-btn ${view === "table" ? "active" : ""}" data-view="table" title="${this.esc(this.t("view_table"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="21"/></svg></button>
@@ -478,14 +514,27 @@
       }
 
       if (this.selectedIds.size > 0) {
+        const allSel = allBooks.length > 0 && allBooks.every((b) => this.selectedIds.has(b.id));
         html += `<div class="batch-bar">
-          <strong>${this.esc(this.t("batch_selected"))}: ${this.selectedIds.size}</strong>
-          <select class="storm-select" id="batchColSel" style="height:30px"><option value="">${this.esc(this.t("batch_add_col"))}...</option>${this.state.collections.map((c) => `<option value="${c.id}">${this.esc(c.name)}</option>`).join("")}</select>
-          ${this.nav === "trash"
-            ? `<button class="btn-3d btn-sm btn-emerald" id="btnBatchRestore" type="button">${this.esc(this.t("batch_restore"))}</button>
-               <button class="btn-3d btn-sm btn-danger" id="btnBatchPermDel" type="button">${this.esc(this.t("batch_perm_delete"))}</button>`
-            : `<button class="btn-3d btn-sm btn-danger" id="btnBatchDel" type="button">${this.esc(this.t("batch_delete"))}</button>`}
-          <button class="btn-3d btn-sm btn-ghost" id="btnBatchClear" type="button">${this.esc(this.t("batch_clear"))}</button>
+          <div class="batch-group">
+            <strong>${this.esc(this.t("batch_selected"))}: ${this.selectedIds.size} / ${allBooks.length}</strong>
+            <button class="btn-3d btn-sm btn-ghost" id="btnBatchSelectAll" type="button">${this.esc(this.t(allSel ? "deselect_all" : "select_all"))} (${allBooks.length})</button>
+            <button class="btn-3d btn-sm btn-ghost" id="btnBatchInvert" type="button">${this.esc(this.t("invert_selection"))}</button>
+          </div>
+          <div class="batch-group">
+            <select class="storm-select" id="batchStatusSel" style="height:30px">
+              <option value="">${this.esc(this.t("batch_status"))}...</option>
+              ${["unread", "reading", "to_read", "finished"].map((st) => `<option value="${st}">${this.esc(this.t("status_" + st))}</option>`).join("")}
+            </select>
+            <select class="storm-select" id="batchColSel" style="height:30px"><option value="">${this.esc(this.t("batch_add_col"))}...</option>${(this.state.collections || []).map((c) => `<option value="${c.id}">${this.esc(c.name)}</option>`).join("")}</select>
+            <button class="btn-3d btn-sm btn-ghost" id="btnBatchFav" type="button">${this.esc(this.t(Array.from(this.selectedIds).every((id) => { const b = (this.state.books || []).find((x) => x.id === id); return b && b.favorite; }) ? "batch_unfavorite" : "batch_favorite"))}</button>
+            <button class="btn-3d btn-sm btn-ghost" id="btnBatchTag" type="button">${this.esc(this.t("batch_add_tag"))}</button>
+            ${this.nav === "trash"
+              ? `<button class="btn-3d btn-sm btn-emerald" id="btnBatchRestore" type="button">${this.esc(this.t("batch_restore"))}</button>
+                 <button class="btn-3d btn-sm btn-danger" id="btnBatchPermDel" type="button">${this.esc(this.t("batch_perm_delete"))}</button>`
+              : `<button class="btn-3d btn-sm btn-danger" id="btnBatchDel" type="button">${this.esc(this.t("batch_delete"))}</button>`}
+            <button class="btn-3d btn-sm btn-ghost" id="btnBatchClear" type="button">${this.esc(this.t("batch_clear"))}</button>
+          </div>
         </div>`;
       }
 
@@ -501,7 +550,7 @@
       } else if (view === "table") {
         html += `<div class="table-wrap"><table class="storm-table">
           <thead><tr>
-            <th></th>
+            <th><input type="checkbox" id="tblSelectAll" ${allBooks.length > 0 && allBooks.every((b) => this.selectedIds.has(b.id)) ? "checked" : ""} title="${this.esc(this.t("select_all"))}"/></th>
             <th>${this.esc(this.t("col_cover"))}</th>
             <th>${this.esc(this.t("col_title"))}</th>
             <th>${this.esc(this.t("col_author"))}</th>
@@ -584,21 +633,76 @@
       }
 
       if (hasMore) {
-        html += `<div style="display:flex;justify-content:center;padding:8px 0">
+        html += `<div class="sentinel" id="libSentinel"></div>
+        <div style="display:flex;justify-content:center;padding:8px 0">
           <button class="btn-3d btn-ghost" id="btnLoadMoreBooks" type="button">${this.esc(this.t("loading"))} (${visibleBooks.length} / ${allBooks.length})</button>
         </div>`;
       }
 
       root.innerHTML = html;
 
+      if (this._sentinelObserver) {
+        this._sentinelObserver.disconnect();
+        this._sentinelObserver = null;
+      }
+      const sent = document.getElementById("libSentinel");
+      if (sent && typeof IntersectionObserver !== "undefined") {
+        this._sentinelObserver = new IntersectionObserver((entries) => {
+          if (entries.some((en) => en.isIntersecting)) {
+            this._sentinelObserver.disconnect();
+            this._sentinelObserver = null;
+            this._renderLimit += CHUNK_STEP;
+            this.renderLibrary(root);
+          }
+        }, { root, rootMargin: "200px" });
+        this._sentinelObserver.observe(sent);
+      }
+
       const heroBtn = document.getElementById("btnResumeHero");
       if (heroBtn && lastRead) heroBtn.onclick = () => window.STORM_READER.openBook(lastRead);
       const ea = document.getElementById("btnEmptyAdd");
       if (ea) ea.onclick = () => this.ipc("pick_books");
       const es = document.getElementById("btnEmptyScan");
-      if (es) es.onclick = () => this.ipc("pick_folder", { watch: false });
+      if (es) es.onclick = () => this.openScanFolderModal(false);
       const lm = document.getElementById("btnLoadMoreBooks");
       if (lm) lm.onclick = () => { this._renderLimit += CHUNK_STEP; this.renderLibrary(root); };
+
+      const toggleSelectAll = () => {
+        const allSel = allBooks.length > 0 && allBooks.every((b) => this.selectedIds.has(b.id));
+        if (allSel) {
+          for (const b of allBooks) this.selectedIds.delete(b.id);
+        } else {
+          for (const b of allBooks) this.selectedIds.add(b.id);
+        }
+        this.renderLibrary(root);
+      };
+      const sat = document.getElementById("btnSelectAllToggle");
+      if (sat) sat.onclick = toggleSelectAll;
+      const tsa = document.getElementById("tblSelectAll");
+      if (tsa) tsa.onchange = toggleSelectAll;
+      const bsa = document.getElementById("btnBatchSelectAll");
+      if (bsa) bsa.onclick = toggleSelectAll;
+      const bInv = document.getElementById("btnBatchInvert");
+      if (bInv) bInv.onclick = () => {
+        for (const b of allBooks) {
+          if (this.selectedIds.has(b.id)) this.selectedIds.delete(b.id);
+          else this.selectedIds.add(b.id);
+        }
+        this.renderLibrary(root);
+      };
+      const sdBtn = document.getElementById("btnSortDir");
+      if (sdBtn) sdBtn.onclick = () => {
+        this.state.settings.sort_dir = this.state.settings.sort_dir === "asc" ? "desc" : "asc";
+        this.ipc("update_settings", this.state.settings);
+        this.render();
+      };
+      const etBtn = document.getElementById("btnEmptyTrash");
+      if (etBtn) etBtn.onclick = () => {
+        this.stormConfirm(this.t("empty_trash_confirm"), () => {
+          this.ipc("empty_trash", { delete_disk: false });
+          this.selectedIds.clear();
+        }, true);
+      };
 
       const sInp = document.getElementById("libSearch");
       if (sInp) {
@@ -636,11 +740,26 @@
         };
       });
       root.querySelectorAll(".row-sel").forEach((chk) => {
-        chk.onclick = (e) => e.stopPropagation();
-        chk.onchange = () => {
-          if (chk.checked) this.selectedIds.add(chk.dataset.selId);
-          else this.selectedIds.delete(chk.dataset.selId);
-          this.render();
+        chk.onclick = (e) => {
+          e.stopPropagation();
+          const id = chk.dataset.selId;
+          if (e.shiftKey && this._lastSelectedId && this._lastSelectedId !== id) {
+            const ids = allBooks.map((x) => x.id);
+            const a = ids.indexOf(this._lastSelectedId);
+            const b = ids.indexOf(id);
+            if (a >= 0 && b >= 0) {
+              const [lo, hi] = a < b ? [a, b] : [b, a];
+              for (let i = lo; i <= hi; i++) {
+                if (chk.checked) this.selectedIds.add(ids[i]);
+                else this.selectedIds.delete(ids[i]);
+              }
+            }
+          } else {
+            if (chk.checked) this.selectedIds.add(id);
+            else this.selectedIds.delete(id);
+          }
+          this._lastSelectedId = id;
+          this.renderLibrary(root);
         };
       });
       root.querySelectorAll("[data-fav-id]").forEach((btn) => {
@@ -669,6 +788,34 @@
         };
       });
 
+      const bs = document.getElementById("batchStatusSel");
+      if (bs) {
+        bs.onchange = () => {
+          if (!bs.value) return;
+          this.ipc("batch_status", { ids: Array.from(this.selectedIds), status: bs.value });
+          this.selectedIds.clear();
+        };
+      }
+      const bfav = document.getElementById("btnBatchFav");
+      if (bfav) {
+        bfav.onclick = () => {
+          const ids = Array.from(this.selectedIds);
+          const allFav = ids.every((id) => {
+            const b = (this.state.books || []).find((x) => x.id === id);
+            return b && b.favorite;
+          });
+          this.ipc("batch_favorite", { ids, favorite: !allFav });
+        };
+      }
+      const btag = document.getElementById("btnBatchTag");
+      if (btag) {
+        btag.onclick = () => {
+          const ids = Array.from(this.selectedIds);
+          this.stormPrompt(this.t("batch_tag_prompt"), "", (tag) => {
+            if (tag && tag.trim()) this.ipc("batch_add_tag", { ids, tag: tag.trim() });
+          });
+        };
+      }
       const bc = document.getElementById("batchColSel");
       if (bc) {
         bc.onchange = () => {
@@ -755,23 +902,215 @@
     },
 
     renderFolders(root) {
-      const wf = this.state.settings.watch_folders || [];
+      const wf = (this.state.settings.watch_folders || []).map((x) => (typeof x === "string" ? { path: x, recursive: true } : x));
       root.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
         <h2 style="font-size:20px">${this.esc(this.t("watch_folders_title"))}</h2>
-        <div style="display:flex;gap:8px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn-3d btn-primary" id="btnAddWatch" type="button">${this.esc(this.t("add_watch_folder"))}</button>
           <button class="btn-3d btn-ghost" id="btnRescanWatch" type="button">${this.esc(this.t("rescan_all"))}</button>
         </div>
       </div>
-      <div class="books-compact">${wf.length ? wf.map((f) => `<div class="compact-row" style="cursor:default">
-        <span style="flex:1;font-family:var(--mono-family);font-size:12px">${this.esc(f)}</span>
-        <button class="btn-3d btn-sm btn-danger" data-rm-wf="${this.esc(f)}" type="button">${this.esc(this.t("delete"))}</button>
+      <div class="books-compact">${wf.length ? wf.map((f) => `<div class="compact-row" style="cursor:default;flex-wrap:wrap">
+        <span style="flex:1;min-width:180px;font-family:var(--mono-family);font-size:12px">${this.esc(f.path)}</span>
+        <button class="chip ${f.recursive ? "active" : ""}" data-tog-wf="${this.esc(f.path)}" type="button">${this.esc(this.t(f.recursive ? "watch_recursive_badge" : "watch_flat_badge"))}</button>
+        <button class="btn-3d btn-sm btn-ghost" data-scan-wf="${this.esc(f.path)}" type="button">${this.esc(this.t("watch_scan_now"))}</button>
+        <button class="btn-3d btn-sm btn-danger" data-rm-wf="${this.esc(f.path)}" type="button">${this.esc(this.t("delete"))}</button>
       </div>`).join("") : `<div class="empty-state"><p>${this.esc(this.t("empty_desc"))}</p></div>`}</div>`;
-      document.getElementById("btnAddWatch").onclick = () => this.ipc("pick_folder", { watch: true });
+      document.getElementById("btnAddWatch").onclick = () => this.openScanFolderModal(true);
       document.getElementById("btnRescanWatch").onclick = () => this.ipc("rescan_watch_folders");
+      root.querySelectorAll("[data-tog-wf]").forEach((btn) => {
+        btn.onclick = () => this.ipc("toggle_watch_folder_recursive", { path: btn.dataset.togWf });
+      });
+      root.querySelectorAll("[data-scan-wf]").forEach((btn) => {
+        btn.onclick = () => this.ipc("scan_single_watch_folder", { path: btn.dataset.scanWf });
+      });
       root.querySelectorAll("[data-rm-wf]").forEach((btn) => {
         btn.onclick = () => this.ipc("remove_watch_folder", { path: btn.dataset.rmWf });
       });
+    },
+
+    openScanFolderModal(defaultWatch) {
+      let recursive = this.state.settings.scan_recursive_default !== false;
+      let addWatch = Boolean(defaultWatch);
+      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("scan_modal_title"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+        <div class="modal-body">
+          <p style="font-size:12.6px;color:var(--muted)">${this.esc(this.t("scan_modal_sub"))}</p>
+          <div class="scan-mode-grid">
+            <button class="scan-mode-card ${recursive ? "active" : ""}" id="btnScanRec" type="button">
+              <strong>${this.esc(this.t("scan_mode_recursive"))}</strong>
+              <span>${this.esc(this.t("scan_mode_recursive_desc"))}</span>
+            </button>
+            <button class="scan-mode-card ${!recursive ? "active" : ""}" id="btnScanFlat" type="button">
+              <strong>${this.esc(this.t("scan_mode_flat"))}</strong>
+              <span>${this.esc(this.t("scan_mode_flat_desc"))}</span>
+            </button>
+          </div>
+          <label class="pub-check" style="margin-top:4px"><input type="checkbox" id="chkScanWatch" ${addWatch ? "checked" : ""}/> ${this.esc(this.t("scan_add_watch"))}</label>
+        </div>
+        <div class="modal-foot">
+          <button class="btn-3d btn-ghost" id="mCancel" type="button">${this.esc(this.t("cancel"))}</button>
+          <button class="btn-3d btn-primary" id="btnScanGo" type="button">${this.esc(this.t("scan_pick_btn"))}</button>
+        </div>`, "modal-sm");
+      const syncCards = () => {
+        document.getElementById("btnScanRec").classList.toggle("active", recursive);
+        document.getElementById("btnScanFlat").classList.toggle("active", !recursive);
+      };
+      document.getElementById("btnScanRec").onclick = () => { recursive = true; syncCards(); };
+      document.getElementById("btnScanFlat").onclick = () => { recursive = false; syncCards(); };
+      document.getElementById("chkScanWatch").onchange = (e) => { addWatch = e.target.checked; };
+      document.getElementById("mClose").onclick = () => this.closeModal();
+      document.getElementById("mCancel").onclick = () => this.closeModal();
+      document.getElementById("btnScanGo").onclick = () => {
+        this.state.settings.scan_recursive_default = recursive;
+        this.ipc("update_settings", this.state.settings);
+        this.closeModal();
+        this.ipc("pick_folder", { watch: addWatch, recursive });
+      };
+    },
+
+    openCommandPalette() {
+      const actions = [
+        { label: this.t("add_books"), meta: "Ctrl+O", run: () => this.ipc("pick_books") },
+        { label: this.t("scan_modal_title"), meta: this.t("nav_folders"), run: () => this.openScanFolderModal(false) },
+        { label: this.t("nav_reading"), meta: "", run: () => { this.nav = "reading"; this.render(); } },
+        { label: this.t("nav_all"), meta: "", run: () => { this.nav = "all"; this.render(); } },
+        { label: this.t("nav_favorites"), meta: "", run: () => { this.nav = "favorites"; this.render(); } },
+        { label: this.t("nav_stats"), meta: "", run: () => { this.nav = "stats"; this.render(); } },
+        { label: this.t("nav_publish"), meta: "SelfPub", run: () => { this.nav = "publish"; this.render(); } },
+        { label: this.t("nav_guide"), meta: "F1", run: () => { this.nav = "guide"; this.render(); } },
+        { label: this.t("settings_title"), meta: "", run: () => this.openSettingsModal() },
+        { label: this.t("new_collection"), meta: "", run: () => this.openCollectionModal(null) },
+        { label: this.t("btn_export_csv"), meta: "CSV", run: () => this.ipc("export_catalog", { format: "csv" }) },
+        { label: this.t("btn_export_json"), meta: "JSON", run: () => this.ipc("export_catalog", { format: "json" }) },
+      ];
+      let activeIdx = 0;
+      let flat = [];
+      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("cmd_title"))}</h3><button class="col-act-btn" id="mClose" type="button">x</button></div>
+        <div class="modal-body" style="gap:6px">
+          <input class="storm-input cmd-input" id="cmdInp" placeholder="${this.esc(this.t("cmd_placeholder"))}"/>
+          <div class="cmd-list" id="cmdList"></div>
+        </div>`, "cmd-modal");
+      const listEl = document.getElementById("cmdList");
+      const inp = document.getElementById("cmdInp");
+      const rebuild = () => {
+        const q = inp.value.trim().toLowerCase();
+        flat = [];
+        let html = "";
+        const mAct = actions.filter((a) => !q || a.label.toLowerCase().includes(q) || a.meta.toLowerCase().includes(q));
+        if (mAct.length) {
+          html += `<div class="cmd-sec">${this.esc(this.t("cmd_sec_actions"))}</div>`;
+          for (const a of mAct) {
+            const idx = flat.length;
+            flat.push(a);
+            html += `<button class="cmd-item ${idx === activeIdx ? "active" : ""}" data-cidx="${idx}" type="button"><span>${this.esc(a.label)}</span><small>${this.esc(a.meta)}</small></button>`;
+          }
+        }
+        const mBooks = (this.state.books || []).filter((b) => b.status !== "trash" && (!q || (b._searchKey || b.title.toLowerCase()).includes(q))).slice(0, 8);
+        if (mBooks.length) {
+          html += `<div class="cmd-sec">${this.esc(this.t("cmd_sec_books"))}</div>`;
+          for (const b of mBooks) {
+            const idx = flat.length;
+            flat.push({ label: b.title, run: () => window.STORM_READER.openBook(b) });
+            html += `<button class="cmd-item ${idx === activeIdx ? "active" : ""}" data-cidx="${idx}" type="button"><span>${this.esc(b.title)}</span><small>${this.esc(b.format.toUpperCase())}</small></button>`;
+          }
+        }
+        const mCols = (this.state.collections || []).filter((c) => !q || c.name.toLowerCase().includes(q)).slice(0, 5);
+        if (mCols.length) {
+          html += `<div class="cmd-sec">${this.esc(this.t("cmd_sec_collections"))}</div>`;
+          for (const c of mCols) {
+            const idx = flat.length;
+            flat.push({ label: c.name, run: () => { this.nav = "col:" + c.id; this.render(); } });
+            html += `<button class="cmd-item ${idx === activeIdx ? "active" : ""}" data-cidx="${idx}" type="button"><span>${this.esc(c.name)}</span><small>#</small></button>`;
+          }
+        }
+        const mQuotes = (this.state.annotations || []).filter((a) => a.quote_text && (!q || a.quote_text.toLowerCase().includes(q) || (a.note_text || "").toLowerCase().includes(q))).slice(0, 5);
+        if (mQuotes.length) {
+          html += `<div class="cmd-sec">${this.esc(this.t("cmd_sec_quotes"))}</div>`;
+          for (const qt of mQuotes) {
+            const idx = flat.length;
+            const bk = (this.state.books || []).find((x) => x.id === qt.book_id);
+            flat.push({ label: qt.quote_text, run: () => { this.nav = "quotes"; this.render(); } });
+            html += `<button class="cmd-item ${idx === activeIdx ? "active" : ""}" data-cidx="${idx}" type="button"><span>${this.esc(qt.quote_text.slice(0, 62))}</span><small>${this.esc(bk ? bk.title : "")}</small></button>`;
+          }
+        }
+        if (!flat.length) html = `<div style="padding:18px;text-align:center;color:var(--muted)">${this.esc(this.t("cmd_empty"))}</div>`;
+        if (activeIdx >= flat.length) activeIdx = 0;
+        listEl.innerHTML = html;
+        listEl.querySelectorAll("[data-cidx]").forEach((btn) => {
+          btn.onclick = () => {
+            const item = flat[Number(btn.dataset.cidx)];
+            this.closeModal();
+            if (item && item.run) item.run();
+          };
+        });
+      };
+      inp.oninput = () => { activeIdx = 0; rebuild(); };
+      inp.onkeydown = (e) => {
+        if (e.key === "ArrowDown") { e.preventDefault(); activeIdx = (activeIdx + 1) % Math.max(1, flat.length); rebuild(); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); activeIdx = (activeIdx - 1 + Math.max(1, flat.length)) % Math.max(1, flat.length); rebuild(); }
+        else if (e.key === "Enter" && flat[activeIdx]) {
+          e.preventDefault();
+          const item = flat[activeIdx];
+          this.closeModal();
+          item.run && item.run();
+        }
+      };
+      document.getElementById("mClose").onclick = () => this.closeModal();
+      rebuild();
+      setTimeout(() => inp.focus(), 20);
+    },
+
+    generateQuoteCard(quote, title, author) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1080;
+      canvas.height = 600;
+      const ctx = canvas.getContext("2d");
+      const isDay = this.state.settings.theme === "day";
+      const acc = this.state.settings.accent || "#8b5cf6";
+      const grad = ctx.createLinearGradient(0, 0, 1080, 600);
+      if (isDay) { grad.addColorStop(0, "#f8fafc"); grad.addColorStop(1, "#e2e8f0"); }
+      else { grad.addColorStop(0, "#141026"); grad.addColorStop(1, "#0b132b"); }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1080, 600);
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(36, 36, 1008, 528);
+      ctx.fillStyle = acc;
+      ctx.fillRect(36, 36, 12, 528);
+
+      const isRtl = document.documentElement.dir === "rtl";
+      ctx.direction = isRtl ? "rtl" : "ltr";
+      ctx.textAlign = isRtl ? "right" : "left";
+      const tx = isRtl ? 990 : 90;
+      ctx.fillStyle = isDay ? "#0f172a" : "#f8fafc";
+      ctx.font = "italic 34px Georgia, serif";
+      const words = String(quote || "").slice(0, 460).split(/\s+/);
+      let line = "";
+      let y = 155;
+      const maxW = 890;
+      for (const w of words) {
+        const test = line ? line + " " + w : w;
+        if (ctx.measureText(test).width > maxW) {
+          ctx.fillText(line, tx, y);
+          line = w;
+          y += 48;
+          if (y > 420) break;
+        } else line = test;
+      }
+      if (line && y <= 430) ctx.fillText(line, tx, y);
+
+      ctx.font = "bold 24px 'Segoe UI', sans-serif";
+      ctx.fillStyle = acc;
+      ctx.fillText(String(title || "").slice(0, 60), tx, 490);
+      ctx.font = "19px 'Segoe UI', sans-serif";
+      ctx.fillStyle = isDay ? "#475569" : "#b4a9d6";
+      ctx.fillText(String(author || "").slice(0, 60), tx, 524);
+      ctx.textAlign = isRtl ? "left" : "right";
+      ctx.font = "bold 16px 'Segoe UI', sans-serif";
+      ctx.fillStyle = acc;
+      ctx.fillText("STORM READER", isRtl ? 90 : 990, 524);
+
+      this.ipc("save_quote_card", { data_url: canvas.toDataURL("image/png") });
     },
 
     renderQuotes(root) {
@@ -790,13 +1129,24 @@
             </div>
             ${a.quote_text ? `<div class="quote-text">"${this.esc(a.quote_text)}"</div>` : ""}
             ${a.note_text ? `<div class="quote-note">${this.esc(a.note_text)}</div>` : ""}
-            <div style="font-size:11px;color:var(--muted)">${this.esc(a.chapter_title || `${this.t("reader_page")} ${a.page_number}`)}</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--muted)">
+              <span>${this.esc(a.chapter_title || `${this.t("reader_page")} ${a.page_number}`)}</span>
+              ${a.quote_text ? `<button class="btn-3d btn-sm btn-ghost" style="height:24px;padding:0 8px;font-size:11px" data-card-q="${a.id}" type="button">${this.esc(this.t("hl_card"))}</button>` : ""}
+            </div>
           </div>`;
         })
         .join("")}</div>` : `<div class="empty-state"><p>-</p></div>`}`;
       document.getElementById("btnExportMd").onclick = () => this.ipc("export_annotations", {});
       root.querySelectorAll("[data-del-q]").forEach((btn) => {
         btn.onclick = () => this.ipc("delete_annotation", { id: btn.dataset.delQ });
+      });
+      root.querySelectorAll("[data-card-q]").forEach((btn) => {
+        btn.onclick = () => {
+          const a = anns.find((x) => x.id === btn.dataset.cardQ);
+          if (!a) return;
+          const b = this.state.books.find((x) => x.id === a.book_id);
+          this.generateQuoteCard(a.quote_text, b ? b.title : "", b ? (b.authors || []).join(", ") : "");
+        };
       });
     },
 
@@ -1489,7 +1839,13 @@
         <div class="field-block"><label>${this.esc(this.t("set_daily_goal"))}</label><input class="storm-input" id="setGoal" type="number" min="5" max="600" value="${s.daily_goal_minutes || 30}"/></div>`;
       } else if (tab === "library") {
         body = `<label class="pub-check"><input type="checkbox" id="setSkipDup" ${s.skip_duplicates ? "checked" : ""}/> ${this.esc(this.t("set_skip_dup"))}</label>
-          <label class="pub-check"><input type="checkbox" id="setAutoScan" ${s.auto_scan_on_start ? "checked" : ""}/> ${this.esc(this.t("set_autoscan"))}</label>`;
+          <label class="pub-check"><input type="checkbox" id="setAutoScan" ${s.auto_scan_on_start ? "checked" : ""}/> ${this.esc(this.t("set_autoscan"))}</label>
+          <label class="pub-check"><input type="checkbox" id="setScanRecDef" ${s.scan_recursive_default !== false ? "checked" : ""}/> ${this.esc(this.t("set_scan_recursive_default"))}</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+            <button class="btn-3d btn-sm btn-ghost" id="btnCheckMissing" type="button">${this.esc(this.t("btn_check_missing"))}</button>
+            <button class="btn-3d btn-sm btn-danger" id="btnRemoveMissing" type="button">${this.esc(this.t("btn_remove_missing"))}</button>
+            <button class="btn-3d btn-sm btn-primary" id="btnFindDups" type="button">${this.esc(this.t("btn_find_dups"))}</button>
+          </div>`;
       } else if (tab === "system") {
         body = `<label class="pub-check"><input type="checkbox" id="setCloseToTray" ${s.close_to_tray !== false ? "checked" : ""}/> ${this.esc(this.t("set_close_to_tray"))}</label>
           <label class="pub-check"><input type="checkbox" id="setAutoUpd" ${s.auto_check_updates ? "checked" : ""}/> ${this.esc(this.t("set_autoupdate"))}</label>
@@ -1503,6 +1859,10 @@
         body = `<div style="display:flex;gap:10px;flex-wrap:wrap">
           <button class="btn-3d btn-primary" id="btnExpBak" type="button">${this.esc(this.t("export_backup"))}</button>
           <button class="btn-3d btn-emerald" id="btnImpBak" type="button">${this.esc(this.t("import_backup"))}</button>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
+          <button class="btn-3d btn-sm btn-ghost" id="btnExpCsv" type="button">${this.esc(this.t("btn_export_csv"))}</button>
+          <button class="btn-3d btn-sm btn-ghost" id="btnExpJson" type="button">${this.esc(this.t("btn_export_json"))}</button>
         </div>`;
       } else if (tab === "about") {
         body = `<div style="display:flex;align-items:center;gap:14px">
@@ -1623,6 +1983,14 @@
       if (sd) sd.onchange = (e) => { this.state.settings.skip_duplicates = e.target.checked; save(); };
       const as = document.getElementById("setAutoScan");
       if (as) as.onchange = (e) => { this.state.settings.auto_scan_on_start = e.target.checked; save(); };
+      const sr = document.getElementById("setScanRecDef");
+      if (sr) sr.onchange = (e) => { this.state.settings.scan_recursive_default = e.target.checked; save(); };
+      const cm = document.getElementById("btnCheckMissing");
+      if (cm) cm.onclick = () => this.ipc("scan_missing_files");
+      const rm = document.getElementById("btnRemoveMissing");
+      if (rm) rm.onclick = () => this.ipc("remove_missing_books");
+      const fd = document.getElementById("btnFindDups");
+      if (fd) fd.onclick = () => { this.closeModal(); this.ipc("find_duplicates"); };
       const ct = document.getElementById("setCloseToTray");
       if (ct) ct.onchange = (e) => { this.state.settings.close_to_tray = e.target.checked; save(); };
       const au = document.getElementById("setAutoUpd");
@@ -1635,6 +2003,10 @@
       if (eb) eb.onclick = () => this.ipc("export_backup");
       const ib = document.getElementById("btnImpBak");
       if (ib) ib.onclick = () => this.ipc("import_backup");
+      const ec = document.getElementById("btnExpCsv");
+      if (ec) ec.onclick = () => this.ipc("export_catalog", { format: "csv" });
+      const ej = document.getElementById("btnExpJson");
+      if (ej) ej.onclick = () => this.ipc("export_catalog", { format: "json" });
     },
 
     openUpdateModal(info) {
@@ -1707,6 +2079,8 @@
         this.applyTheme();
       };
       document.getElementById("btnCompactMode").onclick = () => this.ipc("win_compact");
+      const cmdBtn = document.getElementById("btnCmdPalette");
+      if (cmdBtn) cmdBtn.onclick = () => this.openCommandPalette();
       const guideBtn = document.getElementById("btnOpenGuide");
       if (guideBtn) {
         guideBtn.onclick = () => {
@@ -1720,7 +2094,7 @@
         if (this.state.update_info) this.openUpdateModal(this.state.update_info);
       };
       document.getElementById("btnAddBooks").onclick = () => this.ipc("pick_books");
-      document.getElementById("btnScanFolder").onclick = () => this.ipc("pick_folder", { watch: false });
+      document.getElementById("btnScanFolder").onclick = () => this.openScanFolderModal(false);
       document.getElementById("btnNewCollectionSide").onclick = () => this.openCollectionModal(null);
 
       document.querySelectorAll(".sidebar .nav-pill[data-nav]").forEach((btn) => {
@@ -1751,8 +2125,17 @@
             document.getElementById("footnotePopover").classList.add("hidden");
             return;
           }
+          if (window.STORM_READER && !document.getElementById("rsvpOverlay").classList.contains("hidden")) {
+            window.STORM_READER.closeRsvp();
+            return;
+          }
           if (window.STORM_READER && window.STORM_READER.zenMode) {
             window.STORM_READER.setZen(false);
+            return;
+          }
+          if (this.selectedIds.size > 0 && document.getElementById("readerShell").classList.contains("hidden")) {
+            this.selectedIds.clear();
+            this.render();
             return;
           }
         }
@@ -1766,9 +2149,27 @@
         const inInput = ["INPUT", "TEXTAREA", "SELECT"].includes((document.activeElement && document.activeElement.tagName) || "");
         const readerOpen = !document.getElementById("readerShell").classList.contains("hidden");
         const modalOpen = !document.getElementById("modalBackdrop").classList.contains("hidden");
+        if (e.ctrlKey && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          this.openCommandPalette();
+          return;
+        }
         if (e.ctrlKey && e.key.toLowerCase() === "o") {
           e.preventDefault();
           this.ipc("pick_books");
+        }
+        if (!inInput && !modalOpen && !readerOpen && e.ctrlKey && e.key.toLowerCase() === "a") {
+          if (!["authors", "series", "folders", "quotes", "stats", "publish", "guide"].includes(this.nav)) {
+            e.preventDefault();
+            for (const b of this.filteredBooks()) this.selectedIds.add(b.id);
+            this.render();
+            return;
+          }
+        }
+        if (readerOpen && window.STORM_READER && !document.getElementById("rsvpOverlay").classList.contains("hidden") && e.key === " ") {
+          e.preventDefault();
+          window.STORM_READER.toggleRsvpPlay();
+          return;
         }
         if (e.key === "F11" && readerOpen) {
           e.preventDefault();
@@ -1823,10 +2224,24 @@
   // Backend callbacks
   window.__stormOnState = function (payload) {
     APP.state = payload;
+    APP._coverEpoch += 1;
+    APP.prepareSearchIndex();
     APP.render();
     if (window.STORM_READER && window.STORM_READER.drawerMode === "bookmarks") {
       window.STORM_READER.renderDrawer();
     }
+  };
+  window.__stormOnDuplicatesFound = function (groups) {
+    APP.selectedIds.clear();
+    if (Array.isArray(groups)) {
+      for (const g of groups) {
+        if (Array.isArray(g)) {
+          for (const id of g.slice(1)) APP.selectedIds.add(id);
+        }
+      }
+    }
+    APP.nav = "all";
+    APP.render();
   };
   window.__stormOnBookProgress = function (bookId, progress, chapter, page, totalPages, scrollRatio, stats) {
     const b = (APP.state.books || []).find((x) => x.id === bookId);
@@ -1883,7 +2298,21 @@
       setTimeout(() => window.__stormOpenBook(summary.added_ids[0]), 150);
     }
   };
-  window.__stormImportProgress = function () {};
+  window.__stormImportProgress = function (done, total, label) {
+    const banner = document.getElementById("importProgressBanner");
+    if (!banner) return;
+    if (!label || (total > 0 && done >= total)) {
+      banner.classList.add("hidden");
+      return;
+    }
+    banner.classList.remove("hidden");
+    const lbl = document.getElementById("importBannerLabel");
+    const cnt = document.getElementById("importBannerCount");
+    const fill = document.getElementById("importBannerFill");
+    if (lbl) lbl.textContent = label === "__scanning__" ? APP.t("import_scanning") : `${APP.t("import_progress")}: ${label}`;
+    if (cnt) cnt.textContent = `${done} / ${total}`;
+    if (fill) fill.style.width = (total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 8) + "%";
+  };
   window.__stormOnUpdateChecked = function (info) {
     if (info && info.has_update) {
       APP.state.update_info = info;

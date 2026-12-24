@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 
+use bytes::Bytes;
 use chrono::{Duration, Local, NaiveDate, Utc};
 use rand::Rng;
 use walkdir::WalkDir;
@@ -13,7 +15,8 @@ use crate::models::{
 };
 use crate::storage;
 
-const MAX_CONTENT_CACHE: usize = 6;
+const MAX_CONTENT_CACHE: usize = 8;
+const MAX_COVER_CACHE: usize = 160;
 
 pub struct LibraryState {
     pub settings: AppSettings,
@@ -22,7 +25,10 @@ pub struct LibraryState {
     pub annotations: Vec<AnnotationRecord>,
     pub stats: ReadingStats,
     content_cache: HashMap<String, Arc<BookContent>>,
+    content_json_cache: HashMap<String, Bytes>,
     cache_order: VecDeque<String>,
+    cover_cache: HashMap<String, (Bytes, &'static str, String)>,
+    cover_order: VecDeque<String>,
 }
 
 #[derive(Clone)]
@@ -35,6 +41,35 @@ pub fn make_id(prefix: &str) -> String {
     let r: u64 = rng.random();
     let ts = Utc::now().timestamp_millis();
     format!("{prefix}_{ts:x}_{r:08x}")
+}
+
+fn sniff_image_mime(bytes: &[u8]) -> &'static str {
+    if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
+        "image/jpeg"
+    } else if bytes.len() >= 4 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 {
+        "image/png"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        "image/png"
+    }
+}
+
+fn fast_etag(bytes: &[u8]) -> String {
+    let mut h: u64 = 14695981039346656037;
+    let step = (bytes.len() / 256).max(1);
+    for b in bytes.iter().step_by(step) {
+        h ^= *b as u64;
+        h = h.wrapping_mul(1099511628211);
+    }
+    format!("\"{:x}-{:x}\"", bytes.len(), h)
+}
+
+fn touch_lru(order: &mut VecDeque<String>, key: &str) {
+    if let Some(pos) = order.iter().position(|x| x == key) {
+        order.remove(pos);
+    }
+    order.push_back(key.to_string());
 }
 
 impl LibraryEngine {
@@ -54,7 +89,10 @@ impl LibraryEngine {
                 annotations: storage::load_annotations(),
                 stats,
                 content_cache: HashMap::new(),
+                content_json_cache: HashMap::new(),
                 cache_order: VecDeque::new(),
+                cover_cache: HashMap::new(),
+                cover_order: VecDeque::new(),
             })),
         }
     }
@@ -69,7 +107,10 @@ impl LibraryEngine {
                 annotations: Vec::new(),
                 stats: ReadingStats::default(),
                 content_cache: HashMap::new(),
+                content_json_cache: HashMap::new(),
                 cache_order: VecDeque::new(),
+                cover_cache: HashMap::new(),
+                cover_order: VecDeque::new(),
             })),
         }
     }
@@ -117,21 +158,46 @@ impl LibraryEngine {
             s.annotations = storage::load_annotations();
             s.stats = stats;
             s.content_cache.clear();
+            s.content_json_cache.clear();
             s.cache_order.clear();
+            s.cover_cache.clear();
+            s.cover_order.clear();
         });
     }
 
     pub fn import_paths(&self, paths: &[PathBuf], persist: bool) -> ImportSummary {
+        let specs: Vec<(PathBuf, bool)> = paths.iter().map(|p| (p.clone(), true)).collect();
+        self.import_paths_with_options(&specs, persist, None)
+    }
+
+    pub fn import_paths_with_options(
+        &self,
+        specs: &[(PathBuf, bool)],
+        persist: bool,
+        progress_cb: Option<&(dyn Fn(usize, usize, &str) + Sync)>,
+    ) -> ImportSummary {
         let mut expanded = Vec::new();
-        for p in paths {
+        let mut seen_discovered = HashSet::new();
+        for (p, recursive) in specs {
             if p.is_dir() {
-                for entry in WalkDir::new(p).follow_links(false).into_iter().flatten() {
+                let walker = if *recursive {
+                    WalkDir::new(p).follow_links(false)
+                } else {
+                    WalkDir::new(p).max_depth(1).follow_links(false)
+                };
+                for entry in walker.into_iter().flatten() {
                     if entry.file_type().is_file() && formats::detect_format(entry.path()).is_some() {
-                        expanded.push(entry.into_path());
+                        let key = entry.path().to_string_lossy().to_ascii_lowercase();
+                        if seen_discovered.insert(key) {
+                            expanded.push(entry.into_path());
+                        }
                     }
                 }
             } else if p.is_file() && formats::detect_format(p).is_some() {
-                expanded.push(p.clone());
+                let key = p.to_string_lossy().to_ascii_lowercase();
+                if seen_discovered.insert(key) {
+                    expanded.push(p.clone());
+                }
             }
         }
 
@@ -152,93 +218,171 @@ impl LibraryEngine {
             added_ids: Vec::new(),
             errors: Vec::new(),
         };
+
+        // Pre-filter already-indexed paths before dispatching workers
+        let mut candidates = Vec::new();
+        for path in expanded {
+            let path_key = path.to_string_lossy().to_ascii_lowercase();
+            if existing_paths.contains(&path_key) {
+                summary.skipped_duplicates += 1;
+            } else {
+                candidates.push(path);
+            }
+        }
+        let total = candidates.len();
+        if total == 0 {
+            return summary;
+        }
+
+        enum WorkOut {
+            Ok {
+                path: PathBuf,
+                path_str: String,
+                hash: String,
+                size: u64,
+                meta: crate::models::ParsedMeta,
+            },
+            Skip,
+            Err(String),
+        }
+
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(1, 4))
+            .unwrap_or(2)
+            .min(total);
+        let next_idx = AtomicUsize::new(0);
+        let done_cnt = AtomicUsize::new(0);
+        let results: Mutex<Vec<(usize, WorkOut)>> = Mutex::new(Vec::with_capacity(total));
+
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                let next_idx = &next_idx;
+                let done_cnt = &done_cnt;
+                let results = &results;
+                let candidates = &candidates;
+                scope.spawn(move || loop {
+                    let i = next_idx.fetch_add(1, Ordering::Relaxed);
+                    if i >= total {
+                        break;
+                    }
+                    let path = &candidates[i];
+                    let path_str = path.to_string_lossy().to_string();
+                    let label = path
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("book");
+                    let out = match formats::detect_format(path) {
+                        None => WorkOut::Skip,
+                        Some(fmt) => match storage::sha256_file_fast(path) {
+                            Err(_) => WorkOut::Err(format!("Cannot hash {path_str}")),
+                            Ok((hash, size)) => match formats::parse_metadata(path, &fmt) {
+                                Ok(meta) => WorkOut::Ok {
+                                    path: path.clone(),
+                                    path_str,
+                                    hash,
+                                    size,
+                                    meta,
+                                },
+                                Err(e) => WorkOut::Err(format!("{path_str}: {e}")),
+                            },
+                        },
+                    };
+                    results
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push((i, out));
+                    let d = done_cnt.fetch_add(1, Ordering::Relaxed) + 1;
+                    if let Some(cb) = progress_cb {
+                        if d == total || d == 1 || d % 2 == 0 {
+                            cb(d, total, label);
+                        }
+                    }
+                });
+            }
+        });
+
+        let mut ordered = results.into_inner().unwrap_or_else(|e| e.into_inner());
+        ordered.sort_by_key(|(i, _)| *i);
+
         let mut seen_hashes = existing_hashes;
         let mut seen_paths = existing_paths;
         let mut new_books = Vec::new();
 
-        for path in expanded {
-            let path_str = path.to_string_lossy().to_string();
-            let path_key = path_str.to_ascii_lowercase();
-            if seen_paths.contains(&path_key) {
-                summary.skipped_duplicates += 1;
-                continue;
-            }
-            let Some(fmt) = formats::detect_format(&path) else {
-                continue;
-            };
-            let Ok((hash, size)) = storage::sha256_file_fast(&path) else {
-                summary.failed += 1;
-                summary.errors.push(format!("Cannot hash {path_str}"));
-                continue;
-            };
-            if skip_dups && seen_hashes.contains(&hash) {
-                summary.skipped_duplicates += 1;
-                continue;
-            }
-
-            let meta = match formats::parse_metadata(&path, &fmt) {
-                Ok(m) => m,
-                Err(e) => {
+        for (_, out) in ordered {
+            match out {
+                WorkOut::Skip => {}
+                WorkOut::Err(e) => {
                     summary.failed += 1;
-                    summary.errors.push(format!("{path_str}: {e}"));
-                    continue;
+                    summary.errors.push(e);
                 }
-            };
+                WorkOut::Ok {
+                    path,
+                    path_str,
+                    hash,
+                    size,
+                    meta,
+                } => {
+                    let path_key = path_str.to_ascii_lowercase();
+                    if seen_paths.contains(&path_key) || (skip_dups && seen_hashes.contains(&hash)) {
+                        summary.skipped_duplicates += 1;
+                        continue;
+                    }
+                    let id = make_id("bk");
+                    let mut has_cover = false;
+                    if persist {
+                        if let Some(ref cbytes) = meta.cover_bytes {
+                            has_cover = storage::save_cover_thumbnail(&id, cbytes).is_ok();
+                        }
+                    }
+                    let file_name = path
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("book")
+                        .to_string();
+                    let cover_color = pick_cover_color(&meta.title);
 
-            let id = make_id("bk");
-            let mut has_cover = false;
-            if persist {
-                if let Some(ref cbytes) = meta.cover_bytes {
-                    has_cover = storage::save_cover_thumbnail(&id, cbytes).is_ok();
+                    seen_hashes.insert(hash.clone());
+                    seen_paths.insert(path_key);
+                    summary.added += 1;
+                    summary.added_ids.push(id.clone());
+
+                    new_books.push(BookRecord {
+                        id,
+                        file_path: path_str,
+                        file_name,
+                        file_hash: hash,
+                        file_size: size,
+                        format: meta.format,
+                        title: meta.title,
+                        authors: meta.authors,
+                        series: meta.series,
+                        series_index: meta.series_index,
+                        language: meta.language,
+                        publisher: meta.publisher,
+                        isbn: meta.isbn,
+                        description: meta.description,
+                        genres: meta.genres,
+                        tags: Vec::new(),
+                        collection_ids: Vec::new(),
+                        status: "unread".to_string(),
+                        favorite: false,
+                        rating: 0,
+                        progress: 0.0,
+                        current_chapter: 0,
+                        current_page: 1,
+                        total_pages: meta.total_pages.max(1),
+                        scroll_ratio: 0.0,
+                        word_count: meta.word_count,
+                        added_at: Utc::now(),
+                        last_opened_at: None,
+                        finished_at: None,
+                        total_read_secs: 0,
+                        has_cover,
+                        cover_color,
+                        missing_file: false,
+                    });
                 }
             }
-            let file_name = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("book")
-                .to_string();
-            let cover_color = pick_cover_color(&meta.title);
-
-            seen_hashes.insert(hash.clone());
-            seen_paths.insert(path_key);
-            summary.added += 1;
-            summary.added_ids.push(id.clone());
-
-            new_books.push(BookRecord {
-                id,
-                file_path: path_str,
-                file_name,
-                file_hash: hash,
-                file_size: size,
-                format: meta.format,
-                title: meta.title,
-                authors: meta.authors,
-                series: meta.series,
-                series_index: meta.series_index,
-                language: meta.language,
-                publisher: meta.publisher,
-                isbn: meta.isbn,
-                description: meta.description,
-                genres: meta.genres,
-                tags: Vec::new(),
-                collection_ids: Vec::new(),
-                status: "unread".to_string(),
-                favorite: false,
-                rating: 0,
-                progress: 0.0,
-                current_chapter: 0,
-                current_page: 1,
-                total_pages: meta.total_pages.max(1),
-                scroll_ratio: 0.0,
-                word_count: meta.word_count,
-                added_at: Utc::now(),
-                last_opened_at: None,
-                finished_at: None,
-                total_read_secs: 0,
-                has_cover,
-                cover_color,
-                missing_file: false,
-            });
         }
 
         if !new_books.is_empty() {
@@ -257,9 +401,43 @@ impl LibraryEngine {
         self.read(|s| s.books.iter().find(|b| b.id == book_id).cloned())
     }
 
+    pub fn get_cover_cached(&self, book_id: &str) -> Option<(Bytes, &'static str, String)> {
+        if let Some(hit) = self.write(|s| {
+            let val = s.cover_cache.get(book_id).cloned();
+            if val.is_some() {
+                touch_lru(&mut s.cover_order, book_id);
+            }
+            val
+        }) {
+            return Some(hit);
+        }
+        let path = storage::cover_path_for(book_id);
+        let raw = std::fs::read(&path).ok()?;
+        let mime = sniff_image_mime(&raw);
+        let etag = fast_etag(&raw);
+        let bytes = Bytes::from(raw);
+        self.write(|s| {
+            while s.cover_order.len() >= MAX_COVER_CACHE {
+                if let Some(oldest) = s.cover_order.pop_front() {
+                    s.cover_cache.remove(&oldest);
+                }
+            }
+            touch_lru(&mut s.cover_order, book_id);
+            s.cover_cache
+                .insert(book_id.to_string(), (bytes.clone(), mime, etag.clone()));
+        });
+        Some((bytes, mime, etag))
+    }
+
     pub fn load_content_cached(&self, book_id: &str) -> Result<Arc<BookContent>, String> {
-        if let Some(cached) = self.read(|s| s.content_cache.get(book_id).cloned()) {
-            return Ok(cached);
+        if let Some(hit) = self.write(|s| {
+            let val = s.content_cache.get(book_id).cloned();
+            if val.is_some() {
+                touch_lru(&mut s.cache_order, book_id);
+            }
+            val
+        }) {
+            return Ok(hit);
         }
         let book = self
             .get_book(book_id)
@@ -269,6 +447,9 @@ impl LibraryEngine {
             Path::new(&book.file_path),
             &book.format,
         )?);
+        let json_bytes = Bytes::from(
+            serde_json::to_vec(&*content).map_err(|e| format!("Serialize content failed: {e}"))?,
+        );
         self.write(|s| {
             if let Some(b) = s.books.iter_mut().find(|x| x.id == book_id) {
                 if content.total_pages > 0 {
@@ -278,17 +459,37 @@ impl LibraryEngine {
                     b.word_count = content.word_count;
                 }
             }
-            if !s.content_cache.contains_key(book_id) {
-                while s.cache_order.len() >= MAX_CONTENT_CACHE {
-                    if let Some(oldest) = s.cache_order.pop_front() {
-                        s.content_cache.remove(&oldest);
-                    }
+            while s.cache_order.len() >= MAX_CONTENT_CACHE {
+                if let Some(oldest) = s.cache_order.pop_front() {
+                    s.content_cache.remove(&oldest);
+                    s.content_json_cache.remove(&oldest);
                 }
-                s.cache_order.push_back(book_id.to_string());
-                s.content_cache.insert(book_id.to_string(), Arc::clone(&content));
             }
+            touch_lru(&mut s.cache_order, book_id);
+            s.content_cache
+                .insert(book_id.to_string(), Arc::clone(&content));
+            s.content_json_cache.insert(book_id.to_string(), json_bytes);
         });
         Ok(content)
+    }
+
+    pub fn load_content_json_cached(&self, book_id: &str) -> Result<Bytes, String> {
+        if let Some(hit) = self.write(|s| {
+            let val = s.content_json_cache.get(book_id).cloned();
+            if val.is_some() {
+                touch_lru(&mut s.cache_order, book_id);
+            }
+            val
+        }) {
+            return Ok(hit);
+        }
+        let _ = self.load_content_cached(book_id)?;
+        self.read(|s| {
+            s.content_json_cache
+                .get(book_id)
+                .cloned()
+                .ok_or_else(|| "Content cache miss".to_string())
+        })
     }
 
     pub fn update_progress(
@@ -431,6 +632,120 @@ impl LibraryEngine {
         }
     }
 
+    pub fn batch_favorite(&self, ids: &[String], favorite: bool, persist: bool) -> Vec<BookRecord> {
+        let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
+        let snap = self.write(|s| {
+            for b in &mut s.books {
+                if id_set.contains(b.id.as_str()) {
+                    b.favorite = favorite;
+                }
+            }
+            s.books.clone()
+        });
+        if persist {
+            let _ = storage::save_books(&snap);
+        }
+        snap
+    }
+
+    pub fn batch_add_tag(&self, ids: &[String], tag: &str, persist: bool) -> Vec<BookRecord> {
+        let clean = tag.trim().to_string();
+        if clean.is_empty() {
+            return self.read(|s| s.books.clone());
+        }
+        let clean_low = clean.to_lowercase();
+        let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
+        let snap = self.write(|s| {
+            for b in &mut s.books {
+                if id_set.contains(b.id.as_str())
+                    && !b.tags.iter().any(|t| t.to_lowercase() == clean_low)
+                {
+                    b.tags.push(clean.clone());
+                }
+            }
+            s.books.clone()
+        });
+        if persist {
+            let _ = storage::save_books(&snap);
+        }
+        snap
+    }
+
+    pub fn empty_trash(&self, delete_from_disk: bool, persist: bool) -> usize {
+        let ids: Vec<String> = self.read(|s| {
+            s.books
+                .iter()
+                .filter(|b| b.status == "trash")
+                .map(|b| b.id.clone())
+                .collect()
+        });
+        let count = ids.len();
+        if count > 0 {
+            self.delete_books(&ids, true, delete_from_disk, persist);
+        }
+        count
+    }
+
+    pub fn scan_missing_files(&self) -> (usize, usize) {
+        let paths: Vec<(String, bool)> = self.read(|s| {
+            s.books
+                .iter()
+                .map(|b| (b.id.clone(), !Path::new(&b.file_path).exists()))
+                .collect()
+        });
+        let total = paths.len();
+        let mut missing = 0usize;
+        let map: HashMap<String, bool> = paths
+            .into_iter()
+            .map(|(id, m)| {
+                if m {
+                    missing += 1;
+                }
+                (id, m)
+            })
+            .collect();
+        self.write(|s| {
+            for b in &mut s.books {
+                if let Some(&m) = map.get(&b.id) {
+                    b.missing_file = m;
+                }
+            }
+        });
+        (missing, total)
+    }
+
+    pub fn remove_missing_books(&self, persist: bool) -> usize {
+        let (_, _) = self.scan_missing_files();
+        let ids: Vec<String> = self.read(|s| {
+            s.books
+                .iter()
+                .filter(|b| b.missing_file)
+                .map(|b| b.id.clone())
+                .collect()
+        });
+        let count = ids.len();
+        if count > 0 {
+            self.delete_books(&ids, true, false, persist);
+        }
+        count
+    }
+
+    pub fn find_duplicate_groups(&self) -> Vec<Vec<String>> {
+        let mut by_hash: HashMap<String, Vec<String>> = HashMap::new();
+        self.read(|s| {
+            for b in &s.books {
+                if b.status == "trash" || b.file_hash.is_empty() {
+                    continue;
+                }
+                by_hash
+                    .entry(b.file_hash.clone())
+                    .or_default()
+                    .push(b.id.clone());
+            }
+        });
+        by_hash.into_values().filter(|g| g.len() > 1).collect()
+    }
+
     pub fn add_annotation(&self, mut ann: AnnotationRecord, persist: bool) -> AnnotationRecord {
         if ann.id.is_empty() {
             ann.id = make_id("ann");
@@ -480,7 +795,12 @@ impl LibraryEngine {
                     "highlight" => "Highlight",
                     _ => "Note",
                 };
-                out.push_str(&format!("- **[{} | Ch. {} | p. {}]**", kind_label, a.chapter_index + 1, a.page_number));
+                out.push_str(&format!(
+                    "- **[{} | Ch. {} | p. {}]**",
+                    kind_label,
+                    a.chapter_index + 1,
+                    a.page_number
+                ));
                 if !a.chapter_title.is_empty() {
                     out.push_str(&format!(" *{}*", a.chapter_title));
                 }
@@ -498,21 +818,26 @@ impl LibraryEngine {
     }
 
     pub fn delete_books(&self, ids: &[String], permanent: bool, delete_from_disk: bool, persist: bool) {
+        let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
         let mut disk_paths = Vec::new();
         let (books_snap, anns_snap) = self.write(|s| {
             if permanent {
-                for b in s.books.iter().filter(|b| ids.contains(&b.id)) {
+                for b in s.books.iter().filter(|b| id_set.contains(b.id.as_str())) {
                     if delete_from_disk {
                         disk_paths.push(b.file_path.clone());
                     }
                     s.content_cache.remove(&b.id);
+                    s.content_json_cache.remove(&b.id);
+                    s.cache_order.retain(|x| x != &b.id);
+                    s.cover_cache.remove(&b.id);
+                    s.cover_order.retain(|x| x != &b.id);
                     storage::delete_cover_thumbnail(&b.id);
                 }
-                s.books.retain(|b| !ids.contains(&b.id));
-                s.annotations.retain(|a| !ids.contains(&a.book_id));
+                s.books.retain(|b| !id_set.contains(b.id.as_str()));
+                s.annotations.retain(|a| !id_set.contains(a.book_id.as_str()));
             } else {
                 for b in &mut s.books {
-                    if ids.contains(&b.id) {
+                    if id_set.contains(b.id.as_str()) {
                         b.status = "trash".to_string();
                     }
                 }
@@ -529,9 +854,10 @@ impl LibraryEngine {
     }
 
     pub fn restore_books(&self, ids: &[String], persist: bool) {
+        let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
         let snap = self.write(|s| {
             for b in &mut s.books {
-                if ids.contains(&b.id) && b.status == "trash" {
+                if id_set.contains(b.id.as_str()) && b.status == "trash" {
                     b.status = if b.progress >= 0.985 {
                         "finished".to_string()
                     } else if b.progress > 0.005 {
@@ -550,6 +876,8 @@ impl LibraryEngine {
 
     pub fn set_book_has_cover(&self, book_id: &str, has_cover: bool) {
         let snap = self.write(|s| {
+            s.cover_cache.remove(book_id);
+            s.cover_order.retain(|x| x != book_id);
             if let Some(b) = s.books.iter_mut().find(|x| x.id == book_id) {
                 b.has_cover = has_cover;
             }
@@ -608,7 +936,7 @@ pub fn recompute_streaks(stats: &mut ReadingStats) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::DailyStat;
+    use crate::models::{AppSettings, DailyStat, WatchFolder};
 
     #[test]
     fn library_collections_dups_annotations_and_streak() {
@@ -660,5 +988,90 @@ mod tests {
         assert_eq!(st.best_streak_days, 3);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_recursive_vs_non_recursive() {
+        let dir = std::env::temp_dir().join(format!("storm_reader_rec_t_{}", std::process::id()));
+        let sub = dir.join("nested").join("deep");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(dir.join("top.txt"), "Top level book content alpha.").unwrap();
+        std::fs::write(sub.join("deep.txt"), "Nested book content beta.").unwrap();
+
+        let lib_flat = LibraryEngine::empty_for_test();
+        let sum_flat = lib_flat.import_paths_with_options(&[(dir.clone(), false)], false, None);
+        assert_eq!(sum_flat.added, 1);
+
+        let lib_rec = LibraryEngine::empty_for_test();
+        let sum_rec = lib_rec.import_paths_with_options(&[(dir.clone(), true)], false, None);
+        assert_eq!(sum_rec.added, 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn batch_ops_empty_trash_missing_and_legacy_watch_folders() {
+        let dir = std::env::temp_dir().join(format!("storm_reader_batch_t_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f1 = dir.join("a.txt");
+        let f2 = dir.join("b.txt");
+        std::fs::write(&f1, "Book Alpha unique words.").unwrap();
+        std::fs::write(&f2, "Book Beta unique words.").unwrap();
+
+        let lib = LibraryEngine::empty_for_test();
+        let sum = lib.import_paths(&[f1.clone(), f2.clone()], false);
+        assert_eq!(sum.added, 2);
+        let ids = sum.added_ids.clone();
+
+        lib.batch_favorite(&ids, true, false);
+        assert!(lib.get_book(&ids[0]).unwrap().favorite);
+        lib.batch_add_tag(&ids, "SciFi", false);
+        assert!(lib.get_book(&ids[1]).unwrap().tags.contains(&"SciFi".to_string()));
+        lib.batch_add_tag(&ids, "scifi", false);
+        assert_eq!(lib.get_book(&ids[1]).unwrap().tags.len(), 1);
+
+        let _ = std::fs::remove_file(&f1);
+        let (miss, total) = lib.scan_missing_files();
+        assert_eq!(miss, 1);
+        assert_eq!(total, 2);
+        assert_eq!(lib.remove_missing_books(false), 1);
+        assert_eq!(lib.read(|s| s.books.len()), 1);
+
+        lib.delete_books(&[ids[1].clone()], false, false, false);
+        assert_eq!(lib.empty_trash(false, false), 1);
+        assert_eq!(lib.read(|s| s.books.len()), 0);
+
+        let legacy_json = r#"{"watch_folders":["C:\\Books",{"path":"D:\\Comics","recursive":false}]}"#;
+        let parsed: AppSettings = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(
+            parsed.watch_folders,
+            vec![
+                WatchFolder { path: r"C:\Books".to_string(), recursive: true },
+                WatchFolder { path: r"D:\Comics".to_string(), recursive: false },
+            ]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cover_cache_and_catalog_export() {
+        assert_eq!(sniff_image_mime(&[0xFF, 0xD8, 0xFF, 0xE0]), "image/jpeg");
+        assert_eq!(sniff_image_mime(&[0x89, 0x50, 0x4E, 0x47, 0x0D]), "image/png");
+        let b = BookRecord {
+            id: "bk_1".into(),
+            title: "Book, \"One\"".into(),
+            authors: vec!["Author A".into(), "Author B".into()],
+            format: "epub".into(),
+            progress: 0.5,
+            ..Default::default()
+        };
+        let csv = storage::export_catalog_csv(&[b.clone()]);
+        assert!(csv.starts_with('\u{FEFF}'));
+        assert!(csv.contains("\"Book, \"\"One\"\"\""));
+        let js = storage::export_catalog_json(&[b]).unwrap();
+        assert!(js.contains("bk_1"));
     }
 }

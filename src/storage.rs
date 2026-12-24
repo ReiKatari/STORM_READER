@@ -346,18 +346,70 @@ pub fn cover_path_for(book_id: &str) -> PathBuf {
 
 pub fn save_cover_thumbnail(book_id: &str, raw_bytes: &[u8]) -> Result<PathBuf, String> {
     let img = image::load_from_memory(raw_bytes).map_err(|e| format!("Invalid cover image: {e}"))?;
-    let resized = img.resize(360, 540, FilterType::Lanczos3);
+    let max_dim = img.width().max(img.height());
+    let filter = if max_dim > 1200 {
+        FilterType::Triangle
+    } else {
+        FilterType::Lanczos3
+    };
+    let resized = img.resize(360, 540, filter);
     let out = cover_path_for(book_id);
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    let has_alpha = resized.color().has_alpha() && resized.to_rgba8().pixels().any(|p| p[3] < 250);
     let mut buf = Vec::new();
-    let mut cursor = std::io::Cursor::new(&mut buf);
-    resized
-        .write_to(&mut cursor, image::ImageFormat::Png)
-        .map_err(|e| format!("Encode cover PNG failed: {e}"))?;
+    if has_alpha {
+        let mut cursor = std::io::Cursor::new(&mut buf);
+        resized
+            .write_to(&mut cursor, image::ImageFormat::Png)
+            .map_err(|e| format!("Encode cover PNG failed: {e}"))?;
+    } else {
+        let rgb = resized.to_rgb8();
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 86);
+        encoder
+            .encode_image(&rgb)
+            .map_err(|e| format!("Encode cover JPEG failed: {e}"))?;
+    }
     write_atomic_bytes(&out, &buf)?;
     Ok(out)
+}
+
+fn csv_escape(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
+pub fn export_catalog_csv(books: &[BookRecord]) -> String {
+    let mut out = String::from("\u{FEFF}ID,Title,Authors,Series,SeriesIndex,Format,Status,Favorite,Rating,Progress,Pages,FileSize,Tags,FilePath\r\n");
+    for b in books {
+        let row = [
+            csv_escape(&b.id),
+            csv_escape(&b.title),
+            csv_escape(&b.authors.join("; ")),
+            csv_escape(b.series.as_deref().unwrap_or("")),
+            b.series_index.map(|x| x.to_string()).unwrap_or_default(),
+            csv_escape(&b.format),
+            csv_escape(&b.status),
+            if b.favorite { "1".to_string() } else { "0".to_string() },
+            b.rating.to_string(),
+            format!("{:.1}", (b.progress * 100.0).clamp(0.0, 100.0)),
+            b.total_pages.to_string(),
+            b.file_size.to_string(),
+            csv_escape(&b.tags.join("; ")),
+            csv_escape(&b.file_path),
+        ];
+        out.push_str(&row.join(","));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+pub fn export_catalog_json(books: &[BookRecord]) -> Result<String, String> {
+    serde_json::to_string_pretty(books).map_err(|e| e.to_string())
 }
 
 pub fn delete_cover_thumbnail(book_id: &str) {

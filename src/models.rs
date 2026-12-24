@@ -9,6 +9,42 @@ pub const SUPPORTED_EXTENSIONS: &[&str] = &[
     "cbz", "cbt", "txt", "md", "markdown", "html", "htm",
 ];
 
+fn default_true_bool() -> bool {
+    true
+}
+
+fn default_reading_wpm() -> u32 {
+    220
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WatchFolder {
+    pub path: String,
+    #[serde(default = "default_true_bool")]
+    pub recursive: bool,
+}
+
+fn deserialize_watch_folders<'de, D>(deserializer: D) -> Result<Vec<WatchFolder>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Entry {
+        Legacy(String),
+        Obj(WatchFolder),
+    }
+    let items: Vec<Entry> = Vec::deserialize(deserializer)?;
+    Ok(items
+        .into_iter()
+        .filter_map(|e| match e {
+            Entry::Legacy(p) if !p.trim().is_empty() => Some(WatchFolder { path: p, recursive: true }),
+            Entry::Obj(w) if !w.path.trim().is_empty() => Some(w),
+            _ => None,
+        })
+        .collect())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -23,7 +59,9 @@ pub struct AppSettings {
     pub library_view: String,
     pub sort_by: String,
     pub sort_dir: String,
-    pub watch_folders: Vec<String>,
+    #[serde(deserialize_with = "deserialize_watch_folders")]
+    pub watch_folders: Vec<WatchFolder>,
+    pub scan_recursive_default: bool,
     pub auto_scan_on_start: bool,
     pub daily_goal_minutes: u32,
     pub auto_check_updates: bool,
@@ -55,6 +93,7 @@ impl Default for AppSettings {
             sort_by: "last_opened_at".to_string(),
             sort_dir: "desc".to_string(),
             watch_folders: Vec::new(),
+            scan_recursive_default: true,
             auto_scan_on_start: false,
             daily_goal_minutes: 30,
             auto_check_updates: true,
@@ -100,6 +139,10 @@ pub struct ReaderSettings {
     pub autoscroll_speed: u32,
     pub show_header_footer: bool,
     pub show_clock: bool,
+    pub bionic_reading: bool,
+    pub reading_ruler: bool,
+    #[serde(default = "default_reading_wpm")]
+    pub reading_wpm: u32,
 }
 
 impl Default for ReaderSettings {
@@ -129,6 +172,9 @@ impl Default for ReaderSettings {
             autoscroll_speed: 35,
             show_header_footer: true,
             show_clock: true,
+            bionic_reading: false,
+            reading_ruler: false,
+            reading_wpm: 220,
         }
     }
 }

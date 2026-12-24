@@ -137,30 +137,45 @@ impl AppController {
     }
 
     fn spawn_import_paths(&self, paths: Vec<PathBuf>, open_first: bool) {
-        if paths.is_empty() {
+        let specs: Vec<(PathBuf, bool)> = paths.into_iter().map(|p| (p, true)).collect();
+        self.spawn_import_specs(specs, open_first);
+    }
+
+    fn spawn_import_specs(&self, specs: Vec<(PathBuf, bool)>, open_first: bool) {
+        if specs.is_empty() {
             return;
         }
         let ctrl = self.clone();
         self.rt.spawn(async move {
             let _ = ctrl.proxy.send_event(UserEvent::ImportProgress {
                 done: 0,
-                total: paths.len(),
+                total: specs.len(),
                 label: "__scanning__".to_string(),
             });
             let lib = ctrl.library.clone();
-            let paths_c = paths.clone();
-            let summary = tokio::task::spawn_blocking(move || lib.import_paths(&paths_c, true))
-                .await
-                .unwrap_or(crate::models::ImportSummary {
-                    added: 0,
-                    skipped_duplicates: 0,
-                    failed: 1,
-                    added_ids: Vec::new(),
-                    errors: vec!["Import worker panic".to_string()],
-                });
+            let specs_c = specs.clone();
+            let proxy_cb = ctrl.proxy.clone();
+            let summary = tokio::task::spawn_blocking(move || {
+                let cb = |done: usize, total: usize, label: &str| {
+                    let _ = proxy_cb.send_event(UserEvent::ImportProgress {
+                        done,
+                        total,
+                        label: label.to_string(),
+                    });
+                };
+                lib.import_paths_with_options(&specs_c, true, Some(&cb))
+            })
+            .await
+            .unwrap_or(crate::models::ImportSummary {
+                added: 0,
+                skipped_duplicates: 0,
+                failed: 1,
+                added_ids: Vec::new(),
+                errors: vec!["Import worker panic".to_string()],
+            });
             let _ = ctrl.proxy.send_event(UserEvent::ImportProgress {
-                done: paths.len(),
-                total: paths.len(),
+                done: specs.len(),
+                total: specs.len(),
                 label: String::new(),
             });
             ctrl.push_state();
@@ -177,8 +192,8 @@ impl AppController {
                 ));
             } else if summary.skipped_duplicates > 0 {
                 ctrl.toast_key("info", "toast_dups_skipped", &summary.skipped_duplicates.to_string());
-                if open_first && paths.len() == 1 {
-                    let target_lower = paths[0].to_string_lossy().to_ascii_lowercase();
+                if open_first && specs.len() == 1 {
+                    let target_lower = specs[0].0.to_string_lossy().to_ascii_lowercase();
                     if let Some(existing_id) = ctrl.library.read(|s| {
                         s.books
                             .iter()
@@ -556,6 +571,12 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         }
         "pick_folder" => {
             let add_watch = msg.payload.get("watch").and_then(|v| v.as_bool()).unwrap_or(false);
+            let default_rec = ctrl.library.read(|s| s.settings.scan_recursive_default);
+            let recursive = msg
+                .payload
+                .get("recursive")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(default_rec);
             let ctrl_c = ctrl.clone();
             ctrl.rt.spawn(async move {
                 let picked = tokio::task::spawn_blocking(|| rfd::FileDialog::new().pick_folder())
@@ -566,33 +587,70 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     if add_watch {
                         let fstr = folder.to_string_lossy().to_string();
                         let s_snap = ctrl_c.library.write(|s| {
-                            if !s.settings.watch_folders.contains(&fstr) {
-                                s.settings.watch_folders.push(fstr);
+                            if let Some(existing) = s.settings.watch_folders.iter_mut().find(|w| w.path == fstr) {
+                                existing.recursive = recursive;
+                            } else {
+                                s.settings.watch_folders.push(crate::models::WatchFolder {
+                                    path: fstr,
+                                    recursive,
+                                });
                             }
+                            s.settings.scan_recursive_default = recursive;
                             s.settings.clone()
                         });
                         ctrl_c.save_settings_async(s_snap);
                     }
-                    ctrl_c.spawn_import_paths(vec![folder], false);
+                    ctrl_c.spawn_import_specs(vec![(folder, recursive)], false);
                 }
             });
         }
         "remove_watch_folder" => {
             if let Some(folder) = msg.payload.get("path").and_then(|v| v.as_str()) {
                 let s_snap = ctrl.library.write(|s| {
-                    s.settings.watch_folders.retain(|x| x != folder);
+                    s.settings.watch_folders.retain(|x| x.path != folder);
                     s.settings.clone()
                 });
                 ctrl.save_settings_async(s_snap);
                 ctrl.push_state();
             }
         }
+        "toggle_watch_folder_recursive" => {
+            if let Some(folder) = msg.payload.get("path").and_then(|v| v.as_str()) {
+                let s_snap = ctrl.library.write(|s| {
+                    if let Some(w) = s.settings.watch_folders.iter_mut().find(|x| x.path == folder) {
+                        w.recursive = !w.recursive;
+                    }
+                    s.settings.clone()
+                });
+                ctrl.save_settings_async(s_snap);
+                ctrl.push_state();
+            }
+        }
+        "scan_single_watch_folder" => {
+            if let Some(folder) = msg.payload.get("path").and_then(|v| v.as_str()) {
+                let rec = ctrl
+                    .library
+                    .read(|s| {
+                        s.settings
+                            .watch_folders
+                            .iter()
+                            .find(|x| x.path == folder)
+                            .map(|x| x.recursive)
+                            .unwrap_or(s.settings.scan_recursive_default)
+                    });
+                ctrl.spawn_import_specs(vec![(PathBuf::from(folder), rec)], false);
+            }
+        }
         "rescan_watch_folders" => {
-            let folders: Vec<PathBuf> = ctrl
-                .library
-                .read(|s| s.settings.watch_folders.iter().map(PathBuf::from).collect());
-            if !folders.is_empty() {
-                ctrl.spawn_import_paths(folders, false);
+            let specs: Vec<(PathBuf, bool)> = ctrl.library.read(|s| {
+                s.settings
+                    .watch_folders
+                    .iter()
+                    .map(|w| (PathBuf::from(&w.path), w.recursive))
+                    .collect()
+            });
+            if !specs.is_empty() {
+                ctrl.spawn_import_specs(specs, false);
             }
         }
         "save_progress" => {
@@ -695,8 +753,24 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .unwrap_or_default();
             let permanent = msg.payload.get("permanent").and_then(|v| v.as_bool()).unwrap_or(false);
             let disk = msg.payload.get("delete_disk").and_then(|v| v.as_bool()).unwrap_or(false);
-            ctrl.library.delete_books(&ids, permanent, disk, true);
+            ctrl.library.delete_books(&ids, permanent, disk, false);
+            let (books_snap, anns_snap) = ctrl.library.read(|s| (s.books.clone(), s.annotations.clone()));
+            ctrl.rt.spawn_blocking(move || {
+                let _ = storage::save_books(&books_snap);
+                let _ = storage::save_annotations(&anns_snap);
+            });
             ctrl.push_state();
+        }
+        "empty_trash" => {
+            let disk = msg.payload.get("delete_disk").and_then(|v| v.as_bool()).unwrap_or(false);
+            let count = ctrl.library.empty_trash(disk, false);
+            let (books_snap, anns_snap) = ctrl.library.read(|s| (s.books.clone(), s.annotations.clone()));
+            ctrl.rt.spawn_blocking(move || {
+                let _ = storage::save_books(&books_snap);
+                let _ = storage::save_annotations(&anns_snap);
+            });
+            ctrl.push_state();
+            ctrl.toast_key("success", "toast_trash_emptied", &count.to_string());
         }
         "restore_books" => {
             let ids: Vec<String> = msg
@@ -705,21 +779,38 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .and_then(|v| v.as_array())
                 .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
                 .unwrap_or_default();
-            ctrl.library.restore_books(&ids, true);
+            ctrl.library.restore_books(&ids, false);
+            let snap = ctrl.library.read(|s| s.books.clone());
+            ctrl.save_books_async(snap);
             ctrl.push_state();
         }
         "batch_status" => {
             let ids: Vec<String> = msg.payload.get("ids").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
             let status = msg.payload.get("status").and_then(|v| v.as_str()).unwrap_or("unread");
+            let id_set: std::collections::HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
             let snap = ctrl.library.write(|s| {
                 for b in &mut s.books {
-                    if ids.contains(&b.id) {
+                    if id_set.contains(b.id.as_str()) {
                         b.status = status.to_string();
                     }
                 }
                 s.books.clone()
             });
-            let _ = storage::save_books(&snap);
+            ctrl.save_books_async(snap);
+            ctrl.push_state();
+        }
+        "batch_favorite" => {
+            let ids: Vec<String> = msg.payload.get("ids").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+            let fav = msg.payload.get("favorite").and_then(|v| v.as_bool()).unwrap_or(true);
+            let snap = ctrl.library.batch_favorite(&ids, fav, false);
+            ctrl.save_books_async(snap);
+            ctrl.push_state();
+        }
+        "batch_add_tag" => {
+            let ids: Vec<String> = msg.payload.get("ids").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+            let tag = msg.payload.get("tag").and_then(|v| v.as_str()).unwrap_or("");
+            let snap = ctrl.library.batch_add_tag(&ids, tag, false);
+            ctrl.save_books_async(snap);
             ctrl.push_state();
         }
         "batch_collection" => {
@@ -730,8 +821,97 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 ctrl.library.toggle_book_collection(&id, cid, assign, false);
             }
             let snap = ctrl.library.read(|s| s.books.clone());
-            let _ = storage::save_books(&snap);
+            ctrl.save_books_async(snap);
             ctrl.push_state();
+        }
+        "scan_missing_files" => {
+            let lib = ctrl.library.clone();
+            let ctrl_c = ctrl.clone();
+            ctrl.rt.spawn_blocking(move || {
+                let (missing, total) = lib.scan_missing_files();
+                ctrl_c.push_state();
+                ctrl_c.toast_key("info", "toast_missing_scan", &format!("{missing}/{total}"));
+            });
+        }
+        "remove_missing_books" => {
+            let removed = ctrl.library.remove_missing_books(false);
+            let (books_snap, anns_snap) = ctrl.library.read(|s| (s.books.clone(), s.annotations.clone()));
+            ctrl.rt.spawn_blocking(move || {
+                let _ = storage::save_books(&books_snap);
+                let _ = storage::save_annotations(&anns_snap);
+            });
+            ctrl.push_state();
+            ctrl.toast_key("success", "toast_missing_removed", &removed.to_string());
+        }
+        "find_duplicates" => {
+            let groups = ctrl.library.find_duplicate_groups();
+            let cnt = groups.len();
+            ctrl.toast_key("info", "toast_dups_found", &cnt.to_string());
+            if let Ok(gj) = serde_json::to_string(&groups) {
+                ctrl.eval_js(format!(
+                    "window.__stormOnDuplicatesFound && window.__stormOnDuplicatesFound({gj});"
+                ));
+            }
+        }
+        "export_catalog" => {
+            let fmt = msg.payload.get("format").and_then(|v| v.as_str()).unwrap_or("csv").to_string();
+            let ctrl_c = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                let books = ctrl_c.library.read(|s| s.books.clone());
+                let data = if fmt == "json" {
+                    storage::export_catalog_json(&books).unwrap_or_default()
+                } else {
+                    storage::export_catalog_csv(&books)
+                };
+                let ext = if fmt == "json" { "json" } else { "csv" };
+                let label = if fmt == "json" { "JSON" } else { "CSV" };
+                let saved = tokio::task::spawn_blocking(move || {
+                    let ts = chrono::Local::now().format("%Y%m%d");
+                    let dest = rfd::FileDialog::new()
+                        .set_file_name(&format!("STORM_READER_Catalog_{ts}.{ext}"))
+                        .add_filter(label, &[ext])
+                        .save_file()?;
+                    std::fs::write(&dest, data.as_bytes()).ok()?;
+                    Some(dest)
+                })
+                .await
+                .ok()
+                .flatten();
+                if let Some(p) = saved {
+                    ctrl_c.toast_key("success", "toast_exported", &p.display().to_string());
+                }
+            });
+        }
+        "save_quote_card" => {
+            let b64 = msg.payload.get("data_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let payload_b64 = b64.strip_prefix("data:image/png;base64,").unwrap_or(&b64).to_string();
+            if !payload_b64.is_empty() && payload_b64.len() <= 12 * 1024 * 1024 {
+                let ctrl_c = ctrl.clone();
+                ctrl.rt.spawn(async move {
+                    use base64::Engine;
+                    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(payload_b64.trim()) else {
+                        return;
+                    };
+                    if bytes.len() > 8 * 1024 * 1024 {
+                        return;
+                    }
+                    let saved = tokio::task::spawn_blocking(move || {
+                        let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+                        let dest = rfd::FileDialog::new()
+                            .set_file_name(&format!("STORM_READER_Quote_{ts}.png"))
+                            .add_filter("PNG Image", &["png"])
+                            .save_file()?;
+                        std::fs::write(&dest, &bytes).ok()?;
+                        Some(dest)
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                    if let Some(p) = saved {
+                        ctrl_c.toast_key("success", "toast_quote_card_saved", &p.display().to_string());
+                    }
+                });
+            }
         }
         "create_collection" => {
             let name = msg.payload.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -1313,7 +1493,13 @@ fn main() {
             init_ctrl.spawn_import_paths(vec![PathBuf::from(fp)], true);
         }
         if auto_scan && !watch_folders.is_empty() {
-            init_ctrl.spawn_import_paths(watch_folders.into_iter().map(PathBuf::from).collect(), false);
+            init_ctrl.spawn_import_specs(
+                watch_folders
+                    .into_iter()
+                    .map(|w| (PathBuf::from(w.path), w.recursive))
+                    .collect(),
+                false,
+            );
         }
         if auto_upd {
             tokio::time::sleep(Duration::from_secs(2)).await;

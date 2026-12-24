@@ -308,15 +308,37 @@ async fn serve_djvu_js() -> impl IntoResponse {
     )
 }
 
-async fn serve_cover(AxumPath(id): AxumPath<String>) -> Response {
-    let p = storage::cover_path_for(&id);
-    match tokio::fs::read(&p).await {
-        Ok(bytes) => build_resp(
-            StatusCode::OK,
-            &[("content-type", "image/png"), ("cache-control", "no-cache")],
-            Body::from(bytes),
-        ),
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
+async fn serve_cover(
+    State(st): State<Arc<WebState>>,
+    AxumPath(id): AxumPath<String>,
+    headers: HeaderMap,
+) -> Response {
+    let lib = st.library.clone();
+    let res = tokio::task::spawn_blocking(move || lib.get_cover_cached(&id)).await;
+    match res {
+        Ok(Some((bytes, mime, etag))) => {
+            if let Some(inm) = headers
+                .get(axum::http::header::IF_NONE_MATCH)
+                .and_then(|v| v.to_str().ok())
+            {
+                if inm.trim() == etag {
+                    return Response::builder()
+                        .status(StatusCode::NOT_MODIFIED)
+                        .header(axum::http::header::ETAG, etag)
+                        .header(CACHE_CONTROL, "public, max-age=3600")
+                        .body(Body::empty())
+                        .unwrap_or_else(|_| StatusCode::NOT_MODIFIED.into_response());
+                }
+            }
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(CONTENT_TYPE, mime)
+                .header(axum::http::header::ETAG, etag)
+                .header(CACHE_CONTROL, "public, max-age=3600")
+                .body(Body::from(bytes))
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
+        _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -325,9 +347,16 @@ async fn serve_book_content(
     AxumPath(id): AxumPath<String>,
 ) -> Response {
     let lib = st.library.clone();
-    let res = tokio::task::spawn_blocking(move || lib.load_content_cached(&id)).await;
+    let res = tokio::task::spawn_blocking(move || lib.load_content_json_cached(&id)).await;
     match res {
-        Ok(Ok(content)) => Json((*content).clone()).into_response(),
+        Ok(Ok(bytes)) => build_resp(
+            StatusCode::OK,
+            &[
+                ("content-type", "application/json; charset=utf-8"),
+                ("cache-control", "no-store"),
+            ],
+            Body::from(bytes),
+        ),
         Ok(Err(err)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))).into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
