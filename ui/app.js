@@ -102,7 +102,7 @@
 
   const APP = {
     state: {
-      version: "1.0.11",
+      version: "1.0.12",
       platform: "windows",
       settings: {
         theme: "midnight",
@@ -158,6 +158,13 @@
     nav: "all", // all | reading | favorites | to_read | finished | trash | authors | series | folders | quotes | stats | publish | guide | col:<id>
     search: "",
     formatFilter: "all",
+    seriesSearch: "",
+    seriesSort: "name",
+    expandedSeries: new Set(),
+    _seriesViewSort: null,
+    _seriesViewDir: null,
+    _lastLibNav: null,
+    _seriesSearchTimer: 0,
     selectedIds: new Set(),
     settingsTab: "appearance",
     _searchTimer: 0,
@@ -214,6 +221,41 @@
       if (w <= h || h <= 0) return false;
       if (this.isAndroid()) return h <= 720;
       return h <= 560 && w <= 1080;
+    },
+
+    fmtSeriesIdx(val) {
+      if (val == null || val === "") return "";
+      const n = Number(val);
+      if (!Number.isFinite(n)) return "";
+      return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
+    },
+
+    clearSeriesSortOverride() {
+      this._seriesViewSort = null;
+      this._seriesViewDir = null;
+    },
+
+    openSeriesView(serName) {
+      const name = String(serName || "").trim();
+      if (!name) return;
+      this.nav = "ser:" + name;
+      this._seriesViewSort = "series";
+      this._seriesViewDir = "asc";
+      this.search = "";
+      this.formatFilter = "all";
+      this.selectedIds.clear();
+      this._renderLimit = INITIAL_CHUNK;
+      this.render();
+    },
+
+    seriesCountLabel(n) {
+      if (this.lang() === "ru" && window.pluralRu) return `${n} ${window.pluralRu(n, "серия", "серии", "серий")}`;
+      return `${n} ${this.t("series_count_word")}`;
+    },
+
+    booksCountLabel(n) {
+      if (this.lang() === "ru" && window.pluralRu) return `${n} ${window.pluralRu(n, "книга", "книги", "книг")}`;
+      return `${n} ${this.t("books_word")}`;
     },
 
     haptic() {
@@ -310,7 +352,7 @@
       const mapped = (cur === "collections" || cur.startsWith("col:")) ? "collections"
         : cur === "reading" ? "reading"
         : cur === "publish" ? "publish"
-        : ["menu", "favorites", "to_read", "finished", "trash", "authors", "series", "folders", "quotes", "stats", "guide"].includes(cur) ? "menu"
+        : (cur.startsWith("ser:") || ["menu", "favorites", "to_read", "finished", "trash", "authors", "series", "folders", "quotes", "stats", "guide"].includes(cur)) ? "menu"
         : "all";
       dock.querySelectorAll(".mdock-btn").forEach((b) => {
         b.classList.toggle("active", b.dataset.mdock === mapped);
@@ -485,7 +527,8 @@
       }
 
       document.querySelectorAll(".sidebar .nav-pill[data-nav]").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.nav === this.nav);
+        const isActive = btn.dataset.nav === this.nav || (btn.dataset.nav === "series" && this.nav.startsWith("ser:"));
+        btn.classList.toggle("active", isActive);
       });
 
       const colWrap = document.getElementById("sidebarCollections");
@@ -509,6 +552,7 @@
 
       colWrap.querySelectorAll("[data-nav]").forEach((btn) => {
         btn.onclick = () => {
+          this.clearSeriesSortOverride();
           this.nav = btn.dataset.nav;
           this.selectedIds.clear();
           this._renderLimit = INITIAL_CHUNK;
@@ -554,6 +598,9 @@
       else if (this.nav.startsWith("col:")) {
         const cid = this.nav.slice(4);
         list = list.filter((b) => (b.collection_ids || []).includes(cid));
+      } else if (this.nav.startsWith("ser:")) {
+        const sName = this.nav.slice(4);
+        list = list.filter((b) => String(b.series || "").trim() === sName);
       }
 
       if (this.formatFilter !== "all") {
@@ -591,9 +638,23 @@
         });
       }
 
-      const by = this.state.settings.sort_by || "last_opened_at";
-      const dir = this.state.settings.sort_dir === "asc" ? 1 : -1;
+      const inSeriesView = this.nav.startsWith("ser:");
+      const by = (inSeriesView && this._seriesViewSort) ? this._seriesViewSort : (this.state.settings.sort_by || "last_opened_at");
+      const dirStr = (inSeriesView && this._seriesViewDir) ? this._seriesViewDir : (this.state.settings.sort_dir || "desc");
+      const dir = dirStr === "asc" ? 1 : -1;
       list.sort((a, b) => {
+        if (by === "series") {
+          const sa = String(a.series || "").trim();
+          const sb = String(b.series || "").trim();
+          if (!sa && sb) return 1;
+          if (sa && !sb) return -1;
+          const cmp = sa.localeCompare(sb);
+          if (cmp !== 0) return cmp * dir;
+          const ai = a.series_index == null ? Number.MAX_SAFE_INTEGER : Number(a.series_index);
+          const bi = b.series_index == null ? Number.MAX_SAFE_INTEGER : Number(b.series_index);
+          if (ai !== bi) return (ai - bi) * dir;
+          return String(a.title || "").localeCompare(String(b.title || "")) * dir;
+        }
         let av = a[by];
         let bv = b[by];
         if (by === "author") {
@@ -620,7 +681,7 @@
       this.applyTheme();
       this.updateSidebar();
       const root = document.getElementById("mainScroll");
-      root.classList.remove("landscape-library-root");
+      root.classList.remove("landscape-library-root", "library-pinned-root");
 
       if (this.nav === "collections") this.renderCollectionsPage(root);
       else if (this.nav === "menu") this.renderMobileMenuPage(root);
@@ -645,12 +706,20 @@
         .filter((b) => b.status !== "trash" && b.last_opened_at)
         .sort((a, b) => String(b.last_opened_at).localeCompare(String(a.last_opened_at)))[0];
       const view = this.state.settings.library_view || "grid";
+      const inSeriesView = this.nav.startsWith("ser:");
+      const activeSort = (inSeriesView && this._seriesViewSort) ? this._seriesViewSort : (this.state.settings.sort_by || "last_opened_at");
+      const activeDir = (inSeriesView && this._seriesViewDir) ? this._seriesViewDir : (this.state.settings.sort_dir || "desc");
       const showHero = this.nav === "all" && lastRead && !this.search;
       const isLandscapeSplit = this.isMobileLandscape() && this.nav === "all" && allBooks.length > 0;
+      const sameNav = this._lastLibNav === this.nav;
+      const prevLibEl = document.getElementById("libScrollBody");
       const prevFavEl = document.getElementById("lsFavScroll");
       const prevBooksEl = document.getElementById("lsBooksScroll");
-      const prevFavScroll = prevFavEl ? prevFavEl.scrollTop : 0;
-      const prevBooksScroll = prevBooksEl ? prevBooksEl.scrollTop : 0;
+      const prevLibScroll = (sameNav && prevLibEl) ? prevLibEl.scrollTop : 0;
+      const prevFavScroll = (sameNav && prevFavEl) ? prevFavEl.scrollTop : 0;
+      const prevBooksScroll = (sameNav && prevBooksEl) ? prevBooksEl.scrollTop : 0;
+      this._lastLibNav = this.nav;
+      root.classList.add("library-pinned-root");
       root.classList.toggle("landscape-library-root", isLandscapeSplit);
 
       const viewToggleHtml = `<div class="view-toggle">
@@ -755,6 +824,7 @@
               <div class="book-info">
                 <div class="book-title" title="${this.esc(b.title)}">${this.esc(b.title)}</div>
                 <div class="book-author">${this.esc((b.authors || []).join(", ") || b.file_name)}</div>
+                ${b.series ? `<button class="book-series-tag" data-jump-series="${this.esc(b.series)}" type="button" title="${this.esc(b.series)}"><span class="bst-name">${this.esc(b.series)}</span>${this.fmtSeriesIdx(b.series_index) ? `<span class="bst-num tabular">#${this.esc(this.fmtSeriesIdx(b.series_index))}</span>` : ""}</button>` : ""}
                 <div class="book-meta-row">
                   <div class="book-dots">${dots}</div>
                   <button class="book-menu-btn" data-menu-id="${b.id}" type="button">...</button>
@@ -772,23 +842,39 @@
         </div>`
         : "";
 
-      let html = "";
+      let headerHtml = "";
       if (this.nav.startsWith("col:")) {
         const cid = this.nav.slice(4);
         const colObj = (this.state.collections || []).find((c) => c.id === cid);
         if (colObj) {
-          html += `<div class="col-header-pill">
+          headerHtml += `<div class="col-header-pill">
             <button class="btn-3d btn-sm btn-ghost" id="btnBackToCols" type="button">&larr; ${this.esc(this.t("back_to_collections"))}</button>
             <span class="col-dot" style="background:${this.esc(colObj.color)};color:${this.esc(colObj.color)}"></span>
             <strong style="font-size:15px">${this.esc(colObj.name)}</strong>
             <span class="nav-badge tabular">${allBooks.length}</span>
           </div>`;
         }
+      } else if (inSeriesView) {
+        const sName = this.nav.slice(4);
+        const sAll = (this.state.books || []).filter((b) => b.status !== "trash" && String(b.series || "").trim() === sName);
+        const sAuthors = Array.from(new Set(sAll.flatMap((b) => b.authors || []).filter(Boolean))).join(", ");
+        const sAvg = sAll.length ? Math.round(sAll.reduce((acc, b) => acc + Math.max(0, Math.min(1, b.progress || 0)), 0) / sAll.length * 100) : 0;
+        const sFin = sAll.filter((b) => b.status === "finished" || (b.progress || 0) >= 0.99).length;
+        headerHtml += `<div class="col-header-pill series-header-pill">
+          <button class="btn-3d btn-sm btn-ghost" id="btnBackToSeries" type="button">&larr; ${this.esc(this.t("nav_series"))}</button>
+          <svg class="ico-indigo shp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          <div class="shp-meta">
+            <strong class="shp-title">${this.esc(sName)}</strong>
+            ${sAuthors ? `<span class="shp-authors">${this.esc(sAuthors)}</span>` : ""}
+          </div>
+          <span class="nav-badge tabular">${this.esc(this.booksCountLabel(sAll.length))}</span>
+          <span class="ser-pill tabular ${sFin === sAll.length && sAll.length > 0 ? "st-finished" : sAvg > 0 ? "st-reading" : "st-unread"}">${sFin}/${sAll.length} (${sAvg}%)</span>
+        </div>`;
       }
       if (showHero) {
         const pct = Math.round((lastRead.progress || 0) * 100);
         if (isLandscapeSplit) {
-          html += `<section class="card hero-resume hero-landscape-compact" data-hero-id="${this.esc(lastRead.id)}" data-open-id="${this.esc(lastRead.id)}">
+          headerHtml += `<section class="card hero-resume hero-landscape-compact" data-hero-id="${this.esc(lastRead.id)}" data-open-id="${this.esc(lastRead.id)}">
             <div class="hero-cover" style="background:${this.esc(lastRead.cover_color)}">${lastRead.has_cover ? this.coverHtml(lastRead) : `<span style="font-size:13px;font-weight:900">${this.esc((lastRead.title || "B").trim().charAt(0).toUpperCase())}</span>`}</div>
             <div class="hero-body">
               <div class="hero-ls-row">
@@ -804,7 +890,7 @@
             <button class="btn-3d btn-sm btn-primary" id="btnResumeHero" type="button">${this.esc(this.t("resume_btn"))}</button>
           </section>`;
         } else {
-          html += `<section class="card hero-resume" data-hero-id="${this.esc(lastRead.id)}">
+          headerHtml += `<section class="card hero-resume" data-hero-id="${this.esc(lastRead.id)}">
             <div class="hero-cover" style="background:${this.esc(lastRead.cover_color)}">${lastRead.has_cover ? this.coverHtml(lastRead) : `<span style="font-size:26px;font-weight:900">${this.esc((lastRead.title || "B").trim().charAt(0).toUpperCase())}</span>`}</div>
             <div class="hero-body">
               <div class="hero-kicker">${this.esc(this.t("continue_reading"))}</div>
@@ -817,7 +903,7 @@
         }
       }
 
-      html += `<div class="lib-toolbar ${isLandscapeSplit ? "landscape-toolbar" : ""}">
+      headerHtml += `<div class="lib-toolbar ${isLandscapeSplit ? "landscape-toolbar" : ""}">
         <div class="search-box">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input class="storm-input" id="libSearch" value="${this.esc(this.search)}" placeholder="${this.esc(this.t("search_ph"))}"/>
@@ -835,22 +921,22 @@
             ["file_size", "sort_size"],
             ["format", "sort_format"],
           ]
-            .map(([k, lk]) => `<option value="${k}" ${this.state.settings.sort_by === k ? "selected" : ""}>${this.esc(this.t(lk))}</option>`)
+            .map(([k, lk]) => `<option value="${k}" ${activeSort === k ? "selected" : ""}>${this.esc(this.t(lk))}</option>`)
             .join("")}
         </select>
-        <button class="sort-dir-btn" id="btnSortDir" type="button" title="${this.esc(this.t(this.state.settings.sort_dir === "asc" ? "sort_asc" : "sort_desc"))}">${this.state.settings.sort_dir === "asc" ? "&#8593;" : "&#8595;"}</button>
+        <button class="sort-dir-btn" id="btnSortDir" type="button" title="${this.esc(this.t(activeDir === "asc" ? "sort_asc" : "sort_desc"))}">${activeDir === "asc" ? "&#8593;" : "&#8595;"}</button>
         ${allBooks.length > 0 ? `<button class="btn-3d btn-sm btn-ghost sel-all-btn" id="btnSelectAllToggle" type="button">${this.esc(this.t(allBooks.every((b) => this.selectedIds.has(b.id)) ? "deselect_all" : "select_all"))}</button>` : ""}
         ${this.nav === "trash" && allBooks.length > 0 ? `<button class="btn-3d btn-sm btn-danger sel-all-btn" id="btnEmptyTrash" type="button">${this.esc(this.t("empty_trash"))}</button>` : ""}
         ${isLandscapeSplit ? "" : viewToggleHtml}
       </div>`;
 
       if (!isLandscapeSplit && fmtChipsHtml) {
-        html += fmtChipsHtml;
+        headerHtml += fmtChipsHtml;
       }
 
       if (this.selectedIds.size > 0) {
         const allSel = allBooks.length > 0 && allBooks.every((b) => this.selectedIds.has(b.id));
-        html += `<div class="batch-bar">
+        headerHtml += `<div class="batch-bar">
           <div class="batch-group">
             <strong>${this.esc(this.t("batch_selected"))}: ${this.selectedIds.size} / ${allBooks.length}</strong>
             <button class="btn-3d btn-sm btn-ghost" id="btnBatchSelectAll" type="button">${this.esc(this.t(allSel ? "deselect_all" : "select_all"))} (${allBooks.length})</button>
@@ -873,6 +959,7 @@
         </div>`;
       }
 
+      let html = `<div class="lib-sticky-header ${isLandscapeSplit ? "is-landscape" : ""}" id="libStickyHeader">${headerHtml}</div>`;
       if (isLandscapeSplit) {
         const favBooks = allBooks.filter((b) => b.favorite);
         const favHtml = favBooks.length > 0
@@ -920,17 +1007,32 @@
           </section>
         </div>`;
       } else {
-        html += renderBooksListHtml() + moreHtml;
+        html += `<div class="lib-scroll-body" id="libScrollBody">${renderBooksListHtml()}${moreHtml}</div>`;
       }
 
       root.innerHTML = html;
 
+      const stickyHdr = document.getElementById("libStickyHeader");
+      const libBody = document.getElementById("libScrollBody");
+      const nf = document.getElementById("lsFavScroll");
+      const nb = document.getElementById("lsBooksScroll");
       if (isLandscapeSplit) {
-        const nf = document.getElementById("lsFavScroll");
-        const nb = document.getElementById("lsBooksScroll");
         if (nf && prevFavScroll > 0) nf.scrollTop = prevFavScroll;
         if (nb && prevBooksScroll > 0) nb.scrollTop = prevBooksScroll;
+      } else if (libBody && prevLibScroll > 0) {
+        libBody.scrollTop = prevLibScroll;
       }
+      const syncHdrElevation = () => {
+        if (!stickyHdr) return;
+        const scrolled = isLandscapeSplit
+          ? Boolean((nf && nf.scrollTop > 4) || (nb && nb.scrollTop > 4))
+          : Boolean(libBody && libBody.scrollTop > 4);
+        stickyHdr.classList.toggle("is-scrolled", scrolled);
+      };
+      syncHdrElevation();
+      if (libBody) libBody.addEventListener("scroll", syncHdrElevation, { passive: true });
+      if (nf) nf.addEventListener("scroll", syncHdrElevation, { passive: true });
+      if (nb) nb.addEventListener("scroll", syncHdrElevation, { passive: true });
 
       if (this._sentinelObserver) {
         this._sentinelObserver.disconnect();
@@ -938,7 +1040,7 @@
       }
       const sent = document.getElementById("libSentinel");
       if (sent && typeof IntersectionObserver !== "undefined") {
-        const obsRoot = document.getElementById("lsBooksScroll") || root;
+        const obsRoot = document.getElementById("lsBooksScroll") || document.getElementById("libScrollBody") || root;
         this._sentinelObserver = new IntersectionObserver((entries) => {
           if (entries.some((en) => en.isIntersecting)) {
             this._sentinelObserver.disconnect();
@@ -954,6 +1056,14 @@
       if (heroBtn && lastRead) heroBtn.onclick = (e) => { e.stopPropagation(); window.STORM_READER.openBook(lastRead); };
       const backColsBtn = document.getElementById("btnBackToCols");
       if (backColsBtn) backColsBtn.onclick = () => { this.nav = "collections"; this.selectedIds.clear(); this._renderLimit = INITIAL_CHUNK; this.render(); };
+      const backSerBtn = document.getElementById("btnBackToSeries");
+      if (backSerBtn) backSerBtn.onclick = () => { this.clearSeriesSortOverride(); this.nav = "series"; this.selectedIds.clear(); this._renderLimit = INITIAL_CHUNK; this.render(); };
+      root.querySelectorAll("[data-jump-series]").forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          this.openSeriesView(btn.dataset.jumpSeries);
+        };
+      });
       const ea = document.getElementById("btnEmptyAdd");
       if (ea) ea.onclick = () => this.ipc("pick_books");
       const es = document.getElementById("btnEmptyScan");
@@ -986,6 +1096,11 @@
       };
       const sdBtn = document.getElementById("btnSortDir");
       if (sdBtn) sdBtn.onclick = () => {
+        if (inSeriesView) {
+          this._seriesViewDir = activeDir === "asc" ? "desc" : "asc";
+          this.render();
+          return;
+        }
         this.state.settings.sort_dir = this.state.settings.sort_dir === "asc" ? "desc" : "asc";
         this.ipc("update_settings", this.state.settings);
         this.render();
@@ -1014,6 +1129,11 @@
       const sortSel = document.getElementById("libSort");
       if (sortSel) {
         sortSel.onchange = (e) => {
+          if (inSeriesView) {
+            this._seriesViewSort = e.target.value;
+            this.render();
+            return;
+          }
           this.state.settings.sort_by = e.target.value;
           this.ipc("update_settings", this.state.settings);
           this.render();
@@ -1239,6 +1359,7 @@
       root.querySelectorAll("[data-mm-nav]").forEach((b) => {
         b.onclick = () => {
           this.haptic();
+          this.clearSeriesSortOverride();
           this.nav = b.dataset.mmNav;
           this.selectedIds.clear();
           this._renderLimit = INITIAL_CHUNK;
@@ -1290,30 +1411,210 @@
     },
 
     renderSeries(root) {
+      const alive = (this.state.books || []).filter((x) => x.status !== "trash");
       const map = {};
-      for (const b of (this.state.books || []).filter((x) => x.status !== "trash" && x.series)) {
-        map[b.series] = map[b.series] || [];
-        map[b.series].push(b);
+      let totalInSeries = 0;
+      for (const b of alive) {
+        const ser = String(b.series || "").trim();
+        if (!ser) continue;
+        if (!map[ser]) map[ser] = [];
+        map[ser].push(b);
+        totalInSeries++;
       }
-      const entries = Object.entries(map).sort((a, b) => a[0].localeCompare(b[0]));
-      root.innerHTML = `<h2 style="font-size:20px">${this.esc(this.t("nav_series"))}</h2>
-        ${entries.length ? `<div class="group-grid">${entries
-          .map(([ser, list]) => {
-            list.sort((a, b) => (a.series_index || 0) - (b.series_index || 0));
-            return `<div class="card group-card" data-filter-ser="${this.esc(ser)}">
-              <strong style="font-size:15px">${this.esc(ser)}</strong>
-              <div style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)">
-                ${list.slice(0, 5).map((x) => `<span>${x.series_index ? "#" + x.series_index + " " : ""}${this.esc(x.title)}</span>`).join("")}
+
+      const prevScrollEl = document.getElementById("libScrollBody");
+      const prevScroll = (this._lastLibNav === "series" && prevScrollEl) ? prevScrollEl.scrollTop : 0;
+      this._lastLibNav = "series";
+
+      const allGroups = Object.entries(map).map(([ser, list]) => {
+        list.sort((a, b) => {
+          const ai = a.series_index == null ? Number.MAX_SAFE_INTEGER : Number(a.series_index);
+          const bi = b.series_index == null ? Number.MAX_SAFE_INTEGER : Number(b.series_index);
+          if (ai !== bi) return ai - bi;
+          return String(a.title || "").localeCompare(String(b.title || ""));
+        });
+        const authors = Array.from(new Set(list.flatMap((b) => b.authors || []).filter(Boolean)));
+        const formats = Array.from(new Set(list.map((b) => String(b.format || "").toUpperCase()).filter(Boolean))).sort();
+        const finishedCount = list.filter((b) => b.status === "finished" || (b.progress || 0) >= 0.99).length;
+        const avgProgress = Math.round((list.reduce((acc, b) => acc + Math.max(0, Math.min(1, b.progress || 0)), 0) / list.length) * 100);
+        const lastReadAt = list.reduce((mx, b) => (b.last_opened_at && String(b.last_opened_at) > mx ? String(b.last_opened_at) : mx), "");
+        const anyReading = list.some((b) => b.status === "reading" || ((b.progress || 0) > 0 && (b.progress || 0) < 0.99));
+        const state = finishedCount === list.length ? "finished" : (avgProgress > 0 || anyReading ? "reading" : "unread");
+        const nextBook = list.find((b) => b.status === "reading" || ((b.progress || 0) > 0 && (b.progress || 0) < 0.99))
+          || list.find((b) => b.status !== "finished" && (b.progress || 0) < 0.99)
+          || list[0];
+        const searchBlob = [ser, ...authors, ...list.map((b) => b.title || "")].join(" ").toLowerCase();
+        return { ser, list, authors, formats, finishedCount, avgProgress, lastReadAt, state, nextBook, searchBlob };
+      });
+
+      const q = String(this.seriesSearch || "").trim().toLowerCase();
+      let entries = q ? allGroups.filter((g) => q.split(/\s+/).every((tk) => g.searchBlob.includes(tk))) : allGroups.slice();
+      const sSort = this.seriesSort || "name";
+      entries.sort((a, b) => {
+        if (sSort === "count") return (b.list.length - a.list.length) || a.ser.localeCompare(b.ser);
+        if (sSort === "progress") return (b.avgProgress - a.avgProgress) || a.ser.localeCompare(b.ser);
+        if (sSort === "recent") return String(b.lastReadAt).localeCompare(String(a.lastReadAt)) || a.ser.localeCompare(b.ser);
+        return a.ser.localeCompare(b.ser);
+      });
+
+      const stackIcon = `<svg class="ico-indigo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>`;
+      const authorIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+
+      root.classList.add("library-pinned-root");
+
+      const headerHtml = `<div class="series-head-row">
+        <div class="series-title-group">
+          ${stackIcon}
+          <h2>${this.esc(this.t("nav_series"))}</h2>
+          <span class="nav-badge tabular">${this.esc(this.seriesCountLabel(allGroups.length))}</span>
+          <span class="ser-pill tabular">${this.esc(this.booksCountLabel(totalInSeries))}</span>
+        </div>
+        ${allGroups.length ? `<div class="series-toolbar">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input class="storm-input" id="seriesSearch" value="${this.esc(this.seriesSearch)}" placeholder="${this.esc(this.t("series_search_ph"))}"/>
+          </div>
+          <select class="storm-select" id="seriesSort">
+            ${[
+              ["name", "series_sort_name"],
+              ["count", "series_sort_count"],
+              ["progress", "series_sort_progress"],
+              ["recent", "series_sort_recent"],
+            ].map(([k, lk]) => `<option value="${k}" ${sSort === k ? "selected" : ""}>${this.esc(this.t(lk))}</option>`).join("")}
+          </select>
+        </div>` : ""}
+      </div>`;
+
+      const renderCoverFan = (list) => {
+        const fans = list.slice(0, 3);
+        const cls = fans.length === 1 ? "series-cover-fan single" : "series-cover-fan";
+        return `<div class="${cls}" data-open-series-fan="1">${fans.map((b, idx) => `<div class="ser-fan-item fan-${idx}" style="background:${this.esc(b.cover_color || "#4c1d95")}">${this.coverHtml(b)}</div>`).join("")}</div>`;
+      };
+
+      const renderCard = (g) => {
+        const expanded = this.expandedSeries.has(g.ser);
+        const shownBooks = expanded ? g.list : g.list.slice(0, 5);
+        const hiddenCount = g.list.length - shownBooks.length;
+        const stLabel = g.state === "finished" ? "status_finished" : (g.state === "reading" ? "status_reading" : "status_unread");
+        const nextIdx = this.fmtSeriesIdx(g.nextBook && g.nextBook.series_index);
+        const nextActionLabel = g.state === "reading" ? this.t("resume_btn") : this.t("open_book");
+        const nextBtnText = nextIdx ? `${nextActionLabel} #${nextIdx}` : nextActionLabel;
+        const fanHtml = renderCoverFan(g.list).replace('data-open-series-fan="1"', `data-open-series="${this.esc(g.ser)}"`);
+
+        return `<article class="card series-card">
+          <div class="series-card-hero">
+            ${fanHtml}
+            <div class="series-hero-info">
+              <div class="series-badges">
+                <span class="ser-pill count tabular">${this.esc(this.booksCountLabel(g.list.length))}</span>
+                <span class="ser-pill st-${g.state}">${this.esc(this.t(stLabel))}</span>
+                ${g.formats.slice(0, 3).map((f) => `<span class="ser-pill fmt">${this.esc(f)}</span>`).join("")}
               </div>
-            </div>`;
-          })
-          .join("")}</div>` : `<div class="empty-state"><p>-</p></div>`}`;
-      root.querySelectorAll("[data-filter-ser]").forEach((c) => {
-        c.onclick = () => {
-          this.search = c.dataset.filterSer;
-          this.nav = "all";
-          this._renderLimit = INITIAL_CHUNK;
-          this.render();
+              <h3 class="series-title" data-open-series="${this.esc(g.ser)}" title="${this.esc(g.ser)}">${this.esc(g.ser)}</h3>
+              ${g.authors.length ? `<div class="series-authors" title="${this.esc(g.authors.join(", "))}">${authorIcon}<span>${this.esc(g.authors.join(", "))}</span></div>` : ""}
+              <div class="series-progress">
+                <div class="series-prog-row">
+                  <span>${this.esc(this.t("series_progress"))}: <strong class="tabular" dir="ltr">${g.finishedCount} / ${g.list.length}</strong></span>
+                  <strong class="tabular series-prog-pct ${g.state === "finished" ? "is-done" : ""}">${g.avgProgress}%</strong>
+                </div>
+                <div class="progress-track"><div class="progress-fill ${g.state === "finished" ? "is-done" : ""}" style="width:${g.avgProgress}%"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="series-books-list">
+            ${shownBooks.map((b) => {
+              const pct = Math.round((b.progress || 0) * 100);
+              const isDone = b.status === "finished" || (b.progress || 0) >= 0.99;
+              const isActive = !isDone && (b.status === "reading" || pct > 0);
+              const idxText = this.fmtSeriesIdx(b.series_index);
+              const bAuth = (b.authors || []).join(", ");
+              return `<div class="series-book-row" data-ser-open-book="${this.esc(b.id)}">
+                <span class="series-vol-num tabular ${isDone ? "done" : isActive ? "active" : ""}" dir="ltr">${idxText ? "#" + this.esc(idxText) : "&bull;"}</span>
+                <div class="series-mini-cov" style="background:${this.esc(b.cover_color || "#4c1d95")}">${this.coverHtml(b)}</div>
+                <div class="series-book-info">
+                  <span class="series-book-title" title="${this.esc(b.title)}">${this.esc(b.title)}</span>
+                  ${g.authors.length > 1 && bAuth ? `<span class="series-book-author">${this.esc(bAuth)}</span>` : ""}
+                </div>
+                <span class="series-book-fmt">${this.esc(String(b.format || "").toUpperCase())}</span>
+                <span class="series-book-pct tabular ${isDone ? "done" : isActive ? "active" : ""}">${pct}%</span>
+              </div>`;
+            }).join("")}
+            ${g.list.length > 5 ? `<button class="series-more-btn" data-ser-toggle="${this.esc(g.ser)}" type="button">${expanded ? this.esc(this.t("series_collapse")) : `${this.esc(this.t("series_show_more"))} (+${hiddenCount})`}</button>` : ""}
+          </div>
+
+          <div class="series-card-footer">
+            <button class="btn-3d btn-sm btn-primary" data-ser-open-book="${this.esc(g.nextBook.id)}" type="button" title="${this.esc(g.nextBook.title)}"><span dir="auto">${this.esc(nextActionLabel)}</span>${nextIdx ? ` <span dir="ltr">#${this.esc(nextIdx)}</span>` : ""}</button>
+            <button class="btn-3d btn-sm btn-ghost ser-open-all-btn" data-open-series="${this.esc(g.ser)}" type="button">${this.esc(this.t("series_open_all"))} (${g.list.length})</button>
+          </div>
+        </article>`;
+      };
+
+      const bodyHtml = allGroups.length === 0
+        ? `<div class="empty-state series-empty">
+            <div class="series-empty-ico">${stackIcon}</div>
+            <h3>${this.esc(this.t("series_empty_title"))}</h3>
+            <p>${this.esc(this.t("series_empty_desc"))}</p>
+            <button class="btn-3d btn-primary" id="btnSeriesGoLib" type="button">${this.esc(this.t("back_to_library"))}</button>
+          </div>`
+        : (entries.length === 0
+          ? `<div class="empty-state"><p>${this.esc(this.t("series_not_found"))}</p></div>`
+          : `<div class="series-grid ${entries.length === 1 ? "series-single" : ""}">${entries.map(renderCard).join("")}</div>`);
+
+      root.innerHTML = `<div class="lib-sticky-header series-sticky-header" id="libStickyHeader">${headerHtml}</div>
+        <div class="lib-scroll-body" id="libScrollBody">${bodyHtml}</div>`;
+
+      const stickyHdr = document.getElementById("libStickyHeader");
+      const bodyEl = document.getElementById("libScrollBody");
+      if (bodyEl && prevScroll > 0) bodyEl.scrollTop = prevScroll;
+      const syncElev = () => {
+        if (stickyHdr && bodyEl) stickyHdr.classList.toggle("is-scrolled", bodyEl.scrollTop > 4);
+      };
+      syncElev();
+      if (bodyEl) bodyEl.addEventListener("scroll", syncElev, { passive: true });
+
+      const sInp = document.getElementById("seriesSearch");
+      if (sInp) {
+        sInp.oninput = (e) => {
+          this.seriesSearch = e.target.value;
+          if (this._seriesSearchTimer) clearTimeout(this._seriesSearchTimer);
+          this._seriesSearchTimer = setTimeout(() => {
+            this.renderSeries(root);
+            if (window.stormSyncAllSelects) window.stormSyncAllSelects(root);
+            const n = document.getElementById("seriesSearch");
+            if (n) { n.focus(); n.setSelectionRange(this.seriesSearch.length, this.seriesSearch.length); }
+          }, 120);
+        };
+      }
+      const sSel = document.getElementById("seriesSort");
+      if (sSel) {
+        sSel.onchange = (e) => {
+          this.seriesSort = e.target.value;
+          this.renderSeries(root);
+          if (window.stormSyncAllSelects) window.stormSyncAllSelects(root);
+        };
+      }
+      const goLib = document.getElementById("btnSeriesGoLib");
+      if (goLib) goLib.onclick = () => { this.clearSeriesSortOverride(); this.nav = "all"; this.render(); };
+
+      root.querySelectorAll("[data-open-series]").forEach((el) => {
+        el.onclick = () => this.openSeriesView(el.dataset.openSeries);
+      });
+      root.querySelectorAll("[data-ser-open-book]").forEach((el) => {
+        el.onclick = (e) => {
+          e.stopPropagation();
+          const b = (this.state.books || []).find((x) => x.id === el.dataset.serOpenBook);
+          if (b && window.STORM_READER) window.STORM_READER.openBook(b);
+        };
+      });
+      root.querySelectorAll("[data-ser-toggle]").forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const name = btn.dataset.serToggle;
+          if (this.expandedSeries.has(name)) this.expandedSeries.delete(name);
+          else this.expandedSeries.add(name);
+          this.renderSeries(root);
+          if (window.stormSyncAllSelects) window.stormSyncAllSelects(root);
         };
       });
     },
@@ -3064,6 +3365,7 @@
       document.querySelectorAll("#mobileBottomDock .mdock-btn").forEach((btn) => {
         btn.onclick = () => {
           this.haptic();
+          this.clearSeriesSortOverride();
           const target = btn.dataset.mdock;
           this.toggleMobileSidebar(false);
           this.nav = target;
@@ -3076,6 +3378,7 @@
       document.querySelectorAll(".sidebar .nav-pill[data-nav]").forEach((btn) => {
         btn.onclick = () => {
           this.haptic();
+          this.clearSeriesSortOverride();
           this.nav = btn.dataset.nav;
           this.selectedIds.clear();
           this._renderLimit = INITIAL_CHUNK;
@@ -3622,6 +3925,7 @@
     const sb = document.getElementById("sidebar");
     if (sb && sb.classList.contains("mobile-open")) { APP.toggleMobileSidebar(false); return true; }
     if (APP.selectedIds.size > 0) { APP.selectedIds.clear(); APP.render(); return true; }
+    if (APP.nav.startsWith("ser:")) { APP.clearSeriesSortOverride(); APP.nav = "series"; APP.render(); return true; }
     if (APP.nav.startsWith("col:")) { APP.nav = "collections"; APP.render(); return true; }
     if (["favorites", "to_read", "finished", "trash", "authors", "series", "folders", "quotes", "stats", "guide"].includes(APP.nav)) {
       APP.nav = "menu"; APP.render(); return true;
