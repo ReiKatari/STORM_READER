@@ -558,6 +558,7 @@ fn run_self_test() -> Result<(), String> {
             "/styles.css",
             "/i18n.js",
             "/guide.js",
+            "/soundscape.js",
             "/reader.js",
             "/app.js",
             "/icon.png",
@@ -571,6 +572,9 @@ fn run_self_test() -> Result<(), String> {
             "/papers/vintage.jpg",
             "/papers/sage.jpg",
             "/papers/slate.jpg",
+            "/papers/crumpled_newspaper.jpg",
+            "/papers/crumpled_book.jpg",
+            "/papers/crumpled_magazine.jpg",
             "/vendor/pdf.min.mjs",
             "/vendor/pdf.worker.min.mjs",
             "/vendor/djvu.js",
@@ -782,9 +786,9 @@ fn main() {
                 if ctrl.library.read(|s| s.settings.close_to_tray) {
                     window.set_visible(false);
                 } else {
-                    storage::clear_runtime_port();
-                    tray_handle.shutdown();
-                    *control_flow = ControlFlow::Exit;
+                    let _ = webview.evaluate_script(
+                        "window.__stormRequestExit && window.__stormRequestExit();",
+                    );
                 }
             }
             Event::UserEvent(ue) => match ue {
@@ -883,10 +887,12 @@ fn main() {
                     ));
                 }
                 UserEvent::UpdateCheckDone(info) => {
-                    if let Ok(j) = serde_json::to_string(&info) {
-                        let _ = webview.evaluate_script(&format!(
-                            "window.__stormOnUpdateChecked && window.__stormOnUpdateChecked({j});"
-                        ));
+                    if info.has_update {
+                        if let Ok(j) = serde_json::to_string(&info) {
+                            let _ = webview.evaluate_script(&format!(
+                                "window.__stormOnUpdateChecked && window.__stormOnUpdateChecked({j});"
+                            ));
+                        }
                     }
                 }
                 UserEvent::UpdateDownloadProgress {

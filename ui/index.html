@@ -154,7 +154,9 @@
           <div>
             <div class="sidebar-section-head">
               <span data-i18n="section_collections">КОЛЛЕКЦИИ</span>
-              <button class="sidebar-mini-add" id="btnNewCollectionSide" type="button" data-i18n-title="new_collection" title="">+</button>
+              <button class="storm-sq-btn storm-sq-sm storm-sq-add" id="btnNewCollectionSide" type="button" data-i18n-title="new_collection" data-i18n-aria="new_collection" title="">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
             </div>
             <div class="nav-group" id="sidebarCollections" style="margin-top:5px"></div>
           </div>
@@ -215,6 +217,8 @@
           <button class="reader-btn" id="btnReaderRsvp" type="button" data-i18n-title="reader_rsvp" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></button>
           <button class="reader-btn" id="btnReaderTimer" type="button" data-i18n-title="reader_timer" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg></button>
           <span class="timer-pill hidden tabular" id="readerTimerPill"></span>
+          <button class="reader-btn" id="btnReaderSoundscape" type="button" data-i18n-title="reader_soundscape" data-i18n-aria="reader_soundscape" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg></button>
+          <button class="reader-btn" id="btnReaderXray" type="button" data-i18n-title="reader_xray" data-i18n-aria="reader_xray" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="3.5"/></svg></button>
           <button class="reader-btn" id="btnReaderTts" type="button" data-i18n-title="reader_tts" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>
           <button class="reader-btn" id="btnReaderAutoScroll" type="button" data-i18n-title="reader_autoscroll" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button>
           <button class="reader-btn" id="btnReaderSettings" type="button" data-i18n-title="reader_settings" title=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg></button>
@@ -228,6 +232,8 @@
             <div class="tap-zone tap-right" id="tapNext"></div>
             <div class="reader-bright-pill hidden tabular" id="readerBrightPill">100%</div>
             <div class="reader-warmth-overlay" id="readerWarmth"></div>
+            <div class="reader-torn-overlay hidden" id="readerTornOverlay" aria-hidden="true"></div>
+            <div class="reader-margin-notes hidden" id="readerMarginNotes" aria-hidden="true"></div>
             <div class="reading-ruler hidden" id="readingRuler"></div>
             <div class="focus-dim-overlay hidden" id="focusDimOverlay"></div>
             <div id="readerCanvasRoot" style="width:100%;height:100%"></div>
@@ -238,9 +244,12 @@
               <input type="range" id="asSpeedRange" min="10" max="220" step="5" value="40"/>
               <button class="btn-3d btn-sm btn-ghost" id="btnAsFaster" type="button">+</button>
               <span class="tabular as-speed-val" id="asSpeedVal">40 px/s</span>
-              <button class="col-act-btn" id="btnAsStop" type="button">x</button>
+              <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnAsStop" type="button" data-i18n-aria="close" aria-label="">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
             </div>
           </div>
+          <div class="drawer-backdrop hidden" id="readerDrawerBackdrop"></div>
           <aside class="reader-drawer hidden" id="readerDrawer"></aside>
         </div>
 
@@ -284,7 +293,9 @@
                 <span id="rsvpChapterLabel" style="font-size:11.2px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
               </div>
               <span class="tabular" id="rsvpCounter">0 / 0</span>
-              <button class="col-act-btn" id="btnRsvpClose" type="button">x</button>
+              <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnRsvpClose" type="button" data-i18n-aria="close" aria-label="">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
             </div>
             <div class="rsvp-stage">
               <div class="rsvp-guide rsvp-guide-top"></div>
@@ -333,7 +344,9 @@
   <div class="footnote-popover hidden" id="footnotePopover">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
       <strong data-i18n="footnote_title">Примечание</strong>
-      <button class="col-act-btn" id="btnCloseFootnote" type="button">x</button>
+      <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseFootnote" type="button" data-i18n-aria="close" aria-label="">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
     </div>
     <div id="footnoteText" style="font-size:12.8px;line-height:1.5"></div>
   </div>
@@ -369,6 +382,7 @@
   <script src="/vendor/djvu.js"></script>
   <script src="/i18n.js"></script>
   <script src="/guide.js"></script>
+  <script src="/soundscape.js"></script>
   <script src="/tts_prosody.js"></script>
   <script src="/tts_engine.js"></script>
   <script src="/reader.js"></script>

@@ -32,6 +32,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -59,6 +61,7 @@ class MainActivity : Activity() {
     private var storagePromoted: Boolean = false
     private var lastBackMs: Long = 0L
     private var requestedPermsOnce: Boolean = false
+    private var backCallback: OnBackInvokedCallback? = null
 
     private val stormRoot: File
         get() = File(Environment.getExternalStorageDirectory(), "STORM READER")
@@ -189,6 +192,14 @@ class MainActivity : Activity() {
         if (!requestedPermsOnce) {
             requestedPermsOnce = true
             ensurePermissionsOnStart()
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val cb = OnBackInvokedCallback { dispatchBackToWebView() }
+            backCallback = cb
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                cb
+            )
         }
         handleIncomingIntent(intent)
     }
@@ -515,18 +526,21 @@ class MainActivity : Activity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    @Deprecated("Back press")
-    override fun onBackPressed() {
+    private fun dispatchBackToWebView() {
+        if (!::webView.isInitialized) {
+            finish()
+            return
+        }
         webView.evaluateJavascript("window.__stormHandleBack ? window.__stormHandleBack() : false") { res ->
-            if (res == "true") return@evaluateJavascript
-            val now = System.currentTimeMillis()
-            if (now - lastBackMs < 2000) {
-                finish()
-            } else {
-                lastBackMs = now
-                Toast.makeText(this, "STORM READER", Toast.LENGTH_SHORT).show()
+            if (res != "true") {
+                runOnUiThread { finish() }
             }
         }
+    }
+
+    @Deprecated("Back press")
+    override fun onBackPressed() {
+        dispatchBackToWebView()
     }
 
     inner class AndroidBridge {
@@ -604,6 +618,11 @@ class MainActivity : Activity() {
             runOnUiThread {
                 webView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             }
+        }
+
+        @JavascriptInterface
+        fun exitApp() {
+            runOnUiThread { finishAffinity() }
         }
 
         @JavascriptInterface

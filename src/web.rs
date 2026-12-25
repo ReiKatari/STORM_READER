@@ -36,6 +36,7 @@ const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
 const UI_GUIDE_JS: &str = include_str!("../ui/guide.js");
+const UI_SOUNDSCAPE_JS: &str = include_str!("../ui/soundscape.js");
 const UI_TTS_PROSODY_JS: &str = include_str!("../ui/tts_prosody.js");
 const UI_TTS_ENGINE_JS: &str = include_str!("../ui/tts_engine.js");
 const UI_TTS_WORKER_JS: &str = include_str!("../ui/tts_worker.js");
@@ -54,6 +55,9 @@ const PAPER_PARCHMENT_JPG: &[u8] = include_bytes!("../assets/papers/parchment.jp
 const PAPER_VINTAGE_JPG: &[u8] = include_bytes!("../assets/papers/vintage.jpg");
 const PAPER_SAGE_JPG: &[u8] = include_bytes!("../assets/papers/sage.jpg");
 const PAPER_SLATE_JPG: &[u8] = include_bytes!("../assets/papers/slate.jpg");
+const PAPER_CRUMPLED_NEWSPAPER_JPG: &[u8] = include_bytes!("../assets/papers/crumpled_newspaper.jpg");
+const PAPER_CRUMPLED_BOOK_JPG: &[u8] = include_bytes!("../assets/papers/crumpled_book.jpg");
+const PAPER_CRUMPLED_MAGAZINE_JPG: &[u8] = include_bytes!("../assets/papers/crumpled_magazine.jpg");
 
 const MAX_RANGE_CHUNK: u64 = 8 * 1024 * 1024;
 const MAX_IMPORT_BYTES: u64 = 250 * 1024 * 1024;
@@ -253,6 +257,7 @@ pub async fn start_local_server(
         .route("/styles.css", get(serve_css))
         .route("/i18n.js", get(serve_i18n))
         .route("/guide.js", get(serve_guide_js))
+        .route("/soundscape.js", get(serve_soundscape_js))
         .route("/tts_prosody.js", get(serve_tts_prosody_js))
         .route("/tts_engine.js", get(serve_tts_engine_js))
         .route("/tts_worker.js", get(serve_tts_worker_js))
@@ -269,6 +274,9 @@ pub async fn start_local_server(
         .route("/papers/vintage.jpg", get(serve_paper_vintage))
         .route("/papers/sage.jpg", get(serve_paper_sage))
         .route("/papers/slate.jpg", get(serve_paper_slate))
+        .route("/papers/crumpled_newspaper.jpg", get(serve_paper_crumpled_newspaper))
+        .route("/papers/crumpled_book.jpg", get(serve_paper_crumpled_book))
+        .route("/papers/crumpled_magazine.jpg", get(serve_paper_crumpled_magazine))
         .route("/vendor/pdf.min.mjs", get(serve_pdf_mjs))
         .route("/vendor/pdf.worker.min.mjs", get(serve_pdf_worker_mjs))
         .route("/vendor/djvu.js", get(serve_djvu_js))
@@ -472,6 +480,12 @@ async fn serve_guide_js() -> impl IntoResponse {
         UI_GUIDE_JS,
     )
 }
+async fn serve_soundscape_js() -> impl IntoResponse {
+    (
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
+        UI_SOUNDSCAPE_JS,
+    )
+}
 async fn serve_tts_prosody_js() -> impl IntoResponse {
     (
         [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
@@ -634,6 +648,15 @@ async fn serve_paper_sage() -> impl IntoResponse {
 }
 async fn serve_paper_slate() -> impl IntoResponse {
     ([(CONTENT_TYPE, "image/jpeg"), (CACHE_CONTROL, "public, max-age=31536000, immutable")], PAPER_SLATE_JPG)
+}
+async fn serve_paper_crumpled_newspaper() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/jpeg"), (CACHE_CONTROL, "public, max-age=31536000, immutable")], PAPER_CRUMPLED_NEWSPAPER_JPG)
+}
+async fn serve_paper_crumpled_book() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/jpeg"), (CACHE_CONTROL, "public, max-age=31536000, immutable")], PAPER_CRUMPLED_BOOK_JPG)
+}
+async fn serve_paper_crumpled_magazine() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/jpeg"), (CACHE_CONTROL, "public, max-age=31536000, immutable")], PAPER_CRUMPLED_MAGAZINE_JPG)
 }
 async fn serve_pdf_mjs() -> impl IntoResponse {
     (

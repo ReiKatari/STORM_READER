@@ -297,7 +297,8 @@
       const rs = this.getSettings();
       shell.classList.remove(
         "paper-sync", "paper-day", "paper-sepia", "paper-cream", "paper-twilight", "paper-oled",
-        "paper-newspaper", "paper-magazine", "paper-parchment", "paper-vintage", "paper-sage", "paper-slate"
+        "paper-newspaper", "paper-magazine", "paper-parchment", "paper-vintage", "paper-sage", "paper-slate",
+        "paper-crumpled_newspaper", "paper-crumpled_book", "paper-crumpled_magazine"
       );
       shell.classList.add("paper-" + (rs.paper_theme || "sync"));
 
@@ -333,6 +334,7 @@
       if (ruler) ruler.classList.toggle("hidden", !rs.reading_ruler);
       const fdim = document.getElementById("focusDimOverlay");
       if (fdim) fdim.classList.toggle("hidden", !rs.focus_dim);
+      this.renderPaperAtmosphere(this.getActive());
     },
 
     renderTabs() {
@@ -341,7 +343,7 @@
         .map(
           (tab) => `<div class="reader-tab ${tab.bookId === this.activeId ? "active" : ""}" data-tab-id="${tab.bookId}">
             <span class="rt-title">${this.esc(tab.content.title || tab.book.title)}</span>
-            <button class="reader-tab-close" data-close-id="${tab.bookId}" type="button">x</button>
+            <button class="reader-tab-close storm-sq-btn storm-sq-xs storm-sq-close" data-close-id="${tab.bookId}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
           </div>`
         )
         .join("");
@@ -414,8 +416,7 @@
             const fid = a.dataset.footnoteId;
             const note = (tab.content.footnotes || {})[fid];
             if (note) {
-              document.getElementById("footnoteText").textContent = note;
-              document.getElementById("footnotePopover").classList.remove("hidden");
+              this.openFootnoteModal(note);
             }
           });
         });
@@ -454,6 +455,7 @@
         if (tab.pageIdx >= tab.totalChPages) tab.pageIdx = Math.max(0, tab.totalChPages - 1);
         cols.style.transform = `translateX(${-tab.pageIdx * stride}px)`;
         this.updateBottomBar(tab);
+        this.renderPaperAtmosphere(tab);
       });
     },
 
@@ -752,6 +754,7 @@
       if (tab.pageIdx + 1 < tab.totalChPages) {
         tab.pageIdx += 1;
         this.pagesDeltaPending += 1;
+        this.animatePageTurn("next");
         this.recalcColumns(tab, rs.layout_mode === "spread" ? 2 : 1);
       } else if (tab.chapterIdx + 1 < tab.content.chapters.length) {
         tab.chapterIdx += 1;
@@ -793,6 +796,7 @@
       }
       if (tab.pageIdx > 0) {
         tab.pageIdx -= 1;
+        this.animatePageTurn("prev");
         this.recalcColumns(tab, rs.layout_mode === "spread" ? 2 : 1);
       } else if (tab.chapterIdx > 0) {
         tab.chapterIdx -= 1;
@@ -1122,17 +1126,24 @@
           requestAnimationFrame(() => this.recalcColumns(t, this.getSettings().layout_mode === "spread" ? 2 : 1));
         }
       };
+      const dbd = document.getElementById("readerDrawerBackdrop");
       if (!mode || this.drawerMode === mode) {
         this.drawerMode = null;
         drawer.classList.add("hidden");
         drawer.classList.remove("drawer-wide");
+        if (dbd) dbd.classList.add("hidden");
         this.syncMobileToolsBar();
         reflowFix();
+        return;
+      }
+      if (mode === "tools") {
+        this.openReaderToolsModal();
         return;
       }
       this.drawerMode = mode;
       drawer.classList.remove("hidden");
       drawer.classList.toggle("drawer-wide", mode === "settings" || mode === "tts");
+      if (dbd) dbd.classList.remove("hidden");
       if (mode === "settings") {
         const rs = this.getSettings();
         drawer.style.setProperty("--r-drawer-w", Math.max(360, Math.min(580, Number(rs.drawer_width || 460))) + "px");
@@ -1207,6 +1218,9 @@
         this.renderDrawer();
         return;
       }
+      if (window.STORM_SOUNDSCAPE && window.STORM_SOUNDSCAPE.setDucking) {
+        window.STORM_SOUNDSCAPE.setDucking(Boolean(eng.playing && !eng.paused));
+      }
       const playBtn = document.getElementById("btnTtsPlay");
       if (playBtn) {
         playBtn.textContent = this.t(eng.playing && !eng.paused ? "tts_pause" : "tts_play");
@@ -1241,7 +1255,7 @@
 
       if (this.drawerMode === "toc") {
         const toc = tab.content.toc || [];
-        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_toc"))}</h3><button class="col-act-btn" id="btnCloseDrawer" type="button">x</button></div><div class="toc-list">${
+        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_toc"))}</h3><button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="toc-list">${
           toc.length
             ? toc
                 .map(
@@ -1269,7 +1283,7 @@
           <h3>${this.esc(this.t("reader_bookmarks"))}</h3>
           <div style="display:flex;gap:6px;align-items:center">
             <button class="btn-3d btn-sm btn-primary" id="btnDrawerAddBm" type="button">+</button>
-            <button class="col-act-btn" id="btnCloseDrawer" type="button">x</button>
+            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
           </div>
         </div>
         <div class="toc-list">${anns
@@ -1306,7 +1320,7 @@
           });
         });
       } else if (this.drawerMode === "search") {
-        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_search"))}</h3><button class="col-act-btn" id="btnCloseDrawer" type="button">x</button></div>
+        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_search"))}</h3><button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
           <div style="display:flex;gap:6px">
             <input class="storm-input" id="rSearchInp" style="flex:1" value="${this.esc(tab.searchQuery)}" placeholder="${this.esc(this.t("reader_search"))}..."/>
             <button class="btn-3d btn-sm btn-primary" id="rSearchGo" type="button">${this.esc(this.t("go_btn"))}</button>
@@ -1356,7 +1370,7 @@
         ];
         drawer.innerHTML = `<div class="drawer-head-row">
           <h3>${this.esc(this.t("reader_tools_all"))}</h3>
-          <button class="col-act-btn" id="btnCloseDrawer" type="button">x</button>
+          <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </div>
         <div class="rtools-grid">
           ${tools.map((tl) => `<button class="rtool-tile ${tl.active ? "active" : ""}" data-rtool="${tl.id}" type="button">
@@ -1409,7 +1423,7 @@
         drawer.innerHTML = `<div class="drawer-resize-handle"></div>
           <div class="drawer-head-row">
             <h3>${this.esc(this.t("reader_tts"))}</h3>
-            <button class="col-act-btn" id="btnCloseDrawer" type="button">x</button>
+            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
           </div>
           <div class="seg-row">
             <button class="chip ${engine === "neural" ? "active" : ""}" data-tts-eng="neural" type="button">${this.esc(this.t("tts_engine_neural"))}</button>
@@ -1528,10 +1542,10 @@
                 <div class="tts-dict-add">
                   <input class="storm-input" id="ttsDictFrom" style="height:30px;flex:1" placeholder="${this.esc(this.t("tts_dict_from"))}"/>
                   <input class="storm-input" id="ttsDictTo" style="height:30px;flex:1" placeholder="${this.esc(this.t("tts_dict_to"))}"/>
-                  <button class="btn-3d btn-sm btn-emerald" id="btnTtsDictAdd" type="button">+</button>
+                  <button class="storm-sq-btn storm-sq-sm storm-sq-add" id="btnTtsDictAdd" type="button" aria-label="${this.esc(this.t("add_btn"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
                 </div>
                 <div class="tts-dict-list">
-                  ${dict.map((e, idx) => `<div class="tts-dict-row"><span>${this.esc(e.from)} -&gt; <strong>${this.esc(e.to)}</strong></span><button class="col-act-btn danger" data-del-dict="${idx}" type="button">x</button></div>`).join("")}
+                  ${dict.map((e, idx) => `<div class="tts-dict-row"><span>${this.esc(e.from)} -&gt; <strong>${this.esc(e.to)}</strong></span><button class="storm-sq-btn storm-sq-xs storm-sq-close" data-del-dict="${idx}" type="button" aria-label="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`).join("")}
                 </div>
               </div>
             ` : ""}
@@ -1651,12 +1665,18 @@
             </div>
             <div class="setting-row"><label>${this.esc(this.t("reader_paper_textures"))}</label>
               <div class="paper-tex-grid">
-                ${["newspaper", "magazine", "parchment", "vintage", "sage", "slate"]
+                ${["newspaper", "magazine", "parchment", "vintage", "sage", "slate", "crumpled_newspaper", "crumpled_book", "crumpled_magazine"]
                   .map((p) => `<button class="paper-tex-tile pt-${p} ${(rs.paper_theme || "sync") === p ? "active" : ""}" data-paper="${p}" type="button">
                     <span class="pt-sample">Aa</span>
                     <span class="pt-label">${this.esc(this.t("paper_" + p))}</span>
                   </button>`)
                   .join("")}
+              </div>
+            </div>
+            <div class="setting-row"><label>${this.esc(this.t("rs_paper_effects"))}</label>
+              <div class="r-grid-2">
+                <label class="pub-check"><input type="checkbox" id="rsTornEdges" ${rs.paper_torn_edges ? "checked" : ""}/> ${this.esc(this.t("rs_torn_edges"))}</label>
+                <label class="pub-check"><input type="checkbox" id="rsMarginNotes" ${rs.paper_margin_notes ? "checked" : ""}/> ${this.esc(this.t("rs_margin_notes"))}</label>
               </div>
             </div>
             <div class="setting-row"><label>${this.esc(this.t("reader_layout"))}</label>
@@ -1797,7 +1817,7 @@
         drawer.innerHTML = `<div class="drawer-resize-handle"></div>
           <div class="drawer-head-row">
             <h3>${this.esc(this.t("reader_settings"))}</h3>
-            <button class="col-act-btn" id="btnCloseDrawer" type="button">x</button>
+            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
           </div>
           <div class="drawer-tabs">
             ${["appearance", "typography", "comfort"].map((st) => `<button class="modal-tab ${sub === st ? "active" : ""}" data-rsub="${st}" type="button">${this.esc(this.t("rs_tab_" + st))}</button>`).join("")}
@@ -1836,7 +1856,19 @@
             letter_spacing: 0, word_spacing: 0, max_line_width: 0, brightness: 1.0, warmth: 0, contrast: 1.0,
             hyphens: true, drop_caps: false, bionic_reading: false, reading_ruler: false, focus_dim: false,
           }, true, true);
-          drawer.querySelectorAll("[data-paper]").forEach((b) => (b.onclick = () => this.patchReader({ paper_theme: b.dataset.paper }, false, true)));
+          drawer.querySelectorAll("[data-paper]").forEach((b) => (b.onclick = () => {
+            const p = b.dataset.paper;
+            const patch = { paper_theme: p };
+            if (p.startsWith("crumpled_") && !this._userTouchedEffects) {
+              patch.paper_torn_edges = true;
+              patch.paper_margin_notes = true;
+            }
+            this.patchReader(patch, false, true);
+          }));
+          const te = document.getElementById("rsTornEdges");
+          if (te) te.onchange = (e) => { this._userTouchedEffects = true; this.patchReader({ paper_torn_edges: e.target.checked }, false, false); };
+          const mn = document.getElementById("rsMarginNotes");
+          if (mn) mn.onchange = (e) => { this._userTouchedEffects = true; this.patchReader({ paper_margin_notes: e.target.checked }, false, false); };
           drawer.querySelectorAll("[data-layout]").forEach((b) => (b.onclick = () => {
             this._autoScrollTempScroll = false;
             this.patchReader({ layout_mode: b.dataset.layout }, true, true);
@@ -2094,6 +2126,408 @@
       }
     },
 
+    animatePageTurn(dir) {
+      const rs = this.getSettings();
+      if (rs.page_anim === false) return;
+      const el = document.getElementById("rCols") || document.getElementById("readerCanvasRoot");
+      if (!el) return;
+      const cls = dir === "prev" ? "page-anim-prev" : "page-anim-next";
+      el.classList.remove("page-anim-next", "page-anim-prev");
+      void el.offsetWidth;
+      el.classList.add(cls);
+      clearTimeout(this._pageAnimTimer);
+      this._pageAnimTimer = setTimeout(() => el.classList.remove("page-anim-next", "page-anim-prev"), 260);
+    },
+
+    seededRand(seed) {
+      let x = seed >>> 0;
+      return () => {
+        x = (x * 1664525 + 1013904223) >>> 0;
+        return x / 4294967296;
+      };
+    },
+
+    hashStr(str) {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return h >>> 0;
+    },
+
+    renderPaperAtmosphere(tab) {
+      const torn = document.getElementById("readerTornOverlay");
+      const notesEl = document.getElementById("readerMarginNotes");
+      const rs = this.getSettings();
+      if (torn) {
+        torn.classList.toggle("hidden", !rs.paper_torn_edges);
+        if (rs.paper_torn_edges && !torn.dataset.built) {
+          torn.dataset.built = "1";
+          torn.innerHTML = `<svg class="torn-frame" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+            <path d="M0,0 L1000,0 L1000,1000 L0,1000 Z M18,16 L64,12 L112,18 L170,13 L242,19 L318,11 L389,17 L465,12 L542,18 L619,13 L702,19 L776,12 L845,17 L920,13 L984,18 L987,94 L981,175 L986,258 L980,342 L987,428 L982,516 L986,605 L980,695 L987,780 L981,865 L985,982 L910,987 L832,981 L748,988 L665,982 L584,987 L502,981 L415,988 L330,982 L248,987 L166,981 L88,986 L16,982 L13,892 L19,806 L14,720 L18,634 L12,548 L19,462 L13,376 L18,290 L14,204 L19,118 Z" fill-rule="evenodd" class="torn-edge-fill"/>
+            <path d="M928,0 L1000,0 L1000,72 Q960,52 928,0 Z" class="torn-fold-shadow"/>
+          </svg>`;
+        }
+      }
+      if (!notesEl) return;
+      if (!rs.paper_margin_notes || !tab) {
+        notesEl.classList.add("hidden");
+        notesEl.innerHTML = "";
+        return;
+      }
+      notesEl.classList.remove("hidden");
+      const lang = (window.STORM_APP && window.STORM_APP.lang && window.STORM_APP.lang()) || "en";
+      const pool = (window.STORM_MARGIN_NOTES && (window.STORM_MARGIN_NOTES[lang] || window.STORM_MARGIN_NOTES.en)) || [];
+      if (!pool.length) { notesEl.innerHTML = ""; return; }
+      const seed = this.hashStr(`${tab.bookId || "b"}:${tab.chapterIdx || 0}:${tab.pageIdx || 0}:${lang}`);
+      const rng = this.seededRand(seed);
+      const count = 2 + Math.floor(rng() * 2); // 2 or 3 subtle margin notes per page
+      const slots = [
+        { cls: "mn-top-left", rot: -4 + rng() * 6 },
+        { cls: "mn-top-right", rot: -3 + rng() * 6 },
+        { cls: "mn-mid-left", rot: -5 + rng() * 8 },
+        { cls: "mn-mid-right", rot: -4 + rng() * 8 },
+        { cls: "mn-bot-left", rot: -3 + rng() * 6 },
+        { cls: "mn-bot-right", rot: -4 + rng() * 7 },
+      ];
+      // Deterministic Fisher-Yates shuffle
+      for (let i = slots.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [slots[i], slots[j]] = [slots[j], slots[i]];
+      }
+      const usedIdx = new Set();
+      const chosen = [];
+      for (let i = 0; i < count; i++) {
+        let ni = Math.floor(rng() * pool.length);
+        while (usedIdx.has(ni) && usedIdx.size < pool.length) ni = (ni + 1) % pool.length;
+        usedIdx.add(ni);
+        const deco = rng() > 0.55 ? "mn-underline" : (rng() > 0.5 ? "mn-bracket" : "");
+        chosen.push(`<span class="margin-note ${slots[i].cls} ${deco}" style="transform:rotate(${slots[i].rot.toFixed(1)}deg)">${this.esc(pool[ni])}</span>`);
+      }
+      // Subtle pencil asterisk mark on an unused edge slot
+      chosen.push(`<span class="margin-doodle ${slots[count].cls}" style="transform:rotate(${(rng() * 14 - 7).toFixed(1)}deg)">*</span>`);
+      notesEl.innerHTML = chosen.join("");
+    },
+
+    openFootnoteModal(note) {
+      const app = window.STORM_APP;
+      if (!app || !app.openModal) return;
+      app.openModal(`<div class="modal-head"><h3>${this.esc(this.t("footnote_title"))}</h3></div>
+        <div class="modal-body"><p style="font-size:13.6px;line-height:1.6;color:var(--text)">${this.esc(note)}</p></div>
+        <div class="modal-foot"><button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`, "modal-sm");
+      document.getElementById("mCloseFoot").onclick = () => app.closeModal();
+    },
+
+    openSelectionModal(quote) {
+      const app = window.STORM_APP;
+      const tab = this.getActive();
+      if (!app || !app.openModal || !tab) return;
+      const colors = ["yellow", "green", "cyan", "violet", "rose"];
+      const excerpt = quote.length > 260 ? quote.slice(0, 260) + "..." : quote;
+      app.openModal(`<div class="modal-head"><h3>${this.esc(this.t("sel_actions_title"))}</h3></div>
+        <div class="modal-body" style="gap:12px">
+          <blockquote class="sel-quote-preview">${this.esc(excerpt)}</blockquote>
+          <div class="sel-hl-row">
+            ${colors.map((c) => `<button class="hl-dot hl-dot-lg" data-sel-c="${c}" type="button" title="${this.esc(this.t("hl_" + c))}"></button>`).join("")}
+          </div>
+          <div class="sel-act-grid">
+            <button class="btn-3d btn-ghost" id="mSelNote" type="button">${this.esc(this.t("hl_note"))}</button>
+            <button class="btn-3d btn-ghost" id="mSelCopy" type="button">${this.esc(this.t("hl_copy"))}</button>
+            <button class="btn-3d btn-ghost" id="mSelCard" type="button">${this.esc(this.t("hl_card"))}</button>
+            <button class="btn-3d btn-primary" id="mSelSpeak" type="button">${this.esc(this.t("hl_speak"))}</button>
+          </div>
+        </div>
+        <div class="modal-foot"><button class="btn-3d btn-ghost" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`, "modal-sm");
+
+      const ch = (tab.content.chapters || [])[tab.chapterIdx];
+      const saveAnn = (color, note) => {
+        this.ipc("add_annotation", {
+          id: "",
+          book_id: tab.bookId,
+          kind: "highlight",
+          color,
+          chapter_index: tab.chapterIdx,
+          page_number: tab.pageIdx + 1,
+          offset_ratio: this.computeProgress(tab),
+          quote_text: quote,
+          note_text: note || "",
+          chapter_title: ch ? ch.title : "",
+          created_at: new Date().toISOString(),
+        });
+        window.getSelection && window.getSelection().removeAllRanges();
+        setTimeout(() => this.renderActive(), 80);
+      };
+      document.getElementById("mCloseFoot").onclick = () => app.closeModal();
+      document.querySelectorAll("[data-sel-c]").forEach((dot) => {
+        dot.onclick = () => {
+          app.closeModal();
+          saveAnn(dot.dataset.selC, "");
+        };
+      });
+      document.getElementById("mSelNote").onclick = () => {
+        app.closeModal(true);
+        app.stormPrompt(this.t("hl_note"), "", (note) => saveAnn("violet", note));
+      };
+      document.getElementById("mSelCopy").onclick = () => {
+        this.ipc("copy_text", { text: quote });
+        app.closeModal();
+      };
+      document.getElementById("mSelCard").onclick = () => {
+        app.closeModal();
+        const title = (tab.content && tab.content.title) || (tab.book && tab.book.title) || "";
+        const author = (tab.book && tab.book.authors || []).join(", ");
+        app.generateQuoteCard && app.generateQuoteCard(quote, title, author);
+      };
+      document.getElementById("mSelSpeak").onclick = () => {
+        app.closeModal();
+        this.speakText(quote);
+      };
+    },
+
+    openReaderToolsModal() {
+      const app = window.STORM_APP;
+      if (!app || !app.openModal) return;
+      const timerPill = document.getElementById("readerTimerPill");
+      const timerBadge = timerPill && !timerPill.classList.contains("hidden") ? timerPill.textContent.trim() : "";
+      const ssOn = Boolean(window.STORM_SOUNDSCAPE && window.STORM_SOUNDSCAPE.playing);
+      const tools = [
+        { id: "toc", cls: "ico-cyan", label: "reader_toc", svg: `<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>` },
+        { id: "bookmarks", cls: "ico-blue", label: "reader_bookmarks", svg: `<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>` },
+        { id: "search", cls: "ico-violet", label: "reader_search", svg: `<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>` },
+        { id: "rsvp", cls: "ico-amber", label: "reader_rsvp", active: !document.getElementById("rsvpOverlay").classList.contains("hidden"), svg: `<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>` },
+        { id: "timer", cls: "ico-pink", label: "reader_timer", badge: timerBadge, active: Boolean(timerBadge), svg: `<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>` },
+        { id: "soundscape", cls: "ico-emerald", label: "reader_soundscape", active: ssOn, svg: `<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>` },
+        { id: "xray", cls: "ico-cyan", label: "reader_xray", svg: `<circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="3.5"/>` },
+        { id: "tts", cls: "ico-emerald", label: "reader_tts", svg: `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>` },
+        { id: "autoscroll", cls: "ico-teal", label: "reader_autoscroll", active: Boolean(this.autoScrollRaf), svg: `<path d="M12 5v14M19 12l-7 7-7-7"/>` },
+        { id: "settings", cls: "ico-indigo", label: "reader_settings", svg: `<path d="M4 7V4h16v3M9 20h6M12 4v16"/>` },
+        { id: "zen", cls: "ico-orange", label: "reader_fullscreen", active: Boolean(this.zenMode), svg: `<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>` },
+      ];
+      app.openModal(`<div class="modal-head"><h3>${this.esc(this.t("reader_tools_all"))}</h3></div>
+        <div class="modal-body">
+          <div class="rtools-grid">
+            ${tools.map((tl) => `<button class="rtool-tile ${tl.active ? "active" : ""}" data-m-rtool="${tl.id}" type="button">
+              <span class="rtool-ico ${tl.cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${tl.svg}</svg></span>
+              <span class="rtool-label">${this.esc(this.t(tl.label))}</span>
+              ${tl.badge ? `<span class="rtool-badge tabular">${this.esc(tl.badge)}</span>` : ""}
+            </button>`).join("")}
+          </div>
+        </div>
+        <div class="modal-foot"><button class="btn-3d btn-ghost" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`, "modal-sm rtools-modal");
+      document.getElementById("mCloseFoot").onclick = () => app.closeModal();
+      document.querySelectorAll("[data-m-rtool]").forEach((b) => {
+        b.onclick = () => {
+          const id = b.dataset.mRtool;
+          app.closeModal(true);
+          if (["toc", "bookmarks", "search", "tts", "settings"].includes(id)) this.toggleDrawer(id);
+          else if (id === "rsvp") this.openRsvp();
+          else if (id === "timer") this.openTimerModal();
+          else if (id === "soundscape") this.openSoundscapeModal();
+          else if (id === "xray") this.openXrayModal();
+          else if (id === "autoscroll") this.toggleAutoScroll();
+          else if (id === "zen") this.setZen(!this.zenMode);
+        };
+      });
+    },
+
+    openSoundscapeModal() {
+      const app = window.STORM_APP;
+      const ss = window.STORM_SOUNDSCAPE;
+      if (!app || !app.openModal || !ss) return;
+      const layers = [
+        { id: "rain", label: "ss_rain" },
+        { id: "fireplace", label: "ss_fireplace" },
+        { id: "ocean", label: "ss_ocean" },
+        { id: "wind", label: "ss_wind" },
+        { id: "cosmos", label: "ss_cosmos" },
+      ];
+      const presets = ["cozy", "storm", "focus", "night"];
+      const renderHtml = () => `<div class="storm-upd-head">
+          <div class="storm-upd-icon-box ok">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+          </div>
+          <div class="storm-upd-title-col">
+            <h3>${this.esc(this.t("ss_title"))}</h3>
+            <span class="storm-upd-sub">${this.esc(this.t("ss_sub"))}</span>
+          </div>
+          <div class="ss-eq-bars ${ss.playing ? "on" : ""}"><span></span><span></span><span></span><span></span></div>
+        </div>
+        <div class="modal-body" style="gap:12px">
+          <div class="chip-strip">
+            ${presets.map((p) => `<button class="chip ${ss.state.preset === p ? "active" : ""}" data-ss-preset="${p}" type="button">${this.esc(this.t("ss_preset_" + p))}</button>`).join("")}
+          </div>
+          <div class="setting-row">
+            <label>${this.esc(this.t("ss_master"))}: <span id="lblSsMaster" class="tabular">${Math.round(ss.state.master * 100)}%</span></label>
+            <input type="range" id="ssMaster" min="0" max="1" step="0.02" value="${ss.state.master}"/>
+          </div>
+          <div class="ss-layers">
+            ${layers.map((l) => `<div class="setting-row">
+              <label>${this.esc(this.t(l.label))}: <span id="lblSs_${l.id}" class="tabular">${Math.round((ss.state.layers[l.id] || 0) * 100)}%</span></label>
+              <input type="range" data-ss-layer="${l.id}" min="0" max="1" step="0.02" value="${ss.state.layers[l.id] || 0}"/>
+            </div>`).join("")}
+          </div>
+          <label class="pub-check"><input type="checkbox" id="ssDuckTts" ${ss.state.duckTts ? "checked" : ""}/> ${this.esc(this.t("ss_duck_tts"))}</label>
+        </div>
+        <div class="modal-foot">
+          <button class="btn-3d btn-primary" id="btnSsToggle" type="button">${this.esc(this.t(ss.playing ? "ss_stop" : "ss_play"))}</button>
+          <button class="btn-3d btn-ghost" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button>
+        </div>`;
+
+      const wire = () => {
+        const card = document.getElementById("modalCard");
+        document.getElementById("mCloseFoot").onclick = () => app.closeModal();
+        document.getElementById("btnSsToggle").onclick = () => {
+          const playing = ss.toggle();
+          document.getElementById("btnSsToggle").textContent = this.t(playing ? "ss_stop" : "ss_play");
+          const eq = card.querySelector(".ss-eq-bars");
+          if (eq) eq.classList.toggle("on", playing);
+          const tb = document.getElementById("btnReaderSoundscape");
+          if (tb) tb.classList.toggle("active", playing);
+        };
+        card.querySelectorAll("[data-ss-preset]").forEach((b) => {
+          b.onclick = () => {
+            ss.applyPreset(b.dataset.ssPreset);
+            card.innerHTML = renderHtml();
+            wire();
+          };
+        });
+        const mRange = document.getElementById("ssMaster");
+        mRange.oninput = (e) => {
+          const v = Number(e.target.value);
+          ss.setMaster(v);
+          document.getElementById("lblSsMaster").textContent = Math.round(v * 100) + "%";
+        };
+        card.querySelectorAll("[data-ss-layer]").forEach((el) => {
+          el.oninput = (e) => {
+            const id = el.dataset.ssLayer;
+            const v = Number(e.target.value);
+            ss.setLayer(id, v);
+            const lbl = document.getElementById("lblSs_" + id);
+            if (lbl) lbl.textContent = Math.round(v * 100) + "%";
+            card.querySelectorAll("[data-ss-preset]").forEach((p) => p.classList.remove("active"));
+          };
+        });
+        document.getElementById("ssDuckTts").onchange = (e) => ss.setDuckTts(e.target.checked);
+        window.stormSyncAllRanges && window.stormSyncAllRanges(card);
+      };
+      app.openModal(renderHtml(), "modal-sm ss-modal");
+      wire();
+    },
+
+    buildXrayData(tab) {
+      const chs = (tab && tab.content && tab.content.chapters) || [];
+      const stopWords = new Set([
+        "Глава","Часть","Книга","Пролог","Эпилог","Но","Не","На","По","Из","За","От","До","К","У","В","С","И","А","О","Я","Он","Она","Оно","Они","Мы","Вы","Ты","Это","То","Так","Как","Что","Где","Когда","Если","Или","Все","Всё","Его","Её","Их","Мой","Твой","Свой","Наш","Ваш","Был","Была","Было","Были","Нет","Да","Уж","Ж","Же","Ли","Бы","Только","Даже","После","Перед","Между","Через","Чтобы","Потом","Здесь","Там","Тогда","Теперь","Уже","Еще","Ещё",
+        "The","And","But","For","Not","With","From","That","This","These","Those","When","Where","While","After","Before","Into","Over","Under","Again","Still","Then","There","Here","Chapter","Part","Book","One","Two","Three","She","He","They","We","You","His","Her","Its","Our","Your","Their","Was","Were","Had","Have","Will","Would","Could","Should","What","Who","Why","How","Yes","Now","Out",
+      ]);
+      const entities = new Map();
+      const vocab = new Set();
+      let totalWords = 0;
+      const chStats = chs.map((ch, idx) => {
+        const plain = String(ch.html || "").replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/gi, " ");
+        const words = plain.match(/[A-Za-zА-Яа-яЁё]{2,}/g) || [];
+        totalWords += words.length;
+        // Split sentences coarsely to avoid counting plain sentence-initial words as names
+        const tokens = plain.match(/[.!?\u2026\n]+|[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё-]{2,}/g) || [];
+        let atStart = true;
+        for (const tok of tokens) {
+          if (/^[.!?\u2026\n]+$/.test(tok)) { atStart = true; continue; }
+          vocab.add(tok.toLowerCase());
+          const first = tok[0];
+          const isCap = first === first.toUpperCase() && first !== first.toLowerCase() && tok.slice(1) === tok.slice(1).toLowerCase();
+          if (!atStart && isCap && tok.length >= 3 && !stopWords.has(tok)) {
+            const cur = entities.get(tok) || { name: tok, count: 0, firstCh: idx, firstTitle: ch.title || `#${idx + 1}`, chs: new Set() };
+            cur.count += 1;
+            cur.chs.add(idx);
+            entities.set(tok, cur);
+          }
+          atStart = false;
+        }
+        return { idx, title: ch.title || `#${idx + 1}`, words: words.length };
+      });
+      const topEntities = Array.from(entities.values())
+        .filter((e) => e.count >= 2 || chs.length <= 2)
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 24);
+      const maxChWords = chStats.reduce((m, c) => Math.max(m, c.words), 1);
+      const anns = ((window.STORM_APP && window.STORM_APP.state.annotations) || []).filter((a) => a.book_id === tab.bookId).length;
+      const wpm = Math.max(100, Number(this.getSettings().reading_wpm || 220));
+      const estTotalMin = Math.max(1, Math.round(totalWords / wpm));
+      const prog = this.computeProgress(tab);
+      const estLeftMin = Math.max(0, Math.round(estTotalMin * (1 - prog)));
+      return {
+        entities: topEntities,
+        chStats,
+        maxChWords,
+        totalWords,
+        uniqueVocab: vocab.size,
+        avgChapter: chs.length ? Math.round(totalWords / chs.length) : 0,
+        estTotalMin,
+        estLeftMin,
+        anns,
+      };
+    },
+
+    openXrayModal() {
+      const app = window.STORM_APP;
+      const tab = this.getActive();
+      if (!app || !app.openModal || !tab) return;
+      const data = this.buildXrayData(tab);
+      let xTab = "entities";
+      const renderHtml = () => {
+        let body = "";
+        if (xTab === "entities") {
+          body = data.entities.length
+            ? `<div class="xray-ent-grid">${data.entities.map((e) => `<button class="xray-entity-card" data-xjump="${e.firstCh}" type="button">
+                <span class="xray-ent-name">${this.esc(e.name)}</span>
+                <span class="xray-ent-meta tabular">${e.count} · ${this.esc(this.t("xray_first_ch"))}: ${e.firstCh + 1}</span>
+              </button>`).join("")}</div>`
+            : `<p style="color:var(--muted);font-size:13px;text-align:center;padding:18px 0">${this.esc(this.t("xray_empty_entities"))}</p>`;
+        } else if (xTab === "chapters") {
+          body = `<div class="xray-ch-list">${data.chStats.map((c) => {
+            const pct = Math.max(6, Math.round((c.words / data.maxChWords) * 100));
+            return `<button class="xray-ch-row ${c.idx === tab.chapterIdx ? "active" : ""}" data-xjump="${c.idx}" type="button">
+              <div class="xray-ch-top"><span class="xray-ch-title">${this.esc(c.title)}</span><span class="tabular xray-ch-w">${c.words.toLocaleString()}</span></div>
+              <div class="xray-bar"><div class="xray-bar-fill" style="width:${pct}%"></div></div>
+            </button>`;
+          }).join("")}</div>`;
+        } else {
+          body = `<div class="xray-stat-grid">
+            <div class="xray-stat"><span class="xs-lbl">${this.esc(this.t("xray_total_words"))}</span><strong class="tabular">${data.totalWords.toLocaleString()}</strong></div>
+            <div class="xray-stat"><span class="xs-lbl">${this.esc(this.t("xray_unique_vocab"))}</span><strong class="tabular">${data.uniqueVocab.toLocaleString()}</strong></div>
+            <div class="xray-stat"><span class="xs-lbl">${this.esc(this.t("xray_avg_chapter"))}</span><strong class="tabular">${data.avgChapter.toLocaleString()}</strong></div>
+            <div class="xray-stat"><span class="xs-lbl">${this.esc(this.t("xray_est_total"))}</span><strong class="tabular">~${data.estTotalMin} ${this.esc(this.t("min_short"))}</strong></div>
+            <div class="xray-stat"><span class="xs-lbl">${this.esc(this.t("xray_est_left"))}</span><strong class="tabular">~${data.estLeftMin} ${this.esc(this.t("min_short"))}</strong></div>
+            <div class="xray-stat"><span class="xs-lbl">${this.esc(this.t("xray_annotations"))}</span><strong class="tabular">${data.anns}</strong></div>
+          </div>`;
+        }
+        return `<div class="modal-head"><h3>${this.esc(this.t("xray_title"))}</h3></div>
+          <div class="modal-tabs xray-tabs">
+            ${["entities", "chapters", "stats"].map((k) => `<button class="modal-tab ${xTab === k ? "active" : ""}" data-xtab="${k}" type="button">${this.esc(this.t("xray_tab_" + k))}</button>`).join("")}
+          </div>
+          <div class="modal-body xray-body">${body}</div>
+          <div class="modal-foot"><button class="btn-3d btn-ghost" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`;
+      };
+      const wire = () => {
+        const card = document.getElementById("modalCard");
+        document.getElementById("mCloseFoot").onclick = () => app.closeModal();
+        card.querySelectorAll("[data-xtab]").forEach((b) => {
+          b.onclick = () => { xTab = b.dataset.xtab; card.innerHTML = renderHtml(); wire(); };
+        });
+        card.querySelectorAll("[data-xjump]").forEach((b) => {
+          b.onclick = () => {
+            tab.chapterIdx = Number(b.dataset.xjump);
+            tab.pageIdx = 0;
+            app.closeModal();
+            this.renderActive();
+          };
+        });
+      };
+      app.openModal(renderHtml(), "xray-modal");
+      wire();
+    },
+
     bindEventsOnce() {
       if (this._bound) return;
       this._bound = true;
@@ -2104,6 +2538,10 @@
       document.getElementById("btnReaderSearch").onclick = () => this.toggleDrawer("search");
       document.getElementById("btnReaderRsvp").onclick = () => this.openRsvp();
       document.getElementById("btnReaderTimer").onclick = () => this.openTimerModal();
+      const ssBtn = document.getElementById("btnReaderSoundscape");
+      if (ssBtn) ssBtn.onclick = () => this.openSoundscapeModal();
+      const xrBtn = document.getElementById("btnReaderXray");
+      if (xrBtn) xrBtn.onclick = () => this.openXrayModal();
       document.getElementById("btnReaderTts").onclick = () => this.toggleDrawer("tts");
       document.getElementById("btnRsvpClose").onclick = () => this.closeRsvp();
       document.getElementById("btnRsvpPlay").onclick = () => this.toggleRsvpPlay();
@@ -2171,6 +2609,18 @@
         };
       }
       document.getElementById("btnCloseFootnote").onclick = () => document.getElementById("footnotePopover").classList.add("hidden");
+      const dbd = document.getElementById("readerDrawerBackdrop");
+      if (dbd) {
+        let downDbd = false;
+        dbd.addEventListener("pointerdown", (e) => { downDbd = (e.target === dbd); });
+        dbd.addEventListener("click", (e) => { if (downDbd && e.target === dbd) this.toggleDrawer(null); downDbd = false; });
+      }
+      const rsvpOv = document.getElementById("rsvpOverlay");
+      if (rsvpOv) {
+        let downRv = false;
+        rsvpOv.addEventListener("pointerdown", (e) => { downRv = (e.target === rsvpOv); });
+        rsvpOv.addEventListener("click", (e) => { if (downRv && e.target === rsvpOv) this.closeRsvp(); downRv = false; });
+      }
 
       document.getElementById("readerScrubber").addEventListener("input", (e) => {
         const tab = this.getActive();
@@ -2194,21 +2644,13 @@
         }
       });
 
-      // Selection Highlight Popover
+      // Selection Highlight -> Centered Modal (Law 55)
       const vp = document.getElementById("readerViewport");
       vp.addEventListener("mouseup", () => {
         const sel = window.getSelection();
         const text = sel ? sel.toString().trim() : "";
-        const pop = document.getElementById("selPopover");
-        if (text.length < 3 || !this.getActive()) {
-          pop.classList.add("hidden");
-          return;
-        }
-        const rect = sel.getRangeAt(0).getBoundingClientRect();
-        pop.style.left = Math.max(12, Math.min(window.innerWidth - 360, rect.left)) + "px";
-        pop.style.top = Math.max(52, rect.top - 48) + "px";
-        pop.classList.remove("hidden");
-        pop.dataset.quote = text;
+        if (text.length < 3 || !this.getActive()) return;
+        this.openSelectionModal(text);
       });
 
       document.querySelectorAll("#selPopover .hl-dot").forEach((dot) => {

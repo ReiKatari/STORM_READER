@@ -241,6 +241,11 @@ pub struct ReaderSettings {
     pub tts_auto_next_chapter: bool,
     #[serde(default)]
     pub tts_dictionary: Vec<TtsDictEntry>,
+    // 1.0.10 Paper atmosphere effects
+    #[serde(default)]
+    pub paper_torn_edges: bool,
+    #[serde(default)]
+    pub paper_margin_notes: bool,
 }
 
 impl Default for ReaderSettings {
@@ -298,6 +303,8 @@ impl Default for ReaderSettings {
             tts_auto_follow: true,
             tts_auto_next_chapter: true,
             tts_dictionary: Vec::new(),
+            paper_torn_edges: false,
+            paper_margin_notes: false,
         }
     }
 }

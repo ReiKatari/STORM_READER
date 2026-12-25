@@ -102,7 +102,7 @@
 
   const APP = {
     state: {
-      version: "1.0.9",
+      version: "1.0.10",
       platform: "windows",
       settings: {
         theme: "midnight",
@@ -492,8 +492,8 @@
               <span class="nav-badge">${cnt}</span>
             </button>
             <div class="col-actions">
-              <button class="col-act-btn" data-edit-col="${c.id}" type="button" title="${this.esc(this.t("edit"))}">*</button>
-              <button class="col-act-btn danger" data-del-col="${c.id}" type="button" title="${this.esc(this.t("delete"))}">x</button>
+              <button class="storm-sq-btn storm-sq-xs" data-edit-col="${c.id}" type="button" title="${this.esc(this.t("edit"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+              <button class="storm-sq-btn storm-sq-xs storm-sq-close" data-del-col="${c.id}" type="button" title="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
             </div>
           </div>`;
         })
@@ -1050,8 +1050,8 @@
             <span class="col-dot" style="background:${this.esc(c.color)};color:${this.esc(c.color)};width:12px;height:12px"></span>
             <strong class="col-page-name">${this.esc(c.name)}</strong>
             <div class="col-page-actions">
-              <button class="col-act-btn" data-cp-edit="${this.esc(c.id)}" type="button" title="${this.esc(this.t("edit"))}">&#9998;</button>
-              <button class="col-act-btn danger" data-cp-del="${this.esc(c.id)}" type="button" title="${this.esc(this.t("delete"))}">x</button>
+              <button class="storm-sq-btn storm-sq-sm" data-cp-edit="${this.esc(c.id)}" type="button" title="${this.esc(this.t("edit"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+              <button class="storm-sq-btn storm-sq-sm storm-sq-close" data-cp-del="${this.esc(c.id)}" type="button" title="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
             </div>
           </div>
           <div class="col-page-thumbs">
@@ -1302,6 +1302,8 @@
         { label: this.t("new_collection"), meta: "", run: () => this.openCollectionModal(null) },
         { label: this.t("btn_export_csv"), meta: "CSV", run: () => this.ipc("export_catalog", { format: "csv" }) },
         { label: this.t("btn_export_json"), meta: "JSON", run: () => this.ipc("export_catalog", { format: "json" }) },
+        { label: this.t("reader_soundscape"), meta: "Audio", run: () => { if (window.STORM_READER && window.STORM_READER.openSoundscapeModal) window.STORM_READER.openSoundscapeModal(); } },
+        { label: this.t("reader_xray"), meta: "X-Ray", run: () => { if (window.STORM_READER && window.STORM_READER.getActive && window.STORM_READER.getActive()) window.STORM_READER.openXrayModal(); } },
       ];
       let activeIdx = 0;
       let flat = [];
@@ -1446,7 +1448,7 @@
           return `<div class="card quote-card hl-${this.esc(a.color || "yellow")}">
             <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)">
               <strong>${this.esc(b ? b.title : a.book_id)}</strong>
-              <button class="col-act-btn danger" data-del-q="${a.id}" type="button">x</button>
+              <button class="storm-sq-btn storm-sq-xs storm-sq-close" data-del-q="${a.id}" type="button" aria-label="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
             </div>
             ${a.quote_text ? `<div class="quote-text">"${this.esc(a.quote_text)}"</div>` : ""}
             ${a.note_text ? `<div class="quote-note">${this.esc(a.note_text)}</div>` : ""}
@@ -2193,31 +2195,75 @@
       this.ipc("selfpub_preview", { book_id: this.pub.bookId, options: this.pub.opts });
     },
 
-    showBookMenu(b, x, y) {
-      const m = document.getElementById("ctxMenu");
-      m.innerHTML = `<button class="ctx-item" data-act="open">${this.esc(this.t("open_book"))}</button>
-        <button class="ctx-item" data-act="details">${this.esc(this.t("book_details"))}</button>
-        <button class="ctx-item" data-act="fav">${b.favorite ? "- " : "+ "}${this.esc(this.t("nav_favorites"))}</button>
-        <button class="ctx-item" data-act="publish">${this.esc(this.t("publish_this_book"))}</button>
-        <button class="ctx-item" data-act="explorer">${this.esc(this.t("show_in_folder"))}</button>
-        <div class="ctx-sep"></div>
-        ${(this.state.collections || []).map((c) => {
-          const has = (b.collection_ids || []).includes(c.id);
-          return `<button class="ctx-item" data-col="${c.id}"><span class="ctx-sq ${has ? "on" : ""}"></span>${this.esc(c.name)}</button>`;
-        }).join("")}
-        <div class="ctx-sep"></div>
-        ${b.status === "trash"
-          ? `<button class="ctx-item" data-act="restore">${this.esc(this.t("batch_restore"))}</button>
-             <button class="ctx-item danger" data-act="perm_del">${this.esc(this.t("batch_perm_delete"))}</button>`
-          : `<button class="ctx-item danger" data-act="trash">${this.esc(this.t("batch_delete"))}</button>`}`;
-      m.style.left = Math.min(window.innerWidth - 230, x) + "px";
-      m.style.top = Math.min(window.innerHeight - 300, y) + "px";
-      m.classList.remove("hidden");
+    showBookMenu(b) {
+      this.openBookMenuModal(b);
+    },
 
-      m.querySelectorAll("[data-act]").forEach((btn) => {
+    openBookMenuModal(b) {
+      const cols = this.state.collections || [];
+      const authors = (b.authors || []).join(", ") || "-";
+      const cov = b.has_cover ? `<img class="bm-cover" src="/api/cover/${encodeURIComponent(b.id)}?v=${this._coverEpoch}" alt=""/>` : `<div class="bm-cover bm-cov-empty">${this.esc(String(b.format || "").toUpperCase())}</div>`;
+      this.openModal(`<div class="modal-head book-menu-head">
+          ${cov}
+          <div class="bm-meta">
+            <h3>${this.esc(b.title)}</h3>
+            <span class="bm-author">${this.esc(authors)}</span>
+          </div>
+        </div>
+        <div class="modal-body bm-body">
+          <div class="bm-list">
+            <button class="bm-item primary" data-act="open" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              <span>${this.esc(this.t("open_book"))}</span>
+            </button>
+            <button class="bm-item" data-act="details" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              <span>${this.esc(this.t("book_details"))}</span>
+            </button>
+            <button class="bm-item" data-act="fav" type="button">
+              <svg viewBox="0 0 24 24" fill="${b.favorite ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <span>${this.esc(this.t("nav_favorites"))}</span>
+              <span class="ctx-sq ${b.favorite ? "on" : ""}" style="margin-inline-start:auto"></span>
+            </button>
+            <button class="bm-item" data-act="publish" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m16 16-4-4-4 4"/></svg>
+              <span>${this.esc(this.t("publish_this_book"))}</span>
+            </button>
+            ${this.state.platform !== "android" ? `<button class="bm-item" data-act="explorer" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              <span>${this.esc(this.t("show_in_folder"))}</span>
+            </button>` : ""}
+          </div>
+          ${cols.length ? `<div class="bm-sec-label">${this.esc(this.t("section_collections"))}</div>
+            <div class="bm-cols">
+              ${cols.map((c) => {
+                const has = (b.collection_ids || []).includes(c.id);
+                return `<button class="bm-col-row ${has ? "active" : ""}" data-col="${this.esc(c.id)}" type="button">
+                  <span class="ctx-sq ${has ? "on" : ""}"></span>
+                  <span class="bm-col-name">${this.esc(c.name)}</span>
+                </button>`;
+              }).join("")}
+            </div>` : ""}
+          <div class="bm-danger-zone">
+            ${b.status === "trash"
+              ? `<button class="bm-item" data-act="restore" type="button"><span>${this.esc(this.t("batch_restore"))}</span></button>
+                 <button class="bm-item danger" data-act="perm_del" type="button"><span>${this.esc(this.t("batch_perm_delete"))}</span></button>`
+              : `<button class="bm-item danger" data-act="trash" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                  <span>${this.esc(this.t("batch_delete"))}</span>
+                </button>`}
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn-3d btn-ghost" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button>
+        </div>`, "modal-sm bm-modal");
+
+      const card = document.getElementById("modalCard");
+      document.getElementById("mCloseFoot").onclick = () => this.closeModal();
+      card.querySelectorAll("[data-act]").forEach((btn) => {
         btn.onclick = () => {
-          m.classList.add("hidden");
           const act = btn.dataset.act;
+          this.closeModal();
           if (act === "open") window.STORM_READER.openBook(b);
           else if (act === "details") this.openBookDetailsModal(b);
           else if (act === "fav") this.ipc("update_book_meta", { id: b.id, favorite: !b.favorite });
@@ -2237,24 +2283,30 @@
           }
         };
       });
-      m.querySelectorAll("[data-col]").forEach((btn) => {
+      card.querySelectorAll("[data-col]").forEach((btn) => {
         btn.onclick = () => {
-          m.classList.add("hidden");
           const cid = btn.dataset.col;
           const has = (b.collection_ids || []).includes(cid);
           this.ipc("toggle_book_collection", { book_id: b.id, collection_id: cid, assign: !has });
+          this.closeModal();
         };
       });
     },
 
     openModal(html, sizeClass) {
       this.cleanupModalListeners();
+      if (this._modalCloseTimer) { clearTimeout(this._modalCloseTimer); this._modalCloseTimer = 0; }
+      this._exitModalOpen = false;
       window.stormCloseSelectMenu && window.stormCloseSelectMenu();
       const bd = document.getElementById("modalBackdrop");
       const card = document.getElementById("modalCard");
+      bd.classList.remove("modal-closing");
+      card.style.width = "";
+      card.style.height = "";
       card.className = "modal-card " + (sizeClass || "");
       card.innerHTML = html;
       bd.classList.remove("hidden");
+      void card.offsetWidth;
       if (window.stormSyncAllSelects) window.stormSyncAllSelects(card);
     },
 
@@ -2269,13 +2321,64 @@
       }
     },
 
-    closeModal() {
+    closeModal(immediate) {
       this.cleanupModalListeners();
+      this._exitModalOpen = false;
       window.stormCloseSelectMenu && window.stormCloseSelectMenu();
+      const bd = document.getElementById("modalBackdrop");
       const card = document.getElementById("modalCard");
-      card.style.width = "";
-      card.style.height = "";
-      document.getElementById("modalBackdrop").classList.add("hidden");
+      if (!bd || bd.classList.contains("hidden")) return;
+      if (this._modalCloseTimer) { clearTimeout(this._modalCloseTimer); this._modalCloseTimer = 0; }
+      const finishHide = () => {
+        card.style.width = "";
+        card.style.height = "";
+        bd.classList.remove("modal-closing");
+        bd.classList.add("hidden");
+      };
+      if (immediate) {
+        finishHide();
+        return;
+      }
+      bd.classList.add("modal-closing");
+      this._modalCloseTimer = setTimeout(() => {
+        this._modalCloseTimer = 0;
+        finishHide();
+      }, 160);
+    },
+
+    openExitConfirmModal() {
+      if (this._exitModalOpen) {
+        this.closeModal();
+        return;
+      }
+      this.openModal(`<div class="storm-upd-head">
+          <div class="storm-upd-icon-box err">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          </div>
+          <div class="storm-upd-title-col">
+            <h3>${this.esc(this.t("exit_confirm_title"))}</h3>
+            <span class="storm-upd-sub">STORM READER</span>
+          </div>
+        </div>
+        <div class="modal-body storm-upd-body">
+          <p style="font-size:13.4px;line-height:1.5;color:var(--text);text-align:center">${this.esc(this.t("exit_confirm_msg"))}</p>
+        </div>
+        <div class="modal-foot">
+          <button class="btn-3d btn-ghost" id="mExitCancel" type="button">${this.esc(this.t("cancel"))}</button>
+          <button class="btn-3d btn-danger" id="mExitYes" type="button">${this.esc(this.t("exit_confirm_btn"))}</button>
+        </div>`, "modal-sm");
+      this._exitModalOpen = true;
+      document.getElementById("mExitCancel").onclick = () => this.closeModal();
+      document.getElementById("mExitYes").onclick = () => {
+        this.closeModal(true);
+        if (window.StormAndroid && window.StormAndroid.exitApp) {
+          window.StormAndroid.exitApp();
+        } else {
+          this.ipc("win_quit");
+        }
+      };
+      const yesBtn = document.getElementById("mExitYes");
+      if (yesBtn) yesBtn.focus();
     },
 
     stormConfirm(message, onYes, isDanger) {
@@ -2631,7 +2734,7 @@
       const au = document.getElementById("setAutoUpd");
       if (au) au.onchange = (e) => { this.state.settings.auto_check_updates = e.target.checked; save(); };
       const cu = document.getElementById("btnSetCheckUpd");
-      if (cu) cu.onclick = () => this.ipc("check_updates");
+      if (cu) cu.onclick = () => { this._manualUpdateCheck = true; this.ipc("check_updates"); };
       const ba = document.getElementById("btnSetAssoc");
       if (ba) ba.onclick = () => this.ipc("associate_book_formats");
       const eb = document.getElementById("btnExpBak");
@@ -2821,7 +2924,10 @@
       });
       document.getElementById("btnWinMin").onclick = () => this.ipc("win_min");
       document.getElementById("btnWinMax").onclick = () => this.ipc("win_max");
-      document.getElementById("btnWinClose").onclick = () => this.ipc("win_close");
+      document.getElementById("btnWinClose").onclick = () => {
+        if (this.state.settings.close_to_tray) this.ipc("win_close");
+        else this.openExitConfirmModal();
+      };
       document.getElementById("btnToggleSidebar").onclick = () => {
         this.state.settings.sidebar_collapsed = !this.state.settings.sidebar_collapsed;
         this.ipc("update_settings", this.state.settings);
@@ -2878,10 +2984,27 @@
 
       document.addEventListener("click", (e) => {
         const cm = document.getElementById("ctxMenu");
-        if (!cm.classList.contains("hidden") && !e.target.closest("#ctxMenu")) cm.classList.add("hidden");
+        if (cm && !cm.classList.contains("hidden") && !e.target.closest("#ctxMenu")) cm.classList.add("hidden");
       });
 
+      const mbEl = document.getElementById("modalBackdrop");
+      if (mbEl) {
+        let downOnMb = false;
+        mbEl.addEventListener("pointerdown", (e) => { downOnMb = (e.target === mbEl); });
+        mbEl.addEventListener("click", (e) => {
+          if (downOnMb && e.target === mbEl && !mbEl.classList.contains("hidden")) {
+            this.closeModal();
+          }
+          downOnMb = false;
+        });
+      }
+
       document.addEventListener("keydown", (e) => {
+        if (e.ctrlKey && e.key.toLowerCase() === "q") {
+          e.preventDefault();
+          this.openExitConfirmModal();
+          return;
+        }
         if (e.key === "Escape") {
           const sp = document.getElementById("stormSelectPortal");
           if (sp) { window.stormCloseSelectMenu && window.stormCloseSelectMenu(); return; }
@@ -2899,6 +3022,14 @@
           }
           if (window.STORM_READER && !document.getElementById("rsvpOverlay").classList.contains("hidden")) {
             window.STORM_READER.closeRsvp();
+            return;
+          }
+          if (window.STORM_READER && window.STORM_READER.autoScrollRaf) {
+            window.STORM_READER.stopAutoScroll();
+            return;
+          }
+          if (window.STORM_READER && window.STORM_READER.drawerMode) {
+            window.STORM_READER.toggleDrawer(null);
             return;
           }
           if (window.STORM_READER && window.STORM_READER.zenMode) {
@@ -3009,8 +3140,7 @@
 
     const portal = document.createElement("div");
     portal.id = "stormSelectPortal";
-    const isMobile = window.innerWidth <= 860;
-    portal.className = isMobile ? "ss-portal ss-mobile" : "ss-portal ss-desktop";
+    portal.className = "ss-portal ss-centered";
 
     const rShell = document.getElementById("readerShell");
     if (sel.closest("#readerShell") && rShell) {
@@ -3019,9 +3149,40 @@
       }
     }
 
-    const menu = document.createElement("div");
-    menu.className = "ss-menu";
-    menu.setAttribute("role", "listbox");
+    const card = document.createElement("div");
+    card.className = "ss-menu";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+
+    let headTitle = APP.t("select_option_title");
+    const row = sel.closest(".setting-row, .setting-row-inline, .field-block");
+    if (row) {
+      const lblEl = row.querySelector("label, span");
+      if (lblEl && lblEl.textContent.trim()) headTitle = lblEl.textContent.trim();
+    } else if (sel.getAttribute("aria-label")) {
+      headTitle = sel.getAttribute("aria-label");
+    } else if (sel.title) {
+      headTitle = sel.title;
+    }
+
+    const head = document.createElement("div");
+    head.className = "ss-head";
+    const hTitle = document.createElement("span");
+    hTitle.className = "ss-head-title";
+    hTitle.textContent = headTitle;
+    const hClose = document.createElement("button");
+    hClose.type = "button";
+    hClose.className = "storm-sq-btn storm-sq-sm storm-sq-close";
+    hClose.setAttribute("aria-label", APP.t("close"));
+    hClose.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    hClose.onclick = (ev) => { ev.stopPropagation(); window.stormCloseSelectMenu(); };
+    head.appendChild(hTitle);
+    head.appendChild(hClose);
+    card.appendChild(head);
+
+    const listWrap = document.createElement("div");
+    listWrap.className = "ss-list";
+    listWrap.setAttribute("role", "listbox");
 
     const opts = Array.from(sel.options || []);
     for (const opt of opts) {
@@ -3045,32 +3206,21 @@
         window.stormCloseSelectMenu();
         sel.dispatchEvent(new Event("change", { bubbles: true }));
       };
-      menu.appendChild(btn);
+      listWrap.appendChild(btn);
     }
 
-    portal.appendChild(menu);
-    portal.onclick = (ev) => {
-      if (ev.target === portal) window.stormCloseSelectMenu();
-    };
+    card.appendChild(listWrap);
+    portal.appendChild(card);
+
+    let downOnPortal = false;
+    portal.addEventListener("pointerdown", (ev) => { downOnPortal = (ev.target === portal); });
+    portal.addEventListener("click", (ev) => {
+      if (downOnPortal && ev.target === portal) window.stormCloseSelectMenu();
+      downOnPortal = false;
+    });
     document.body.appendChild(portal);
 
-    if (!isMobile) {
-      const rect = trigger.getBoundingClientRect();
-      const mw = Math.max(rect.width, 170);
-      menu.style.minWidth = Math.min(mw, window.innerWidth - 20) + "px";
-      menu.style.maxWidth = Math.min(380, window.innerWidth - 20) + "px";
-      const mr = menu.getBoundingClientRect();
-      let top = rect.bottom + 6;
-      if (top + mr.height > window.innerHeight - 12 && rect.top - mr.height - 6 > 12) {
-        top = rect.top - mr.height - 6;
-      }
-      let left = document.documentElement.dir === "rtl" ? rect.right - mr.width : rect.left;
-      left = Math.max(10, Math.min(window.innerWidth - mr.width - 10, left));
-      menu.style.top = Math.round(top) + "px";
-      menu.style.left = Math.round(left) + "px";
-    }
-
-    const activeEl = menu.querySelector(".ss-item.active");
+    const activeEl = listWrap.querySelector(".ss-item.active");
     if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
   };
   window.stormSyncAllSelects = function (root) {
@@ -3231,15 +3381,19 @@
     if (fill) fill.style.width = (total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 8) + "%";
   };
   window.__stormOnUpdateChecked = function (info) {
+    const manual = Boolean(APP._manualUpdateCheck);
+    APP._manualUpdateCheck = false;
     if (info && info.has_update) {
       APP.state.update_info = info;
       APP.updateSidebar();
       APP.openUpdateModal(info);
-    } else if (info && info.source === "error") {
+    } else if (manual && info && info.source === "error") {
       APP.openUpdateInfoModal("error", info.error || "");
-    } else {
-      APP.openUpdateInfoModal("up_to_date", "");
     }
+    // Silent when up to date (Law 56): never display "Up to date" modal
+  };
+  window.__stormRequestExit = function () {
+    APP.openExitConfirmModal();
   };
   window.__stormUpdateDownload = function (d, total, pct, status) {
     const bar = document.getElementById("updProgBar");
@@ -3339,8 +3493,9 @@
     if (fp && !fp.classList.contains("hidden")) { fp.classList.add("hidden"); return true; }
     const rsvp = document.getElementById("rsvpOverlay");
     if (rsvp && !rsvp.classList.contains("hidden") && window.STORM_READER) { window.STORM_READER.closeRsvp(); return true; }
+    if (window.STORM_READER && window.STORM_READER.autoScrollRaf) { window.STORM_READER.stopAutoScroll(); return true; }
     const dr = document.getElementById("readerDrawer");
-    if (dr && !dr.classList.contains("hidden") && window.STORM_READER) { window.STORM_READER.toggleDrawer(window.STORM_READER.drawerMode); return true; }
+    if (dr && !dr.classList.contains("hidden") && window.STORM_READER) { window.STORM_READER.toggleDrawer(null); return true; }
     const rs = document.getElementById("readerShell");
     if (rs && !rs.classList.contains("hidden") && window.STORM_READER) { window.STORM_READER.closeShell(); return true; }
     const sb = document.getElementById("sidebar");
@@ -3351,7 +3506,8 @@
       APP.nav = "menu"; APP.render(); return true;
     }
     if (APP.nav !== "all") { APP.nav = "all"; APP.render(); return true; }
-    return false;
+    APP.openExitConfirmModal();
+    return true;
   };
   window.__stormSafeInsets = function (top, bottom, left, right) {
     const r = document.documentElement.style;

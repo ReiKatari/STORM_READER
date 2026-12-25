@@ -220,7 +220,7 @@ impl AppController {
                 *ui = Some(info.clone());
             }
             ctrl.host.emit_event(UserEvent::UpdateCheckDone(info.clone()));
-            if notify_if_current && !info.has_update {
+            if info.has_update || (notify_if_current && info.source == "error") {
                 let info_v = serde_json::to_value(&info).unwrap_or_else(|_| json!({}));
                 ctrl.call_ui("__stormOnUpdateChecked", vec![info_v]);
             }
@@ -245,6 +245,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 ctrl.host.emit_event(UserEvent::ExitApp);
             }
         }
+        "win_quit" => ctrl.host.emit_event(UserEvent::ExitApp),
         "win_drag" => ctrl.host.emit_event(UserEvent::DragWindow),
         "win_resize" => {
             if let Some(dir_s) = msg.payload.get("dir").and_then(|v| v.as_str()) {
