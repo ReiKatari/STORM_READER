@@ -102,7 +102,7 @@
 
   const APP = {
     state: {
-      version: "1.0.12",
+      version: "1.0.13",
       platform: "windows",
       settings: {
         theme: "midnight",

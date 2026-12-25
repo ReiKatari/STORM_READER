@@ -42,7 +42,7 @@ namespace StormReader.Installer
         {
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Parent?.BackColor ?? (IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
 
             int offset = _pressed ? 2 : (_hover ? -1 : 0);
             Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
@@ -104,6 +104,7 @@ namespace StormReader.Installer
     public sealed class StormCheckBox : CheckBox
     {
         public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
+        public Color InputBackColor { get; set; } = Color.FromArgb(24, 20, 44);
         public bool IsDayTheme { get; set; } = false;
         private bool _hover = false;
 
@@ -125,7 +126,7 @@ namespace StormReader.Installer
         {
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Parent?.BackColor ?? (IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
 
             int boxSize = 16;
             int by = (Height - boxSize) / 2;
@@ -143,7 +144,7 @@ namespace StormReader.Installer
             }
             else
             {
-                Color bg = IsDayTheme ? Color.White : Color.FromArgb(24, 20, 44);
+                Color bg = IsDayTheme ? Color.White : InputBackColor;
                 Color border = _hover ? AccentColor : (IsDayTheme ? Color.FromArgb(100, 116, 139) : Color.FromArgb(148, 136, 188));
                 using var fill = new SolidBrush(bg);
                 g.FillPath(fill, boxPath);
@@ -154,6 +155,63 @@ namespace StormReader.Installer
             var textRect = rtl
                 ? new Rectangle(2, 0, Math.Max(10, Width - boxSize - 12), Height)
                 : new Rectangle(boxSize + 10, 0, Math.Max(10, Width - boxSize - 12), Height);
+            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | (rtl ? (TextFormatFlags.Right | TextFormatFlags.RightToLeft) : TextFormatFlags.Left);
+            TextRenderer.DrawText(g, Text, Font, textRect, ForeColor, flags);
+        }
+    }
+
+    public sealed class StormRadioButton : RadioButton
+    {
+        public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
+        public Color InputBackColor { get; set; } = Color.FromArgb(24, 20, 44);
+        public bool IsDayTheme { get; set; } = false;
+        private bool _hover = false;
+
+        public StormRadioButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+            AutoSize = false;
+            Height = 24;
+            Width = 784;
+            UseMnemonic = false;
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnCheckedChanged(EventArgs e) { Invalidate(); base.OnCheckedChanged(e); }
+
+        protected override void OnPaint(PaintEventArgs pevent)
+        {
+            var g = pevent.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+
+            int size = 16;
+            int cy = (Height - size) / 2;
+            bool rtl = RightToLeft == RightToLeft.Yes;
+            var outer = rtl ? new Rectangle(Width - size - 2, cy, size, size) : new Rectangle(1, cy, size, size);
+
+            Color fillBg = IsDayTheme ? Color.White : InputBackColor;
+            Color border = (Checked || _hover) ? AccentColor : (IsDayTheme ? Color.FromArgb(100, 116, 139) : Color.FromArgb(148, 136, 188));
+            using (var bgBrush = new SolidBrush(fillBg))
+            {
+                g.FillEllipse(bgBrush, outer);
+            }
+            using (var pen = new Pen(border, Checked ? 2f : 1.5f))
+            {
+                g.DrawEllipse(pen, outer);
+            }
+            if (Checked)
+            {
+                var dot = new Rectangle(outer.X + 4, outer.Y + 4, size - 8, size - 8);
+                using var dotBrush = new SolidBrush(AccentColor);
+                g.FillEllipse(dotBrush, dot);
+            }
+
+            var textRect = rtl
+                ? new Rectangle(2, 0, Math.Max(10, Width - size - 12), Height)
+                : new Rectangle(size + 10, 0, Math.Max(10, Width - size - 12), Height);
             var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | (rtl ? (TextFormatFlags.Right | TextFormatFlags.RightToLeft) : TextFormatFlags.Left);
             TextRenderer.DrawText(g, Text, Font, textRect, ForeColor, flags);
         }
@@ -193,7 +251,7 @@ namespace StormReader.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM READER";
-        private const string AppVersion = "1.0.12";
+        private const string AppVersion = "1.0.13";
         private const string AppFolderName = "STORM READER";
         private const string ExeName = "STORM READER.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -207,8 +265,8 @@ namespace StormReader.Installer
         private Label lblTitle = null!;
         private Label lblSubtitle = null!;
         private Label lblModeTitle = null!;
-        private RadioButton rbStandard = null!;
-        private RadioButton rbPortable = null!;
+        private StormRadioButton rbStandard = null!;
+        private StormRadioButton rbPortable = null!;
         private Label lblPathTitle = null!;
         private TextBox txtInstallPath = null!;
         private VolumetricButton btnBrowse = null!;
@@ -803,6 +861,16 @@ namespace StormReader.Installer
             base.WndProc(ref m);
         }
 
+        public static Color ResolveOpaqueBackColor(Control? control, Color fallback)
+        {
+            for (Control? cur = control; cur != null; cur = cur.Parent)
+            {
+                if (cur.BackColor != Color.Transparent && cur.BackColor.A == 255)
+                    return cur.BackColor;
+            }
+            return fallback;
+        }
+
         public static GraphicsPath GetRoundedRectPath(Rectangle rect, int radius)
         {
             var path = new GraphicsPath();
@@ -850,7 +918,8 @@ namespace StormReader.Installer
                 Text = AppDisplayName,
                 Font = new Font("Segoe UI", 15.5f, FontStyle.Bold),
                 ForeColor = Color.White,
-                AutoSize = true,
+                AutoSize = false,
+                Size = new Size(396, 30),
                 UseMnemonic = false,
                 Location = new Point(88, 18)
             };
@@ -861,7 +930,8 @@ namespace StormReader.Installer
                 Text = $"Setup Wizard - {AppVersion}",
                 Font = new Font("Segoe UI", 9.2f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(167, 139, 250),
-                AutoSize = true,
+                AutoSize = false,
+                Size = new Size(394, 22),
                 UseMnemonic = false,
                 Location = new Point(90, 48)
             };
@@ -923,17 +993,17 @@ namespace StormReader.Installer
             {
                 Location = new Point(22, 106),
                 Size = new Size(796, 380),
-                BackColor = Color.Transparent
+                BackColor = Color.FromArgb(13, 11, 24)
             };
 
             lblModeTitle = new Label { Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblModeTitle);
 
-            rbStandard = new RadioButton { Checked = true, Location = new Point(8, 25), UseMnemonic = false, AutoSize = false, Size = new Size(784, 24) };
+            rbStandard = new StormRadioButton { Checked = true, Location = new Point(8, 25), Size = new Size(784, 24) };
             rbStandard.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbStandard);
 
-            rbPortable = new RadioButton { Checked = false, Location = new Point(8, 51), UseMnemonic = false, AutoSize = false, Size = new Size(784, 24) };
+            rbPortable = new StormRadioButton { Checked = false, Location = new Point(8, 51), Size = new Size(784, 24) };
             rbPortable.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbPortable);
 
@@ -1028,6 +1098,7 @@ namespace StormReader.Installer
             }
             lblSubtitle.RightToLeft = rtl;
             btnBrowse.Invalidate(); btnCancel.Invalidate(); btnInstall.Invalidate();
+            rbStandard.Invalidate(); rbPortable.Invalidate();
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
                 cb.Invalidate();
         }
@@ -1047,9 +1118,8 @@ namespace StormReader.Installer
                 "STORM" => (Color.FromArgb(7, 5, 16), Color.FromArgb(16, 11, 36), Color.White, Color.FromArgb(18, 13, 40)),
                 _ => (Color.FromArgb(13, 11, 24), Color.FromArgb(20, 16, 38), Color.White, Color.FromArgb(24, 20, 44))
             };
-            this.BackColor = bg; headerPanel.BackColor = hdr; bottomPanel.BackColor = hdr;
+            this.BackColor = bg; headerPanel.BackColor = hdr; bodyPanel.BackColor = bg; bottomPanel.BackColor = hdr;
             lblTitle.ForeColor = fg; lblModeTitle.ForeColor = fg; lblPathTitle.ForeColor = fg; lblOptionsTitle.ForeColor = fg;
-            rbStandard.ForeColor = fg; rbPortable.ForeColor = fg;
             lblDropHint.ForeColor = isDayTheme ? Color.FromArgb(3, 105, 161) : Color.FromArgb(56, 189, 248);
             lblSubtitle.ForeColor = isDayTheme ? Color.FromArgb(71, 85, 105) : currentAccent;
             txtInstallPath.BackColor = inputBg; txtInstallPath.ForeColor = fg;
@@ -1057,8 +1127,18 @@ namespace StormReader.Installer
             cmbLang.BackColor = cbBg; cmbTheme.BackColor = cbBg; cmbAccent.BackColor = cbBg;
             cmbLang.ForeColor = fg; cmbTheme.ForeColor = fg; cmbAccent.ForeColor = fg;
 
+            foreach (var rb in new[] { rbStandard, rbPortable })
+            {
+                rb.BackColor = bg;
+                rb.InputBackColor = inputBg;
+                rb.IsDayTheme = isDayTheme;
+                rb.ForeColor = fg;
+                rb.Invalidate();
+            }
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
             {
+                cb.BackColor = bg;
+                cb.InputBackColor = inputBg;
                 cb.IsDayTheme = isDayTheme;
                 cb.ForeColor = fg;
                 cb.Invalidate();
@@ -1068,12 +1148,16 @@ namespace StormReader.Installer
             else
                 lblStatus.ForeColor = isDayTheme ? Color.FromArgb(15, 23, 42) : Color.FromArgb(226, 232, 240);
 
+            btnBrowse.BackColor = bg;
+            btnCancel.BackColor = hdr;
+            btnInstall.BackColor = hdr;
             foreach (var btn in new[] { btnBrowse, btnCancel, btnInstall })
             {
                 btn.IsDayTheme = isDayTheme;
                 btn.ForeColor = isDayTheme ? Color.FromArgb(15, 23, 42) : Color.White;
                 btn.Invalidate();
             }
+            bodyPanel.Invalidate();
             if (IsHandleCreated)
             {
                 int dark = isDayTheme ? 0 : 1;
@@ -1097,6 +1181,11 @@ namespace StormReader.Installer
             btnBrowse.PrimaryColor = currentAccent;
             btnCancel.PrimaryColor = currentAccent;
             if (!isDayTheme) lblSubtitle.ForeColor = currentAccent;
+            foreach (var rb in new[] { rbStandard, rbPortable })
+            {
+                rb.AccentColor = currentAccent;
+                rb.Invalidate();
+            }
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
             {
                 cb.AccentColor = currentAccent;
