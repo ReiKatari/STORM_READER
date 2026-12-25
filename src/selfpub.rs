@@ -19,8 +19,8 @@ use tokio::sync::Semaphore;
 
 use crate::formats;
 use crate::models::{
-    BookContent, SelfPubPreview, SelfPubPreviewChapter, SelfPubPushOptions, SelfPubPushResult,
-    SelfPubRemoteBook, SelfPubStatus,
+    BookContent, SelfPubBookStatus, SelfPubPreview, SelfPubPreviewChapter, SelfPubPushOptions,
+    SelfPubPushResult, SelfPubRemoteBook, SelfPubStatus,
 };
 use crate::selfpub_meta::{
     self, SelfPubAutoMeta, SelfPubGenreEntry, SelfPubTagEntry, SelfPubVerifyItem,
@@ -411,6 +411,33 @@ impl SelfPubClient {
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty())
                 .map(|s| s.to_string());
+            let ebook_status = item
+                .pointer("/statuses/ebook_status")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let is_on_postmoderation = item
+                .get("is_on_postmoderation")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let actions_edit = item
+                .pointer("/actions/edit")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let printed_status = item
+                .pointer("/statuses/printed_status")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let in_ebukva = item
+                .get("in_ebukva")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let can_edit = actions_edit
+                && !is_on_postmoderation
+                && st != "moderation"
+                && !matches!(ebook_status.as_str(), "in_progress" | "unpublishing" | "importing")
+                && printed_status != "remote_published"
+                && !in_ebukva;
             books.push(SelfPubRemoteBook {
                 id,
                 name,
@@ -421,6 +448,9 @@ impl SelfPubClient {
                 cover_url,
                 editor_url: format!("{SELFPUB_ORIGIN}/books/{id}/editor-concept/?"),
                 master_url: format!("{SELFPUB_ORIGIN}/books/{id}"),
+                ebook_status,
+                is_on_postmoderation,
+                can_edit,
             });
         }
         Ok(books)
@@ -507,7 +537,6 @@ impl SelfPubClient {
         Ok(())
     }
 
-    #[allow(dead_code)]
     pub async fn get_book_meta(&self, book_id: u64) -> Result<Value, String> {
         let resp = self
             .http
@@ -523,6 +552,14 @@ impl SelfPubClient {
         }
         let json: Value = resp.json().await.map_err(|e| e.to_string())?;
         Ok(json.get("result").cloned().unwrap_or(json))
+    }
+
+    pub async fn get_book_edit_status(&self, book_id: u64) -> Result<SelfPubBookStatus, String> {
+        if !self.status().authenticated {
+            return Err("ERR:err_sp_not_auth".to_string());
+        }
+        let meta = self.get_book_meta(book_id).await?;
+        Ok(parse_book_edit_status(book_id, &meta))
     }
 
     pub async fn update_book_meta(&self, book_id: u64, title: Option<&str>, annotation: Option<&str>) -> Result<Value, String> {
@@ -1090,7 +1127,18 @@ impl SelfPubClient {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if !status.is_success() {
-            return Err(extract_api_errors(&text).unwrap_or_else(|| format!("Master meta HTTP {status}")));
+            if let Some(api_err) = extract_api_errors(&text) {
+                return Err(api_err);
+            }
+            if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR {
+                if let Ok(st) = self.get_book_edit_status(book_id).await {
+                    if !st.can_edit {
+                        return Err(book_status_error_code(&st));
+                    }
+                }
+                return Err("ERR:err_sp_patch_500".to_string());
+            }
+            return Err(format!("Master meta HTTP {status}"));
         }
         if let Some(err) = extract_api_errors(&text) {
             return Err(err);
@@ -1125,47 +1173,49 @@ impl SelfPubClient {
         }
 
         if opts.sync_genres_tags {
-            let remote_genres: Vec<u64> = remote_meta
-                .get("genres")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|x| x.get("id").and_then(|v| v.as_u64()).or_else(|| x.as_u64()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let expected_gids: Vec<u64> = meta.genres.iter().map(|g| g.id).collect();
-            let g_ok = !expected_gids.is_empty()
-                && expected_gids.len() <= 3
-                && remote_genres.len() == expected_gids.len()
-                && expected_gids.iter().all(|id| remote_genres.contains(id));
-            items.push(SelfPubVerifyItem {
-                field: "genres".to_string(),
-                ok: g_ok,
-                expected: format!("{}/3", expected_gids.len()),
-                actual: format!("{}/3", remote_genres.len()),
-            });
+            if !meta.genres.is_empty() {
+                let remote_genres: Vec<u64> = remote_meta
+                    .get("genres")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.get("id").and_then(|v| v.as_u64()).or_else(|| x.as_u64()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let expected_gids: Vec<u64> = meta.genres.iter().map(|g| g.id).collect();
+                let g_ok = expected_gids.len() <= 3
+                    && remote_genres.len() == expected_gids.len()
+                    && expected_gids.iter().all(|id| remote_genres.contains(id));
+                items.push(SelfPubVerifyItem {
+                    field: "genres".to_string(),
+                    ok: g_ok,
+                    expected: format!("{}/3", expected_gids.len()),
+                    actual: format!("{}/3", remote_genres.len()),
+                });
+            }
 
-            let remote_tags: Vec<u64> = remote_meta
-                .get("tags")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|x| x.get("id").and_then(|v| v.as_u64()).or_else(|| x.as_u64()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let expected_tids: Vec<u64> = meta.tags.iter().map(|t| t.id).collect();
-            let t_ok = !expected_tids.is_empty()
-                && expected_tids.len() <= 5
-                && remote_tags.len() == expected_tids.len()
-                && expected_tids.iter().all(|id| remote_tags.contains(id));
-            items.push(SelfPubVerifyItem {
-                field: "tags".to_string(),
-                ok: t_ok,
-                expected: format!("{}/5", expected_tids.len()),
-                actual: format!("{}/5", remote_tags.len()),
-            });
+            if !meta.tags.is_empty() {
+                let remote_tags: Vec<u64> = remote_meta
+                    .get("tags")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.get("id").and_then(|v| v.as_u64()).or_else(|| x.as_u64()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let expected_tids: Vec<u64> = meta.tags.iter().map(|t| t.id).collect();
+                let t_ok = expected_tids.len() <= 5
+                    && remote_tags.len() == expected_tids.len()
+                    && expected_tids.iter().all(|id| remote_tags.contains(id));
+                items.push(SelfPubVerifyItem {
+                    field: "tags".to_string(),
+                    ok: t_ok,
+                    expected: format!("{}/5", expected_tids.len()),
+                    actual: format!("{}/5", remote_tags.len()),
+                });
+            }
         }
 
         if opts.sync_ratings_flags {
@@ -1268,6 +1318,11 @@ impl SelfPubClient {
         if !self.status().authenticated {
             return Err("ERR:err_sp_not_auth".to_string());
         }
+        if let Ok(st) = self.get_book_edit_status(book_id).await {
+            if !st.can_edit {
+                return Err(book_status_error_code(&st));
+            }
+        }
         let catalog = self.fetch_catalog_genres().await;
         let cover_raw = formats::extract_original_cover(book_path, book_format).or_else(|| {
             let p = storage::cover_path_for(book_local_id);
@@ -1295,15 +1350,19 @@ impl SelfPubClient {
             }
         }
         if let Some(ref ov_gids) = opts.override_genres {
-            let mut seen_g = std::collections::BTreeSet::new();
-            let picked: Vec<SelfPubGenreEntry> = ov_gids
-                .iter()
-                .filter(|id| seen_g.insert(**id))
-                .filter_map(|id| catalog.iter().find(|g| g.id == *id).cloned())
-                .take(3)
-                .collect();
-            if !picked.is_empty() {
-                auto_meta.genres = picked;
+            if ov_gids.is_empty() {
+                auto_meta.genres.clear();
+            } else {
+                let mut seen_g = std::collections::BTreeSet::new();
+                let picked: Vec<SelfPubGenreEntry> = ov_gids
+                    .iter()
+                    .filter(|id| seen_g.insert(**id))
+                    .filter_map(|id| catalog.iter().find(|g| g.id == *id).cloned())
+                    .take(3)
+                    .collect();
+                if !picked.is_empty() {
+                    auto_meta.genres = picked;
+                }
             }
         }
         if let Some(obs) = opts.override_obscene {
@@ -1365,7 +1424,13 @@ impl SelfPubClient {
                 }
             }
         }
-        if resolved_tags.is_empty() {
+        let explicit_empty_tags = opts
+            .override_tag_names
+            .as_ref()
+            .map(|v| v.is_empty())
+            .unwrap_or(false)
+            && opts.override_tags.as_deref().unwrap_or(&[]).is_empty();
+        if resolved_tags.is_empty() && !explicit_empty_tags {
             resolved_tags = self
                 .resolve_five_tags(
                     &auto_meta.genres,
@@ -1388,10 +1453,14 @@ impl SelfPubClient {
             );
         }
         if opts.sync_genres_tags {
-            let gids: Vec<u64> = auto_meta.genres.iter().map(|g| g.id).collect();
-            let tids: Vec<u64> = auto_meta.tags.iter().map(|t| t.id).collect();
-            obj.insert("genres".to_string(), json!(gids));
-            obj.insert("tags".to_string(), json!(tids));
+            if !auto_meta.genres.is_empty() {
+                let gids: Vec<u64> = auto_meta.genres.iter().map(|g| g.id).collect();
+                obj.insert("genres".to_string(), json!(gids));
+            }
+            if !auto_meta.tags.is_empty() {
+                let tids: Vec<u64> = auto_meta.tags.iter().map(|t| t.id).collect();
+                obj.insert("tags".to_string(), json!(tids));
+            }
         }
         if opts.sync_ratings_flags {
             obj.insert("obscene_language".to_string(), json!(auto_meta.obscene_language));
@@ -1493,7 +1562,18 @@ impl SelfPubClient {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if !status.is_success() {
-            return Err(extract_api_errors(&text).unwrap_or_else(|| format!("PATCH editor HTTP {status}")));
+            if let Some(api_err) = extract_api_errors(&text) {
+                return Err(api_err);
+            }
+            if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR {
+                if let Ok(st) = self.get_book_edit_status(target.book_id).await {
+                    if !st.can_edit {
+                        return Err(book_status_error_code(&st));
+                    }
+                }
+                return Err("ERR:err_sp_patch_500".to_string());
+            }
+            return Err(format!("PATCH editor HTTP {status}"));
         }
         if let Some(err) = extract_api_errors(&text) {
             return Err(err);
@@ -1521,6 +1601,11 @@ impl SelfPubClient {
         }
         let target = parse_editor_url(editor_url_input)?;
         self.ensure_csrf().await?;
+        if let Ok(st) = self.get_book_edit_status(target.book_id).await {
+            if !st.can_edit {
+                return Err(book_status_error_code(&st));
+            }
+        }
 
         let progress_cb = Arc::new(on_progress);
         progress_cb("prepare".to_string(), 0, 1, String::new());
@@ -1674,6 +1759,69 @@ impl SelfPubClient {
             meta_summary,
             verification,
         })
+    }
+}
+
+pub fn parse_book_edit_status(book_id: u64, meta: &Value) -> SelfPubBookStatus {
+    let title = meta
+        .get("title")
+        .or_else(|| meta.get("name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let book_status = meta
+        .get("book_status")
+        .or_else(|| meta.pointer("/statuses/ebook_status"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let is_published = meta
+        .get("is_published")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let is_on_postmoderation = meta
+        .get("is_on_postmoderation_and_published")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || meta
+            .get("is_on_postmoderation")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+    let api_can_edit = meta.get("can_edit").and_then(|v| v.as_bool());
+
+    let (can_edit, lock_reason) = if is_on_postmoderation || (is_published && book_status == "in_progress") {
+        (false, Some("postmoderation".to_string()))
+    } else if book_status == "in_progress" {
+        (false, Some("moderation".to_string()))
+    } else if book_status == "unpublishing" {
+        (false, Some("unpublishing".to_string()))
+    } else if book_status == "importing" {
+        (false, Some("importing".to_string()))
+    } else if api_can_edit == Some(false) {
+        (
+            false,
+            Some(if is_published { "postmoderation" } else { "locked" }.to_string()),
+        )
+    } else {
+        (true, None)
+    };
+
+    SelfPubBookStatus {
+        book_id,
+        title,
+        book_status,
+        is_published,
+        is_on_postmoderation,
+        can_edit,
+        lock_reason,
+    }
+}
+
+pub fn book_status_error_code(st: &SelfPubBookStatus) -> String {
+    match st.lock_reason.as_deref() {
+        Some("postmoderation") => "ERR:err_sp_postmoderation".to_string(),
+        Some("moderation") => "ERR:err_sp_in_moderation".to_string(),
+        _ => "ERR:err_sp_edit_locked".to_string(),
     }
 }
 
@@ -2786,5 +2934,80 @@ mod tests {
             .write_to(&mut Cursor::new(&mut tpng), image::ImageFormat::Png)
             .unwrap();
         assert!(prepare_selfpub_image(&tpng).unwrap().is_none());
+    }
+
+    #[test]
+    fn parse_book_edit_status_detects_postmoderation_and_moderation_locks() {
+        let pm = json!({
+            "title": "Test Book",
+            "book_status": "published_draft",
+            "is_published": true,
+            "is_on_postmoderation_and_published": true,
+            "can_edit": true
+        });
+        let st_pm = parse_book_edit_status(1228215, &pm);
+        assert!(!st_pm.can_edit);
+        assert!(st_pm.is_on_postmoderation);
+        assert_eq!(st_pm.lock_reason.as_deref(), Some("postmoderation"));
+        assert_eq!(book_status_error_code(&st_pm), "ERR:err_sp_postmoderation");
+
+        let pm2 = json!({
+            "name": "Pending Book",
+            "is_on_postmoderation": true
+        });
+        let st_pm2 = parse_book_edit_status(2, &pm2);
+        assert!(!st_pm2.can_edit);
+        assert_eq!(st_pm2.lock_reason.as_deref(), Some("postmoderation"));
+
+        let mod_j = json!({
+            "title": "Moderation Book",
+            "book_status": "in_progress",
+            "is_published": false
+        });
+        let st_mod = parse_book_edit_status(3, &mod_j);
+        assert!(!st_mod.can_edit);
+        assert_eq!(st_mod.lock_reason.as_deref(), Some("moderation"));
+        assert_eq!(book_status_error_code(&st_mod), "ERR:err_sp_in_moderation");
+
+        let locked_pub = json!({
+            "title": "Locked Published",
+            "book_status": "remote_published",
+            "is_published": true,
+            "can_edit": false
+        });
+        let st_lp = parse_book_edit_status(4, &locked_pub);
+        assert!(!st_lp.can_edit);
+        assert_eq!(st_lp.lock_reason.as_deref(), Some("postmoderation"));
+
+        let editable = json!({
+            "title": "Editable Book",
+            "book_status": "draft",
+            "is_published": false,
+            "can_edit": true
+        });
+        let st_ok = parse_book_edit_status(5, &editable);
+        assert!(st_ok.can_edit);
+        assert_eq!(st_ok.lock_reason, None);
+    }
+
+    #[test]
+    fn selfpub_preset_genres_exist_in_bundled_catalog() {
+        let catalog = selfpub_meta::bundled_genres();
+        let expected: &[(u64, &str)] = &[
+            (1130, "Детская фантастика"),
+            (1132, "Детские приключения"),
+            (1904, "Современная русская литература"),
+            (1906, "Мистика"),
+            (1907, "Ужасы"),
+            (1920, "Боевое фэнтези"),
+            (1921, "Героическое фэнтези"),
+            (1913, "Космическая фантастика"),
+        ];
+        for (id, name) in expected {
+            assert!(
+                catalog.iter().any(|g| g.id == *id && g.name == *name),
+                "Missing preset genre ({id}, {name}) in bundled catalog"
+            );
+        }
     }
 }

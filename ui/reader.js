@@ -1435,13 +1435,13 @@
           ${engine === "neural" ? `
             <div class="r-grid-2">
               <div class="setting-row"><label>${this.esc(this.t("tts_lang_filter"))}</label>
-                <select class="storm-select" id="ttsLangSel" style="height:32px">
+                <select class="storm-select" id="ttsLangSel" data-ss-title="${this.esc(this.t("tts_lang_filter"))}" style="height:32px">
                   <option value="all">${this.esc(this.t("filter_all"))}</option>
                   ${langs.map((lg) => `<option value="${lg}" ${this.ttsLangFilter === lg ? "selected" : ""}>${lg.toUpperCase()}</option>`).join("")}
                 </select>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("tts_voice"))}</label>
-                <select class="storm-select" id="ttsNeuralSel" style="height:32px">
+                <select class="storm-select" id="ttsNeuralSel" data-ss-title="${this.esc(this.t("tts_voice"))}" style="height:32px">
                   ${filtVoices.map((v) => `<option value="${this.esc(v.id)}" ${v.id === curNV ? "selected" : ""}>${this.esc(v.name)} (${v.lang.toUpperCase()}${v.multi_emotion ? " - 8E" : ""})${v.installed ? " *" : ""}</option>`).join("")}
                 </select>
               </div>
@@ -1459,14 +1459,14 @@
               <div class="progress-track"><div class="progress-fill" id="ttsDlFill" style="width:${dl.percent || 0}%"></div></div>
             </div>
             <div class="setting-row"><label>${this.esc(this.t("tts_dialogue_voice"))}</label>
-              <select class="storm-select" id="ttsDlgSel" style="height:32px">
+              <select class="storm-select" id="ttsDlgSel" data-ss-title="${this.esc(this.t("tts_dialogue_voice"))}" style="height:32px">
                 <option value="">${this.esc(this.t("tts_same_voice"))}</option>
                 ${nVoices.filter((v) => v.installed).map((v) => `<option value="${this.esc(v.id)}" ${rs.tts_dialogue_voice === v.id ? "selected" : ""}>${this.esc(v.name)} (${v.lang.toUpperCase()})</option>`).join("")}
               </select>
             </div>
           ` : `
             <div class="setting-row"><label>${this.esc(this.t("tts_voice"))}</label>
-              <select class="storm-select" id="ttsVoice">${sysVoices.map((v) => `<option value="${this.esc(v.name)}" ${rs.tts_voice === v.name ? "selected" : ""}>${this.esc(v.name)} (${v.lang})</option>`).join("")}</select>
+              <select class="storm-select" id="ttsVoice" data-ss-title="${this.esc(this.t("tts_voice"))}">${sysVoices.map((v) => `<option value="${this.esc(v.name)}" ${rs.tts_voice === v.name ? "selected" : ""}>${this.esc(v.name)} (${v.lang})</option>`).join("")}</select>
             </div>
           `}
 
@@ -1503,7 +1503,7 @@
               <input type="range" id="ttsCad" min="0.1" max="1.2" step="0.05" value="${(rs.tts_cadence_var ?? 0.80)}"/>
             </div>
             <div class="setting-row"><label>${this.esc(this.t("tts_eq_label"))}</label>
-              <select class="storm-select" id="ttsEq" style="height:30px">
+              <select class="storm-select" id="ttsEq" data-ss-title="${this.esc(this.t("tts_eq_label"))}" style="height:30px">
                 ${["audiobook", "warm", "clear", "night", "flat"].map((q) => `<option value="${q}" ${(rs.tts_eq_preset || "audiobook") === q ? "selected" : ""}>${this.esc(this.t("tts_eq_" + q))}</option>`).join("")}
               </select>
             </div>
@@ -1516,7 +1516,7 @@
           </div>
 
           <div class="setting-row-inline"><span>${this.esc(this.t("tts_sleep_label"))}</span>
-            <select class="storm-select" id="ttsSleepSel" style="height:30px">
+            <select class="storm-select" id="ttsSleepSel" data-ss-title="${this.esc(this.t("tts_sleep_label"))}" style="height:30px">
               <option value="0">${this.esc(this.t("timer_off"))}</option>
               <option value="15">15 ${this.esc(this.t("min_short"))}</option>
               <option value="30">30 ${this.esc(this.t("min_short"))}</option>
@@ -1856,7 +1856,10 @@
             paper_theme: "sync", layout_mode: "paginated", font_family: "georgia", font_size: 18, font_weight: 400,
             line_height: 1.65, paragraph_spacing: 0.65, first_line_indent: 1.5, margin_x: 8, text_align: "justify",
             letter_spacing: 0, word_spacing: 0, max_line_width: 0, brightness: 1.0, warmth: 0, contrast: 1.0,
-            hyphens: true, drop_caps: false, bionic_reading: false, reading_ruler: false, focus_dim: false,
+            hyphens: true, drop_caps: false, bionic_reading: false, reading_ruler: false, ruler_height: 44, focus_dim: false,
+            paper_torn_edges: true, paper_margin_notes: true, page_anim: "slide", show_header_footer: true,
+            show_clock: true, keep_screen_on: false, volume_keys_turn: true, autoscroll_speed: 35,
+            reading_wpm: 280, pdf_auto_crop: false, pdf_zoom: 1.0, comic_direction: "ltr", comic_fit: "width",
           }, true, true);
           drawer.querySelectorAll("[data-paper]").forEach((b) => (b.onclick = () => {
             const p = b.dataset.paper;

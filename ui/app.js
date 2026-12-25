@@ -20,6 +20,28 @@
     return "en";
   }
 
+  function resolveUiFont(rawId) {
+    const fonts = window.STORM_UI_FONTS || [];
+    if (!fonts.length) return null;
+    const legacy = {
+      century_gothic: "Century Gothic",
+      inter: "Inter",
+      jakarta: "Plus Jakarta Sans",
+      geist: "Geist",
+      manrope: "Manrope",
+      outfit: "Outfit",
+      montserrat: "Montserrat",
+      rubik: "Rubik",
+      orbitron: "Rajdhani",
+      rajdhani: "Rajdhani",
+      jetbrains: "JetBrains Mono",
+      cascadia: "Cascadia Code",
+    };
+    const key = String(rawId || "").trim();
+    const mapped = legacy[key.toLowerCase()] || key;
+    return fonts.find((f) => f.id === mapped || f.label === mapped || f.id.toLowerCase() === mapped.toLowerCase()) || fonts[0];
+  }
+
   function selectLocalizedReleaseNotes(notes, lang) {
     const raw = String(notes || "").trim();
     if (!raw) return "";
@@ -57,7 +79,7 @@
 
     const fb = matchDetails(fallbackCandidates);
     if (fb) return fb;
-    return raw;
+    return raw.replace(/<\/?(?:details|summary)[^>]*>/gi, "").trim();
   }
 
   function renderReleaseMd(md, esc) {
@@ -102,13 +124,14 @@
 
   const APP = {
     state: {
-      version: "1.0.13",
+      version: "1.0.15",
       platform: "windows",
+      os_language: "",
       settings: {
         theme: "midnight",
         accent: "#8b5cf6",
-        font: "inter",
-        language: detectInitialLang(),
+        font: "Century Gothic",
+        language: "auto",
         ui_scale: 1.0,
         library_view: "grid",
         sort_by: "last_opened_at",
@@ -120,8 +143,10 @@
         auto_scan_on_start: false,
         auto_check_updates: true,
         close_to_tray: true,
-        settings_modal_w: 780,
-        settings_modal_h: 540,
+        always_on_top: false,
+        settings_modal_w: 920,
+        settings_modal_h: 748,
+        skipped_update_version: null,
         reader: {
           paper_theme: "sync",
           layout_mode: "paginated",
@@ -181,6 +206,9 @@
       remoteState: "unpublished",
       remoteBooks: [],
       remoteSearch: "",
+      targetStatus: null,
+      targetStatusLoading: false,
+      _statusCheckTimer: 0,
       preview: null,
       autoMeta: null,
       selectedChapters: null,
@@ -293,8 +321,11 @@
         "__stormImportProgress",
         "__stormOnUpdateChecked",
         "__stormUpdateDownload",
+        "__stormUpdateDownloadError",
+        "__stormOpenAbout",
         "__stormSelfPubAuth",
         "__stormSelfPubBooks",
+        "__stormSelfPubBookStatus",
         "__stormSelfPubCreated",
         "__stormSelfPubPreview",
         "__stormSelfPubAutoMeta",
@@ -392,9 +423,20 @@
       }).catch(() => {});
     },
 
+    detectOsLangFromState() {
+      const raw = (this.state && this.state.os_language) || detectInitialLang();
+      return raw === "pt" ? "pt-BR" : raw;
+    },
+
+    effectiveUiScale() {
+      if (this.isAndroid() || this.isMobileLandscape() || window.innerWidth <= 600) return 1;
+      const v = Number((this.state.settings && this.state.settings.ui_scale) || 0);
+      return v <= 0.01 ? 1 : v;
+    },
+
     lang() {
       const raw = this.state.settings && this.state.settings.language;
-      const code = (!raw || raw === "auto") ? detectInitialLang() : raw;
+      const code = (!raw || raw === "auto") ? this.detectOsLangFromState() : raw;
       return code === "pt" ? "pt-BR" : code;
     },
 
@@ -466,13 +508,12 @@
       const [ar, ag, ab] = acc.rgb.split(",").map((x) => Number(x.trim()));
       const accFg = (0.299 * ar + 0.587 * ag + 0.114 * ab) > 175 ? "#0f172a" : "#ffffff";
       document.documentElement.style.setProperty("--accent-fg", accFg);
-      const fontList = window.STORM_UI_FONTS || [];
-      const font = fontList.find((f) => f.id === s.font) || fontList[0];
+      const font = resolveUiFont(s.font);
       if (font) {
         document.documentElement.style.setProperty("--font-family", font.css);
         document.body.style.fontFamily = font.css;
       }
-      const effScale = (!s.ui_scale || Number(s.ui_scale) <= 0.01) ? 1 : Number(s.ui_scale);
+      const effScale = (!s.ui_scale || Number(s.ui_scale) <= 0.01 || this.isAndroid() || this.isMobileLandscape() || window.innerWidth <= 600) ? 1 : Number(s.ui_scale);
       document.documentElement.style.setProperty("--ui-scale", String(effScale));
 
       // Clean OS/header product name without version or underscore (Law #44)
@@ -1359,6 +1400,7 @@
       ];
       const actTiles = [
         { act: "scan", cls: "ico-cyan", label: "scan_folder", svg: `<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6M9 14h6"/>` },
+        { act: "settings", cls: "ico-violet", label: "settings_title", svg: `<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>` },
       ];
       const renderTile = (t) => `<button class="mmenu-tile" ${t.nav ? `data-mm-nav="${t.nav}"` : `data-mm-act="${t.act}"`} type="button">
         <span class="mmenu-ico ${t.cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${t.svg}</svg></span>
@@ -2019,12 +2061,86 @@
       </div>`;
     },
 
-    initMetaEdits(meta) {
+    SP_GENRE_PRESETS: [
+      {
+        label: "Детская фантастика; Детские приключения; Современная русская литература",
+        items: [
+          { id: 1130, name: "Детская фантастика" },
+          { id: 1132, name: "Детские приключения" },
+          { id: 1904, name: "Современная русская литература" },
+        ],
+      },
+      {
+        label: "Мистика; Ужасы; Современная русская литература",
+        items: [
+          { id: 1906, name: "Мистика" },
+          { id: 1907, name: "Ужасы" },
+          { id: 1904, name: "Современная русская литература" },
+        ],
+      },
+      {
+        label: "Боевое фэнтези; Героическое фэнтези; Современная русская литература",
+        items: [
+          { id: 1920, name: "Боевое фэнтези" },
+          { id: 1921, name: "Героическое фэнтези" },
+          { id: 1904, name: "Современная русская литература" },
+        ],
+      },
+      {
+        label: "Мистика; Ужасы; Космическая фантастика",
+        items: [
+          { id: 1906, name: "Мистика" },
+          { id: 1907, name: "Ужасы" },
+          { id: 1913, name: "Космическая фантастика" },
+        ],
+      },
+    ],
+
+    SP_TAG_PRESETS: [
+      {
+        label: "Детская дружба; Детская литература; Дружба и верность; Приключенческая фантастика",
+        items: [
+          { id: 8303, name: "Детская дружба" },
+          { id: 11384, name: "Детская литература" },
+          { id: 16908, name: "Дружба и верность" },
+          { id: 17959, name: "Приключенческая фантастика" },
+        ],
+      },
+      {
+        label: "Хоррор; Классика ужасов; Страшилки и ужастики; Мистический триллер",
+        items: [
+          { id: 8752, name: "Хоррор" },
+          { id: 15533, name: "Классика ужасов" },
+          { id: 14026, name: "Страшилки и ужастики" },
+          { id: 9439, name: "Мистический триллер" },
+        ],
+      },
+      {
+        label: "Магическое фэнтези; Фантастические рассказы",
+        items: [
+          { id: 10928, name: "Магическое фэнтези" },
+          { id: 11535, name: "Фантастические рассказы" },
+        ],
+      },
+      {
+        label: "Хоррор; Фантастический боевик; Страшилки и ужастики; Мистический триллер",
+        items: [
+          { id: 8752, name: "Хоррор" },
+          { id: 12108, name: "Фантастический боевик" },
+          { id: 14026, name: "Страшилки и ужастики" },
+          { id: 9439, name: "Мистический триллер" },
+        ],
+      },
+    ],
+
+    initMetaEdits(meta, preserveFromServer = false) {
       if (!meta) return;
-      const gids = Array.isArray(meta.genres) ? meta.genres.map((g) => ({ id: Number(g.id), name: g.name || String(g.id) })).slice(0, 3) : [];
-      const tags = (Array.isArray(meta.tags) && meta.tags.length)
+      const gids = (preserveFromServer && Array.isArray(meta.genres))
+        ? meta.genres.map((g) => ({ id: Number(g.id), name: g.name || String(g.id) })).slice(0, 3)
+        : [];
+      const tags = (preserveFromServer && Array.isArray(meta.tags))
         ? meta.tags.map((x) => ({ id: Number(x.id || 0), name: String(x.name || x) })).slice(0, 5)
-        : (Array.isArray(meta.tag_candidates) ? meta.tag_candidates.slice(0, 5).map((nm) => ({ id: 0, name: String(nm) })) : []);
+        : [];
       this.pub.metaEdits = {
         annotation: String(meta.annotation || ""),
         genres: gids,
@@ -2067,7 +2183,7 @@
       if (!ed) return "";
       const selIds = new Set(ed.genres.map((g) => g.id));
       const full = selIds.size >= 3;
-      const q = (this.pub.genreSearch || "").trim().toLowerCase();
+      const q = (this.pub.genreSearch || "").trim().toLowerCase().replace(/фэнтэзи/g, "фэнтези");
       const cat = this.pub.genreCatalog || [];
       const matches = cat.filter((g) => !q || g.name.toLowerCase().includes(q) || (g.cat || "").toLowerCase().includes(q)).slice(0, 80);
       if (!matches.length) return `<div style="padding:8px;font-size:11.6px;color:var(--muted)">${this.esc(this.t("cmd_empty"))}</div>`;
@@ -2087,7 +2203,7 @@
       if (!ed) return "";
       const selNames = new Set(ed.tags.map((t) => t.name.toLowerCase()));
       const full = selNames.size >= 5;
-      const q = (this.pub.tagSearch || "").trim().toLowerCase();
+      const q = (this.pub.tagSearch || "").trim().toLowerCase().replace(/фэнтэзи/g, "фэнтези");
       const pool = this.pub.tagPool || [];
       const matches = pool.filter((t) => !q || t.name.toLowerCase().includes(q)).slice(0, 80);
       if (!matches.length) return `<div style="padding:8px;font-size:11.6px;color:var(--muted)">${this.esc(this.t("cmd_empty"))}</div>`;
@@ -2106,6 +2222,7 @@
       if (wrap) {
         wrap.innerHTML = this.renderAutoMetaHtml(this.pub.autoMeta);
         this.bindAutoMetaEvents(wrap);
+        if (window.stormSyncAllSelects) window.stormSyncAllSelects(wrap);
       }
     },
 
@@ -2114,11 +2231,12 @@
       const ed = this.pub.metaEdits;
       if (ed) {
         if (ed.annotation && ed.annotation.trim().length >= 70) opts.override_annotation = ed.annotation.trim();
-        if (Array.isArray(ed.genres) && ed.genres.length > 0) opts.override_genres = ed.genres.slice(0, 3).map((g) => Number(g.id)).filter((n) => n > 0);
-        if (Array.isArray(ed.tags) && ed.tags.length > 0) {
-          const validIds = ed.tags.slice(0, 5).map((t) => Number(t.id || 0)).filter((n) => n > 0);
-          if (validIds.length === ed.tags.slice(0, 5).length) opts.override_tags = validIds;
-          opts.override_tag_names = ed.tags.slice(0, 5).map((t) => t.name);
+        opts.override_genres = Array.isArray(ed.genres) ? ed.genres.slice(0, 3).map((g) => Number(g.id)).filter((n) => n > 0) : [];
+        const selTags = Array.isArray(ed.tags) ? ed.tags.slice(0, 5) : [];
+        opts.override_tag_names = selTags.map((t) => t.name);
+        if (selTags.length > 0) {
+          const validIds = selTags.map((t) => Number(t.id || 0)).filter((n) => n > 0);
+          if (validIds.length === selTags.length) opts.override_tags = validIds;
         }
         opts.override_obscene = Boolean(ed.obscene_language);
         opts.override_lgbt = Boolean(ed.lgbt_mark);
@@ -2135,6 +2253,10 @@
       const annOk = annLen >= 70 && annLen <= 1000;
       const ageLocked = Boolean(ed.obscene_language || ed.lgbt_mark);
       const effAge = ageLocked ? 18 : Number(ed.age ?? 12);
+      const curGids = ed.genres.map((g) => Number(g.id)).join(",");
+      const activeGenrePresetIdx = this.SP_GENRE_PRESETS.findIndex((p) => p.items.map((x) => x.id).join(",") === curGids);
+      const curTnames = ed.tags.map((t) => String(t.name || "").toLowerCase()).join("|");
+      const activeTagPresetIdx = this.SP_TAG_PRESETS.findIndex((p) => p.items.map((x) => x.name.toLowerCase()).join("|") === curTnames);
       return `<section class="card" style="display:flex;flex-direction:column;gap:10px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <strong>${this.esc(this.t("pub_meta_title"))}</strong>
@@ -2158,9 +2280,11 @@
                 <strong style="font-size:12px;color:var(--text)">${this.esc(this.t("pub_genres_label"))}</strong>
                 <span class="tabular">${ed.genres.length} / 3</span>
               </div>
-              <div class="sp-chip-list">
-                ${ed.genres.map((g) => `<span class="sp-sel-chip">${this.esc(g.name)} <button type="button" data-rm-gid="${g.id}">x</button></span>`).join("")}
-              </div>
+              <select class="storm-select sp-preset-select" id="spGenrePresetSel" data-ss-wide="1" data-ss-title="${this.esc(this.t("pub_genres_label"))}">
+                <option value="" ${activeGenrePresetIdx < 0 ? "selected" : ""}>${this.esc(this.t("pub_genre_preset_ph"))}</option>
+                ${this.SP_GENRE_PRESETS.map((p, i) => `<option value="${i}" ${activeGenrePresetIdx === i ? "selected" : ""}>${this.esc(p.label)}</option>`).join("")}
+              </select>
+              <div class="sp-chip-list">${ed.genres.map((g) => `<span class="sp-sel-chip">${this.esc(g.name)} <button type="button" data-rm-gid="${g.id}">x</button></span>`).join("")}</div>
               <input class="storm-input" id="spGenreSearch" style="height:30px;font-size:12px" value="${this.esc(this.pub.genreSearch)}" placeholder="${this.esc(this.t("pub_search_genres"))}"/>
               ${this.pub.genreOpen ? `<div class="sp-dropdown-panel" id="spGenreDropdown">${this.buildGenreDropdownRows()}</div>` : ""}
             </div>
@@ -2169,9 +2293,11 @@
                 <strong style="font-size:12px;color:var(--text)">${this.esc(this.t("pub_tags_label"))}</strong>
                 <span class="tabular">${ed.tags.length} / 5</span>
               </div>
-              <div class="sp-chip-list">
-                ${ed.tags.map((tg, i) => `<span class="sp-sel-chip tag">${this.esc(tg.name)} <button type="button" data-rm-tidx="${i}">x</button></span>`).join("")}
-              </div>
+              <select class="storm-select sp-preset-select" id="spTagPresetSel" data-ss-wide="1" data-ss-title="${this.esc(this.t("pub_tags_label"))}">
+                <option value="" ${activeTagPresetIdx < 0 ? "selected" : ""}>${this.esc(this.t("pub_tag_preset_ph"))}</option>
+                ${this.SP_TAG_PRESETS.map((p, i) => `<option value="${i}" ${activeTagPresetIdx === i ? "selected" : ""}>${this.esc(p.label)}</option>`).join("")}
+              </select>
+              <div class="sp-chip-list">${ed.tags.map((tg, i) => `<span class="sp-sel-chip tag">${this.esc(tg.name)} <button type="button" data-rm-tidx="${i}">x</button></span>`).join("")}</div>
               <input class="storm-input" id="spTagSearch" style="height:30px;font-size:12px" value="${this.esc(this.pub.tagSearch)}" placeholder="${this.esc(this.t("pub_search_tags"))}"/>
               ${this.pub.tagOpen ? `<div class="sp-dropdown-panel" id="spTagDropdown">${this.buildTagDropdownRows()}</div>` : ""}
             </div>
@@ -2237,6 +2363,31 @@
       if (lgbtEl) lgbtEl.onchange = (e) => {
         ed.lgbt_mark = e.target.value === "1";
         if (ed.lgbt_mark) ed.age = 18;
+        this.renderAutoMetaPanel();
+      };
+      const gpEl = scope.querySelector("#spGenrePresetSel");
+      if (gpEl) gpEl.onchange = (e) => {
+        const val = e.target.value;
+        if (val === "") {
+          ed.genres = [];
+        } else {
+          const preset = this.SP_GENRE_PRESETS[Number(val)];
+          ed.genres = preset ? preset.items.map((x) => ({ ...x })) : [];
+        }
+        this.pub.genreOpen = false;
+        this.renderAutoMetaPanel();
+        this.fetchSelfPubTags(this.pub.tagSearch);
+      };
+      const tpEl = scope.querySelector("#spTagPresetSel");
+      if (tpEl) tpEl.onchange = (e) => {
+        const val = e.target.value;
+        if (val === "") {
+          ed.tags = [];
+        } else {
+          const preset = this.SP_TAG_PRESETS[Number(val)];
+          ed.tags = preset ? preset.items.map((x) => ({ ...x })) : [];
+        }
+        this.pub.tagOpen = false;
         this.renderAutoMetaPanel();
       };
       scope.querySelectorAll("[data-rm-gid]").forEach((btn) => {
@@ -2358,12 +2509,83 @@
       });
     },
 
+    getActiveTargetLock(parsedId) {
+      const st = this.pub.targetStatus;
+      if (st && parsedId && String(st.book_id) === String(parsedId) && st.can_edit === false) {
+        return st;
+      }
+      return null;
+    },
+
+    renderTargetStatusHtml(parsedId) {
+      if (!parsedId) return "";
+      const lock = this.getActiveTargetLock(parsedId);
+      if (lock) {
+        const msgKey = lock.lock_reason === "postmoderation"
+          ? "pub_status_postmod"
+          : (lock.lock_reason === "moderation" ? "pub_status_mod" : "pub_status_locked");
+        return `<div class="pub-status-banner warn">${this.esc(this.t(msgKey))}</div>`;
+      }
+      if (this.pub.targetStatusLoading) {
+        return `<div class="pub-status-banner info">${this.esc(this.t("pub_status_checking"))}</div>`;
+      }
+      return "";
+    },
+
+    requestSelfPubBookStatus(bookId, cachedRow = null) {
+      const bid = Number(bookId || 0);
+      if (!bid) {
+        this.pub.targetStatus = null;
+        this.pub.targetStatusLoading = false;
+        return;
+      }
+      if (cachedRow && (cachedRow.is_on_postmoderation || cachedRow.can_edit === false || cachedRow.state === "moderation" || cachedRow.ebook_status === "in_progress")) {
+        const reason = cachedRow.is_on_postmoderation
+          ? "postmoderation"
+          : ((cachedRow.state === "moderation" || cachedRow.ebook_status === "in_progress") ? "moderation" : "locked");
+        this.pub.targetStatus = {
+          book_id: bid,
+          title: cachedRow.name || "",
+          book_status: cachedRow.ebook_status || "",
+          is_published: Boolean(cachedRow.is_published),
+          is_on_postmoderation: Boolean(cachedRow.is_on_postmoderation),
+          can_edit: false,
+          lock_reason: reason,
+        };
+      } else if (!this.pub.targetStatus || Number(this.pub.targetStatus.book_id) !== bid) {
+        this.pub.targetStatus = null;
+      }
+      if (this.state.selfpub && this.state.selfpub.authenticated) {
+        this.pub.targetStatusLoading = true;
+        this.ipc("selfpub_book_status", { book_id: bid });
+      } else {
+        this.pub.targetStatusLoading = false;
+      }
+    },
+
+    updatePubTargetUi() {
+      const sp = this.state.selfpub || { authenticated: false };
+      const pid = this.parseSelfPubId(this.pub.editorUrl);
+      const lock = this.getActiveTargetLock(pid);
+      const busy = this.pub.pushing || this.pub.metaSyncing;
+      const box = document.getElementById("pubTargetStatusBox");
+      if (box) box.innerHTML = this.renderTargetStatusHtml(pid);
+      const notice = document.getElementById("pubStep3LockNotice");
+      if (notice) notice.innerHTML = lock ? this.renderTargetStatusHtml(pid) : "";
+      const canRun = !busy && sp.authenticated && Boolean(pid) && Boolean(this.pub.bookId) && !lock;
+      const pushBtn = document.getElementById("btnPubPush");
+      const syncBtn = document.getElementById("btnPubSyncMeta");
+      if (pushBtn) pushBtn.disabled = !canRun;
+      if (syncBtn) syncBtn.disabled = !canRun;
+    },
+
     renderPublish(root) {
       const sp = this.state.selfpub || { authenticated: false };
       const books = (this.state.books || []).filter((b) => b.status !== "trash");
       if (!this.pub.bookId && books.length) this.pub.bookId = books[0].id;
       const pv = this.pub.preview;
       const parsedId = this.parseSelfPubId(this.pub.editorUrl);
+      const targetLock = this.getActiveTargetLock(parsedId);
       const o = this.pub.opts;
       const busy = this.pub.pushing || this.pub.metaSyncing;
 
@@ -2437,6 +2659,7 @@
             <div id="pubParseHint" style="font-size:11.8px;color:${parsedId ? "var(--ok-color)" : "var(--muted)"}">
               ${parsedId ? `${this.esc(this.t("pub_parse_ok"))}: <strong>${parsedId}</strong>` : this.esc(this.t("pub_url_ph"))}
             </div>
+            <div id="pubTargetStatusBox">${this.renderTargetStatusHtml(parsedId)}</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
               <select class="storm-select" id="pubRemoteState" style="height:30px">
                 <option value="unpublished" ${this.pub.remoteState === "unpublished" ? "selected" : ""}>${this.esc(this.t("pub_state_unpub"))}</option>
@@ -2480,12 +2703,13 @@
               ${pv ? pv.chapters.map((c) => `<option value="${c.index}" ${o.insert_trial_end_after_chapter === c.index ? "selected" : ""}>${this.esc(c.title)}</option>`).join("") : ""}
             </select>
           </div>
+          <div id="pubStep3LockNotice">${targetLock ? this.renderTargetStatusHtml(parsedId) : ""}</div>
           <div class="pub-warn">${this.esc(this.t("pub_overwrite_warn"))}</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button class="btn-3d btn-primary" id="btnPubPush" type="button" ${busy || !sp.authenticated || !parsedId || !this.pub.bookId ? "disabled" : ""}>
+            <button class="btn-3d btn-primary" id="btnPubPush" type="button" ${busy || !sp.authenticated || !parsedId || !this.pub.bookId || Boolean(targetLock) ? "disabled" : ""}>
               ${this.esc(this.t("pub_push_btn"))}
             </button>
-            <button class="btn-3d btn-emerald" id="btnPubSyncMeta" type="button" ${busy || !sp.authenticated || !parsedId || !this.pub.bookId ? "disabled" : ""}>
+            <button class="btn-3d btn-emerald" id="btnPubSyncMeta" type="button" ${busy || !sp.authenticated || !parsedId || !this.pub.bookId || Boolean(targetLock) ? "disabled" : ""}>
               ${this.esc(this.t("pub_sync_meta_btn"))}
             </button>
           </div>
@@ -2547,11 +2771,33 @@
           hint.style.color = pid ? "var(--ok-color)" : "var(--muted)";
           hint.innerHTML = pid ? `${this.esc(this.t("pub_parse_ok"))}: <strong>${pid}</strong>` : this.esc(this.t("pub_url_ph"));
         }
-        const canRun = !busy && sp.authenticated && Boolean(pid) && Boolean(this.pub.bookId);
-        const pushBtn = document.getElementById("btnPubPush");
-        const syncBtn = document.getElementById("btnPubSyncMeta");
-        if (pushBtn) pushBtn.disabled = !canRun;
-        if (syncBtn) syncBtn.disabled = !canRun;
+        const lst = document.getElementById("pubRemoteList");
+        if (lst) {
+          lst.innerHTML = this.renderRemoteBooksHtml();
+          bindRemotePick();
+        }
+        clearTimeout(this.pub._statusCheckTimer);
+        if (!pid) {
+          this.pub.targetStatus = null;
+          this.pub.targetStatusLoading = false;
+          this.updatePubTargetUi();
+          return;
+        }
+        const cachedRow = (this.pub.remoteBooks || []).find((rb) => String(rb.id) === String(pid)) || null;
+        if (!this.pub.targetStatus || String(this.pub.targetStatus.book_id) !== String(pid)) {
+          this.pub.targetStatus = null;
+          if (cachedRow && (cachedRow.is_on_postmoderation || cachedRow.can_edit === false)) {
+            this.requestSelfPubBookStatus(pid, cachedRow);
+          } else {
+            this.pub._statusCheckTimer = setTimeout(() => {
+              if (String(this.parseSelfPubId(this.pub.editorUrl) || "") !== String(pid)) return;
+              if (this.pub.targetStatus && String(this.pub.targetStatus.book_id) === String(pid)) return;
+              this.requestSelfPubBookStatus(pid, cachedRow);
+              this.updatePubTargetUi();
+            }, 300);
+          }
+        }
+        this.updatePubTargetUi();
       };
       document.getElementById("pubRemoteState").onchange = (e) => { this.pub.remoteState = e.target.value; };
       document.getElementById("btnPubLoadRemote").onclick = () => this.ipc("selfpub_list_books", { state: this.pub.remoteState });
@@ -2564,7 +2810,11 @@
       const bindRemotePick = () => {
         root.querySelectorAll("[data-pick-remote]").forEach((el) => {
           el.onclick = () => {
+            clearTimeout(this.pub._statusCheckTimer);
+            const rid = el.dataset.remoteId;
+            const rb = (this.pub.remoteBooks || []).find((x) => String(x.id) === String(rid)) || null;
             this.pub.editorUrl = el.dataset.pickRemote;
+            this.requestSelfPubBookStatus(rb ? rb.id : this.parseSelfPubId(this.pub.editorUrl), rb);
             this.render();
           };
         });
@@ -2661,14 +2911,26 @@
     renderRemoteBooksHtml() {
       const all = this.pub.remoteBooks || [];
       const filtered = this.getFilteredRemoteBooks();
+      const selectedId = this.parseSelfPubId(this.pub.editorUrl);
       if (all.length > 0 && filtered.length === 0) {
         return `<div class="pub-remote-empty">${this.esc(this.t("pub_remote_no_matches"))}</div>`;
       }
       return filtered
-        .map((rb) => `<div class="pub-remote-item" data-pick-remote="${this.esc(rb.editor_url)}">
-          <div style="min-width:0"><strong style="font-size:12.4px">${this.esc(rb.name)}</strong><div style="font-size:11px;color:var(--muted)">ID ${rb.id} ${rb.is_chapter_draft ? `(${this.esc(this.t("pub_draft"))})` : ""}</div></div>
-          <span class="chip" style="height:22px;font-size:10px">${this.esc(this.t("open_book"))}</span>
-        </div>`)
+        .map((rb) => {
+          const isSelected = Boolean(selectedId && String(rb.id) === String(selectedId));
+          let badge = "";
+          if (rb.is_on_postmoderation) {
+            badge = `<span class="pub-remote-badge warn">${this.esc(this.t("pub_badge_postmod"))}</span>`;
+          } else if (rb.state === "moderation" || rb.ebook_status === "in_progress") {
+            badge = `<span class="pub-remote-badge warn">${this.esc(this.t("pub_badge_mod"))}</span>`;
+          } else if (rb.can_edit === false) {
+            badge = `<span class="pub-remote-badge warn">${this.esc(this.t("pub_badge_locked"))}</span>`;
+          }
+          return `<div class="pub-remote-item ${isSelected ? "active" : ""}" data-pick-remote="${this.esc(rb.editor_url)}" data-remote-id="${rb.id}" aria-selected="${isSelected ? "true" : "false"}">
+            <div style="min-width:0"><strong style="font-size:12.4px">${this.esc(rb.name)}</strong><div style="font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span>ID ${rb.id} ${rb.is_chapter_draft ? `(${this.esc(this.t("pub_draft"))})` : ""}</span>${badge}</div></div>
+            <span class="chip" style="height:22px;font-size:10px">${this.esc(this.t(isSelected ? "pub_selected_badge" : "open_book"))}</span>
+          </div>`;
+        })
         .join("");
     },
 
@@ -3059,8 +3321,8 @@
       const rgb = accObj ? accObj.rgb : "139, 92, 246";
       const [r, g, b] = rgb.split(",").map((x) => Number(x.trim()));
       const accFg = (0.299 * r + 0.587 * g + 0.114 * b) > 175 ? "#0f172a" : "#ffffff";
-      const fontId = hv.font || s.font || "inter";
-      const fontObj = fonts.find((f) => f.id === fontId) || fonts[0];
+      const fontId = hv.font || s.font || "Century Gothic";
+      const fontObj = resolveUiFont(fontId) || fonts[0];
 
       if (themeObj) {
         preview.setAttribute("data-preview-theme", themeObj.id);
@@ -3128,9 +3390,20 @@
         globe: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="2" y1="12" x2="22" y2="12" stroke="var(--ico-sky)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-sky)"/></svg>`,
         extLink: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke="var(--ico-indigo)"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-sky)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-cyan)"/></svg>`,
         wrench: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/></svg>`,
+        target: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-amber)"/><circle cx="12" cy="12" r="5" stroke="var(--ico-orange)"/><circle cx="12" cy="12" r="1.6" fill="var(--ico-rose)" stroke="none"/></svg>`,
+        searchBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
+        trashBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
+        dupsBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+        linkBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+        fileBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`,
       };
 
       const curLangVal = (!s.language || s.language === "auto") ? "auto" : s.language;
+      const osCode = this.detectOsLangFromState();
+      const osPack = langs.find((l) => l.code === osCode) || langs.find((l) => l.code === "en") || { label: "English", endonym: "English" };
+      const autoLangLabel = `${this.t("lang_auto_os")} - ${osPack.endonym || osPack.label}`;
+      const activeFontObj = resolveUiFont(s.font);
+      const activeFontId = activeFontObj ? activeFontObj.id : "Century Gothic";
       const curScaleRaw = Number(s.ui_scale || 0);
       const scaleValues = [75, 85, 100, 115, 125, 150, 175, 200];
       const curScaleVal = curScaleRaw <= 0.01 ? "auto" : String(scaleValues.reduce((best, v) => Math.abs(v - curScaleRaw * 100) < Math.abs(best - curScaleRaw * 100) ? v : best, 100));
@@ -3142,7 +3415,7 @@
               <div class="settings-form-row">
                 <label class="settings-form-label">${ICO.languages}<span>${this.esc(this.t("set_language"))}</span></label>
                 <select class="storm-select" id="setLang" data-ss-title="${this.esc(this.t("set_language"))}">
-                  <option value="auto" ${curLangVal === "auto" ? "selected" : ""}>${this.esc(this.t("lang_auto_os"))}</option>
+                  <option value="auto" ${curLangVal === "auto" ? "selected" : ""}>${this.esc(autoLangLabel)}</option>
                   ${langs.map((l) => `<option value="${l.code}" ${curLangVal === l.code ? "selected" : ""}>${this.esc(l.label)}</option>`).join("")}
                 </select>
               </div>
@@ -3181,7 +3454,7 @@
                       <div class="ap-eyebrow">${this.esc(this.t("continue_reading"))}</div>
                       <div class="ap-book-title">STORM READER</div>
                     </div>
-                    <span class="ap-font-sample" id="previewFontSample">Inter Variable</span>
+                    <span class="ap-font-sample" id="previewFontSample">Century Gothic</span>
                   </div>
                   <div class="ap-bar-track"><div class="ap-bar-fill"></div></div>
                   <div class="ap-actions">
@@ -3215,7 +3488,7 @@
             <div class="settings-form-row">
               <label class="settings-form-label">${ICO.type}<span>${this.esc(this.t("set_font"))}</span></label>
               <div class="font-pills" id="fontPills">
-                ${fonts.map((f) => `<button class="font-pill ${s.font === f.id ? "active" : ""}" data-font="${f.id}" style="font-family:${this.esc(f.css)}" type="button">${this.esc(f.label)}</button>`).join("")}
+                ${fonts.map((f) => `<button class="font-pill ${activeFontId === f.id ? "active" : ""}" data-font="${f.id}" style="font-family:${this.esc(f.css)}" type="button">${this.esc(f.label)}</button>`).join("")}
               </div>
             </div>
           </div>`;
@@ -3225,7 +3498,7 @@
               <span class="settings-section-title">${ICO.library}<span>${this.esc(this.t("tab_library"))}</span></span>
             </div>
             <div class="settings-form-row">
-              <label class="settings-form-label">${this.esc(this.t("set_daily_goal"))}</label>
+              <label class="settings-form-label">${ICO.target}<span>${this.esc(this.t("set_daily_goal"))}</span></label>
               <input class="storm-input" id="setGoal" type="number" min="5" max="600" value="${s.daily_goal_minutes || 30}"/>
             </div>
             <div class="toggle-stack">
@@ -3239,9 +3512,9 @@
               <span class="settings-section-title">${ICO.wrench}<span>${this.esc(this.t("sys_app_title"))}</span></span>
             </div>
             <div class="sys-btn-row">
-              <button class="btn-3d btn-sm btn-ghost" id="btnCheckMissing" type="button">${this.esc(this.t("btn_check_missing"))}</button>
-              <button class="btn-3d btn-sm btn-danger" id="btnRemoveMissing" type="button">${this.esc(this.t("btn_remove_missing"))}</button>
-              <button class="btn-3d btn-sm btn-primary" id="btnFindDups" type="button">${this.esc(this.t("btn_find_dups"))}</button>
+              <button class="btn-3d btn-sm btn-ghost" id="btnCheckMissing" type="button">${ICO.searchBtn}<span>${this.esc(this.t("btn_check_missing"))}</span></button>
+              <button class="btn-3d btn-sm btn-danger" id="btnRemoveMissing" type="button">${ICO.trashBtn}<span>${this.esc(this.t("btn_remove_missing"))}</span></button>
+              <button class="btn-3d btn-sm btn-primary" id="btnFindDups" type="button">${ICO.dupsBtn}<span>${this.esc(this.t("btn_find_dups"))}</span></button>
             </div>
           </div>`;
       } else if (tab === "system") {
@@ -3252,6 +3525,7 @@
             </div>
             <div class="toggle-stack">
               ${isAnd ? "" : `<label class="toggle-label"><input type="checkbox" id="setCloseToTray" ${s.close_to_tray !== false ? "checked" : ""}/><span>${this.esc(this.t("set_close_to_tray"))}</span></label>`}
+              ${isAnd ? "" : `<label class="toggle-label"><input type="checkbox" id="setAlwaysOnTop" ${s.always_on_top ? "checked" : ""}/><span>${this.esc(this.t("set_always_on_top"))}</span></label>`}
               <label class="toggle-label"><input type="checkbox" id="setAutoUpd" ${s.auto_check_updates ? "checked" : ""}/><span>${this.esc(this.t("set_autoupdate"))}</span></label>
             </div>
             <div class="sys-btn-row">
@@ -3267,7 +3541,7 @@
             ${isAnd ? `<div style="font-size:12.4px;color:${hasPerm ? "var(--ok-color)" : "var(--amber)"}">${this.esc(this.t(hasPerm ? "mobile_storage_granted" : "mobile_storage_missing"))}</div>
               ${!hasPerm ? `<button class="btn-3d btn-primary btn-sm" id="btnGrantStorage" type="button" style="align-self:flex-start">${this.esc(this.t("mobile_storage_grant"))}</button>` : ""}`
               : `<div class="sys-btn-row">
-                  <button class="btn-3d btn-ghost" id="btnSetAssoc" type="button">${this.esc(this.t("set_assoc_btn"))}</button>
+                  <button class="btn-3d btn-ghost" id="btnSetAssoc" type="button">${ICO.linkBtn}<span>${this.esc(this.t("set_assoc_btn"))}</span></button>
                 </div>
                 <div style="font-size:12px;color:var(--muted);line-height:1.45">${this.esc(this.t("set_assoc_desc"))}</div>`}
           </div>`;
@@ -3287,8 +3561,8 @@
             </div>
             <p style="font-size:12.2px;color:var(--muted);line-height:1.5">${this.esc(this.t("backup_desc"))}</p>
             <div class="sys-btn-row">
-              <button class="btn-3d btn-sm btn-ghost" id="btnExpCsv" type="button">${this.esc(this.t("btn_export_csv"))}</button>
-              <button class="btn-3d btn-sm btn-ghost" id="btnExpJson" type="button">${this.esc(this.t("btn_export_json"))}</button>
+              <button class="btn-3d btn-sm btn-ghost" id="btnExpCsv" type="button">${ICO.fileBtn}<span>${this.esc(this.t("btn_export_csv"))}</span></button>
+              <button class="btn-3d btn-sm btn-ghost" id="btnExpJson" type="button">${ICO.fileBtn}<span>${this.esc(this.t("btn_export_json"))}</span></button>
             </div>
           </div>`;
       } else if (tab === "about") {
@@ -3301,34 +3575,26 @@
             <img class="about-icon" src="/icon.png" alt="STORM READER" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> READER</div>
-              <div class="about-version-line tabular">${this.esc(cleanVer)}</div>
-              <p class="about-desc">${this.esc(this.t("about_desc"))}</p>
+              <div id="aboutVersion" class="about-version-line tabular">${this.esc(cleanVer)}</div>
+              <p id="aboutDesc" class="about-desc">${this.esc(this.t("about_desc"))}</p>
               <div class="about-head-actions">
-                <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button">${ICO.downloadBtn}<span>${this.esc(this.t("check_updates"))}</span></button>
-                <button class="btn-3d btn-ghost btn-sm" data-about-url="https://stormgamesworld.ru/programs?repo=STORM_READER" type="button">${ICO.globe}<span>STORM GAMES WORLD</span></button>
-                <button class="btn-3d btn-ghost btn-sm" data-about-url="https://github.com/ReiKatari/STORM_READER" type="button">${ICO.extLink}<span>GitHub</span></button>
+                <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button">${this.esc(this.t("check_updates"))}</button>
+                <button class="btn-3d btn-ghost btn-sm" data-about-url="https://stormgamesworld.ru/programs?repo=STORM_READER" type="button">STORM GAMES WORLD</button>
+                <button class="btn-3d btn-ghost btn-sm" data-about-url="https://github.com/ReiKatari/STORM_READER" type="button">GitHub</button>
               </div>
             </div>
           </div>
-          <div class="about-card about-sys-wrap">
-            <div class="about-card-head">${ICO.server}<span>${this.esc(this.t("about_sys_title"))}</span></div>
-            <div class="about-sys-card">
-              <div class="about-sys-row"><span class="about-sys-lbl">${this.esc(this.t("about_sys_version"))}</span><span class="about-sys-val mono tabular">${this.esc(cleanVer)}</span></div>
-              <div class="about-sys-row"><span class="about-sys-lbl">${this.esc(this.t("about_sys_platform"))}</span><span class="about-sys-val">${this.esc(platLabel)}</span></div>
-              <div class="about-sys-row"><span class="about-sys-lbl">${this.esc(this.t("about_sys_engine"))}</span><span class="about-sys-val">${this.esc(engineLabel)}</span></div>
-              <div class="about-sys-row"><span class="about-sys-lbl">${this.esc(this.t("about_sys_mode"))}</span><span class="about-sys-val">${this.esc(modeLabel)}</span></div>
-              <div class="about-sys-row"><span class="about-sys-lbl">${this.esc(this.t("about_sys_protection"))}</span><span class="about-sys-val">${isAnd ? "Android Keystore" : "DPAPI + SHA-256"}</span></div>
-              <div class="about-sys-row"><span class="about-sys-lbl">${this.esc(this.t("about_sys_books"))}</span><span class="about-sys-val tabular">${aliveCnt}</span></div>
-              <div class="about-sys-row span-2"><span class="about-sys-lbl">${this.esc(this.t("data_folder"))}</span><span class="about-sys-val mono">${this.esc(this.state.data_dir)}</span></div>
-            </div>
+          <div id="aboutSysCard" class="about-sys-grid">
+            <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_version"))}</span><strong class="about-sys-val mono tabular">${this.esc(cleanVer)}</strong></div>
+            <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_platform"))}</span><strong class="about-sys-val">${this.esc(platLabel)}</strong></div>
+            <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_engine"))}</span><strong class="about-sys-val">${this.esc(engineLabel)}</strong></div>
+            <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_mode"))}</span><strong class="about-sys-val">${this.esc(modeLabel)}</strong></div>
+            <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_protection"))}</span><strong class="about-sys-val">${isAnd ? "SHA-256-CTR + HMAC" : "DPAPI + SHA-256"}</strong></div>
+            <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_books"))}</span><strong class="about-sys-val tabular">${aliveCnt}</strong></div>
           </div>
-          <div class="about-card about-ack-card">
-            <strong class="about-ack-title">${ICO.heart}<span>${this.esc(this.t("ack_title"))}</span></strong>
-            <div class="about-ack-line">ReadEra, Calibre, Foliate, KOReader - UX</div>
-            <div class="about-ack-line">Mozilla PDF.js, DjVu.js - PDF / DjVu</div>
-            <div class="about-ack-line">Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest</div>
-            <div class="about-ack-line">SelfPub - ${this.esc(this.t("nav_publish"))}</div>
-            <div class="about-ack-line">STORM LIMITS, STORM TORRENT - STORM AURORA FLUID</div>
+          <div class="about-ack-card">
+            <strong class="about-ack-title">${this.esc(this.t("ack_title"))}</strong>
+            <p class="about-ack-line">Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest, Mozilla PDF.js, DjVu.js, SelfPub (ReadEra, Calibre, Foliate, KOReader - UX) - STORM AURORA FLUID.</p>
           </div>`;
       }
 
@@ -3340,7 +3606,7 @@
         ["about", ICO.info],
       ];
 
-      this.openModal(`<div class="m-resize mrg-n" data-mdir="n"></div>
+      const modalHtml = `<div class="m-resize mrg-n" data-mdir="n"></div>
         <div class="m-resize mrg-s" data-mdir="s"></div>
         <div class="m-resize mrg-w" data-mdir="w"></div>
         <div class="m-resize mrg-e" data-mdir="e"></div>
@@ -3348,17 +3614,30 @@
         <div class="modal-head"><h3 class="modal-title-ico">${ICO.settings}<span>${this.esc(this.t("settings_title"))}</span></h3></div>
         <div class="modal-tabs">${tabDefs.map(([k, ic]) => `<button class="modal-tab ${tab === k ? "active" : ""}" data-stab="${k}" type="button">${ic}<span>${this.esc(this.t("tab_" + k))}</span></button>`).join("")}</div>
         <div class="modal-body">${body}</div>
-        <div class="modal-foot"><button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`, "modal-settings");
+        <div class="modal-foot"><button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`;
+
+      const bdEl = document.getElementById("modalBackdrop");
+      const existingCard = document.getElementById("modalCard");
+      const alreadyOpenSettings = bdEl && !bdEl.classList.contains("hidden") && existingCard && existingCard.classList.contains("modal-settings");
+      if (alreadyOpenSettings) {
+        this.cleanupModalListeners();
+        window.stormCloseSelectMenu && window.stormCloseSelectMenu();
+        existingCard.innerHTML = modalHtml;
+        if (window.stormSyncAllSelects) window.stormSyncAllSelects(existingCard);
+      } else {
+        this.openModal(modalHtml, "modal-settings");
+      }
 
       const card = document.getElementById("modalCard");
-      const isNarrow = window.innerWidth <= 640;
+      const isNarrow = window.innerWidth <= 640 || this.isAndroid() || this.isMobileLandscape();
+      const sc = this.effectiveUiScale();
       if (!isNarrow) {
-        const maxW = Math.max(540, window.innerWidth - 32);
-        const maxH = Math.max(420, window.innerHeight - 32);
-        const initW = Math.max(540, Math.min(maxW, Number(s.settings_modal_w) || 880));
-        const initH = Math.max(420, Math.min(maxH, Number(s.settings_modal_h) || 770));
-        card.style.width = initW + "px";
-        card.style.height = initH + "px";
+        const maxW = Math.max(540, (window.innerWidth / sc) - 32);
+        const maxH = Math.max(420, (window.innerHeight / sc) - 32);
+        const initW = Math.max(540, Math.min(maxW, Number(s.settings_modal_w) || 920));
+        const initH = Math.max(420, Math.min(maxH, Number(s.settings_modal_h) || 748));
+        card.style.width = Math.round(initW) + "px";
+        card.style.height = Math.round(initH) + "px";
       } else {
         card.style.width = "";
         card.style.height = "";
@@ -3369,19 +3648,21 @@
           ev.preventDefault();
           ev.stopPropagation();
           this.cleanupModalListeners();
-          const dir = handle.dataset.mdir || "se";
+          const curScale = this.effectiveUiScale();
+          let dir = handle.dataset.mdir || "se";
+          if (dir === "se" && document.documentElement.dir === "rtl") dir = "sw";
           const startX = ev.clientX;
           const startY = ev.clientY;
           const rect = card.getBoundingClientRect();
-          const startW = rect.width;
-          const startH = rect.height;
+          const startW = rect.width / curScale;
+          const startH = rect.height / curScale;
           let finalW = startW;
           let finalH = startH;
           const onMove = (mv) => {
-            const dx = mv.clientX - startX;
-            const dy = mv.clientY - startY;
-            const limW = Math.max(540, window.innerWidth - 32);
-            const limH = Math.max(420, window.innerHeight - 32);
+            const dx = (mv.clientX - startX) / curScale;
+            const dy = (mv.clientY - startY) / curScale;
+            const limW = Math.max(540, (window.innerWidth / curScale) - 32);
+            const limH = Math.max(420, (window.innerHeight / curScale) - 32);
             let nw = startW;
             let nh = startH;
             if (dir.includes("e")) nw = startW + dx * 2;
@@ -3427,23 +3708,32 @@
         const bindHoverGroup = (containerId, key, attr, onClick) => {
           const box = document.getElementById(containerId);
           if (!box) return;
+          box.addEventListener("pointerover", (ev) => {
+            const btn = ev.target && ev.target.closest ? ev.target.closest("[" + attr + "]") : null;
+            if (!btn || !box.contains(btn)) return;
+            const val = btn.getAttribute(attr);
+            if (this._previewHover[key] !== val) {
+              this._previewHover[key] = val;
+              this.updateAppearancePreview();
+            }
+          });
+          box.addEventListener("pointerleave", (ev) => {
+            if (ev.relatedTarget && box.contains(ev.relatedTarget)) return;
+            this._previewHover[key] = null;
+            this.updateAppearancePreview();
+          });
+          box.addEventListener("focusin", (ev) => {
+            const btn = ev.target && ev.target.closest ? ev.target.closest("[" + attr + "]") : null;
+            if (!btn || !box.contains(btn)) return;
+            this._previewHover[key] = btn.getAttribute(attr);
+            this.updateAppearancePreview();
+          });
+          box.addEventListener("focusout", (ev) => {
+            if (ev.relatedTarget && box.contains(ev.relatedTarget)) return;
+            this._previewHover[key] = null;
+            this.updateAppearancePreview();
+          });
           box.querySelectorAll("[" + attr + "]").forEach((btn) => {
-            btn.addEventListener("pointerenter", () => {
-              this._previewHover[key] = btn.getAttribute(attr);
-              this.updateAppearancePreview();
-            });
-            btn.addEventListener("focusin", () => {
-              this._previewHover[key] = btn.getAttribute(attr);
-              this.updateAppearancePreview();
-            });
-            btn.addEventListener("pointerleave", () => {
-              this._previewHover[key] = null;
-              this.updateAppearancePreview();
-            });
-            btn.addEventListener("focusout", () => {
-              this._previewHover[key] = null;
-              this.updateAppearancePreview();
-            });
             btn.addEventListener("click", () => {
               onClick(btn.getAttribute(attr), box);
               this.updateAppearancePreview();
@@ -3485,6 +3775,8 @@
       if (fd) fd.onclick = () => { this.closeModal(); this.ipc("find_duplicates"); };
       const ct = document.getElementById("setCloseToTray");
       if (ct) ct.onchange = (e) => { this.state.settings.close_to_tray = e.target.checked; save(); };
+      const aot = document.getElementById("setAlwaysOnTop");
+      if (aot) aot.onchange = (e) => { this.state.settings.always_on_top = e.target.checked; save(); };
       const au = document.getElementById("setAutoUpd");
       if (au) au.onchange = (e) => { this.state.settings.auto_check_updates = e.target.checked; save(); };
       const cu = document.getElementById("btnSetCheckUpd");
@@ -3620,7 +3912,9 @@
         });
         document.getElementById("mLater").onclick = () => this.closeModal();
         document.getElementById("mSkipVer").onclick = () => {
+          this.state.settings.skipped_update_version = newVer;
           try { localStorage.setItem("storm_skipped_ver", newVer); } catch {}
+          this.ipc("update_settings", this.state.settings);
           this.updateSidebar();
           this.closeModal();
         };
@@ -3632,7 +3926,10 @@
             return;
           }
           document.getElementById("updProgWrap").classList.remove("hidden");
-          document.getElementById("mUpdateNow").disabled = true;
+          const btn = document.getElementById("mUpdateNow");
+          btn.disabled = true;
+          const sp = btn.querySelector("span");
+          if (sp) sp.textContent = this.t("update_downloading");
           this.ipc("download_update", { url: m.url, asset_name: m.name });
         };
       };
@@ -3974,14 +4271,7 @@
     hTxt.textContent = headTitle;
     hTitle.appendChild(hTxt);
 
-    const hClose = document.createElement("button");
-    hClose.type = "button";
-    hClose.className = "storm-sq-btn storm-sq-sm storm-sq-close";
-    hClose.setAttribute("aria-label", APP.t("close"));
-    hClose.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-    hClose.onclick = (ev) => { ev.stopPropagation(); window.stormCloseSelectMenu(); };
     head.appendChild(hTitle);
-    head.appendChild(hClose);
     card.appendChild(head);
 
     let searchInput = null;
@@ -4235,13 +4525,20 @@
     if (cnt) cnt.textContent = `${done} / ${total}`;
     if (fill) fill.style.width = (total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 8) + "%";
   };
-  window.__stormOnUpdateChecked = function (info) {
-    const manual = Boolean(APP._manualUpdateCheck);
+  window.__stormOnUpdateChecked = function (info, manualArg) {
+    const manual = typeof manualArg === "boolean" ? manualArg : Boolean(APP._manualUpdateCheck);
     APP._manualUpdateCheck = false;
     if (info && info.has_update) {
       APP.state.update_info = info;
       APP.updateSidebar();
-      APP.openUpdateModal(info);
+      const newVer = String(info.latest_version || "").replace(/^[vV]/, "");
+      let skipped = String((APP.state.settings && APP.state.settings.skipped_update_version) || "").replace(/^[vV]/, "");
+      if (!skipped) {
+        try { skipped = String(localStorage.getItem("storm_skipped_ver") || "").replace(/^[vV]/, ""); } catch {}
+      }
+      if (manual || !skipped || skipped !== newVer) {
+        APP.openUpdateModal(info);
+      }
     } else if (manual && info && info.source === "error") {
       APP.openUpdateInfoModal("error", info.error || "");
     }
@@ -4250,11 +4547,27 @@
   window.__stormRequestExit = function () {
     APP.openExitConfirmModal();
   };
+  window.__stormOpenAbout = function () {
+    APP.settingsTab = "about";
+    APP.openSettingsModal();
+  };
   window.__stormUpdateDownload = function (d, total, pct, status) {
     const bar = document.getElementById("updProgBar");
     const txt = document.getElementById("updProgTxt");
     if (bar) bar.style.width = pct + "%";
-    if (txt) txt.textContent = `${pct}% (${APP.localizeBackendText(status)})`;
+    if (txt) {
+      const sz = total > 0 ? ` - ${APP.fmtSize(d)} / ${APP.fmtSize(total)}` : "";
+      txt.textContent = `${pct}%${sz} (${APP.localizeBackendText(status)})`;
+    }
+  };
+  window.__stormUpdateDownloadError = function (msg) {
+    const btn = document.getElementById("mUpdateNow");
+    if (btn) {
+      btn.disabled = false;
+      const sp = btn.querySelector("span");
+      if (sp) sp.textContent = APP.t("update_now");
+    }
+    if (msg) window.__stormToast && window.__stormToast("error", APP.localizeBackendText(msg));
   };
   window.__stormOnFontsUpdated = function (data, pickFamily) {
     if (window.STORM_READER) window.STORM_READER.onFontsUpdated(data, pickFamily);
@@ -4271,10 +4584,31 @@
   };
   window.__stormSelfPubBooks = function (st, books) {
     APP.pub.remoteBooks = books || [];
+    const curId = APP.parseSelfPubId(APP.pub.editorUrl);
+    if (curId) {
+      const matched = APP.pub.remoteBooks.find((rb) => String(rb.id) === String(curId));
+      if (matched && (matched.is_on_postmoderation || matched.can_edit === false || matched.state === "moderation" || matched.ebook_status === "in_progress")) {
+        APP.requestSelfPubBookStatus(matched.id, matched);
+      }
+    }
     APP.render();
   };
+  window.__stormSelfPubBookStatus = function (ok, data) {
+    const curId = APP.parseSelfPubId(APP.pub.editorUrl);
+    const respId = ok && data ? String(data.book_id || "") : String(data || "");
+    if (curId && respId && String(curId) !== respId) return;
+    clearTimeout(APP.pub._statusCheckTimer);
+    APP.pub.targetStatusLoading = false;
+    if (ok && data && typeof data === "object") {
+      APP.pub.targetStatus = data;
+    }
+    if (APP.nav === "publish") APP.updatePubTargetUi();
+  };
   window.__stormSelfPubCreated = function (tgt) {
+    clearTimeout(APP.pub._statusCheckTimer);
     APP.pub.editorUrl = tgt.editor_url;
+    APP.pub.targetStatus = null;
+    APP.pub.targetStatusLoading = false;
     window.__stormToast("success", `SelfPub ID ${tgt.book_id}`);
     APP.ipc("selfpub_list_books", { state: APP.pub.remoteState });
     APP.render();
@@ -4310,11 +4644,17 @@
       APP.pub.lastResult = res;
       if (res && res.meta_summary) {
         APP.pub.autoMeta = res.meta_summary;
-        APP.initMetaEdits(res.meta_summary);
+        APP.initMetaEdits(res.meta_summary, true);
       }
       APP.pub.progressPct = 100;
       window.__stormToast("success", APP.t("pub_done_title"));
     } else {
+      const msg = String(res || "");
+      const pid = APP.parseSelfPubId(APP.pub.editorUrl);
+      if (pid && (msg.includes("err_sp_postmoderation") || msg.includes("err_sp_in_moderation") || msg.includes("err_sp_edit_locked"))) {
+        const reason = msg.includes("err_sp_postmoderation") ? "postmoderation" : (msg.includes("err_sp_in_moderation") ? "moderation" : "locked");
+        APP.pub.targetStatus = { book_id: Number(pid), is_on_postmoderation: reason === "postmoderation", can_edit: false, lock_reason: reason };
+      }
       window.__stormToast("error", APP.localizeBackendText(res));
     }
     APP.render();
@@ -4324,11 +4664,17 @@
     if (ok) {
       if (meta) {
         APP.pub.autoMeta = meta;
-        APP.initMetaEdits(meta);
+        APP.initMetaEdits(meta, true);
       }
       APP.pub.lastMetaSync = { meta, verification: verify };
       window.__stormToast("success", APP.t("toast_meta_synced"));
     } else {
+      const msg = String(meta || "");
+      const pid = APP.parseSelfPubId(APP.pub.editorUrl);
+      if (pid && (msg.includes("err_sp_postmoderation") || msg.includes("err_sp_in_moderation") || msg.includes("err_sp_edit_locked"))) {
+        const reason = msg.includes("err_sp_postmoderation") ? "postmoderation" : (msg.includes("err_sp_in_moderation") ? "moderation" : "locked");
+        APP.pub.targetStatus = { book_id: Number(pid), is_on_postmoderation: reason === "postmoderation", can_edit: false, lock_reason: reason };
+      }
       window.__stormToast("error", APP.localizeBackendText(meta));
     }
     APP.render();

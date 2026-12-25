@@ -6,6 +6,8 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/guide/publish.png");
     println!("cargo:rerun-if-changed=assets/guide/settings.png");
     println!("cargo:rerun-if-changed=ui/index.html");
+    println!("cargo:rerun-if-changed=ui/fonts.css");
+    println!("cargo:rerun-if-changed=assets/fonts/woff2");
     println!("cargo:rerun-if-changed=ui/styles.css");
     println!("cargo:rerun-if-changed=ui/i18n.js");
     println!("cargo:rerun-if-changed=ui/guide.js");

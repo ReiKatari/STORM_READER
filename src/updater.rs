@@ -243,25 +243,42 @@ pub async fn check_for_updates(client: &reqwest::Client) -> UpdateInfo {
         }
     };
 
+    populate_matching_mirrors(&mut chosen, sgw_opt, gh_opt);
+    chosen
+}
+
+fn populate_matching_mirrors(chosen: &mut UpdateInfo, sgw_opt: Option<UpdateInfo>, gh_opt: Option<UpdateInfo>) {
+    let target_ver = normalize_semver(&chosen.latest_version);
+    chosen.sgw_download_url.clear();
+    chosen.sgw_asset_name.clear();
+    chosen.sgw_asset_size = 0;
+    chosen.sgw_release_url.clear();
+    chosen.github_download_url.clear();
+    chosen.github_asset_name.clear();
+    chosen.github_asset_size = 0;
+    chosen.github_release_url.clear();
     if let Some(s) = sgw_opt {
-        chosen.sgw_download_url = s.download_url;
-        chosen.sgw_asset_name = s.asset_name;
-        chosen.sgw_asset_size = s.asset_size;
-        chosen.sgw_release_url = s.release_url;
-        if chosen.published_at.is_empty() {
-            chosen.published_at = s.published_at;
+        if normalize_semver(&s.latest_version) == target_ver {
+            chosen.sgw_download_url = s.download_url;
+            chosen.sgw_asset_name = s.asset_name;
+            chosen.sgw_asset_size = s.asset_size;
+            chosen.sgw_release_url = s.release_url;
+            if chosen.published_at.is_empty() {
+                chosen.published_at = s.published_at;
+            }
         }
     }
     if let Some(g) = gh_opt {
-        chosen.github_download_url = g.download_url;
-        chosen.github_asset_name = g.asset_name;
-        chosen.github_asset_size = g.asset_size;
-        chosen.github_release_url = g.release_url;
-        if chosen.published_at.is_empty() {
-            chosen.published_at = g.published_at;
+        if normalize_semver(&g.latest_version) == target_ver {
+            chosen.github_download_url = g.download_url;
+            chosen.github_asset_name = g.asset_name;
+            chosen.github_asset_size = g.asset_size;
+            chosen.github_release_url = g.release_url;
+            if chosen.published_at.is_empty() {
+                chosen.published_at = g.published_at;
+            }
         }
     }
-    chosen
 }
 
 pub fn is_allowed_download_url(raw_url: &str) -> bool {
@@ -501,5 +518,31 @@ mod tests {
         assert_eq!(info.sgw_release_url, "https://stormgamesworld.ru/programs?repo=STORM_READER");
         assert!(!info.sgw_download_url.is_empty());
         assert_eq!(info.sgw_asset_size, 58000000);
+    }
+
+    #[test]
+    fn mirror_version_mismatch_is_filtered_out() {
+        let sgw = UpdateInfo {
+            latest_version: "1.0.14".to_string(),
+            download_url: "https://stormgamesworld.ru/files/old.exe".to_string(),
+            asset_name: "old.exe".to_string(),
+            asset_size: 100,
+            release_url: "https://stormgamesworld.ru/programs?repo=STORM_READER".to_string(),
+            ..Default::default()
+        };
+        let gh = UpdateInfo {
+            latest_version: "1.0.15".to_string(),
+            download_url: "https://github.com/ReiKatari/STORM_READER/releases/download/1.0.15/new.exe".to_string(),
+            asset_name: "new.exe".to_string(),
+            asset_size: 200,
+            release_url: "https://github.com/ReiKatari/STORM_READER/releases/tag/1.0.15".to_string(),
+            ..Default::default()
+        };
+        let mut chosen = gh.clone();
+        populate_matching_mirrors(&mut chosen, Some(sgw), Some(gh));
+        assert!(chosen.sgw_download_url.is_empty());
+        assert!(chosen.sgw_release_url.is_empty());
+        assert_eq!(chosen.github_asset_name, "new.exe");
+        assert_eq!(chosen.github_asset_size, 200);
     }
 }

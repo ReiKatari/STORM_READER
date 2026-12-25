@@ -71,10 +71,13 @@ impl HostBridge for AndroidHostBridge {
             UserEvent::ImportProgress { done, total, label } => {
                 self.send_call("__stormImportProgress", vec![json!(done), json!(total), json!(label)]);
             }
-            UserEvent::UpdateCheckDone(info) => {
+            UserEvent::UpdateCheckDone { info, manual } => {
                 if let Ok(v) = serde_json::to_value(&info) {
-                    self.send_call("__stormOnUpdateChecked", vec![v]);
+                    self.send_call("__stormOnUpdateChecked", vec![v, json!(manual)]);
                 }
+            }
+            UserEvent::UpdateDownloadError(msg) => {
+                self.send_call("__stormUpdateDownloadError", vec![json!(msg)]);
             }
             UserEvent::UpdateDownloadProgress {
                 downloaded,

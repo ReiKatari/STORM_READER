@@ -1,3 +1,4 @@
+pub mod embedded_fonts;
 pub mod fonts;
 pub mod formats;
 pub mod ipc;

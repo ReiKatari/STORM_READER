@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 
 use image::imageops::FilterType;
 use serde::{de::DeserializeOwned, Serialize};
@@ -14,6 +14,76 @@ use crate::models::{AnnotationRecord, AppSettings, BookRecord, CollectionRecord,
 static DATA_DIR_OVERRIDE: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
 static PRIVATE_DIR_OVERRIDE: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
 static OS_LANG_OVERRIDE: OnceLock<RwLock<Option<String>>> = OnceLock::new();
+static STORAGE_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn io_lock() -> &'static Mutex<()> {
+    STORAGE_IO_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+pub fn normalize_language_code(raw: &str) -> String {
+    match raw.trim() {
+        "auto" | "" => "auto".to_string(),
+        "de" | "en" | "es" | "fr" | "it" | "pt-BR" | "vi" | "be" | "ru" | "uk" | "ur" | "ar"
+        | "hi" | "bn" | "ja" | "zh" => raw.trim().to_string(),
+        "pt" | "pt-PT" | "pt_BR" => "pt-BR".to_string(),
+        _ => "en".to_string(),
+    }
+}
+
+pub fn resolve_effective_language(raw: &str) -> String {
+    let norm = normalize_language_code(raw);
+    if norm == "auto" {
+        detect_os_language()
+    } else {
+        norm
+    }
+}
+
+pub fn map_win32_lang_id(lang_id: u16) -> &'static str {
+    let primary = lang_id & 0x03FF;
+    match primary {
+        0x01 => "ar",
+        0x04 => "zh",
+        0x07 => "de",
+        0x09 => "en",
+        0x0A => "es",
+        0x0C => "fr",
+        0x10 => "it",
+        0x11 => "ja",
+        0x16 => "pt-BR",
+        0x19 => "ru",
+        0x20 => "ur",
+        0x22 => "uk",
+        0x23 => "be",
+        0x2A => "vi",
+        0x39 => "hi",
+        0x45 => "bn",
+        _ => "en",
+    }
+}
+
+pub fn normalize_font_name(raw: &str) -> String {
+    match raw.trim() {
+        "" | "century_gothic" | "Century Gothic" => "Century Gothic".to_string(),
+        "inter" | "Inter" | "Inter Variable" => "Inter".to_string(),
+        "jakarta" | "Plus Jakarta Sans" => "Plus Jakarta Sans".to_string(),
+        "geist" | "Geist" | "Geist Sans" => "Geist".to_string(),
+        "manrope" | "Manrope" => "Manrope".to_string(),
+        "outfit" | "Outfit" => "Outfit".to_string(),
+        "montserrat" | "Montserrat" => "Montserrat".to_string(),
+        "rubik" | "Rubik" => "Rubik".to_string(),
+        "orbitron" | "rajdhani" | "Rajdhani" => "Rajdhani".to_string(),
+        "jetbrains" | "JetBrains Mono" => "JetBrains Mono".to_string(),
+        "cascadia" | "Cascadia Code" => "Cascadia Code".to_string(),
+        other => other.to_string(),
+    }
+}
 
 pub fn set_data_dir_override(path: PathBuf) {
     let lock = DATA_DIR_OVERRIDE.get_or_init(|| RwLock::new(None));
@@ -48,29 +118,14 @@ pub fn detect_os_language() -> String {
     }
     #[cfg(target_os = "windows")]
     {
-        use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
-        let lang_id = unsafe { GetUserDefaultUILanguage() };
-        let primary = lang_id & 0x03FF;
-        let code = match primary {
-            0x01 => "ar",
-            0x04 => "zh",
-            0x07 => "de",
-            0x09 => "en",
-            0x0A => "es",
-            0x0C => "fr",
-            0x10 => "it",
-            0x11 => "ja",
-            0x16 => "pt-BR",
-            0x19 => "ru",
-            0x20 => "ur",
-            0x22 => "uk",
-            0x23 => "be",
-            0x2A => "vi",
-            0x39 => "hi",
-            0x45 => "bn",
-            _ => "en",
+        use windows_sys::Win32::Globalization::{GetSystemDefaultUILanguage, GetUserDefaultUILanguage};
+        let user_lang = unsafe { GetUserDefaultUILanguage() };
+        let lang_id = if user_lang != 0 {
+            user_lang
+        } else {
+            unsafe { GetSystemDefaultUILanguage() }
         };
-        return code.to_string();
+        return map_win32_lang_id(lang_id).to_string();
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -179,20 +234,44 @@ pub fn write_atomic_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
     }
-    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    let tmp = append_suffix(path, &format!(".tmp.{}", std::process::id()));
     {
         let mut f = fs::File::create(&tmp).map_err(|e| format!("Create tmp failed: {e}"))?;
         f.write_all(data)
             .map_err(|e| format!("Write tmp failed: {e}"))?;
         f.flush().map_err(|e| format!("Flush tmp failed: {e}"))?;
+        let _ = f.sync_all();
     }
-    if path.exists() {
-        let _ = fs::remove_file(path);
-    }
-    fs::rename(&tmp, path).map_err(|e| {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::GetLastError;
+        use windows_sys::Win32::Storage::FileSystem::{
+            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        };
+        let src_w: Vec<u16> = tmp.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let dst_w: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let ok = unsafe {
+            MoveFileExW(
+                src_w.as_ptr(),
+                dst_w.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok != 0 {
+            return Ok(());
+        }
+        let err = unsafe { GetLastError() };
         let _ = fs::remove_file(&tmp);
-        format!("Rename tmp failed: {e}")
-    })
+        return Err(format!("MoveFileExW failed with error {err}"));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        fs::rename(&tmp, path).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            format!("Rename tmp failed: {e}")
+        })
+    }
 }
 
 pub fn load_json_or_default<T: DeserializeOwned + Default>(path: &Path) -> T {
@@ -463,20 +542,101 @@ pub fn dpapi_decrypt(encoded: &str) -> Result<String, String> {
     }
 }
 
-pub fn load_settings() -> AppSettings {
-    let path = settings_path();
-    if path.exists() {
-        load_json_or_default(&path)
+fn quarantine_corrupt_file(path: &Path, stem: &str) -> Option<PathBuf> {
+    let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+    let dst = path.with_file_name(format!("{stem}.corrupt.{ts}.json"));
+    if fs::rename(path, &dst).is_ok() {
+        Some(dst)
     } else {
-        AppSettings {
-            language: detect_os_language(),
-            ..Default::default()
-        }
+        None
     }
 }
 
+pub fn normalize_loaded_settings(parsed: &mut AppSettings) -> bool {
+    let mut changed = false;
+    let norm_lang = normalize_language_code(&parsed.language);
+    if parsed.language != norm_lang {
+        parsed.language = norm_lang;
+        changed = true;
+    }
+    let norm_font = normalize_font_name(&parsed.font);
+    if parsed.font != norm_font {
+        parsed.font = norm_font;
+        changed = true;
+    }
+    if !parsed.font_default_v2_migrated {
+        if parsed.font.trim().is_empty() || parsed.font == "Inter" {
+            parsed.font = "Century Gothic".to_string();
+        }
+        parsed.font_default_v2_migrated = true;
+        changed = true;
+    }
+    changed
+}
+
+fn load_settings_in_dir(dir: &Path) -> AppSettings {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = dir.join("settings.json");
+    let tmp = append_suffix(&path, ".tmp");
+    let bak = append_suffix(&path, ".bak");
+
+    if let Ok(bytes) = fs::read(&path) {
+        if let Ok(mut parsed) = serde_json::from_slice::<AppSettings>(&bytes) {
+            if normalize_loaded_settings(&mut parsed) {
+                let _ = save_json(&path, &parsed);
+            }
+            if !bak.exists() {
+                let _ = save_json(&bak, &parsed);
+            }
+            return parsed;
+        }
+    }
+
+    let existed_corrupt = path.exists();
+    if existed_corrupt {
+        let _ = quarantine_corrupt_file(&path, "settings");
+    }
+
+    for candidate in [&tmp, &bak] {
+        if let Ok(bytes) = fs::read(candidate) {
+            if let Ok(mut parsed) = serde_json::from_slice::<AppSettings>(&bytes) {
+                normalize_loaded_settings(&mut parsed);
+                let _ = save_json(&path, &parsed);
+                return parsed;
+            }
+        }
+    }
+
+    let def = AppSettings::default();
+    if !existed_corrupt {
+        let _ = save_json(&path, &def);
+        let _ = save_json(&bak, &def);
+    }
+    def
+}
+
+fn save_settings_in_dir(dir: &Path, s: &AppSettings) -> Result<(), String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = dir.join("settings.json");
+    let bak = append_suffix(&path, ".bak");
+    if let Ok(existing_bytes) = fs::read(&path) {
+        if serde_json::from_slice::<AppSettings>(&existing_bytes).is_ok() {
+            let _ = write_atomic_bytes(&bak, &existing_bytes);
+        }
+    }
+    save_json(&path, s)?;
+    if !bak.exists() {
+        let _ = save_json(&bak, s);
+    }
+    Ok(())
+}
+
+pub fn load_settings() -> AppSettings {
+    load_settings_in_dir(&data_dir())
+}
+
 pub fn save_settings(s: &AppSettings) -> Result<(), String> {
-    save_json(&settings_path(), s)
+    save_settings_in_dir(&data_dir(), s)
 }
 
 pub fn load_books() -> Vec<BookRecord> {
@@ -793,5 +953,77 @@ mod tests {
         assert!(!enc.is_empty());
         let dec = dpapi_decrypt(&enc).unwrap();
         assert_eq!(dec, secret);
+    }
+
+    #[test]
+    fn language_mapping_and_font_migration() {
+        assert_eq!(map_win32_lang_id(0x0419), "ru");
+        assert_eq!(map_win32_lang_id(0x0407), "de");
+        assert_eq!(map_win32_lang_id(0x0401), "ar");
+        assert_eq!(map_win32_lang_id(0x0804), "zh");
+        assert_eq!(map_win32_lang_id(0x0416), "pt-BR");
+        assert_eq!(map_win32_lang_id(0xFFFF), "en");
+
+        assert_eq!(normalize_language_code(""), "auto");
+        assert_eq!(normalize_language_code("auto"), "auto");
+        assert_eq!(normalize_language_code("pt_BR"), "pt-BR");
+        assert_eq!(normalize_language_code("unknown"), "en");
+
+        set_os_language_override("uk".to_string());
+        assert_eq!(resolve_effective_language("auto"), "uk");
+        assert_eq!(resolve_effective_language("de"), "de");
+
+        let mut legacy_inter = AppSettings {
+            font: "inter".to_string(),
+            font_default_v2_migrated: false,
+            language: "".to_string(),
+            ..Default::default()
+        };
+        assert!(normalize_loaded_settings(&mut legacy_inter));
+        assert_eq!(legacy_inter.font, "Century Gothic");
+        assert_eq!(legacy_inter.language, "auto");
+        assert!(legacy_inter.font_default_v2_migrated);
+
+        let mut legacy_rubik = AppSettings {
+            font: "rubik".to_string(),
+            font_default_v2_migrated: false,
+            ..Default::default()
+        };
+        assert!(normalize_loaded_settings(&mut legacy_rubik));
+        assert_eq!(legacy_rubik.font, "Rubik");
+        assert_eq!(normalize_font_name("orbitron"), "Rajdhani");
+    }
+
+    #[test]
+    fn settings_backup_recovery_and_default_auto_lang() {
+        let tmp_root = std::env::temp_dir().join(format!("storm_reader_cfg_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp_root);
+        fs::create_dir_all(&tmp_root).unwrap();
+
+        let fresh = load_settings_in_dir(&tmp_root);
+        assert_eq!(fresh.language, "auto");
+        assert_eq!(fresh.font, "Century Gothic");
+        assert!(tmp_root.join("settings.json").exists());
+        assert!(tmp_root.join("settings.json.bak").exists());
+
+        let mut custom = fresh.clone();
+        custom.font = "Rubik".to_string();
+        custom.always_on_top = true;
+        save_settings_in_dir(&tmp_root, &custom).unwrap();
+        let mut custom2 = custom.clone();
+        custom2.font = "Outfit".to_string();
+        save_settings_in_dir(&tmp_root, &custom2).unwrap();
+
+        fs::write(tmp_root.join("settings.json"), b"{corrupt json").unwrap();
+        let recovered = load_settings_in_dir(&tmp_root);
+        assert_eq!(recovered.font, "Rubik");
+        assert!(recovered.always_on_top);
+        let has_quarantine = fs::read_dir(&tmp_root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().starts_with("settings.corrupt."));
+        assert!(has_quarantine);
+
+        let _ = fs::remove_dir_all(&tmp_root);
     }
 }

@@ -93,6 +93,7 @@ impl AppController {
             data_dir: storage::data_dir().to_string_lossy().to_string(),
             is_portable: storage::is_portable(),
             platform: self.host.platform().to_string(),
+            os_language: storage::detect_os_language(),
         }
     }
 
@@ -211,7 +212,7 @@ impl AppController {
         });
     }
 
-    pub fn spawn_check_updates(&self, notify_if_current: bool) {
+    pub fn spawn_check_updates(&self, manual: bool) {
         let ctrl = self.clone();
         self.rt.spawn(async move {
             let info = updater::check_for_updates(&ctrl.http).await;
@@ -219,11 +220,7 @@ impl AppController {
                 let mut ui = ctrl.update_info.lock().unwrap_or_else(|e| e.into_inner());
                 *ui = Some(info.clone());
             }
-            ctrl.host.emit_event(UserEvent::UpdateCheckDone(info.clone()));
-            if info.has_update || (notify_if_current && info.source == "error") {
-                let info_v = serde_json::to_value(&info).unwrap_or_else(|_| json!({}));
-                ctrl.call_ui("__stormOnUpdateChecked", vec![info_v]);
-            }
+            ctrl.host.emit_event(UserEvent::UpdateCheckDone { info, manual });
             ctrl.push_state();
         });
     }
@@ -242,7 +239,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if close_to_tray {
                 ctrl.host.emit_event(UserEvent::HideToTray);
             } else {
-                ctrl.host.emit_event(UserEvent::ExitApp);
+                ctrl.host.emit_event(UserEvent::RequestExit);
             }
         }
         "win_quit" => ctrl.host.emit_event(UserEvent::ExitApp),
@@ -263,9 +260,15 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         "win_compact" => ctrl.host.emit_event(UserEvent::ToggleCompact),
         "get_state" => ctrl.push_state(),
         "update_settings" => {
-            if let Ok(new_s) = serde_json::from_value::<AppSettings>(msg.payload) {
+            if let Ok(mut new_s) = serde_json::from_value::<AppSettings>(msg.payload) {
+                new_s.language = storage::normalize_language_code(&new_s.language);
+                new_s.font = storage::normalize_font_name(&new_s.font);
+                new_s.font_default_v2_migrated = true;
+                let compact = new_s.compact_mode;
+                let always_on_top = new_s.always_on_top;
                 ctrl.library.write(|s| s.settings = new_s.clone());
                 ctrl.save_settings_async(new_s);
+                ctrl.host.emit_event(UserEvent::ApplyWindowMode { compact, always_on_top });
                 ctrl.push_state();
             }
         }
@@ -937,6 +940,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                                 ctrl_c.host.launch_update(ctrl_c.clone(), installer_path);
                             }
                             Err(e) => {
+                                ctrl_c.host.emit_event(UserEvent::UpdateDownloadError(e.clone()));
                                 ctrl_c.toast("error", &e);
                             }
                         }
@@ -1025,6 +1029,33 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     Err(e) => ctrl_c.toast("error", &e),
                 }
             });
+        }
+        "selfpub_book_status" => {
+            let book_id = msg
+                .payload
+                .get("book_id")
+                .and_then(|v| v.as_u64())
+                .or_else(|| {
+                    msg.payload
+                        .get("editor_url")
+                        .and_then(|v| v.as_str())
+                        .and_then(|u| crate::selfpub::parse_editor_url(u).ok().map(|t| t.book_id))
+                })
+                .unwrap_or(0);
+            if book_id > 0 {
+                let ctrl_c = ctrl.clone();
+                ctrl.rt.spawn(async move {
+                    match ctrl_c.selfpub.get_book_edit_status(book_id).await {
+                        Ok(st) => {
+                            let val = serde_json::to_value(&st).unwrap_or_else(|_| json!({}));
+                            ctrl_c.call_ui("__stormSelfPubBookStatus", vec![json!(true), val]);
+                        }
+                        Err(_) => {
+                            ctrl_c.call_ui("__stormSelfPubBookStatus", vec![json!(false), json!(book_id)]);
+                        }
+                    }
+                });
+            }
         }
         "selfpub_create_book" => {
             let title = msg

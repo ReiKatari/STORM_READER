@@ -254,6 +254,8 @@ pub async fn start_local_server(
     let standard_routes = Router::new()
         .route("/", get(serve_index))
         .route("/index.html", get(serve_index))
+        .route("/fonts.css", get(serve_fonts_css))
+        .route("/fonts/{file}", get(serve_embedded_font))
         .route("/styles.css", get(serve_css))
         .route("/i18n.js", get(serve_i18n))
         .route("/guide.js", get(serve_guide_js))
@@ -462,6 +464,29 @@ async fn serve_index(
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
+async fn serve_fonts_css() -> impl IntoResponse {
+    (
+        [
+            (CONTENT_TYPE, "text/css; charset=utf-8"),
+            (CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        crate::embedded_fonts::UI_FONTS_CSS,
+    )
+}
+async fn serve_embedded_font(AxumPath(file): AxumPath<String>) -> Response {
+    let key = format!("/fonts/{file}");
+    if let Some(bytes) = crate::embedded_fonts::get_font(&key) {
+        return (
+            [
+                (CONTENT_TYPE, "font/woff2"),
+                (CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            ],
+            bytes,
+        )
+            .into_response();
+    }
+    StatusCode::NOT_FOUND.into_response()
+}
 async fn serve_css() -> impl IntoResponse {
     (
         [(CONTENT_TYPE, "text/css; charset=utf-8"), (CACHE_CONTROL, "no-cache")],

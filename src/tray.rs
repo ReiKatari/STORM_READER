@@ -43,13 +43,14 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const CMD_OPEN: usize = 1001;
 const CMD_IMPORT: usize = 1002;
 const CMD_UPDATE: usize = 1003;
+const CMD_ABOUT: usize = 1005;
 const CMD_EXIT: usize = 1004;
 
 const MENU_WIDTH: i32 = 236;
 const ITEM_HEIGHT: i32 = 34;
 const SEP_HEIGHT: i32 = 9;
 const PAD_V: i32 = 5;
-const MENU_HEIGHT: i32 = PAD_V * 2 + ITEM_HEIGHT * 4 + SEP_HEIGHT;
+const MENU_HEIGHT: i32 = PAD_V * 2 + ITEM_HEIGHT * 5 + SEP_HEIGHT;
 
 const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
 const DWMWA_BORDER_COLOR: u32 = 34;
@@ -113,99 +114,24 @@ fn to_wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
 }
 
-fn menu_labels(lang: &str) -> (&'static str, &'static str, &'static str, &'static str) {
+fn menu_labels(lang: &str) -> (&'static str, &'static str, &'static str, &'static str, &'static str) {
     match lang {
-        "ru" => (
-            "Открыть STORM READER",
-            "Импорт книг...",
-            "Проверить обновления",
-            "Выход",
-        ),
-        "be" => (
-            "Адкрыць STORM READER",
-            "Імпарт кніг...",
-            "Праверыць абнаўленні",
-            "Выхад",
-        ),
-        "uk" => (
-            "Відкрити STORM READER",
-            "Імпорт книг...",
-            "Перевірити оновлення",
-            "Вихід",
-        ),
-        "de" => (
-            "STORM READER öffnen",
-            "Bücher importieren...",
-            "Nach Updates suchen",
-            "Beenden",
-        ),
-        "fr" => (
-            "Ouvrir STORM READER",
-            "Importer des livres...",
-            "Vérifier les mises à jour",
-            "Quitter",
-        ),
-        "es" => (
-            "Abrir STORM READER",
-            "Importar libros...",
-            "Buscar actualizaciones",
-            "Salir",
-        ),
-        "it" => (
-            "Apri STORM READER",
-            "Importa libri...",
-            "Controlla aggiornamenti",
-            "Esci",
-        ),
-        "pt-BR" | "pt" => (
-            "Abrir STORM READER",
-            "Importar livros...",
-            "Verificar atualizações",
-            "Sair",
-        ),
-        "vi" => (
-            "Mở STORM READER",
-            "Nhập sách...",
-            "Kiểm tra cập nhật",
-            "Thoát",
-        ),
-        "ar" => (
-            "فتح STORM READER",
-            "استيراد الكتب...",
-            "التحقق من التحديثات",
-            "خروج",
-        ),
-        "ur" => (
-            "STORM READER کھولیں",
-            "کتابیں درآمد کریں...",
-            "اپ ڈیٹس چیک کریں",
-            "باہر نکلیں",
-        ),
-        "bn" => (
-            "STORM READER খুলুন",
-            "বই আমদানি করুন...",
-            "আপডেট পরীক্ষা করুন",
-            "প্রস্থান",
-        ),
-        "hi" => (
-            "STORM READER खोलें",
-            "पुस्तकें आयात करें...",
-            "अपडेट जांचें",
-            "बाहर निकलें",
-        ),
-        "ja" => (
-            "STORM READER を開く",
-            "本をインポート...",
-            "更新を確認",
-            "終了",
-        ),
-        "zh" => ("打开 STORM READER", "导入书籍...", "检查更新", "退出"),
-        _ => (
-            "Open STORM READER",
-            "Import Books...",
-            "Check for Updates",
-            "Exit",
-        ),
+        "ru" => ("Открыть STORM READER", "Импорт книг...", "Проверить обновления", "О программе", "Выход"),
+        "be" => ("Адкрыць STORM READER", "Імпарт кніг...", "Праверыць абнаўленні", "Аб праграме", "Выхад"),
+        "uk" => ("Відкрити STORM READER", "Імпорт книг...", "Перевірити оновлення", "Про програму", "Вихід"),
+        "de" => ("STORM READER öffnen", "Bücher importieren...", "Nach Updates suchen", "Über das Programm", "Beenden"),
+        "fr" => ("Ouvrir STORM READER", "Importer des livres...", "Vérifier les mises à jour", "À propos", "Quitter"),
+        "es" => ("Abrir STORM READER", "Importar libros...", "Buscar actualizaciones", "Acerca de", "Salir"),
+        "it" => ("Apri STORM READER", "Importa libri...", "Controlla aggiornamenti", "Informazioni", "Esci"),
+        "pt-BR" | "pt" => ("Abrir STORM READER", "Importar livros...", "Verificar atualizações", "Sobre", "Sair"),
+        "vi" => ("Mở STORM READER", "Nhập sách...", "Kiểm tra cập nhật", "Giới thiệu", "Thoát"),
+        "ar" => ("فتح STORM READER", "استيراد الكتب...", "التحقق من التحديثات", "حول البرنامج", "خروج"),
+        "ur" => ("STORM READER کھولیں", "کتابیں درآمد کریں...", "اپ ڈیٹس چیک کریں", "پروگرام کے بارے میں", "باہر نکلیں"),
+        "bn" => ("STORM READER খুলুন", "বই আমদানি করুন...", "আপডেট পরীক্ষা করুন", "সম্পর্কে", "প্রস্থান"),
+        "hi" => ("STORM READER खोलें", "पुस्तकें आयात करें...", "अपडेट जांचें", "परिचय", "बाहर निकलें"),
+        "ja" => ("STORM READER を開く", "本をインポート...", "更新を確認", "情報", "終了"),
+        "zh" => ("打开 STORM READER", "导入书籍...", "检查更新", "关于", "退出"),
+        _ => ("Open STORM READER", "Import Books...", "Check for Updates", "About", "Exit"),
     }
 }
 
@@ -216,39 +142,21 @@ struct MenuRow {
     cmd: Option<usize>,
 }
 
-fn menu_rows() -> [MenuRow; 5] {
+fn menu_rows() -> [MenuRow; 6] {
     let y0 = PAD_V;
     let y1 = y0 + ITEM_HEIGHT;
     let y2 = y1 + ITEM_HEIGHT;
     let y3 = y2 + ITEM_HEIGHT;
-    let y4 = y3 + SEP_HEIGHT;
-    let y5 = y4 + ITEM_HEIGHT;
+    let y4 = y3 + ITEM_HEIGHT;
+    let y5 = y4 + SEP_HEIGHT;
+    let y6 = y5 + ITEM_HEIGHT;
     [
-        MenuRow {
-            top: y0,
-            bottom: y1,
-            cmd: Some(CMD_OPEN),
-        },
-        MenuRow {
-            top: y1,
-            bottom: y2,
-            cmd: Some(CMD_IMPORT),
-        },
-        MenuRow {
-            top: y2,
-            bottom: y3,
-            cmd: Some(CMD_UPDATE),
-        },
-        MenuRow {
-            top: y3,
-            bottom: y4,
-            cmd: None,
-        },
-        MenuRow {
-            top: y4,
-            bottom: y5,
-            cmd: Some(CMD_EXIT),
-        },
+        MenuRow { top: y0, bottom: y1, cmd: Some(CMD_OPEN) },
+        MenuRow { top: y1, bottom: y2, cmd: Some(CMD_IMPORT) },
+        MenuRow { top: y2, bottom: y3, cmd: Some(CMD_UPDATE) },
+        MenuRow { top: y3, bottom: y4, cmd: Some(CMD_ABOUT) },
+        MenuRow { top: y4, bottom: y5, cmd: None },
+        MenuRow { top: y5, bottom: y6, cmd: Some(CMD_EXIT) },
     ]
 }
 
@@ -466,6 +374,9 @@ unsafe fn execute_cmd(ctx: &ThreadCtx, cmd: usize) {
         }
         CMD_UPDATE => {
             let _ = ctx.proxy.send_event(UserEvent::TriggerUpdateCheckFromTray);
+        }
+        CMD_ABOUT => {
+            let _ = ctx.proxy.send_event(UserEvent::OpenAbout);
         }
         CMD_EXIT => {
             let _ = ctx.proxy.send_event(UserEvent::ExitApp);
@@ -691,7 +602,8 @@ unsafe fn paint_menu(hwnd: HWND, ctx: &ThreadCtx) {
                 CMD_OPEN => labels.0,
                 CMD_IMPORT => labels.1,
                 CMD_UPDATE => labels.2,
-                CMD_EXIT => labels.3,
+                CMD_ABOUT => labels.3,
+                CMD_EXIT => labels.4,
                 _ => "",
             };
             SelectObject(

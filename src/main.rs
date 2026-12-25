@@ -658,11 +658,12 @@ fn main() {
     let session_token = srv.token.clone();
     storage::write_runtime_endpoint(server_port, &session_token);
 
+    let eff_lang = storage::resolve_effective_language(&settings.language);
     let tray_handle = tray::spawn_tray(
         proxy.clone(),
         &settings.theme,
         &settings.accent,
-        &settings.language,
+        &eff_lang,
     );
 
     let host: Arc<dyn HostBridge> = Arc::new(WindowsHostBridge { proxy: proxy.clone() });
@@ -846,10 +847,11 @@ fn main() {
                     let _ = window.drag_resize_window(dir);
                 }
                 UserEvent::PushState(payload) => {
+                    let eff_lang = storage::resolve_effective_language(&payload.settings.language);
                     tray_handle.update_theme(
                         &payload.settings.theme,
                         &payload.settings.accent,
-                        &payload.settings.language,
+                        &eff_lang,
                     );
                     unsafe {
                         let dark: i32 = if payload.settings.theme == "day" { 0 } else { 1 };
@@ -890,14 +892,40 @@ fn main() {
                         "window.__stormImportProgress && window.__stormImportProgress({done}, {total}, {lj});"
                     ));
                 }
-                UserEvent::UpdateCheckDone(info) => {
-                    if info.has_update {
-                        if let Ok(j) = serde_json::to_string(&info) {
-                            let _ = webview.evaluate_script(&format!(
-                                "window.__stormOnUpdateChecked && window.__stormOnUpdateChecked({j});"
-                            ));
-                        }
+                UserEvent::UpdateCheckDone { info, manual } => {
+                    if let Ok(j) = serde_json::to_string(&info) {
+                        let m = if manual { "true" } else { "false" };
+                        let _ = webview.evaluate_script(&format!(
+                            "window.__stormOnUpdateChecked && window.__stormOnUpdateChecked({j}, {m});"
+                        ));
                     }
+                }
+                UserEvent::UpdateDownloadError(msg) => {
+                    let j = serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".to_string());
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__stormUpdateDownloadError && window.__stormUpdateDownloadError({j});"
+                    ));
+                }
+                UserEvent::ApplyWindowMode { compact, always_on_top } => {
+                    apply_compact_mode(&window, compact, always_on_top);
+                }
+                UserEvent::RequestExit => {
+                    shown_once = true;
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_focus();
+                    let _ = webview.evaluate_script(
+                        "window.__stormRequestExit && window.__stormRequestExit();",
+                    );
+                }
+                UserEvent::OpenAbout => {
+                    shown_once = true;
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_focus();
+                    let _ = webview.evaluate_script(
+                        "window.__stormOpenAbout && window.__stormOpenAbout();",
+                    );
                 }
                 UserEvent::UpdateDownloadProgress {
                     downloaded,

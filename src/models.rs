@@ -121,6 +121,8 @@ pub struct AppSettings {
     pub close_to_tray: bool,
     pub settings_modal_w: Option<u32>,
     pub settings_modal_h: Option<u32>,
+    pub font_default_v2_migrated: bool,
+    pub skipped_update_version: Option<String>,
     pub reader: ReaderSettings,
 }
 
@@ -129,8 +131,8 @@ impl Default for AppSettings {
         Self {
             theme: "midnight".to_string(),
             accent: "#8b5cf6".to_string(),
-            font: "inter".to_string(),
-            language: crate::storage::detect_os_language(),
+            font: "Century Gothic".to_string(),
+            language: "auto".to_string(),
             ui_scale: 1.0,
             compact_mode: false,
             always_on_top: false,
@@ -151,8 +153,10 @@ impl Default for AppSettings {
             window_h: Some(940),
             window_maximized: false,
             close_to_tray: true,
-            settings_modal_w: Some(880),
-            settings_modal_h: Some(770),
+            settings_modal_w: Some(920),
+            settings_modal_h: Some(748),
+            font_default_v2_migrated: true,
+            skipped_update_version: None,
             reader: ReaderSettings::default(),
         }
     }
@@ -467,7 +471,7 @@ pub struct ReadingStats {
     pub best_streak_days: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UpdateInfo {
     pub current_version: String,
     pub latest_version: String,
@@ -596,7 +600,8 @@ pub struct SelfPubStatus {
     pub updated_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SelfPubRemoteBook {
     pub id: u64,
     pub name: String,
@@ -607,6 +612,21 @@ pub struct SelfPubRemoteBook {
     pub cover_url: Option<String>,
     pub editor_url: String,
     pub master_url: String,
+    pub ebook_status: String,
+    pub is_on_postmoderation: bool,
+    pub can_edit: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SelfPubBookStatus {
+    pub book_id: u64,
+    pub title: String,
+    pub book_status: String,
+    pub is_published: bool,
+    pub is_on_postmoderation: bool,
+    pub can_edit: bool,
+    pub lock_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -714,6 +734,8 @@ pub struct AppStatePayload {
     pub is_portable: bool,
     #[serde(default)]
     pub platform: String,
+    #[serde(default)]
+    pub os_language: String,
 }
 
 #[derive(Debug, Clone)]
@@ -753,13 +775,23 @@ pub enum UserEvent {
         total: usize,
         label: String,
     },
-    UpdateCheckDone(UpdateInfo),
+    UpdateCheckDone {
+        info: UpdateInfo,
+        manual: bool,
+    },
     UpdateDownloadProgress {
         downloaded: u64,
         total: u64,
         percent: u8,
         status: String,
     },
+    UpdateDownloadError(String),
+    ApplyWindowMode {
+        compact: bool,
+        always_on_top: bool,
+    },
+    RequestExit,
+    OpenAbout,
     OpenFileFromExternal(String),
     TriggerImportFromTray,
     TriggerUpdateCheckFromTray,
