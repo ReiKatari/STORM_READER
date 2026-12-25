@@ -6,15 +6,15 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>..\assets\AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyName>STORM_READER_1.0.10_Setup</AssemblyName>
+    <AssemblyName>STORM_READER_1.0.11_Setup</AssemblyName>
     <AssemblyTitle>STORM READER</AssemblyTitle>
     <Title>STORM READER</Title>
     <RootNamespace>StormReader.Installer</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>1.0.10</Version>
-    <AssemblyVersion>1.0.10.0</AssemblyVersion>
-    <FileVersion>1.0.10.0</FileVersion>
+    <Version>1.0.11</Version>
+    <AssemblyVersion>1.0.11.0</AssemblyVersion>
+    <FileVersion>1.0.11.0</FileVersion>
     <Product>STORM READER</Product>
     <Company>STORM TEAM</Company>
     <Copyright>Copyright (c) 2026 STORM TEAM. All rights reserved.</Copyright>

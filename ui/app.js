@@ -102,7 +102,7 @@
 
   const APP = {
     state: {
-      version: "1.0.10",
+      version: "1.0.11",
       platform: "windows",
       settings: {
         theme: "midnight",
@@ -206,6 +206,14 @@
 
     isAndroid() {
       return Boolean(window.StormAndroid) || this.state.platform === "android";
+    },
+
+    isMobileLandscape() {
+      const w = window.innerWidth || 0;
+      const h = window.innerHeight || 0;
+      if (w <= h || h <= 0) return false;
+      if (this.isAndroid()) return h <= 720;
+      return h <= 560 && w <= 1080;
     },
 
     haptic() {
@@ -387,10 +395,10 @@
     },
 
     fmtSize(bytes) {
-      if (!bytes) return "0 B";
-      if (bytes < 1024) return bytes + " B";
-      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-      return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+      if (!bytes) return "0 " + this.t("unit_b");
+      if (bytes < 1024) return bytes + " " + this.t("unit_b");
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " " + this.t("unit_kb");
+      return (bytes / (1024 * 1024)).toFixed(1) + " " + this.t("unit_mb");
     },
 
     parseSelfPubId(url) {
@@ -405,7 +413,7 @@
       document.documentElement.lang = lang;
       document.documentElement.dir = isRtl ? "rtl" : "ltr";
 
-      document.body.className = "theme-" + (s.theme || "midnight") + (this.isAndroid() ? " is-android" : "");
+      document.body.className = "theme-" + (s.theme || "midnight") + (this.isAndroid() ? " is-android" : "") + (this.isMobileLandscape() ? " is-mobile-landscape" : "");
       const accList = window.STORM_ACCENTS || [];
       const acc = accList.find((a) => a.hex.toLowerCase() === (s.accent || "").toLowerCase()) || accList[0] || { hex: "#8b5cf6", rgb: "139, 92, 246" };
       document.documentElement.style.setProperty("--accent", acc.hex);
@@ -612,6 +620,7 @@
       this.applyTheme();
       this.updateSidebar();
       const root = document.getElementById("mainScroll");
+      root.classList.remove("landscape-library-root");
 
       if (this.nav === "collections") this.renderCollectionsPage(root);
       else if (this.nav === "menu") this.renderMobileMenuPage(root);
@@ -637,162 +646,96 @@
         .sort((a, b) => String(b.last_opened_at).localeCompare(String(a.last_opened_at)))[0];
       const view = this.state.settings.library_view || "grid";
       const showHero = this.nav === "all" && lastRead && !this.search;
+      const isLandscapeSplit = this.isMobileLandscape() && this.nav === "all" && allBooks.length > 0;
+      const prevFavEl = document.getElementById("lsFavScroll");
+      const prevBooksEl = document.getElementById("lsBooksScroll");
+      const prevFavScroll = prevFavEl ? prevFavEl.scrollTop : 0;
+      const prevBooksScroll = prevBooksEl ? prevBooksEl.scrollTop : 0;
+      root.classList.toggle("landscape-library-root", isLandscapeSplit);
 
-      let html = "";
-      if (this.nav.startsWith("col:")) {
-        const cid = this.nav.slice(4);
-        const colObj = (this.state.collections || []).find((c) => c.id === cid);
-        if (colObj) {
-          html += `<div class="col-header-pill">
-            <button class="btn-3d btn-sm btn-ghost" id="btnBackToCols" type="button">&larr; ${this.esc(this.t("back_to_collections"))}</button>
-            <span class="col-dot" style="background:${this.esc(colObj.color)};color:${this.esc(colObj.color)}"></span>
-            <strong style="font-size:15px">${this.esc(colObj.name)}</strong>
-            <span class="nav-badge tabular">${allBooks.length}</span>
-          </div>`;
-        }
-      }
-      if (showHero) {
-        const pct = Math.round((lastRead.progress || 0) * 100);
-        html += `<section class="card hero-resume" data-hero-id="${this.esc(lastRead.id)}">
-          <div class="hero-cover" style="background:${this.esc(lastRead.cover_color)}">${lastRead.has_cover ? this.coverHtml(lastRead) : `<span style="font-size:26px;font-weight:900">${this.esc((lastRead.title || "B").trim().charAt(0).toUpperCase())}</span>`}</div>
-          <div class="hero-body">
-            <div class="hero-kicker">${this.esc(this.t("continue_reading"))}</div>
-            <div class="hero-title">${this.esc(lastRead.title)}</div>
-            <div class="hero-meta"><span class="hero-author">${this.esc((lastRead.authors || []).join(", ") || lastRead.format.toUpperCase())}</span> - <span class="hero-pct">${pct}%</span></div>
-            <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-          </div>
-          <button class="btn-3d btn-primary" id="btnResumeHero" type="button">${this.esc(this.t("resume_btn"))}</button>
-        </section>`;
-      }
-
-      html += `<div class="lib-toolbar">
-        <div class="search-box">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input class="storm-input" id="libSearch" value="${this.esc(this.search)}" placeholder="${this.esc(this.t("search_ph"))}"/>
-        </div>
-        <select class="storm-select" id="libSort">
-          ${[
-            ["last_opened_at", "sort_last_read"],
-            ["added_at", "sort_added"],
-            ["title", "sort_title"],
-            ["author", "sort_author"],
-            ["series", "sort_series"],
-            ["progress", "sort_progress"],
-            ["rating", "sort_rating"],
-            ["file_size", "sort_size"],
-            ["format", "sort_format"],
-          ]
-            .map(([k, lk]) => `<option value="${k}" ${this.state.settings.sort_by === k ? "selected" : ""}>${this.esc(this.t(lk))}</option>`)
-            .join("")}
-        </select>
-        <button class="sort-dir-btn" id="btnSortDir" type="button" title="${this.esc(this.t(this.state.settings.sort_dir === "asc" ? "sort_asc" : "sort_desc"))}">${this.state.settings.sort_dir === "asc" ? "&#8593;" : "&#8595;"}</button>
-        ${allBooks.length > 0 ? `<button class="btn-3d btn-sm btn-ghost sel-all-btn" id="btnSelectAllToggle" type="button">${this.esc(this.t(allBooks.every((b) => this.selectedIds.has(b.id)) ? "deselect_all" : "select_all"))}</button>` : ""}
-        ${this.nav === "trash" && allBooks.length > 0 ? `<button class="btn-3d btn-sm btn-danger sel-all-btn" id="btnEmptyTrash" type="button">${this.esc(this.t("empty_trash"))}</button>` : ""}
-        <div class="view-toggle">
+      const viewToggleHtml = `<div class="view-toggle">
           <button class="view-btn ${view === "grid" ? "active" : ""}" data-view="grid" title="${this.esc(this.t("view_grid"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></button>
           <button class="view-btn ${view === "table" ? "active" : ""}" data-view="table" title="${this.esc(this.t("view_table"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="21"/></svg></button>
           <button class="view-btn ${view === "compact" ? "active" : ""}" data-view="compact" title="${this.esc(this.t("view_compact"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg></button>
           <button class="view-btn ${view === "shelf" ? "active" : ""}" data-view="shelf" title="${this.esc(this.t("view_shelf"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M5 19V7h3v12M10 19V5h4v14M16 19V8h3v11"/></svg></button>
-        </div>
-      </div>`;
-
-      if (formatsPresent.length > 0) {
-        html += `<div class="chip-strip">
-          <button class="chip ${this.formatFilter === "all" ? "active" : ""}" data-fmt="all" type="button">${this.esc(this.t("filter_all"))}</button>
-          ${formatsPresent.map((f) => `<button class="chip ${this.formatFilter === f ? "active" : ""}" data-fmt="${f}" type="button">${f.toUpperCase()}</button>`).join("")}
         </div>`;
-      }
 
-      if (this.selectedIds.size > 0) {
-        const allSel = allBooks.length > 0 && allBooks.every((b) => this.selectedIds.has(b.id));
-        html += `<div class="batch-bar">
-          <div class="batch-group">
-            <strong>${this.esc(this.t("batch_selected"))}: ${this.selectedIds.size} / ${allBooks.length}</strong>
-            <button class="btn-3d btn-sm btn-ghost" id="btnBatchSelectAll" type="button">${this.esc(this.t(allSel ? "deselect_all" : "select_all"))} (${allBooks.length})</button>
-            <button class="btn-3d btn-sm btn-ghost" id="btnBatchInvert" type="button">${this.esc(this.t("invert_selection"))}</button>
-          </div>
-          <div class="batch-group">
-            <select class="storm-select" id="batchStatusSel" style="height:30px">
-              <option value="">${this.esc(this.t("batch_status"))}...</option>
-              ${["unread", "reading", "to_read", "finished"].map((st) => `<option value="${st}">${this.esc(this.t("status_" + st))}</option>`).join("")}
-            </select>
-            <select class="storm-select" id="batchColSel" style="height:30px"><option value="">${this.esc(this.t("batch_add_col"))}...</option>${(this.state.collections || []).map((c) => `<option value="${c.id}">${this.esc(c.name)}</option>`).join("")}</select>
-            <button class="btn-3d btn-sm btn-ghost" id="btnBatchFav" type="button">${this.esc(this.t(Array.from(this.selectedIds).every((id) => { const b = (this.state.books || []).find((x) => x.id === id); return b && b.favorite; }) ? "batch_unfavorite" : "batch_favorite"))}</button>
-            <button class="btn-3d btn-sm btn-ghost" id="btnBatchTag" type="button">${this.esc(this.t("batch_add_tag"))}</button>
-            ${this.nav === "trash"
-              ? `<button class="btn-3d btn-sm btn-emerald" id="btnBatchRestore" type="button">${this.esc(this.t("batch_restore"))}</button>
-                 <button class="btn-3d btn-sm btn-danger" id="btnBatchPermDel" type="button">${this.esc(this.t("batch_perm_delete"))}</button>`
-              : `<button class="btn-3d btn-sm btn-danger" id="btnBatchDel" type="button">${this.esc(this.t("batch_delete"))}</button>`}
-            <button class="btn-3d btn-sm btn-ghost" id="btnBatchClear" type="button">${this.esc(this.t("batch_clear"))}</button>
-          </div>
-        </div>`;
-      }
+      const fmtChipsHtml = formatsPresent.length > 0
+        ? `<div class="chip-strip ${isLandscapeSplit ? "landscape-chips" : ""}">
+            <button class="chip ${this.formatFilter === "all" ? "active" : ""}" data-fmt="all" type="button">${this.esc(this.t("filter_all"))}</button>
+            ${formatsPresent.map((f) => `<button class="chip ${this.formatFilter === f ? "active" : ""}" data-fmt="${f}" type="button">${f.toUpperCase()}</button>`).join("")}
+          </div>`
+        : "";
 
-      if (allBooks.length === 0) {
-        html += `<div class="empty-state">
-          <h2>${this.esc(this.t("empty_title"))}</h2>
-          <p>${this.esc(this.t("empty_desc"))}</p>
-          <div style="display:flex;gap:10px;margin-top:6px">
-            <button class="btn-3d btn-primary" id="btnEmptyAdd" type="button">${this.esc(this.t("add_books"))}</button>
-            <button class="btn-3d btn-ghost" id="btnEmptyScan" type="button">${this.esc(this.t("scan_folder"))}</button>
-          </div>
-        </div>`;
-      } else if (view === "table") {
-        html += `<div class="table-wrap"><table class="storm-table">
-          <thead><tr>
-            <th><input type="checkbox" id="tblSelectAll" ${allBooks.length > 0 && allBooks.every((b) => this.selectedIds.has(b.id)) ? "checked" : ""} title="${this.esc(this.t("select_all"))}"/></th>
-            <th>${this.esc(this.t("col_cover"))}</th>
-            <th>${this.esc(this.t("col_title"))}</th>
-            <th>${this.esc(this.t("col_author"))}</th>
-            <th>${this.esc(this.t("col_series"))}</th>
-            <th>${this.esc(this.t("col_format"))}</th>
-            <th>${this.esc(this.t("col_progress"))}</th>
-            <th>${this.esc(this.t("col_rating"))}</th>
-            <th>${this.esc(this.t("col_size"))}</th>
-            <th>${this.esc(this.t("col_actions"))}</th>
-          </tr></thead>
-          <tbody>${visibleBooks
+      const renderBooksListHtml = () => {
+        if (allBooks.length === 0) {
+          return `<div class="empty-state">
+            <h2>${this.esc(this.t("empty_title"))}</h2>
+            <p>${this.esc(this.t("empty_desc"))}</p>
+            <div style="display:flex;gap:10px;margin-top:6px">
+              <button class="btn-3d btn-primary" id="btnEmptyAdd" type="button">${this.esc(this.t("add_books"))}</button>
+              <button class="btn-3d btn-ghost" id="btnEmptyScan" type="button">${this.esc(this.t("scan_folder"))}</button>
+            </div>
+          </div>`;
+        }
+        if (view === "table") {
+          return `<div class="table-wrap"><table class="storm-table">
+            <thead><tr>
+              <th><input type="checkbox" id="tblSelectAll" ${allBooks.length > 0 && allBooks.every((b) => this.selectedIds.has(b.id)) ? "checked" : ""} title="${this.esc(this.t("select_all"))}"/></th>
+              <th>${this.esc(this.t("col_cover"))}</th>
+              <th>${this.esc(this.t("col_title"))}</th>
+              <th>${this.esc(this.t("col_author"))}</th>
+              <th>${this.esc(this.t("col_series"))}</th>
+              <th>${this.esc(this.t("col_format"))}</th>
+              <th>${this.esc(this.t("col_progress"))}</th>
+              <th>${this.esc(this.t("col_rating"))}</th>
+              <th>${this.esc(this.t("col_size"))}</th>
+              <th>${this.esc(this.t("col_actions"))}</th>
+            </tr></thead>
+            <tbody>${visibleBooks
+              .map((b) => {
+                const pct = Math.round((b.progress || 0) * 100);
+                return `<tr data-open-id="${b.id}">
+                  <td><input type="checkbox" class="row-sel" data-sel-id="${b.id}" ${this.selectedIds.has(b.id) ? "checked" : ""}/></td>
+                  <td>${b.has_cover ? `<img class="tbl-cover" src="/api/cover/${encodeURIComponent(b.id)}" loading="lazy"/>` : `<div class="tbl-cover" style="background:${this.esc(b.cover_color)}"></div>`}</td>
+                  <td><strong>${this.esc(b.title)}</strong></td>
+                  <td>${this.esc((b.authors || []).join(", "))}</td>
+                  <td>${this.esc(b.series ? b.series + (b.series_index ? " #" + b.series_index : "") : "-")}</td>
+                  <td>${b.format.toUpperCase()}</td>
+                  <td class="tabular book-pct-cell">${pct}%</td>
+                  <td>${"*".repeat(b.rating || 0) || "-"}</td>
+                  <td class="tabular">${this.fmtSize(b.file_size)}</td>
+                  <td><button class="btn-3d btn-sm btn-ghost" data-menu-id="${b.id}" type="button">...</button></td>
+                </tr>`;
+              })
+              .join("")}</tbody>
+          </table></div>`;
+        }
+        if (view === "compact") {
+          return `<div class="books-compact">${visibleBooks
             .map((b) => {
               const pct = Math.round((b.progress || 0) * 100);
-              return `<tr data-open-id="${b.id}">
-                <td><input type="checkbox" class="row-sel" data-sel-id="${b.id}" ${this.selectedIds.has(b.id) ? "checked" : ""}/></td>
-                <td>${b.has_cover ? `<img class="tbl-cover" src="/api/cover/${encodeURIComponent(b.id)}" loading="lazy"/>` : `<div class="tbl-cover" style="background:${this.esc(b.cover_color)}"></div>`}</td>
-                <td><strong>${this.esc(b.title)}</strong></td>
-                <td>${this.esc((b.authors || []).join(", "))}</td>
-                <td>${this.esc(b.series ? b.series + (b.series_index ? " #" + b.series_index : "") : "-")}</td>
-                <td>${b.format.toUpperCase()}</td>
-                <td class="tabular book-pct-cell">${pct}%</td>
-                <td>${"*".repeat(b.rating || 0) || "-"}</td>
-                <td class="tabular">${this.fmtSize(b.file_size)}</td>
-                <td><button class="btn-3d btn-sm btn-ghost" data-menu-id="${b.id}" type="button">...</button></td>
-              </tr>`;
+              return `<div class="compact-row" data-open-id="${b.id}">
+                <input type="checkbox" class="row-sel" data-sel-id="${b.id}" ${this.selectedIds.has(b.id) ? "checked" : ""}/>
+                <span class="chip" style="height:22px;font-size:10px">${b.format.toUpperCase()}</span>
+                <strong style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${this.esc(b.title)}</strong>
+                <span style="color:var(--muted);font-size:11.8px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${this.esc((b.authors || []).join(", "))}</span>
+                <span class="tabular book-pct-cell" style="width:44px;text-align:right;font-size:11.8px">${pct}%</span>
+                <button class="book-menu-btn" data-menu-id="${b.id}" type="button">...</button>
+              </div>`;
             })
-            .join("")}</tbody>
-        </table></div>`;
-      } else if (view === "compact") {
-        html += `<div class="books-compact">${visibleBooks
-          .map((b) => {
-            const pct = Math.round((b.progress || 0) * 100);
-            return `<div class="compact-row" data-open-id="${b.id}">
-              <input type="checkbox" class="row-sel" data-sel-id="${b.id}" ${this.selectedIds.has(b.id) ? "checked" : ""}/>
-              <span class="chip" style="height:22px;font-size:10px">${b.format.toUpperCase()}</span>
-              <strong style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${this.esc(b.title)}</strong>
-              <span style="color:var(--muted);font-size:11.8px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${this.esc((b.authors || []).join(", "))}</span>
-              <span class="tabular book-pct-cell" style="width:44px;text-align:right;font-size:11.8px">${pct}%</span>
-              <button class="book-menu-btn" data-menu-id="${b.id}" type="button">...</button>
-            </div>`;
-          })
-          .join("")}</div>`;
-      } else if (view === "shelf") {
-        html += `<div class="books-shelf">${visibleBooks
-          .map(
-            (b) => `<div class="shelf-item" data-open-id="${b.id}">
-              <div class="book-cover-wrap">${this.coverHtml(b)}<span class="fmt-badge">${b.format}</span></div>
-            </div>`
-          )
-          .join("")}</div>`;
-      } else {
-        html += `<div class="books-grid">${visibleBooks
+            .join("")}</div>`;
+        }
+        if (view === "shelf") {
+          return `<div class="books-shelf">${visibleBooks
+            .map(
+              (b) => `<div class="shelf-item" data-open-id="${b.id}">
+                <div class="book-cover-wrap">${this.coverHtml(b)}<span class="fmt-badge">${b.format}</span></div>
+              </div>`
+            )
+            .join("")}</div>`;
+        }
+        return `<div class="books-grid">${visibleBooks
           .map((b) => {
             const pct = Math.round((b.progress || 0) * 100);
             const dots = (b.collection_ids || [])
@@ -820,16 +763,174 @@
             </article>`;
           })
           .join("")}</div>`;
-      }
+      };
 
-      if (hasMore) {
-        html += `<div class="sentinel" id="libSentinel"></div>
+      const moreHtml = hasMore
+        ? `<div class="sentinel" id="libSentinel"></div>
         <div style="display:flex;justify-content:center;padding:8px 0">
           <button class="btn-3d btn-ghost" id="btnLoadMoreBooks" type="button">${this.esc(this.t("loading"))} (${visibleBooks.length} / ${allBooks.length})</button>
+        </div>`
+        : "";
+
+      let html = "";
+      if (this.nav.startsWith("col:")) {
+        const cid = this.nav.slice(4);
+        const colObj = (this.state.collections || []).find((c) => c.id === cid);
+        if (colObj) {
+          html += `<div class="col-header-pill">
+            <button class="btn-3d btn-sm btn-ghost" id="btnBackToCols" type="button">&larr; ${this.esc(this.t("back_to_collections"))}</button>
+            <span class="col-dot" style="background:${this.esc(colObj.color)};color:${this.esc(colObj.color)}"></span>
+            <strong style="font-size:15px">${this.esc(colObj.name)}</strong>
+            <span class="nav-badge tabular">${allBooks.length}</span>
+          </div>`;
+        }
+      }
+      if (showHero) {
+        const pct = Math.round((lastRead.progress || 0) * 100);
+        if (isLandscapeSplit) {
+          html += `<section class="card hero-resume hero-landscape-compact" data-hero-id="${this.esc(lastRead.id)}" data-open-id="${this.esc(lastRead.id)}">
+            <div class="hero-cover" style="background:${this.esc(lastRead.cover_color)}">${lastRead.has_cover ? this.coverHtml(lastRead) : `<span style="font-size:13px;font-weight:900">${this.esc((lastRead.title || "B").trim().charAt(0).toUpperCase())}</span>`}</div>
+            <div class="hero-body">
+              <div class="hero-ls-row">
+                <span class="hero-kicker">${this.esc(this.t("continue_reading"))}</span>
+                <span class="hero-title">${this.esc(lastRead.title)}</span>
+              </div>
+              <div class="hero-ls-meta">
+                <span class="hero-author">${this.esc((lastRead.authors || []).join(", ") || lastRead.format.toUpperCase())}</span>
+                <div class="progress-track hero-ls-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+                <span class="hero-pct tabular">${pct}%</span>
+              </div>
+            </div>
+            <button class="btn-3d btn-sm btn-primary" id="btnResumeHero" type="button">${this.esc(this.t("resume_btn"))}</button>
+          </section>`;
+        } else {
+          html += `<section class="card hero-resume" data-hero-id="${this.esc(lastRead.id)}">
+            <div class="hero-cover" style="background:${this.esc(lastRead.cover_color)}">${lastRead.has_cover ? this.coverHtml(lastRead) : `<span style="font-size:26px;font-weight:900">${this.esc((lastRead.title || "B").trim().charAt(0).toUpperCase())}</span>`}</div>
+            <div class="hero-body">
+              <div class="hero-kicker">${this.esc(this.t("continue_reading"))}</div>
+              <div class="hero-title">${this.esc(lastRead.title)}</div>
+              <div class="hero-meta"><span class="hero-author">${this.esc((lastRead.authors || []).join(", ") || lastRead.format.toUpperCase())}</span> - <span class="hero-pct">${pct}%</span></div>
+              <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+            </div>
+            <button class="btn-3d btn-primary" id="btnResumeHero" type="button">${this.esc(this.t("resume_btn"))}</button>
+          </section>`;
+        }
+      }
+
+      html += `<div class="lib-toolbar ${isLandscapeSplit ? "landscape-toolbar" : ""}">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input class="storm-input" id="libSearch" value="${this.esc(this.search)}" placeholder="${this.esc(this.t("search_ph"))}"/>
+        </div>
+        ${isLandscapeSplit ? fmtChipsHtml : ""}
+        <select class="storm-select" id="libSort">
+          ${[
+            ["last_opened_at", "sort_last_read"],
+            ["added_at", "sort_added"],
+            ["title", "sort_title"],
+            ["author", "sort_author"],
+            ["series", "sort_series"],
+            ["progress", "sort_progress"],
+            ["rating", "sort_rating"],
+            ["file_size", "sort_size"],
+            ["format", "sort_format"],
+          ]
+            .map(([k, lk]) => `<option value="${k}" ${this.state.settings.sort_by === k ? "selected" : ""}>${this.esc(this.t(lk))}</option>`)
+            .join("")}
+        </select>
+        <button class="sort-dir-btn" id="btnSortDir" type="button" title="${this.esc(this.t(this.state.settings.sort_dir === "asc" ? "sort_asc" : "sort_desc"))}">${this.state.settings.sort_dir === "asc" ? "&#8593;" : "&#8595;"}</button>
+        ${allBooks.length > 0 ? `<button class="btn-3d btn-sm btn-ghost sel-all-btn" id="btnSelectAllToggle" type="button">${this.esc(this.t(allBooks.every((b) => this.selectedIds.has(b.id)) ? "deselect_all" : "select_all"))}</button>` : ""}
+        ${this.nav === "trash" && allBooks.length > 0 ? `<button class="btn-3d btn-sm btn-danger sel-all-btn" id="btnEmptyTrash" type="button">${this.esc(this.t("empty_trash"))}</button>` : ""}
+        ${isLandscapeSplit ? "" : viewToggleHtml}
+      </div>`;
+
+      if (!isLandscapeSplit && fmtChipsHtml) {
+        html += fmtChipsHtml;
+      }
+
+      if (this.selectedIds.size > 0) {
+        const allSel = allBooks.length > 0 && allBooks.every((b) => this.selectedIds.has(b.id));
+        html += `<div class="batch-bar">
+          <div class="batch-group">
+            <strong>${this.esc(this.t("batch_selected"))}: ${this.selectedIds.size} / ${allBooks.length}</strong>
+            <button class="btn-3d btn-sm btn-ghost" id="btnBatchSelectAll" type="button">${this.esc(this.t(allSel ? "deselect_all" : "select_all"))} (${allBooks.length})</button>
+            <button class="btn-3d btn-sm btn-ghost" id="btnBatchInvert" type="button">${this.esc(this.t("invert_selection"))}</button>
+          </div>
+          <div class="batch-group">
+            <select class="storm-select" id="batchStatusSel" style="height:30px">
+              <option value="">${this.esc(this.t("batch_status"))}...</option>
+              ${["unread", "reading", "to_read", "finished"].map((st) => `<option value="${st}">${this.esc(this.t("status_" + st))}</option>`).join("")}
+            </select>
+            <select class="storm-select" id="batchColSel" style="height:30px"><option value="">${this.esc(this.t("batch_add_col"))}...</option>${(this.state.collections || []).map((c) => `<option value="${c.id}">${this.esc(c.name)}</option>`).join("")}</select>
+            <button class="btn-3d btn-sm btn-ghost" id="btnBatchFav" type="button">${this.esc(this.t(Array.from(this.selectedIds).every((id) => { const b = (this.state.books || []).find((x) => x.id === id); return b && b.favorite; }) ? "batch_unfavorite" : "batch_favorite"))}</button>
+            <button class="btn-3d btn-sm btn-ghost" id="btnBatchTag" type="button">${this.esc(this.t("batch_add_tag"))}</button>
+            ${this.nav === "trash"
+              ? `<button class="btn-3d btn-sm btn-emerald" id="btnBatchRestore" type="button">${this.esc(this.t("batch_restore"))}</button>
+                 <button class="btn-3d btn-sm btn-danger" id="btnBatchPermDel" type="button">${this.esc(this.t("batch_perm_delete"))}</button>`
+              : `<button class="btn-3d btn-sm btn-danger" id="btnBatchDel" type="button">${this.esc(this.t("batch_delete"))}</button>`}
+            <button class="btn-3d btn-sm btn-ghost" id="btnBatchClear" type="button">${this.esc(this.t("batch_clear"))}</button>
+          </div>
         </div>`;
       }
 
+      if (isLandscapeSplit) {
+        const favBooks = allBooks.filter((b) => b.favorite);
+        const favHtml = favBooks.length > 0
+          ? `<div class="ls-fav-list">${favBooks.map((b) => {
+              const pct = Math.round((b.progress || 0) * 100);
+              return `<article class="ls-fav-row ${this.selectedIds.has(b.id) ? "selected" : ""}" data-open-id="${b.id}">
+                <div class="ls-fav-cover" style="background:${this.esc(b.cover_color || "#4c1d95")}">${this.coverHtml(b)}</div>
+                <div class="ls-fav-info">
+                  <div class="ls-fav-title" title="${this.esc(b.title)}">${this.esc(b.title)}</div>
+                  <div class="ls-fav-sub">${this.esc((b.authors || []).join(", ") || b.file_name)}</div>
+                  <div class="ls-fav-meta">
+                    <span class="ls-fmt-pill">${b.format.toUpperCase()}</span>
+                    ${pct > 0 ? `<div class="progress-track ls-mini-track"><div class="progress-fill" style="width:${pct}%"></div></div><span class="tabular book-pct-cell ls-pct">${pct}%</span>` : ""}
+                  </div>
+                </div>
+                <div class="ls-fav-actions">
+                  <button class="ls-star-btn active" data-fav-id="${b.id}" type="button" title="${this.esc(this.t("batch_unfavorite"))}">&#9733;</button>
+                  <button class="book-menu-btn" data-menu-id="${b.id}" type="button">...</button>
+                </div>
+              </article>`;
+            }).join("")}</div>`
+          : `<div class="ls-fav-empty">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <span>${this.esc(this.t("landscape_fav_empty"))}</span>
+            </div>`;
+
+        html += `<div class="landscape-split">
+          <section class="ls-pane ls-pane-fav">
+            <div class="ls-pane-head">
+              <svg class="ico-amber" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <span>${this.esc(this.t("nav_favorites"))}</span>
+              <span class="ls-count-badge tabular">${favBooks.length}</span>
+            </div>
+            <div class="ls-pane-scroll" id="lsFavScroll">${favHtml}</div>
+          </section>
+          <div class="ls-divider" aria-hidden="true"></div>
+          <section class="ls-pane ls-pane-books">
+            <div class="ls-pane-head">
+              <svg class="ico-violet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <span>${this.esc(this.t("nav_all"))}</span>
+              <span class="ls-count-badge tabular">${allBooks.length}</span>
+              <div class="ls-head-right">${viewToggleHtml}</div>
+            </div>
+            <div class="ls-pane-scroll" id="lsBooksScroll">${renderBooksListHtml()}${moreHtml}</div>
+          </section>
+        </div>`;
+      } else {
+        html += renderBooksListHtml() + moreHtml;
+      }
+
       root.innerHTML = html;
+
+      if (isLandscapeSplit) {
+        const nf = document.getElementById("lsFavScroll");
+        const nb = document.getElementById("lsBooksScroll");
+        if (nf && prevFavScroll > 0) nf.scrollTop = prevFavScroll;
+        if (nb && prevBooksScroll > 0) nb.scrollTop = prevBooksScroll;
+      }
 
       if (this._sentinelObserver) {
         this._sentinelObserver.disconnect();
@@ -837,6 +938,7 @@
       }
       const sent = document.getElementById("libSentinel");
       if (sent && typeof IntersectionObserver !== "undefined") {
+        const obsRoot = document.getElementById("lsBooksScroll") || root;
         this._sentinelObserver = new IntersectionObserver((entries) => {
           if (entries.some((en) => en.isIntersecting)) {
             this._sentinelObserver.disconnect();
@@ -844,12 +946,12 @@
             this._renderLimit += CHUNK_STEP;
             this.renderLibrary(root);
           }
-        }, { root, rootMargin: "200px" });
+        }, { root: obsRoot, rootMargin: "200px" });
         this._sentinelObserver.observe(sent);
       }
 
       const heroBtn = document.getElementById("btnResumeHero");
-      if (heroBtn && lastRead) heroBtn.onclick = () => window.STORM_READER.openBook(lastRead);
+      if (heroBtn && lastRead) heroBtn.onclick = (e) => { e.stopPropagation(); window.STORM_READER.openBook(lastRead); };
       const backColsBtn = document.getElementById("btnBackToCols");
       if (backColsBtn) backColsBtn.onclick = () => { this.nav = "collections"; this.selectedIds.clear(); this._renderLimit = INITIAL_CHUNK; this.render(); };
       const ea = document.getElementById("btnEmptyAdd");
@@ -1302,8 +1404,8 @@
         { label: this.t("new_collection"), meta: "", run: () => this.openCollectionModal(null) },
         { label: this.t("btn_export_csv"), meta: "CSV", run: () => this.ipc("export_catalog", { format: "csv" }) },
         { label: this.t("btn_export_json"), meta: "JSON", run: () => this.ipc("export_catalog", { format: "json" }) },
-        { label: this.t("reader_soundscape"), meta: "Audio", run: () => { if (window.STORM_READER && window.STORM_READER.openSoundscapeModal) window.STORM_READER.openSoundscapeModal(); } },
-        { label: this.t("reader_xray"), meta: "X-Ray", run: () => { if (window.STORM_READER && window.STORM_READER.getActive && window.STORM_READER.getActive()) window.STORM_READER.openXrayModal(); } },
+        { label: this.t("reader_soundscape"), meta: this.t("reader_soundscape_short"), run: () => { if (window.STORM_READER && window.STORM_READER.openSoundscapeModal) window.STORM_READER.openSoundscapeModal(); } },
+        { label: this.t("reader_xray"), meta: this.t("reader_xray_short"), run: () => { if (window.STORM_READER && window.STORM_READER.getActive && window.STORM_READER.getActive()) window.STORM_READER.openXrayModal(); } },
       ];
       let activeIdx = 0;
       let flat = [];
@@ -2547,7 +2649,7 @@
           </div>
         </div>
         <div class="field-block"><label>${this.esc(this.t("set_accent"))}</label>
-          <div class="color-swatches">${(window.STORM_ACCENTS || []).map((a) => `<button class="swatch ${a.hex.toLowerCase() === (s.accent || "").toLowerCase() ? "active" : ""}" data-set-acc="${a.hex}" style="background:${a.hex}" title="${this.esc(a.label)}" type="button"></button>`).join("")}</div>
+          <div class="color-swatches">${(window.STORM_ACCENTS || []).map((a) => `<button class="swatch ${a.hex.toLowerCase() === (s.accent || "").toLowerCase() ? "active" : ""}" data-set-acc="${a.hex}" style="background:${a.hex}" title="${this.esc(a.id ? this.t("accent_" + a.id) : a.label)}" type="button"></button>`).join("")}</div>
         </div>
         <div class="form-grid-2">
           <div class="field-block"><label>${this.esc(this.t("set_font"))}</label>
@@ -2605,7 +2707,7 @@
           <div>ReadEra, Calibre, Foliate, KOReader - UX</div>
           <div>Mozilla PDF.js, DjVu.js - PDF / DjVu</div>
           <div>Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest</div>
-          <div>SelfPub (LitRes Authors) - editor-concept</div>
+          <div>SelfPub - ${this.esc(this.t("nav_publish"))}</div>
           <div>STORM LIMITS, STORM TORRENT - STORM AURORA FLUID</div>
         </div>`;
       }
@@ -3099,6 +3201,25 @@
           }
         }
       });
+
+      this._wasMobileLandscape = this.isMobileLandscape();
+      const onViewportChange = () => {
+        if (this._lsResizeTimer) clearTimeout(this._lsResizeTimer);
+        this._lsResizeTimer = setTimeout(() => {
+          this._lsResizeTimer = 0;
+          const nowLs = this.isMobileLandscape();
+          if (nowLs !== this._wasMobileLandscape) {
+            this._wasMobileLandscape = nowLs;
+            document.body.classList.toggle("is-mobile-landscape", nowLs);
+            const rShell = document.getElementById("readerShell");
+            if (!rShell || rShell.classList.contains("hidden")) {
+              this.render();
+            }
+          }
+        }, 100);
+      };
+      window.addEventListener("resize", onViewportChange);
+      window.addEventListener("orientationchange", onViewportChange);
 
       this.connectEventsSse();
       this.render();

@@ -111,7 +111,7 @@
         const resp = await fetch(`/api/book/${encodeURIComponent(book.id)}/content`);
         if (!resp.ok) {
           const err = await resp.json().catch(() => ({ error: resp.statusText }));
-          throw new Error(err.error || "Failed to load book");
+          throw new Error(err.error || this.t("err_load_book"));
         }
         const content = await resp.json();
         const tab = {
@@ -335,6 +335,8 @@
       const fdim = document.getElementById("focusDimOverlay");
       if (fdim) fdim.classList.toggle("hidden", !rs.focus_dim);
       this.renderPaperAtmosphere(this.getActive());
+      const asVal = document.getElementById("asSpeedVal");
+      if (asVal) asVal.textContent = `${Math.max(10, Math.min(220, Number(rs.autoscroll_speed || 40)))} ${this.t("unit_px_s")}`;
     },
 
     renderTabs() {
@@ -1449,7 +1451,7 @@
                 ? `<span class="pub-chip ok">${this.esc(this.t("tts_installed"))}</span>
                    <button class="btn-3d btn-sm btn-ghost" id="btnTtsPreview" type="button">${this.esc(this.t("tts_preview"))}</button>
                    <button class="btn-3d btn-sm btn-danger" id="btnTtsDelVoice" type="button">${this.esc(this.t("delete"))}</button>`
-                : `<button class="btn-3d btn-sm btn-emerald" id="btnTtsDownload" type="button">${this.esc(this.t("tts_download"))} (${curVoiceObj ? curVoiceObj.size_mb : 60} MB)</button>
+                : `<button class="btn-3d btn-sm btn-emerald" id="btnTtsDownload" type="button">${this.esc(this.t("tts_download"))} (${curVoiceObj ? curVoiceObj.size_mb : 60} ${this.esc(this.t("unit_mb"))})</button>
                    <button class="btn-3d btn-sm btn-ghost" id="btnTtsPreview" type="button">${this.esc(this.t("tts_preview"))}</button>`}
             </div>
             <div class="tts-dl-wrap ${dl.active ? "" : "hidden"}" id="ttsDlWrap">
@@ -1475,11 +1477,11 @@
           </div>
 
           <div class="tts-transport">
-            <button class="btn-3d btn-sm btn-ghost" id="btnTtsPrevP" type="button" title="Prev paragraph">&lt;&lt;</button>
-            <button class="btn-3d btn-sm btn-ghost" id="btnTtsPrevS" type="button" title="Prev sentence">&lt;</button>
+            <button class="btn-3d btn-sm btn-ghost" id="btnTtsPrevP" type="button" title="${this.esc(this.t("tts_prev_para"))}">&lt;&lt;</button>
+            <button class="btn-3d btn-sm btn-ghost" id="btnTtsPrevS" type="button" title="${this.esc(this.t("tts_prev_sent"))}">&lt;</button>
             <button class="btn-3d btn-primary" id="btnTtsPlay" type="button" style="flex:1">${this.esc(this.t(eng && eng.playing && !eng.paused ? "tts_pause" : "tts_play"))}</button>
-            <button class="btn-3d btn-sm btn-ghost" id="btnTtsNextS" type="button" title="Next sentence">&gt;</button>
-            <button class="btn-3d btn-sm btn-ghost" id="btnTtsNextP" type="button" title="Next paragraph">&gt;&gt;</button>
+            <button class="btn-3d btn-sm btn-ghost" id="btnTtsNextS" type="button" title="${this.esc(this.t("tts_next_sent"))}">&gt;</button>
+            <button class="btn-3d btn-sm btn-ghost" id="btnTtsNextP" type="button" title="${this.esc(this.t("tts_next_para"))}">&gt;&gt;</button>
             <button class="btn-3d btn-sm btn-danger" id="btnTtsStop" type="button">${this.esc(this.t("tts_stop"))}</button>
           </div>
           <div class="tts-now-playing ${eng && eng.playing ? "" : "hidden"}" id="ttsNowPlaying"></div>
@@ -1505,10 +1507,10 @@
                 ${["audiobook", "warm", "clear", "night", "flat"].map((q) => `<option value="${q}" ${(rs.tts_eq_preset || "audiobook") === q ? "selected" : ""}>${this.esc(this.t("tts_eq_" + q))}</option>`).join("")}
               </select>
             </div>
-            <div class="setting-row"><label>${this.esc(this.t("tts_sent_pause"))}: <span id="lblTtsSp">${curSp}</span> ms</label>
+            <div class="setting-row"><label>${this.esc(this.t("tts_sent_pause"))}: <span id="lblTtsSp">${curSp}</span> ${this.esc(this.t("unit_ms"))}</label>
               <input type="range" id="ttsSp" min="80" max="1200" step="20" value="${curSp}"/>
             </div>
-            <div class="setting-row"><label>${this.esc(this.t("tts_para_pause"))}: <span id="lblTtsPp">${curPp}</span> ms</label>
+            <div class="setting-row"><label>${this.esc(this.t("tts_para_pause"))}: <span id="lblTtsPp">${curPp}</span> ${this.esc(this.t("unit_ms"))}</label>
               <input type="range" id="ttsPp" min="150" max="2000" step="30" value="${curPp}"/>
             </div>
           </div>
@@ -1805,7 +1807,7 @@
               <div class="setting-row"><label>${this.esc(this.t("rs_ruler_height"))}: <span id="lblRsRulerH">${rs.ruler_height || 42}px</span></label>
                 <input type="range" id="rsRulerH" min="24" max="120" step="2" value="${rs.ruler_height || 42}"/>
               </div>
-              <div class="setting-row"><label>${this.esc(this.t("rs_autoscroll_speed"))}: <span id="lblRsAs">${rs.autoscroll_speed || 40} px/s</span></label>
+              <div class="setting-row"><label>${this.esc(this.t("rs_autoscroll_speed"))}: <span id="lblRsAs">${rs.autoscroll_speed || 40} ${this.esc(this.t("unit_px_s"))}</span></label>
                 <input type="range" id="rsAsSpeed" min="10" max="220" step="5" value="${rs.autoscroll_speed || 40}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("rsvp_wpm"))}: <span id="lblRsWpm">${rs.reading_wpm || 220}</span></label>
@@ -1929,7 +1931,7 @@
           document.getElementById("rsKeepScreen").onchange = (e) => { this.patchReader({ keep_screen_on: e.target.checked }, false, false); this.syncKeepScreenOn(true); };
           document.getElementById("rsVolKeys").onchange = (e) => { this.patchReader({ volume_keys_turn: e.target.checked }, false, false); this.syncKeepScreenOn(true); };
           bindRsSlider("rsRulerH", "ruler_height", "lblRsRulerH", (v) => Math.round(v) + "px", false);
-          bindRsSlider("rsAsSpeed", "autoscroll_speed", "lblRsAs", (v) => Math.round(v) + " px/s", false);
+          bindRsSlider("rsAsSpeed", "autoscroll_speed", "lblRsAs", (v) => Math.round(v) + " " + this.t("unit_px_s"), false);
           bindRsSlider("rsWpm", "reading_wpm", "lblRsWpm", (v) => String(Math.round(v)), false);
         }
       }
@@ -2021,7 +2023,7 @@
       const rng = document.getElementById("asSpeedRange");
       if (rng) { rng.value = String(speed); window.stormSyncRange && window.stormSyncRange(rng); }
       const val = document.getElementById("asSpeedVal");
-      if (val) val.textContent = `${speed} px/s`;
+      if (val) val.textContent = `${speed} ${this.t("unit_px_s")}`;
     },
 
     toggleAutoScroll() {

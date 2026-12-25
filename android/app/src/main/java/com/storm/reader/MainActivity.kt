@@ -468,7 +468,14 @@ class MainActivity : Activity() {
                     RustCore.importFolder(realPath, pendingRecursive, pendingWatch)
                 } else {
                     openAllFilesSettings()
-                    Toast.makeText(this, "Grant All files access to scan folders directly", Toast.LENGTH_LONG).show()
+                    if (::webView.isInitialized) {
+                        webView.post {
+                            webView.evaluateJavascript(
+                                "window.__stormToastKey && window.__stormToastKey('info', 'mobile_storage_missing', '');",
+                                null
+                            )
+                        }
+                    }
                 }
             }
             REQ_PICK_COVER -> {
