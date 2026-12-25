@@ -1,4 +1,4 @@
-/* STORM READER - Interactive Multilingual Guide (Law #46) */
+/* STORM READER - Interactive Multilingual Guide (Law #46, STORM LIMITS parity) */
 (function () {
   "use strict";
 
@@ -10,11 +10,11 @@
       jumpNav: "all",
       jumpKey: "guide_jump_library",
       pins: [
-        { n: 1, x: 10, y: 27, bx: 1, by: 14, bw: 16, bh: 42, tKey: "guide_l1_t", dKey: "guide_l1_d" },
-        { n: 2, x: 48, y: 25, bx: 20, by: 22, bw: 56, bh: 7, tKey: "guide_l2_t", dKey: "guide_l2_d" },
-        { n: 3, x: 9, y: 92, bx: 1, by: 88, bw: 16, bh: 11, tKey: "guide_l3_t", dKey: "guide_l3_d" },
-        { n: 4, x: 88, y: 25, bx: 77, by: 22, bw: 21, bh: 7, tKey: "guide_l4_t", dKey: "guide_l4_d" },
-        { n: 5, x: 9, y: 78, bx: 1, by: 70, bw: 16, bh: 15, tKey: "guide_l5_t", dKey: "guide_l5_d" }
+        { n: 1, x: 16.7, y: 51.2, bx: 0.9, by: 16.2, bw: 15.8, bh: 35.0, tKey: "guide_l1_t", dKey: "guide_l1_d" },
+        { n: 2, x: 19.7, y: 19.8, bx: 19.7, by: 19.8, bw: 45.8, bh: 4.2, tKey: "guide_l2_t", dKey: "guide_l2_d" },
+        { n: 3, x: 17.4, y: 89.3, bx: 0.9, by: 89.3, bw: 16.5, bh: 9.2, tKey: "guide_l3_t", dKey: "guide_l3_d" },
+        { n: 4, x: 98.0, y: 19.8, bx: 88.3, by: 19.8, bw: 9.9, bh: 4.2, tKey: "guide_l4_t", dKey: "guide_l4_d" },
+        { n: 5, x: 31.9, y: 30.8, bx: 19.7, by: 30.8, bw: 12.2, bh: 44.5, tKey: "guide_l5_t", dKey: "guide_l5_d" }
       ]
     },
     {
@@ -24,11 +24,11 @@
       jumpNav: "all",
       jumpKey: "guide_jump_reader",
       pins: [
-        { n: 1, x: 82, y: 24, bx: 64, by: 7, bw: 35, bh: 85, tKey: "guide_r1_t", dKey: "guide_r1_d" },
-        { n: 2, x: 64, y: 4, bx: 55, by: 1, bw: 20, bh: 6, tKey: "guide_r2_t", dKey: "guide_r2_d" },
-        { n: 3, x: 42, y: 44, bx: 22, by: 26, bw: 44, bh: 32, tKey: "guide_r3_t", dKey: "guide_r3_d" },
-        { n: 4, x: 79, y: 4, bx: 74, by: 1, bw: 10, bh: 6, tKey: "guide_r4_t", dKey: "guide_r4_d" },
-        { n: 5, x: 48, y: 95, bx: 12, by: 91, bw: 76, bh: 7, tKey: "guide_r5_t", dKey: "guide_r5_d" }
+        { n: 1, x: 68.0, y: 10.1, bx: 68.0, by: 10.1, bw: 31.9, bh: 84.7, tKey: "guide_r1_t", dKey: "guide_r1_d" },
+        { n: 2, x: 73.5, y: 9.3, bx: 73.5, by: 5.5, bw: 9.2, bh: 3.8, tKey: "guide_r2_t", dKey: "guide_r2_d" },
+        { n: 3, x: 2.0, y: 10.1, bx: 0.1, by: 10.1, bw: 67.9, bh: 84.7, tKey: "guide_r3_t", dKey: "guide_r3_d" },
+        { n: 4, x: 90.4, y: 9.1, bx: 88.0, by: 5.6, bw: 2.4, bh: 3.5, tKey: "guide_r4_t", dKey: "guide_r4_d" },
+        { n: 5, x: 2.0, y: 94.8, bx: 0.1, by: 94.8, bw: 99.9, bh: 5.1, tKey: "guide_r5_t", dKey: "guide_r5_d" }
       ]
     },
     {
@@ -38,11 +38,11 @@
       jumpNav: "publish",
       jumpKey: "guide_jump_publish",
       pins: [
-        { n: 1, x: 39, y: 28, bx: 20, by: 16, bw: 38, bh: 34, tKey: "guide_p1_t", dKey: "guide_p1_d" },
-        { n: 2, x: 79, y: 28, bx: 60, by: 16, bw: 38, bh: 34, tKey: "guide_p2_t", dKey: "guide_p2_d" },
-        { n: 3, x: 58, y: 61, bx: 20, by: 52, bw: 78, bh: 18, tKey: "guide_p3_t", dKey: "guide_p3_d" },
-        { n: 4, x: 38, y: 80, bx: 20, by: 72, bw: 38, bh: 16, tKey: "guide_p4_t", dKey: "guide_p4_d" },
-        { n: 5, x: 78, y: 80, bx: 60, by: 72, bw: 38, bh: 16, tKey: "guide_p5_t", dKey: "guide_p5_d" }
+        { n: 1, x: 19.8, y: 27.6, bx: 19.8, by: 27.6, bw: 38.4, bh: 22.0, tKey: "guide_p1_t", dKey: "guide_p1_d" },
+        { n: 2, x: 98.0, y: 27.6, bx: 59.6, by: 27.6, bw: 38.4, bh: 48.0, tKey: "guide_p2_t", dKey: "guide_p2_d" },
+        { n: 3, x: 19.8, y: 79.8, bx: 19.8, by: 79.8, bw: 78.2, bh: 18.8, tKey: "guide_p3_t", dKey: "guide_p3_d" },
+        { n: 4, x: 19.8, y: 16.6, bx: 19.8, by: 16.6, bw: 78.2, bh: 8.8, tKey: "guide_p4_t", dKey: "guide_p4_d" },
+        { n: 5, x: 97.0, y: 17.6, bx: 83.2, by: 17.6, bw: 13.8, bh: 4.2, tKey: "guide_p5_t", dKey: "guide_p5_d" }
       ]
     },
     {
@@ -52,10 +52,10 @@
       jumpAction: "settings",
       jumpKey: "guide_jump_settings",
       pins: [
-        { n: 1, x: 38, y: 38, bx: 24, by: 27, bw: 50, bh: 22, tKey: "guide_s1_t", dKey: "guide_s1_d" },
-        { n: 2, x: 64, y: 32, bx: 50, by: 27, bw: 24, bh: 10, tKey: "guide_s2_t", dKey: "guide_s2_d" },
-        { n: 3, x: 50, y: 22, bx: 24, by: 19, bw: 52, bh: 7, tKey: "guide_s3_t", dKey: "guide_s3_d" },
-        { n: 4, x: 75, y: 76, bx: 66, by: 68, bw: 12, bh: 14, tKey: "guide_s4_t", dKey: "guide_s4_d" }
+        { n: 1, x: 79.5, y: 50.8, bx: 20.5, by: 50.8, bw: 59.0, bh: 30.2, tKey: "guide_s1_t", dKey: "guide_s1_d" },
+        { n: 2, x: 79.5, y: 15.8, bx: 20.5, by: 15.8, bw: 59.0, bh: 10.5, tKey: "guide_s2_t", dKey: "guide_s2_d" },
+        { n: 3, x: 19.4, y: 5.3, bx: 19.4, by: 5.3, bw: 61.2, bh: 89.4, tKey: "guide_s3_t", dKey: "guide_s3_d" },
+        { n: 4, x: 58.0, y: 10.6, bx: 37.5, by: 10.6, bw: 20.5, bh: 4.2, tKey: "guide_s4_t", dKey: "guide_s4_d" }
       ]
     }
   ];
@@ -65,6 +65,7 @@
     pinIdx: 0,
 
     render(root, app) {
+      if (!root) return;
       const ch = CHAPTERS[this.chapterIdx] || CHAPTERS[0];
       const activePin = ch.pins[this.pinIdx] || ch.pins[0];
       const isRtl = document.documentElement.dir === "rtl";
@@ -83,27 +84,37 @@
         </div>
 
         <div class="guide-grid">
-          <div class="guide-shot-wrap">
-            <img src="${ch.img}" alt="${app.esc(app.t(ch.titleKey))}" draggable="false"/>
-            ${ch.pins.map((p, i) => {
-              const bx = isRtl ? 100 - p.bx - p.bw : p.bx;
-              const px = isRtl ? 100 - p.x : p.x;
-              return `<div class="guide-box ${i === this.pinIdx ? "active" : ""}" style="left:${bx}%;top:${p.by}%;width:${p.bw}%;height:${p.bh}%"></div>
-                <button class="guide-pin ${i === this.pinIdx ? "active" : ""}" data-gpin="${i}" type="button" style="left:${px}%;top:${p.y}%" aria-label="${app.esc(app.t(p.tKey))}">${p.n}</button>`;
-            }).join("")}
+          <div class="guide-left-col">
+            <div class="guide-shot-wrap">
+              <img src="${ch.img}" alt="${app.esc(app.t(ch.titleKey))}" draggable="false"/>
+              ${ch.pins.map((p, i) => {
+                const bx = isRtl ? 100 - p.bx - p.bw : p.bx;
+                const px = isRtl ? 100 - p.x : p.x;
+                return `<div class="guide-box ${i === this.pinIdx ? "active" : ""}" style="left:${bx}%;top:${p.by}%;width:${p.bw}%;height:${p.bh}%"></div>
+                  <button class="guide-pin ${i === this.pinIdx ? "active" : ""}" data-gpin="${i}" type="button" style="left:${px}%;top:${p.y}%" aria-label="${app.esc(app.t(p.tKey))}">${p.n}</button>`;
+              }).join("")}
+            </div>
+            <div class="guide-kb-strip">
+              <strong class="guide-kb-title">${app.esc(app.t("kb_title"))}:</strong>
+              <span><kbd>F1</kbd> ${app.esc(app.t("kb_guide_f1"))}</span>
+              <span><kbd>&larr;/&rarr;</kbd> ${app.esc(app.t("kb_guide_arrows"))}</span>
+              <span><kbd>Esc</kbd> ${app.esc(app.t("kb_esc"))}</span>
+            </div>
           </div>
 
           <div class="guide-steps">
-            ${ch.pins.map((p, i) => `<div class="guide-step-card ${i === this.pinIdx ? "active" : ""}" data-gpin="${i}">
-              <div class="guide-card-num">${p.n}</div>
-              <div>
-                <h4>${app.esc(app.t(p.tKey))}</h4>
-                <p>${app.esc(app.t(p.dKey))}</p>
-              </div>
-            </div>`).join("")}
+            <div class="guide-steps-list">
+              ${ch.pins.map((p, i) => `<div class="guide-step-card ${i === this.pinIdx ? "active" : ""}" data-gpin="${i}">
+                <div class="guide-card-num">${p.n}</div>
+                <div style="min-width:0">
+                  <h4>${app.esc(app.t(p.tKey))}</h4>
+                  <p>${app.esc(app.t(p.dKey))}</p>
+                </div>
+              </div>`).join("")}
+            </div>
             <div class="guide-nav-row">
               <button class="btn-3d btn-sm btn-ghost" id="btnGuidePrev" type="button">${app.esc(app.t("reader_prev"))}</button>
-              <span style="font-size:12px;color:var(--muted)" class="tabular">${activePin.n} / ${ch.pins.length}</span>
+              <span class="guide-counter tabular">${activePin.n} / ${ch.pins.length}</span>
               <button class="btn-3d btn-sm btn-primary" id="btnGuideNext" type="button">${app.esc(app.t("reader_next"))}</button>
             </div>
           </div>

@@ -151,8 +151,8 @@ impl Default for AppSettings {
             window_h: Some(940),
             window_maximized: false,
             close_to_tray: true,
-            settings_modal_w: Some(780),
-            settings_modal_h: Some(540),
+            settings_modal_w: Some(880),
+            settings_modal_h: Some(770),
             reader: ReaderSettings::default(),
         }
     }

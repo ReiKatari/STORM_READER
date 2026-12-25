@@ -28,8 +28,8 @@ android {
         applicationId = "com.storm.reader"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10013
-        versionName = "1.0.13"
+        versionCode = 10014
+        versionName = "1.0.14"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

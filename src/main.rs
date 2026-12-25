@@ -244,9 +244,13 @@ impl HostBridge for WindowsHostBridge {
     }
 
     fn show_in_explorer(&self, path: String) {
-        let _ = std::process::Command::new("explorer.exe")
-            .arg(format!("/select,{path}"))
-            .spawn();
+        let mut cmd = std::process::Command::new("explorer.exe");
+        if std::path::Path::new(&path).is_dir() {
+            cmd.arg(&path);
+        } else {
+            cmd.arg(format!("/select,{path}"));
+        }
+        let _ = cmd.spawn();
     }
 
     fn copy_text(&self, text: String) {

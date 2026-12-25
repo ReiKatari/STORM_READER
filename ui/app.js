@@ -167,6 +167,7 @@
     _seriesSearchTimer: 0,
     selectedIds: new Set(),
     settingsTab: "appearance",
+    _previewHover: { theme: null, accent: null, font: null },
     _searchTimer: 0,
     _renderLimit: INITIAL_CHUNK,
     _lastSelectedId: null,
@@ -179,6 +180,7 @@
       editorUrl: "",
       remoteState: "unpublished",
       remoteBooks: [],
+      remoteSearch: "",
       preview: null,
       autoMeta: null,
       selectedChapters: null,
@@ -352,7 +354,7 @@
       const mapped = (cur === "collections" || cur.startsWith("col:")) ? "collections"
         : cur === "reading" ? "reading"
         : cur === "publish" ? "publish"
-        : (cur.startsWith("ser:") || ["menu", "favorites", "to_read", "finished", "trash", "authors", "series", "folders", "quotes", "stats", "guide"].includes(cur)) ? "menu"
+        : (cur.startsWith("ser:") || ["menu", "favorites", "to_read", "postponed", "finished", "dropped", "trash", "authors", "series", "folders", "quotes", "stats", "guide"].includes(cur)) ? "menu"
         : "all";
       dock.querySelectorAll(".mdock-btn").forEach((b) => {
         b.classList.toggle("active", b.dataset.mdock === mapped);
@@ -391,7 +393,8 @@
     },
 
     lang() {
-      const code = (this.state.settings && this.state.settings.language) || detectInitialLang();
+      const raw = this.state.settings && this.state.settings.language;
+      const code = (!raw || raw === "auto") ? detectInitialLang() : raw;
       return code === "pt" ? "pt-BR" : code;
     },
 
@@ -469,7 +472,8 @@
         document.documentElement.style.setProperty("--font-family", font.css);
         document.body.style.fontFamily = font.css;
       }
-      document.documentElement.style.setProperty("--ui-scale", String(s.ui_scale || 1));
+      const effScale = (!s.ui_scale || Number(s.ui_scale) <= 0.01) ? 1 : Number(s.ui_scale);
+      document.documentElement.style.setProperty("--ui-scale", String(effScale));
 
       // Clean OS/header product name without version or underscore (Law #44)
       const tt = document.getElementById("titleText");
@@ -510,7 +514,11 @@
       document.getElementById("badgeReading").textContent = String(alive.filter((b) => b.status === "reading").length);
       document.getElementById("badgeFav").textContent = String(alive.filter((b) => b.favorite).length);
       document.getElementById("badgeToRead").textContent = String(alive.filter((b) => b.status === "to_read").length);
+      const bpEl = document.getElementById("badgePostponed");
+      if (bpEl) bpEl.textContent = String(alive.filter((b) => b.status === "postponed").length);
       document.getElementById("badgeFinished").textContent = String(alive.filter((b) => b.status === "finished").length);
+      const bdEl = document.getElementById("badgeDropped");
+      if (bdEl) bdEl.textContent = String(alive.filter((b) => b.status === "dropped").length);
       document.getElementById("badgeTrash").textContent = String(books.filter((b) => b.status === "trash").length);
       document.getElementById("badgeQuotes").textContent = String((this.state.annotations || []).length);
 
@@ -594,7 +602,9 @@
       if (this.nav === "reading") list = list.filter((b) => b.status === "reading");
       else if (this.nav === "favorites") list = list.filter((b) => b.favorite);
       else if (this.nav === "to_read") list = list.filter((b) => b.status === "to_read");
+      else if (this.nav === "postponed") list = list.filter((b) => b.status === "postponed");
       else if (this.nav === "finished") list = list.filter((b) => b.status === "finished");
+      else if (this.nav === "dropped") list = list.filter((b) => b.status === "dropped");
       else if (this.nav.startsWith("col:")) {
         const cid = this.nav.slice(4);
         list = list.filter((b) => (b.collection_ids || []).includes(cid));
@@ -628,7 +638,7 @@
               if (String(b.format || "").toLowerCase() !== tk.slice(4)) return false;
             } else if (tk === "fav" || tk === "favorite") {
               if (!b.favorite) return false;
-            } else if (tk === "unread" || tk === "reading" || tk === "finished" || tk === "to_read") {
+            } else if (tk === "unread" || tk === "reading" || tk === "finished" || tk === "to_read" || tk === "postponed" || tk === "dropped") {
               if (b.status !== tk) return false;
             } else if (!hay.includes(tk)) {
               return false;
@@ -703,8 +713,13 @@
       const hasMore = allBooks.length > visibleBooks.length;
       const formatsPresent = Array.from(new Set((this.state.books || []).filter((b) => b.status !== "trash").map((b) => b.format))).sort();
       const lastRead = (this.state.books || [])
-        .filter((b) => b.status !== "trash" && b.last_opened_at)
-        .sort((a, b) => String(b.last_opened_at).localeCompare(String(a.last_opened_at)))[0];
+        .filter((b) => b.status !== "trash" && b.status !== "dropped" && b.last_opened_at)
+        .sort((a, b) => {
+          const ar = a.status === "reading" ? 1 : 0;
+          const br = b.status === "reading" ? 1 : 0;
+          if (ar !== br) return br - ar;
+          return String(b.last_opened_at).localeCompare(String(a.last_opened_at));
+        })[0];
       const view = this.state.settings.library_view || "grid";
       const inSeriesView = this.nav.startsWith("ser:");
       const activeSort = (inSeriesView && this._seriesViewSort) ? this._seriesViewSort : (this.state.settings.sort_by || "last_opened_at");
@@ -945,11 +960,12 @@
           <div class="batch-group">
             <select class="storm-select" id="batchStatusSel" style="height:30px">
               <option value="">${this.esc(this.t("batch_status"))}...</option>
-              ${["unread", "reading", "to_read", "finished"].map((st) => `<option value="${st}">${this.esc(this.t("status_" + st))}</option>`).join("")}
+              ${["unread", "reading", "to_read", "postponed", "finished", "dropped"].map((st) => `<option value="${st}">${this.esc(this.t("status_" + st))}</option>`).join("")}
             </select>
             <select class="storm-select" id="batchColSel" style="height:30px"><option value="">${this.esc(this.t("batch_add_col"))}...</option>${(this.state.collections || []).map((c) => `<option value="${c.id}">${this.esc(c.name)}</option>`).join("")}</select>
             <button class="btn-3d btn-sm btn-ghost" id="btnBatchFav" type="button">${this.esc(this.t(Array.from(this.selectedIds).every((id) => { const b = (this.state.books || []).find((x) => x.id === id); return b && b.favorite; }) ? "batch_unfavorite" : "batch_favorite"))}</button>
             <button class="btn-3d btn-sm btn-ghost" id="btnBatchTag" type="button">${this.esc(this.t("batch_add_tag"))}</button>
+            ${this.nav === "reading" ? `<button class="btn-3d btn-sm btn-ghost" id="btnBatchRemoveReading" type="button">${this.esc(this.t("bm_remove_from_reading"))}</button>` : ""}
             ${this.nav === "trash"
               ? `<button class="btn-3d btn-sm btn-emerald" id="btnBatchRestore" type="button">${this.esc(this.t("batch_restore"))}</button>
                  <button class="btn-3d btn-sm btn-danger" id="btnBatchPermDel" type="button">${this.esc(this.t("batch_perm_delete"))}</button>`
@@ -1249,6 +1265,12 @@
           this.selectedIds.clear();
         }, true);
       };
+      const brr = document.getElementById("btnBatchRemoveReading");
+      if (brr) brr.onclick = () => {
+        this.ipc("batch_status", { ids: Array.from(this.selectedIds), status: "unread" });
+        this.selectedIds.clear();
+        window.__stormToast("info", this.t("toast_removed_from_reading"));
+      };
       const bcl = document.getElementById("btnBatchClear");
       if (bcl) bcl.onclick = () => { this.selectedIds.clear(); this.render(); };
     },
@@ -1322,7 +1344,9 @@
       const libTiles = [
         { nav: "favorites", cls: "ico-amber", label: "nav_favorites", cnt: alive.filter((b) => b.favorite).length, svg: `<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>` },
         { nav: "to_read", cls: "ico-blue", label: "nav_toread", cnt: alive.filter((b) => b.status === "to_read").length, svg: `<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>` },
+        { nav: "postponed", cls: "ico-orange", label: "nav_postponed", cnt: alive.filter((b) => b.status === "postponed").length, svg: `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>` },
         { nav: "finished", cls: "ico-emerald", label: "nav_finished", cnt: alive.filter((b) => b.status === "finished").length, svg: `<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>` },
+        { nav: "dropped", cls: "ico-pink", label: "nav_dropped", cnt: alive.filter((b) => b.status === "dropped").length, svg: `<circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>` },
         { nav: "trash", cls: "ico-rose", label: "nav_trash", cnt: trash.length, svg: `<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>` },
       ];
       const discTiles = [
@@ -2121,12 +2145,12 @@
           </div>
         </div>
         <div class="pub-meta-grid">
-          <div class="pub-meta-box">
+          <div class="pub-meta-box pub-ann-box">
             <div class="sp-picker-head">
               <strong style="font-size:12px;color:var(--text)">${this.esc(this.t("pub_meta_ann"))}</strong>
               <span class="tabular" id="spAnnCount" style="color:${annOk ? "var(--ok-color)" : "var(--err-color)"}">${annLen} / 1000</span>
             </div>
-            <textarea class="storm-textarea" id="spAnnEdit" style="min-height:132px;font-size:12px;line-height:1.45">${this.esc(ed.annotation)}</textarea>
+            <textarea class="storm-textarea pub-ann-textarea" id="spAnnEdit">${this.esc(ed.annotation)}</textarea>
           </div>
           <div class="pub-meta-box">
             <div class="sp-picker">
@@ -2184,8 +2208,15 @@
       const ed = this.pub.metaEdits;
       const annEl = scope.querySelector("#spAnnEdit");
       if (annEl) {
+        const autoSizeAnn = (el) => {
+          if (!el) return;
+          el.style.height = "auto";
+          el.style.height = Math.min(640, Math.max(290, el.scrollHeight + 10)) + "px";
+        };
+        requestAnimationFrame(() => autoSizeAnn(annEl));
         annEl.oninput = (e) => {
           ed.annotation = e.target.value;
+          autoSizeAnn(annEl);
           const cnt = scope.querySelector("#spAnnCount");
           if (cnt) {
             const len = ed.annotation.trim().length;
@@ -2376,9 +2407,9 @@
           <!-- Step 1: Select Local Book -->
           <section class="card" style="display:flex;flex-direction:column;gap:10px">
             <strong>${this.esc(this.t("pub_step_book"))}</strong>
-            <select class="storm-select" id="pubBookSelect">
+            <select class="storm-select" id="pubBookSelect" data-ss-wide="1" data-ss-searchable="1" data-ss-title="${this.esc(this.t("pub_step_book"))}">
               <option value="">${this.esc(this.t("pub_select_book"))}...</option>
-              ${books.map((b) => `<option value="${b.id}" ${b.id === this.pub.bookId ? "selected" : ""}>[${b.format.toUpperCase()}] ${this.esc(b.title)}</option>`).join("")}
+              ${books.slice().sort((a, b) => String(a.title || "").localeCompare(String(b.title || ""), this.lang(), { sensitivity: "base", numeric: true })).map((b) => `<option value="${b.id}" ${b.id === this.pub.bookId ? "selected" : ""}>[${b.format.toUpperCase()}] ${this.esc(b.title)}</option>`).join("")}
             </select>
             ${pv ? `<div style="font-size:12px;color:var(--muted)">
               ${this.esc(this.t("pub_preview_title"))}: <strong style="color:var(--text)">${pv.total_chapters}</strong> ${this.esc(this.t("pub_chapters"))},
@@ -2415,12 +2446,14 @@
               <button class="btn-3d btn-sm btn-ghost" id="btnPubLoadRemote" type="button" ${sp.authenticated ? "" : "disabled"}>${this.esc(this.t("pub_load_books"))}</button>
               <button class="btn-3d btn-sm btn-emerald" id="btnPubCreateNew" type="button" ${sp.authenticated ? "" : "disabled"}>+ ${this.esc(this.t("pub_create_new"))}</button>
             </div>
-            <div class="pub-remote-list">${this.pub.remoteBooks
-              .map((rb) => `<div class="pub-remote-item" data-pick-remote="${this.esc(rb.editor_url)}">
-                <div style="min-width:0"><strong style="font-size:12.4px">${this.esc(rb.name)}</strong><div style="font-size:11px;color:var(--muted)">ID ${rb.id} ${rb.is_chapter_draft ? `(${this.esc(this.t("pub_draft"))})` : ""}</div></div>
-                <span class="chip" style="height:22px;font-size:10px">${this.esc(this.t("open_book"))}</span>
-              </div>`)
-              .join("")}</div>
+            <div class="pub-remote-search-row">
+              <div class="pub-remote-search-box">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input class="storm-input pub-remote-search-inp" id="pubRemoteSearch" type="search" value="${this.esc(this.pub.remoteSearch || "")}" placeholder="${this.esc(this.t("pub_remote_search_ph"))}"/>
+              </div>
+              <span class="pub-remote-count tabular" id="pubRemoteCount">${this.getFilteredRemoteBooks().length} / ${(this.pub.remoteBooks || []).length}</span>
+            </div>
+            <div class="pub-remote-list" id="pubRemoteList">${this.renderRemoteBooksHtml()}</div>
           </section>
         </div>
 
@@ -2528,12 +2561,33 @@
           if (title && title.trim()) this.ipc("selfpub_create_book", { title: title.trim(), is_draft: false });
         });
       };
-      root.querySelectorAll("[data-pick-remote]").forEach((el) => {
-        el.onclick = () => {
-          this.pub.editorUrl = el.dataset.pickRemote;
-          this.render();
+      const bindRemotePick = () => {
+        root.querySelectorAll("[data-pick-remote]").forEach((el) => {
+          el.onclick = () => {
+            this.pub.editorUrl = el.dataset.pickRemote;
+            this.render();
+          };
+        });
+      };
+      bindRemotePick();
+      const rsInp = document.getElementById("pubRemoteSearch");
+      if (rsInp) {
+        rsInp.oninput = (e) => {
+          this.pub.remoteSearch = e.target.value;
+          const lst = document.getElementById("pubRemoteList");
+          if (lst) lst.innerHTML = this.renderRemoteBooksHtml();
+          const cnt = document.getElementById("pubRemoteCount");
+          if (cnt) cnt.textContent = `${this.getFilteredRemoteBooks().length} / ${(this.pub.remoteBooks || []).length}`;
+          bindRemotePick();
         };
-      });
+        rsInp.onkeydown = (e) => {
+          if (e.key === "Enter" && (this.pub.remoteBooks || []).length === 0 && sp.authenticated) {
+            e.preventDefault();
+            const lb = document.getElementById("btnPubLoadRemote");
+            if (lb) lb.click();
+          }
+        };
+      }
       root.querySelectorAll("[data-pub-ch]").forEach((chk) => {
         chk.onchange = () => {
           const allChecked = Array.from(root.querySelectorAll("[data-pub-ch]")).filter((x) => x.checked).map((x) => Number(x.dataset.pubCh));
@@ -2593,6 +2647,31 @@
       };
     },
 
+    getFilteredRemoteBooks() {
+      const list = this.pub.remoteBooks || [];
+      const q = String(this.pub.remoteSearch || "").trim().toLowerCase();
+      if (!q) return list;
+      return list.filter((rb) =>
+        String(rb.name || "").toLowerCase().includes(q) ||
+        String(rb.id || "").includes(q) ||
+        String(rb.editor_url || "").toLowerCase().includes(q)
+      );
+    },
+
+    renderRemoteBooksHtml() {
+      const all = this.pub.remoteBooks || [];
+      const filtered = this.getFilteredRemoteBooks();
+      if (all.length > 0 && filtered.length === 0) {
+        return `<div class="pub-remote-empty">${this.esc(this.t("pub_remote_no_matches"))}</div>`;
+      }
+      return filtered
+        .map((rb) => `<div class="pub-remote-item" data-pick-remote="${this.esc(rb.editor_url)}">
+          <div style="min-width:0"><strong style="font-size:12.4px">${this.esc(rb.name)}</strong><div style="font-size:11px;color:var(--muted)">ID ${rb.id} ${rb.is_chapter_draft ? `(${this.esc(this.t("pub_draft"))})` : ""}</div></div>
+          <span class="chip" style="height:22px;font-size:10px">${this.esc(this.t("open_book"))}</span>
+        </div>`)
+        .join("");
+    },
+
     requestSelfPubPreview() {
       if (!this.pub.bookId) return;
       this.ipc("selfpub_preview", { book_id: this.pub.bookId, options: this.pub.opts });
@@ -2637,6 +2716,22 @@
               <span>${this.esc(this.t("show_in_folder"))}</span>
             </button>` : ""}
           </div>
+          <div class="bm-sec-label">${this.esc(this.t("bm_shelf_label"))}</div>
+          <div class="bm-status-grid">
+            ${[
+              ["reading", "nav_reading", "var(--ico-cyan)"],
+              ["to_read", "nav_toread", "var(--ico-sky)"],
+              ["postponed", "nav_postponed", "var(--ico-orange)"],
+              ["finished", "nav_finished", "var(--ico-emerald)"],
+              ["dropped", "nav_dropped", "var(--ico-pink)"],
+            ].map(([st, lk, col]) => {
+              const isActive = b.status === st;
+              return `<button class="bm-status-pill ${isActive ? "active" : ""}" data-set-status="${st}" type="button">
+                <span class="bm-status-dot" style="background:${col}"></span>
+                <span>${this.esc(this.t(lk))}</span>
+              </button>`;
+            }).join("")}
+          </div>
           ${cols.length ? `<div class="bm-sec-label">${this.esc(this.t("section_collections"))}</div>
             <div class="bm-cols">
               ${cols.map((c) => {
@@ -2648,6 +2743,10 @@
               }).join("")}
             </div>` : ""}
           <div class="bm-danger-zone">
+            ${b.status === "reading" ? `<button class="bm-item warn" data-act="remove_reading" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+              <span>${this.esc(this.t("bm_remove_from_reading"))}</span>
+            </button>` : ""}
             ${b.status === "trash"
               ? `<button class="bm-item" data-act="restore" type="button"><span>${this.esc(this.t("batch_restore"))}</span></button>
                  <button class="bm-item danger" data-act="perm_del" type="button"><span>${this.esc(this.t("batch_perm_delete"))}</span></button>`
@@ -2677,6 +2776,10 @@
             this.nav = "publish";
             this.render();
           } else if (act === "explorer") this.ipc("show_in_explorer", { path: b.file_path });
+          else if (act === "remove_reading") {
+            this.ipc("update_book_meta", { id: b.id, status: "unread" });
+            window.__stormToast("info", this.t("toast_removed_from_reading"));
+          }
           else if (act === "restore") this.ipc("restore_books", { ids: [b.id] });
           else if (act === "trash") this.ipc("delete_books", { ids: [b.id], permanent: false });
           else if (act === "perm_del") {
@@ -2684,6 +2787,15 @@
               this.ipc("delete_books", { ids: [b.id], permanent: true });
             }, true);
           }
+        };
+      });
+      card.querySelectorAll("[data-set-status]").forEach((btn) => {
+        btn.onclick = () => {
+          const st = btn.dataset.setStatus;
+          const next = b.status === st ? "unread" : st;
+          this.ipc("update_book_meta", { id: b.id, status: next });
+          window.__stormToast("info", this.t(next === "unread" && st === "reading" ? "toast_removed_from_reading" : "toast_status_updated"));
+          this.closeModal();
         };
       });
       card.querySelectorAll("[data-col]").forEach((btn) => {
@@ -2875,7 +2987,7 @@
           <div class="form-grid-2">
             <div class="field-block"><label>${this.esc(this.t("field_status"))}</label>
               <select class="storm-select" id="bdStatus">
-                ${["unread", "reading", "to_read", "finished"].map((st) => `<option value="${st}" ${b.status === st ? "selected" : ""}>${this.esc(this.t("status_" + st))}</option>`).join("")}
+                ${["unread", "reading", "to_read", "postponed", "finished", "dropped"].map((st) => `<option value="${st}" ${b.status === st ? "selected" : ""}>${this.esc(this.t("status_" + st))}</option>`).join("")}
               </select>
             </div>
             <div class="field-block"><label>${this.esc(this.t("field_rating"))}</label>
@@ -2933,93 +3045,308 @@
       };
     },
 
+    updateAppearancePreview() {
+      const preview = document.getElementById("appearancePreview");
+      if (!preview) return;
+      const s = this.state.settings || {};
+      const hv = this._previewHover || {};
+      const themes = window.STORM_THEMES || [];
+      const fonts = window.STORM_UI_FONTS || [];
+      const themeId = hv.theme || s.theme || "midnight";
+      const themeObj = themes.find((th) => th.id === themeId) || themes[0];
+      const accentHex = (hv.accent || s.accent || "#8B5CF6").toUpperCase();
+      const accObj = (window.STORM_ACCENTS || []).find((a) => a.hex.toUpperCase() === accentHex);
+      const rgb = accObj ? accObj.rgb : "139, 92, 246";
+      const [r, g, b] = rgb.split(",").map((x) => Number(x.trim()));
+      const accFg = (0.299 * r + 0.587 * g + 0.114 * b) > 175 ? "#0f172a" : "#ffffff";
+      const fontId = hv.font || s.font || "inter";
+      const fontObj = fonts.find((f) => f.id === fontId) || fonts[0];
+
+      if (themeObj) {
+        preview.setAttribute("data-preview-theme", themeObj.id);
+        preview.style.setProperty("--prev-bg", themeObj.bg || "#0d0b18");
+        preview.style.setProperty("--prev-bg-2", themeObj.bg2 || "#141026");
+        preview.style.setProperty("--prev-surface", themeObj.surface || "#191330");
+        preview.style.setProperty("--prev-surface-2", themeObj.surface2 || "rgba(38, 30, 70, 0.78)");
+        preview.style.setProperty("--prev-text", themeObj.text || "#f8fafc");
+        preview.style.setProperty("--prev-muted", themeObj.muted || "#b5a9d8");
+        preview.style.setProperty("--prev-border", themeObj.border || "rgba(139, 92, 246, 0.28)");
+      }
+      preview.style.setProperty("--prev-accent", accentHex);
+      preview.style.setProperty("--prev-accent-rgb", rgb);
+      preview.style.setProperty("--prev-accent-fg", accFg);
+      if (fontObj) preview.style.setProperty("--prev-font", fontObj.css);
+
+      const sampleEl = document.getElementById("previewFontSample");
+      if (sampleEl && fontObj) sampleEl.textContent = fontObj.label;
+
+      const badge = document.getElementById("previewStateBadge");
+      if (badge) {
+        const isHover = Boolean(hv.theme || hv.accent || hv.font);
+        badge.classList.toggle("is-hovering", isHover);
+        const prefix = this.t(isHover ? "preview_hover_badge" : "preview_active_badge");
+        badge.textContent = `${prefix}: ${themeObj ? themeObj.label : themeId.toUpperCase()} - ${accentHex} - ${fontObj ? fontObj.label : fontId}`;
+      }
+    },
+
     openSettingsModal() {
       const s = this.state.settings;
       if (!["appearance", "library", "system", "backup", "about"].includes(this.settingsTab)) {
         this.settingsTab = "appearance";
       }
+      this._previewHover = { theme: null, accent: null, font: null };
       const tab = this.settingsTab;
+      const themes = window.STORM_THEMES || [];
+      const accents = window.STORM_ACCENTS || [];
+      const fonts = window.STORM_UI_FONTS || [];
+      const langs = window.STORM_LANGS || [];
+      const isAnd = this.isAndroid();
+
+      const ICO = {
+        settings: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="var(--ico-violet)" fill-opacity="0.24"/><circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.40" stroke="var(--ico-cyan)"/></svg>`,
+        palette: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-pink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z" fill="var(--ico-pink)" fill-opacity="0.18"/><circle cx="13.5" cy="6.5" r="1.15" fill="var(--ico-amber)" stroke="none"/><circle cx="17.5" cy="10.5" r="1.15" fill="var(--ico-emerald)" stroke="none"/><circle cx="8.5" cy="7.5" r="1.15" fill="var(--ico-rose)" stroke="none"/><circle cx="6.5" cy="12.5" r="1.15" fill="var(--ico-sky)" stroke="none"/></svg>`,
+        library: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" fill="var(--ico-amber)" fill-opacity="0.22" stroke="var(--ico-amber)"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" fill="var(--ico-orange)" fill-opacity="0.22" stroke="var(--ico-orange)"/></svg>`,
+        sliders: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="4" x2="14" y2="4" stroke="var(--ico-sky)"/><line x1="10" y1="4" x2="3" y2="4" stroke="var(--ico-sky)"/><line x1="14" y1="2" x2="14" y2="6" stroke="var(--ico-sky)"/><line x1="21" y1="12" x2="12" y2="12" stroke="var(--ico-amber)"/><line x1="8" y1="12" x2="3" y2="12" stroke="var(--ico-amber)"/><line x1="8" y1="10" x2="8" y2="14" stroke="var(--ico-amber)"/><line x1="21" y1="20" x2="16" y2="20" stroke="var(--ico-emerald)"/><line x1="12" y1="20" x2="3" y2="20" stroke="var(--ico-emerald)"/><line x1="16" y1="18" x2="16" y2="22" stroke="var(--ico-emerald)"/></svg>`,
+        database: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" fill="var(--ico-teal)" fill-opacity="0.20"/><ellipse cx="12" cy="5" rx="9" ry="3" fill="var(--ico-emerald)" fill-opacity="0.30"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" stroke="var(--ico-cyan)"/></svg>`,
+        info: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-sky)" fill-opacity="0.22"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-indigo)" stroke-width="2.4"/><circle cx="12" cy="8" r="1.2" fill="var(--ico-cyan)" stroke="none"/></svg>`,
+        languages: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6" stroke="var(--ico-sky)"/><path d="m4 14 6-6 2-3" stroke="var(--ico-sky)"/><path d="M2 5h12" stroke="var(--ico-cyan)"/><path d="M7 2h1" stroke="var(--ico-cyan)"/><path d="m22 22-5-10-5 10" stroke="var(--ico-violet)"/><path d="M14 18h6" stroke="var(--ico-pink)"/></svg>`,
+        zoomIn: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-cyan)" stroke-width="2.4"/><line x1="11" y1="8" x2="11" y2="14" stroke="var(--ico-emerald)"/><line x1="8" y1="11" x2="14" y2="11" stroke="var(--ico-emerald)"/></svg>`,
+        monitor: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><line x1="8" y1="21" x2="16" y2="21" stroke="var(--ico-cyan)"/><line x1="12" y1="17" x2="12" y2="21" stroke="var(--ico-cyan)"/></svg>`,
+        moonStar: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M19 3v4" stroke="var(--ico-violet)"/><path d="M21 5h-4" stroke="var(--ico-sky)"/></svg>`,
+        droplet: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" fill="var(--ico-pink)" fill-opacity="0.30" stroke="var(--ico-pink)"/><path d="M9.5 14.5a3 3 0 0 0 3 2.5" stroke="var(--ico-cyan)" stroke-width="1.8"/></svg>`,
+        type: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7" stroke="var(--ico-orange)"/><line x1="9" y1="20" x2="15" y2="20" stroke="var(--ico-rose)"/><line x1="12" y1="4" x2="12" y2="20" stroke="var(--ico-amber)"/></svg>`,
+        cpu: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" fill="var(--ico-emerald)" fill-opacity="0.20" stroke="var(--ico-emerald)"/><rect x="9" y="9" width="6" height="6" fill="var(--ico-lime)" fill-opacity="0.32" stroke="var(--ico-lime)"/><line x1="9" y1="1" x2="9" y2="4" stroke="var(--ico-cyan)"/><line x1="15" y1="1" x2="15" y2="4" stroke="var(--ico-cyan)"/><line x1="9" y1="20" x2="9" y2="23" stroke="var(--ico-cyan)"/><line x1="15" y1="20" x2="15" y2="23" stroke="var(--ico-cyan)"/><line x1="20" y1="9" x2="23" y2="9" stroke="var(--ico-cyan)"/><line x1="20" y1="14" x2="23" y2="14" stroke="var(--ico-cyan)"/><line x1="1" y1="9" x2="4" y2="9" stroke="var(--ico-cyan)"/><line x1="1" y1="14" x2="4" y2="14" stroke="var(--ico-cyan)"/></svg>`,
+        activity: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" stroke="var(--ico-cyan)"/></svg>`,
+        folder: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/></svg>`,
+        downloadBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
+        uploadBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+        importBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+        shield: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="m9 12 2 2 4-4" stroke="var(--ico-cyan)" stroke-width="2.2"/></svg>`,
+        layers: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" fill="var(--ico-sky)" fill-opacity="0.28" stroke="var(--ico-sky)"/><polyline points="2 12 12 17 22 12" stroke="var(--ico-violet)"/><polyline points="2 17 12 22 22 17" stroke="var(--ico-pink)"/></svg>`,
+        server: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-indigo)"/><rect x="2" y="14" width="20" height="8" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><circle cx="6" cy="6" r="1.1" fill="var(--ico-emerald)" stroke="none"/><circle cx="6" cy="18" r="1.1" fill="var(--ico-amber)" stroke="none"/></svg>`,
+        heart: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="var(--ico-rose)" fill-opacity="0.28" stroke="var(--ico-rose)"/></svg>`,
+        globe: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="2" y1="12" x2="22" y2="12" stroke="var(--ico-sky)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-sky)"/></svg>`,
+        extLink: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke="var(--ico-indigo)"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-sky)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-cyan)"/></svg>`,
+        wrench: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/></svg>`,
+      };
+
+      const curLangVal = (!s.language || s.language === "auto") ? "auto" : s.language;
+      const curScaleRaw = Number(s.ui_scale || 0);
+      const scaleValues = [75, 85, 100, 115, 125, 150, 175, 200];
+      const curScaleVal = curScaleRaw <= 0.01 ? "auto" : String(scaleValues.reduce((best, v) => Math.abs(v - curScaleRaw * 100) < Math.abs(best - curScaleRaw * 100) ? v : best, 100));
+
       let body = "";
       if (tab === "appearance") {
-        body = `<div class="form-grid-2">
-          <div class="field-block"><label>${this.esc(this.t("set_theme"))}</label>
-            <select class="storm-select" id="setTheme">${(window.STORM_THEMES || []).map((th) => `<option value="${th.id}" ${s.theme === th.id ? "selected" : ""}>${this.esc(th.label)}</option>`).join("")}</select>
+        body = `<div class="settings-section-card">
+            <div class="settings-grid">
+              <div class="settings-form-row">
+                <label class="settings-form-label">${ICO.languages}<span>${this.esc(this.t("set_language"))}</span></label>
+                <select class="storm-select" id="setLang" data-ss-title="${this.esc(this.t("set_language"))}">
+                  <option value="auto" ${curLangVal === "auto" ? "selected" : ""}>${this.esc(this.t("lang_auto_os"))}</option>
+                  ${langs.map((l) => `<option value="${l.code}" ${curLangVal === l.code ? "selected" : ""}>${this.esc(l.label)}</option>`).join("")}
+                </select>
+              </div>
+              <div class="settings-form-row">
+                <label class="settings-form-label">${ICO.zoomIn}<span>${this.esc(this.t("set_scale"))}</span></label>
+                <select class="storm-select" id="setScale" data-ss-title="${this.esc(this.t("set_scale"))}">
+                  <option value="auto" ${curScaleVal === "auto" ? "selected" : ""}>${this.esc(this.t("scale_auto"))}</option>
+                  ${scaleValues.map((v) => `<option value="${v}" ${curScaleVal === String(v) ? "selected" : ""}>${v}%</option>`).join("")}
+                </select>
+              </div>
+            </div>
           </div>
-          <div class="field-block"><label>${this.esc(this.t("set_language"))}</label>
-            <select class="storm-select" id="setLang">${(window.STORM_LANGS || []).map((l) => `<option value="${l.code}" ${this.lang() === l.code ? "selected" : ""}>${this.esc(l.label)}</option>`).join("")}</select>
+
+          <div class="settings-section-card" id="appearancePreviewWrap">
+            <div class="settings-section-head">
+              <span class="settings-section-title">${ICO.monitor}<span>${this.esc(this.t("preview_title"))}</span></span>
+              <span class="preview-state-badge" id="previewStateBadge">MIDNIGHT</span>
+            </div>
+            <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="${this.esc(s.theme || "midnight")}">
+              <div class="ap-titlebar">
+                <div class="ap-tb-left">
+                  <span class="ap-logo-dot"></span>
+                  <span>STORM READER</span>
+                  <span class="ap-live-pill tabular">${(this.state.books || []).filter((b) => b.status !== "trash").length}</span>
+                </div>
+                <div class="ap-win-dots"><span></span><span></span><span></span></div>
+              </div>
+              <div class="ap-body">
+                <div class="ap-sidebar">
+                  <span class="ap-nav active"><span class="ap-nav-dot"></span><span>${this.esc(this.t("nav_all"))}</span></span>
+                  <span class="ap-nav"><span class="ap-nav-dot"></span><span>${this.esc(this.t("nav_reading"))}</span></span>
+                </div>
+                <div class="ap-main">
+                  <div class="ap-main-top">
+                    <div style="min-width:0">
+                      <div class="ap-eyebrow">${this.esc(this.t("continue_reading"))}</div>
+                      <div class="ap-book-title">STORM READER</div>
+                    </div>
+                    <span class="ap-font-sample" id="previewFontSample">Inter Variable</span>
+                  </div>
+                  <div class="ap-bar-track"><div class="ap-bar-fill"></div></div>
+                  <div class="ap-actions">
+                    <div class="ap-btn-group">
+                      <span class="ap-btn-primary">${this.esc(this.t("preview_sample_read"))}</span>
+                      <span class="ap-btn-ghost">${this.esc(this.t("preview_sample_details"))}</span>
+                    </div>
+                    <span class="ap-meta tabular">EPUB - 68%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-        <div class="field-block"><label>${this.esc(this.t("set_accent"))}</label>
-          <div class="color-swatches">${(window.STORM_ACCENTS || []).map((a) => `<button class="swatch ${a.hex.toLowerCase() === (s.accent || "").toLowerCase() ? "active" : ""}" data-set-acc="${a.hex}" style="background:${a.hex}" title="${this.esc(a.id ? this.t("accent_" + a.id) : a.label)}" type="button"></button>`).join("")}</div>
-        </div>
-        <div class="form-grid-2">
-          <div class="field-block"><label>${this.esc(this.t("set_font"))}</label>
-            <select class="storm-select" id="setFont">${(window.STORM_UI_FONTS || []).map((f) => `<option value="${f.id}" ${s.font === f.id ? "selected" : ""}>${this.esc(f.label)}</option>`).join("")}</select>
+
+          <div class="settings-section-card">
+            <div class="settings-form-row">
+              <label class="settings-form-label">${ICO.moonStar}<span>${this.esc(this.t("set_theme"))}</span></label>
+              <div class="theme-chips" id="themeChips">
+                ${themes.map((th) => `<button class="theme-chip ${s.theme === th.id ? "active" : ""}" data-theme="${th.id}" type="button"><span class="theme-swatch" style="background:${th.swatch || th.bg2}"></span><span>${this.esc(th.label)}</span></button>`).join("")}
+              </div>
+            </div>
           </div>
-          <div class="field-block"><label>${this.esc(this.t("set_scale"))}: <span id="setScaleVal">${Math.round((s.ui_scale || 1) * 100)}%</span></label>
-            <input type="range" id="setScale" min="0.8" max="1.6" step="0.05" value="${s.ui_scale || 1}"/>
-          </div>
-        </div>`;
+
+          <div class="settings-section-card">
+            <div class="settings-form-row">
+              <label class="settings-form-label">${ICO.droplet}<span>${this.esc(this.t("set_accent"))}</span></label>
+              <div class="accent-dots" id="accentDots">
+                ${accents.map((a) => `<button class="accent-dot ${a.hex.toLowerCase() === (s.accent || "").toLowerCase() ? "active" : ""}" data-accent="${a.hex}" style="background:${a.hex}" title="${this.esc(a.id ? this.t("accent_" + a.id) : a.label)}" type="button"></button>`).join("")}
+              </div>
+            </div>
+            <div class="settings-form-row">
+              <label class="settings-form-label">${ICO.type}<span>${this.esc(this.t("set_font"))}</span></label>
+              <div class="font-pills" id="fontPills">
+                ${fonts.map((f) => `<button class="font-pill ${s.font === f.id ? "active" : ""}" data-font="${f.id}" style="font-family:${this.esc(f.css)}" type="button">${this.esc(f.label)}</button>`).join("")}
+              </div>
+            </div>
+          </div>`;
       } else if (tab === "library") {
-        body = `<div class="field-block"><label>${this.esc(this.t("set_daily_goal"))}</label><input class="storm-input" id="setGoal" type="number" min="5" max="600" value="${s.daily_goal_minutes || 30}"/></div>
-          <label class="pub-check"><input type="checkbox" id="setSkipDup" ${s.skip_duplicates ? "checked" : ""}/> ${this.esc(this.t("set_skip_dup"))}</label>
-          <label class="pub-check"><input type="checkbox" id="setAutoScan" ${s.auto_scan_on_start ? "checked" : ""}/> ${this.esc(this.t("set_autoscan"))}</label>
-          <label class="pub-check"><input type="checkbox" id="setScanRecDef" ${s.scan_recursive_default !== false ? "checked" : ""}/> ${this.esc(this.t("set_scan_recursive_default"))}</label>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
-            <button class="btn-3d btn-sm btn-ghost" id="btnCheckMissing" type="button">${this.esc(this.t("btn_check_missing"))}</button>
-            <button class="btn-3d btn-sm btn-danger" id="btnRemoveMissing" type="button">${this.esc(this.t("btn_remove_missing"))}</button>
-            <button class="btn-3d btn-sm btn-primary" id="btnFindDups" type="button">${this.esc(this.t("btn_find_dups"))}</button>
+        body = `<div class="settings-section-card">
+            <div class="settings-section-head">
+              <span class="settings-section-title">${ICO.library}<span>${this.esc(this.t("tab_library"))}</span></span>
+            </div>
+            <div class="settings-form-row">
+              <label class="settings-form-label">${this.esc(this.t("set_daily_goal"))}</label>
+              <input class="storm-input" id="setGoal" type="number" min="5" max="600" value="${s.daily_goal_minutes || 30}"/>
+            </div>
+            <div class="toggle-stack">
+              <label class="toggle-label"><input type="checkbox" id="setSkipDup" ${s.skip_duplicates ? "checked" : ""}/><span>${this.esc(this.t("set_skip_dup"))}</span></label>
+              <label class="toggle-label"><input type="checkbox" id="setAutoScan" ${s.auto_scan_on_start ? "checked" : ""}/><span>${this.esc(this.t("set_autoscan"))}</span></label>
+              <label class="toggle-label"><input type="checkbox" id="setScanRecDef" ${s.scan_recursive_default !== false ? "checked" : ""}/><span>${this.esc(this.t("set_scan_recursive_default"))}</span></label>
+            </div>
+          </div>
+          <div class="settings-section-card">
+            <div class="settings-section-head">
+              <span class="settings-section-title">${ICO.wrench}<span>${this.esc(this.t("sys_app_title"))}</span></span>
+            </div>
+            <div class="sys-btn-row">
+              <button class="btn-3d btn-sm btn-ghost" id="btnCheckMissing" type="button">${this.esc(this.t("btn_check_missing"))}</button>
+              <button class="btn-3d btn-sm btn-danger" id="btnRemoveMissing" type="button">${this.esc(this.t("btn_remove_missing"))}</button>
+              <button class="btn-3d btn-sm btn-primary" id="btnFindDups" type="button">${this.esc(this.t("btn_find_dups"))}</button>
+            </div>
           </div>`;
       } else if (tab === "system") {
-        const isAnd = this.isAndroid();
         const hasPerm = isAnd && window.StormAndroid && window.StormAndroid.hasStoragePermission ? Boolean(window.StormAndroid.hasStoragePermission()) : false;
-        body = `${isAnd ? `<div class="card" style="background:var(--bg-2);display:flex;flex-direction:column;gap:8px">
-            <strong>${this.esc(this.t("mobile_storage_title"))}</strong>
-            <div style="font-size:12px;color:${hasPerm ? "var(--ok-color)" : "var(--amber)"}">${this.esc(this.t(hasPerm ? "mobile_storage_granted" : "mobile_storage_missing"))}</div>
-            ${!hasPerm ? `<button class="btn-3d btn-primary btn-sm" id="btnGrantStorage" type="button" style="align-self:flex-start">${this.esc(this.t("mobile_storage_grant"))}</button>` : ""}
-          </div>` : `<label class="pub-check"><input type="checkbox" id="setCloseToTray" ${s.close_to_tray !== false ? "checked" : ""}/> ${this.esc(this.t("set_close_to_tray"))}</label>`}
-          <label class="pub-check"><input type="checkbox" id="setAutoUpd" ${s.auto_check_updates ? "checked" : ""}/> ${this.esc(this.t("set_autoupdate"))}</label>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <button class="btn-3d btn-primary" id="btnSetCheckUpd" type="button">${this.esc(this.t("check_updates"))}</button>
-            ${isAnd ? "" : `<button class="btn-3d btn-ghost" id="btnSetAssoc" type="button">${this.esc(this.t("set_assoc_btn"))}</button>`}
+        body = `<div class="settings-section-card">
+            <div class="settings-section-head">
+              <span class="settings-section-title">${ICO.cpu}<span>${this.esc(this.t("sys_common_title"))}</span></span>
+            </div>
+            <div class="toggle-stack">
+              ${isAnd ? "" : `<label class="toggle-label"><input type="checkbox" id="setCloseToTray" ${s.close_to_tray !== false ? "checked" : ""}/><span>${this.esc(this.t("set_close_to_tray"))}</span></label>`}
+              <label class="toggle-label"><input type="checkbox" id="setAutoUpd" ${s.auto_check_updates ? "checked" : ""}/><span>${this.esc(this.t("set_autoupdate"))}</span></label>
+            </div>
+            <div class="sys-btn-row">
+              <button class="btn-3d btn-primary" id="btnSetCheckUpd" type="button">${ICO.downloadBtn}<span>${this.esc(this.t("check_updates"))}</span></button>
+              ${isAnd ? "" : `<button class="btn-3d btn-ghost" id="btnOpenDataDir" type="button">${ICO.folder}<span>${this.esc(this.t("open_data_folder"))}</span></button>`}
+            </div>
+            <div class="sys-path-line">${this.esc(this.t("data_folder"))}: <code>${this.esc(this.state.data_dir)}</code> ${this.state.is_portable ? "(" + this.esc(this.t("portable_mode")) + ")" : ""}</div>
           </div>
-          ${isAnd ? "" : `<div style="font-size:11.6px;color:var(--muted)">${this.esc(this.t("set_assoc_desc"))}</div>`}
-          <div style="font-size:12px;color:var(--muted);word-break:break-word">${this.esc(this.t("data_folder"))}: <span style="font-family:var(--mono-family)">${this.esc(this.state.data_dir)}</span> ${this.state.is_portable ? "(" + this.esc(this.t("portable_mode")) + ")" : ""}</div>`;
+          <div class="settings-section-card">
+            <div class="settings-section-head">
+              <span class="settings-section-title">${ICO.activity}<span>${this.esc(this.t("sys_app_title"))}</span></span>
+            </div>
+            ${isAnd ? `<div style="font-size:12.4px;color:${hasPerm ? "var(--ok-color)" : "var(--amber)"}">${this.esc(this.t(hasPerm ? "mobile_storage_granted" : "mobile_storage_missing"))}</div>
+              ${!hasPerm ? `<button class="btn-3d btn-primary btn-sm" id="btnGrantStorage" type="button" style="align-self:flex-start">${this.esc(this.t("mobile_storage_grant"))}</button>` : ""}`
+              : `<div class="sys-btn-row">
+                  <button class="btn-3d btn-ghost" id="btnSetAssoc" type="button">${this.esc(this.t("set_assoc_btn"))}</button>
+                </div>
+                <div style="font-size:12px;color:var(--muted);line-height:1.45">${this.esc(this.t("set_assoc_desc"))}</div>`}
+          </div>`;
       } else if (tab === "backup") {
-        body = `<div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="btn-3d btn-primary" id="btnExpBak" type="button">${this.esc(this.t("export_backup"))}</button>
-          <button class="btn-3d btn-emerald" id="btnImpBak" type="button">${this.esc(this.t("import_backup"))}</button>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
-          <button class="btn-3d btn-sm btn-ghost" id="btnExpCsv" type="button">${this.esc(this.t("btn_export_csv"))}</button>
-          <button class="btn-3d btn-sm btn-ghost" id="btnExpJson" type="button">${this.esc(this.t("btn_export_json"))}</button>
-        </div>`;
-      } else if (tab === "about") {
-        body = `<div style="display:flex;align-items:center;gap:14px">
-          <img src="/icon.png" style="width:64px;height:64px;border-radius:14px"/>
-          <div>
-            <div style="font-size:20px;font-weight:900"><span class="brand-storm">STORM</span> READER</div>
-            <div style="font-size:12px;color:var(--muted);margin-top:2px">${this.esc(this.state.version)}</div>
-            <p style="font-size:12.5px;color:var(--muted);margin-top:4px">${this.esc(this.t("about_desc"))}</p>
+        body = `<div class="settings-section-card">
+            <div class="settings-section-head">
+              <span class="settings-section-title">${ICO.shield}<span>${this.esc(this.t("backup_common_title"))}</span></span>
+            </div>
+            <div class="sys-btn-row">
+              <button class="btn-3d btn-primary" id="btnExpBak" type="button">${ICO.uploadBtn}<span>${this.esc(this.t("export_backup"))}</span></button>
+              <button class="btn-3d btn-emerald" id="btnImpBak" type="button">${ICO.importBtn}<span>${this.esc(this.t("import_backup"))}</span></button>
+            </div>
           </div>
-        </div>
-        <div class="card" style="background:var(--bg-2);font-size:12.2px;line-height:1.6">
-          <strong style="display:block;margin-bottom:4px">${this.esc(this.t("ack_title"))}</strong>
-          <div>ReadEra, Calibre, Foliate, KOReader - UX</div>
-          <div>Mozilla PDF.js, DjVu.js - PDF / DjVu</div>
-          <div>Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest</div>
-          <div>SelfPub - ${this.esc(this.t("nav_publish"))}</div>
-          <div>STORM LIMITS, STORM TORRENT - STORM AURORA FLUID</div>
-        </div>`;
+          <div class="settings-section-card">
+            <div class="settings-section-head">
+              <span class="settings-section-title">${ICO.layers}<span>${this.esc(this.t("backup_app_title"))}</span></span>
+            </div>
+            <p style="font-size:12.2px;color:var(--muted);line-height:1.5">${this.esc(this.t("backup_desc"))}</p>
+            <div class="sys-btn-row">
+              <button class="btn-3d btn-sm btn-ghost" id="btnExpCsv" type="button">${this.esc(this.t("btn_export_csv"))}</button>
+              <button class="btn-3d btn-sm btn-ghost" id="btnExpJson" type="button">${this.esc(this.t("btn_export_json"))}</button>
+            </div>
+          </div>`;
+      } else if (tab === "about") {
+        const cleanVer = String(this.state.version || "").replace(/^[vV]/, "");
+        const platLabel = isAnd ? "Android" : "Windows x64";
+        const engineLabel = isAnd ? "Rust + Android WebView" : "Rust + WebView2";
+        const modeLabel = this.t(this.state.is_portable ? "portable_mode" : "mode_installed");
+        const aliveCnt = (this.state.books || []).filter((b) => b.status !== "trash").length;
+        body = `<div class="about-header">
+            <img class="about-icon" src="/icon.png" alt="STORM READER" width="64" height="64"/>
+            <div class="about-header-copy">
+              <div class="about-title"><span class="brand-storm">STORM</span> READER</div>
+              <div class="about-version-line tabular">${this.esc(cleanVer)}</div>
+              <p class="about-desc">${this.esc(this.t("about_desc"))}</p>
+              <div class="about-head-actions">
+                <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button">${ICO.downloadBtn}<span>${this.esc(this.t("check_updates"))}</span></button>
+                <button class="btn-3d btn-ghost btn-sm" data-about-url="https://stormgamesworld.ru/programs?repo=STORM_READER" type="button">${ICO.globe}<span>STORM GAMES WORLD</span></button>
+                <button class="btn-3d btn-ghost btn-sm" data-about-url="https://github.com/ReiKatari/STORM_READER" type="button">${ICO.extLink}<span>GitHub</span></button>
+              </div>
+            </div>
+          </div>
+          <div class="about-card about-sys-wrap">
+            <div class="about-card-head">${ICO.server}<span>${this.esc(this.t("about_sys_title"))}</span></div>
+            <div class="about-sys-card">
+              <div class="about-sys-row"><span class="about-sys-lbl">${this.esc(this.t("about_sys_version"))}</span><span class="about-sys-val mono tabular">${this.esc(cleanVer)}</span></div>
+              <div class="about-sys-row"><span class="about-sys-lbl">${this.esc(this.t("about_sys_platform"))}</span><span class="about-sys-val">${this.esc(platLabel)}</span></div>
+              <div class="about-sys-row"><span class="about-sys-lbl">${this.esc(this.t("about_sys_engine"))}</span><span class="about-sys-val">${this.esc(engineLabel)}</span></div>
+              <div class="about-sys-row"><span class="about-sys-lbl">${this.esc(this.t("about_sys_mode"))}</span><span class="about-sys-val">${this.esc(modeLabel)}</span></div>
+              <div class="about-sys-row"><span class="about-sys-lbl">${this.esc(this.t("about_sys_protection"))}</span><span class="about-sys-val">${isAnd ? "Android Keystore" : "DPAPI + SHA-256"}</span></div>
+              <div class="about-sys-row"><span class="about-sys-lbl">${this.esc(this.t("about_sys_books"))}</span><span class="about-sys-val tabular">${aliveCnt}</span></div>
+              <div class="about-sys-row span-2"><span class="about-sys-lbl">${this.esc(this.t("data_folder"))}</span><span class="about-sys-val mono">${this.esc(this.state.data_dir)}</span></div>
+            </div>
+          </div>
+          <div class="about-card about-ack-card">
+            <strong class="about-ack-title">${ICO.heart}<span>${this.esc(this.t("ack_title"))}</span></strong>
+            <div class="about-ack-line">ReadEra, Calibre, Foliate, KOReader - UX</div>
+            <div class="about-ack-line">Mozilla PDF.js, DjVu.js - PDF / DjVu</div>
+            <div class="about-ack-line">Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest</div>
+            <div class="about-ack-line">SelfPub - ${this.esc(this.t("nav_publish"))}</div>
+            <div class="about-ack-line">STORM LIMITS, STORM TORRENT - STORM AURORA FLUID</div>
+          </div>`;
       }
+
+      const tabDefs = [
+        ["appearance", ICO.palette],
+        ["library", ICO.library],
+        ["system", ICO.sliders],
+        ["backup", ICO.database],
+        ["about", ICO.info],
+      ];
 
       this.openModal(`<div class="m-resize mrg-n" data-mdir="n"></div>
         <div class="m-resize mrg-s" data-mdir="s"></div>
         <div class="m-resize mrg-w" data-mdir="w"></div>
         <div class="m-resize mrg-e" data-mdir="e"></div>
         <div class="m-resize mrg-se" data-mdir="se"></div>
-        <div class="modal-head"><h3>${this.esc(this.t("settings_title"))}</h3></div>
-        <div class="modal-tabs">${["appearance", "library", "system", "backup", "about"].map((k) => `<button class="modal-tab ${tab === k ? "active" : ""}" data-stab="${k}" type="button">${this.esc(this.t("tab_" + k))}</button>`).join("")}</div>
+        <div class="modal-head"><h3 class="modal-title-ico">${ICO.settings}<span>${this.esc(this.t("settings_title"))}</span></h3></div>
+        <div class="modal-tabs">${tabDefs.map(([k, ic]) => `<button class="modal-tab ${tab === k ? "active" : ""}" data-stab="${k}" type="button">${ic}<span>${this.esc(this.t("tab_" + k))}</span></button>`).join("")}</div>
         <div class="modal-body">${body}</div>
         <div class="modal-foot"><button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`, "modal-settings");
 
@@ -3028,8 +3355,8 @@
       if (!isNarrow) {
         const maxW = Math.max(540, window.innerWidth - 32);
         const maxH = Math.max(420, window.innerHeight - 32);
-        const initW = Math.max(540, Math.min(maxW, Number(s.settings_modal_w) || 780));
-        const initH = Math.max(420, Math.min(maxH, Number(s.settings_modal_h) || 540));
+        const initW = Math.max(540, Math.min(maxW, Number(s.settings_modal_w) || 880));
+        const initH = Math.max(420, Math.min(maxH, Number(s.settings_modal_h) || 770));
         card.style.width = initW + "px";
         card.style.height = initH + "px";
       } else {
@@ -3086,38 +3413,62 @@
         b.onclick = () => { this.settingsTab = b.dataset.stab; this.openSettingsModal(); };
       });
       const save = () => { this.ipc("update_settings", this.state.settings); this.applyTheme(); this.render(); };
-      const th = document.getElementById("setTheme");
-      if (th) th.onchange = (e) => { this.state.settings.theme = e.target.value; save(); };
-      const lg = document.getElementById("setLang");
-      if (lg) lg.onchange = (e) => { this.state.settings.language = e.target.value; save(); this.openSettingsModal(); };
-      const fn = document.getElementById("setFont");
-      if (fn) fn.onchange = (e) => { this.state.settings.font = e.target.value; save(); };
-      const sc = document.getElementById("setScale");
-      if (sc) {
-        sc.oninput = (e) => {
-          const val = Number(e.target.value);
-          this.state.settings.ui_scale = val;
-          const lbl = document.getElementById("setScaleVal");
-          if (lbl) lbl.textContent = Math.round(val * 100) + "%";
-          this.applyTheme();
-          if (window.stormSyncRange) window.stormSyncRange(sc);
+
+      if (tab === "appearance") {
+        this.updateAppearancePreview();
+        const lg = document.getElementById("setLang");
+        if (lg) lg.onchange = (e) => { this.state.settings.language = e.target.value; save(); this.openSettingsModal(); };
+        const sc = document.getElementById("setScale");
+        if (sc) sc.onchange = (e) => {
+          const v = e.target.value;
+          this.state.settings.ui_scale = v === "auto" ? 0 : Number(v) / 100;
+          save();
         };
-        sc.onchange = () => this.ipc("update_settings", this.state.settings);
+        const bindHoverGroup = (containerId, key, attr, onClick) => {
+          const box = document.getElementById(containerId);
+          if (!box) return;
+          box.querySelectorAll("[" + attr + "]").forEach((btn) => {
+            btn.addEventListener("pointerenter", () => {
+              this._previewHover[key] = btn.getAttribute(attr);
+              this.updateAppearancePreview();
+            });
+            btn.addEventListener("focusin", () => {
+              this._previewHover[key] = btn.getAttribute(attr);
+              this.updateAppearancePreview();
+            });
+            btn.addEventListener("pointerleave", () => {
+              this._previewHover[key] = null;
+              this.updateAppearancePreview();
+            });
+            btn.addEventListener("focusout", () => {
+              this._previewHover[key] = null;
+              this.updateAppearancePreview();
+            });
+            btn.addEventListener("click", () => {
+              onClick(btn.getAttribute(attr), box);
+              this.updateAppearancePreview();
+            });
+          });
+        };
+        bindHoverGroup("themeChips", "theme", "data-theme", (val, box) => {
+          this.state.settings.theme = val;
+          box.querySelectorAll(".theme-chip").forEach((x) => x.classList.toggle("active", x.dataset.theme === val));
+          save();
+        });
+        bindHoverGroup("accentDots", "accent", "data-accent", (val, box) => {
+          this.state.settings.accent = val;
+          box.querySelectorAll(".accent-dot").forEach((x) => x.classList.toggle("active", x.dataset.accent.toLowerCase() === val.toLowerCase()));
+          save();
+        });
+        bindHoverGroup("fontPills", "font", "data-font", (val, box) => {
+          this.state.settings.font = val;
+          box.querySelectorAll(".font-pill").forEach((x) => x.classList.toggle("active", x.dataset.font === val));
+          save();
+        });
       }
-      if (window.stormSyncAllRanges) window.stormSyncAllRanges(card);
-      document.querySelectorAll("[data-set-acc]").forEach((sw) => {
-        sw.onclick = () => { this.state.settings.accent = sw.dataset.setAcc; save(); this.openSettingsModal(); };
-      });
-      const pp = document.getElementById("setPaper");
-      if (pp) pp.onchange = (e) => { this.state.settings.reader.paper_theme = e.target.value; save(); };
-      const ly = document.getElementById("setLayout");
-      if (ly) ly.onchange = (e) => { this.state.settings.reader.layout_mode = e.target.value; save(); };
+
       const gl = document.getElementById("setGoal");
       if (gl) gl.onchange = (e) => { this.state.settings.daily_goal_minutes = Number(e.target.value) || 30; save(); };
-      const kso = document.getElementById("setKeepScreen");
-      if (kso) kso.onchange = (e) => { this.state.settings.reader.keep_screen_on = e.target.checked; save(); if (window.StormAndroid && window.StormAndroid.setKeepScreenOn) window.StormAndroid.setKeepScreenOn(e.target.checked); };
-      const vkt = document.getElementById("setVolKeys");
-      if (vkt) vkt.onchange = (e) => { this.state.settings.reader.volume_keys_turn = e.target.checked; save(); if (window.StormAndroid && window.StormAndroid.setVolumeKeysEnabled) window.StormAndroid.setVolumeKeysEnabled(e.target.checked); };
       const gs = document.getElementById("btnGrantStorage");
       if (gs) gs.onclick = () => { if (window.StormAndroid && window.StormAndroid.requestStoragePermission) window.StormAndroid.requestStoragePermission(); };
       const sd = document.getElementById("setSkipDup");
@@ -3138,6 +3489,10 @@
       if (au) au.onchange = (e) => { this.state.settings.auto_check_updates = e.target.checked; save(); };
       const cu = document.getElementById("btnSetCheckUpd");
       if (cu) cu.onclick = () => { this._manualUpdateCheck = true; this.ipc("check_updates"); };
+      const cua = document.getElementById("btnCheckUpdatesAbout");
+      if (cua) cua.onclick = () => { this._manualUpdateCheck = true; this.ipc("check_updates"); };
+      const odd = document.getElementById("btnOpenDataDir");
+      if (odd) odd.onclick = () => this.ipc("show_in_explorer", { path: this.state.data_dir });
       const ba = document.getElementById("btnSetAssoc");
       if (ba) ba.onclick = () => this.ipc("associate_book_formats");
       const eb = document.getElementById("btnExpBak");
@@ -3148,6 +3503,9 @@
       if (ec) ec.onclick = () => this.ipc("export_catalog", { format: "csv" });
       const ej = document.getElementById("btnExpJson");
       if (ej) ej.onclick = () => this.ipc("export_catalog", { format: "json" });
+      card.querySelectorAll("[data-about-url]").forEach((btn) => {
+        btn.onclick = () => this.ipc("open_url", { url: btn.dataset.aboutUrl });
+      });
     },
 
     openUpdateModal(info) {
@@ -3556,6 +3914,16 @@
     if (old) old.remove();
     document.querySelectorAll(".storm-select-trigger.open").forEach((t) => t.classList.remove("open"));
   };
+  function stormCloneSelectIcon(sel) {
+    const row = sel.closest(".settings-form-row, .setting-row, .setting-row-inline, .field-block, .form-row");
+    const svg = row ? row.querySelector("label svg") : null;
+    if (!svg) return null;
+    const cl = svg.cloneNode(true);
+    cl.querySelectorAll("linearGradient, radialGradient, clipPath, filter, [id]").forEach((n) => n.removeAttribute("id"));
+    cl.classList.add("storm-ico");
+    return cl;
+  }
+
   window.stormOpenSelectMenu = function (sel, trigger) {
     const wasOpen = trigger.classList.contains("open");
     window.stormCloseSelectMenu();
@@ -3573,27 +3941,39 @@
       }
     }
 
+    const opts = Array.from(sel.options || []);
+    const hasLongOpt = opts.some((o) => String(o.textContent || "").length > 36);
+    const isWide = sel.dataset.ssWide === "1" || hasLongOpt;
+    const isSearchable = sel.dataset.ssSearchable === "1" || opts.length >= 6;
+
     const card = document.createElement("div");
-    card.className = "ss-menu";
+    card.className = "ss-menu" + (isWide ? " ss-wide" : "");
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-modal", "true");
 
-    let headTitle = APP.t("select_option_title");
-    const row = sel.closest(".setting-row, .setting-row-inline, .field-block");
-    if (row) {
-      const lblEl = row.querySelector("label, span");
-      if (lblEl && lblEl.textContent.trim()) headTitle = lblEl.textContent.trim();
-    } else if (sel.getAttribute("aria-label")) {
-      headTitle = sel.getAttribute("aria-label");
-    } else if (sel.title) {
-      headTitle = sel.title;
+    let headTitle = sel.dataset.ssTitle || APP.t("select_option_title");
+    if (!sel.dataset.ssTitle) {
+      const row = sel.closest(".settings-form-row, .setting-row, .setting-row-inline, .field-block, .form-row");
+      if (row) {
+        const lblEl = row.querySelector("label, span");
+        if (lblEl && lblEl.textContent.trim()) headTitle = lblEl.textContent.trim();
+      } else if (sel.getAttribute("aria-label")) {
+        headTitle = sel.getAttribute("aria-label");
+      } else if (sel.title) {
+        headTitle = sel.title;
+      }
     }
 
     const head = document.createElement("div");
     head.className = "ss-head";
     const hTitle = document.createElement("span");
     hTitle.className = "ss-head-title";
-    hTitle.textContent = headTitle;
+    const hIcon = stormCloneSelectIcon(sel);
+    if (hIcon) hTitle.appendChild(hIcon);
+    const hTxt = document.createElement("span");
+    hTxt.textContent = headTitle;
+    hTitle.appendChild(hTxt);
+
     const hClose = document.createElement("button");
     hClose.type = "button";
     hClose.className = "storm-sq-btn storm-sq-sm storm-sq-close";
@@ -3604,16 +3984,32 @@
     head.appendChild(hClose);
     card.appendChild(head);
 
+    let searchInput = null;
+    if (isSearchable) {
+      const sWrap = document.createElement("div");
+      sWrap.className = "ss-search-wrap";
+      sWrap.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+      searchInput = document.createElement("input");
+      searchInput.type = "search";
+      searchInput.id = "ssSearchInput";
+      searchInput.className = "ss-search-input";
+      searchInput.placeholder = APP.t("select_search_ph");
+      sWrap.appendChild(searchInput);
+      card.appendChild(sWrap);
+    }
+
     const listWrap = document.createElement("div");
     listWrap.className = "ss-list";
     listWrap.setAttribute("role", "listbox");
 
-    const opts = Array.from(sel.options || []);
+    const itemNodes = [];
     for (const opt of opts) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "ss-item" + (opt.value === sel.value ? " active" : "");
       btn.disabled = opt.disabled;
+      btn.dataset.ssText = String(opt.textContent || "").toLowerCase();
+      btn.dataset.ssEmptyVal = opt.value === "" ? "1" : "0";
       const sq = document.createElement("span");
       sq.className = "ss-mark";
       const lbl = document.createElement("span");
@@ -3631,6 +4027,32 @@
         sel.dispatchEvent(new Event("change", { bubbles: true }));
       };
       listWrap.appendChild(btn);
+      itemNodes.push(btn);
+    }
+
+    const emptyEl = document.createElement("div");
+    emptyEl.className = "ss-empty hidden";
+    emptyEl.textContent = APP.t("select_no_matches");
+    listWrap.appendChild(emptyEl);
+
+    if (searchInput) {
+      searchInput.addEventListener("input", () => {
+        const q = searchInput.value.trim().toLowerCase();
+        let shown = 0;
+        for (const btn of itemNodes) {
+          const isPlaceholder = btn.dataset.ssEmptyVal === "1";
+          const hit = !q ? true : (!isPlaceholder && btn.dataset.ssText.includes(q));
+          btn.classList.toggle("hidden", !hit);
+          if (hit) shown += 1;
+        }
+        emptyEl.classList.toggle("hidden", shown > 0);
+      });
+      searchInput.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          const first = itemNodes.find((b) => !b.classList.contains("hidden") && !b.disabled);
+          if (first) { ev.preventDefault(); first.click(); }
+        }
+      });
     }
 
     card.appendChild(listWrap);
@@ -3646,6 +4068,9 @@
 
     const activeEl = listWrap.querySelector(".ss-item.active");
     if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
+    if (searchInput && !APP.isAndroid()) {
+      setTimeout(() => searchInput.focus(), 20);
+    }
   };
   window.stormSyncAllSelects = function (root) {
     (root || document).querySelectorAll("select.storm-select").forEach((sel) => {
@@ -3672,10 +4097,16 @@
       if (sel.style.height) trig.style.height = sel.style.height;
       trig.disabled = sel.disabled;
 
+      const left = document.createElement("span");
+      left.className = "ss-trig-left";
+      const leadIco = stormCloneSelectIcon(sel);
+      if (leadIco) left.appendChild(leadIco);
+
       const cur = sel.options[sel.selectedIndex];
       const lbl = document.createElement("span");
       lbl.className = "ss-trig-label";
       lbl.textContent = cur ? cur.textContent : "";
+      left.appendChild(lbl);
 
       const chev = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       chev.setAttribute("viewBox", "0 0 24 24");
@@ -3689,7 +4120,7 @@
       path.setAttribute("d", "m6 9 6 6 6-6");
       chev.appendChild(path);
 
-      trig.appendChild(lbl);
+      trig.appendChild(left);
       trig.appendChild(chev);
       trig.onclick = (ev) => {
         ev.preventDefault();
@@ -3927,7 +4358,7 @@
     if (APP.selectedIds.size > 0) { APP.selectedIds.clear(); APP.render(); return true; }
     if (APP.nav.startsWith("ser:")) { APP.clearSeriesSortOverride(); APP.nav = "series"; APP.render(); return true; }
     if (APP.nav.startsWith("col:")) { APP.nav = "collections"; APP.render(); return true; }
-    if (["favorites", "to_read", "finished", "trash", "authors", "series", "folders", "quotes", "stats", "guide"].includes(APP.nav)) {
+    if (["favorites", "to_read", "postponed", "finished", "dropped", "trash", "authors", "series", "folders", "quotes", "stats", "guide"].includes(APP.nav)) {
       APP.nav = "menu"; APP.render(); return true;
     }
     if (APP.nav !== "all") { APP.nav = "all"; APP.render(); return true; }

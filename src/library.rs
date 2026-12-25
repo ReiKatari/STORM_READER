@@ -521,7 +521,7 @@ impl LibraryEngine {
                     b.status = "finished".to_string();
                     b.finished_at = Some(Utc::now());
                     s.stats.books_finished = s.stats.books_finished.saturating_add(1);
-                } else if clamped > 0.005 && b.status == "unread" {
+                } else if clamped > 0.005 && (b.status == "unread" || b.status == "to_read") {
                     b.status = "reading".to_string();
                 }
             }
