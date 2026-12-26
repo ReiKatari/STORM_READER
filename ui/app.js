@@ -124,7 +124,7 @@
 
   const APP = {
     state: {
-      version: "1.0.15",
+      version: "1.0.17",
       platform: "windows",
       os_language: "",
       settings: {
@@ -405,6 +405,7 @@
         if (cmd === "pick_folder" && sa.pickFolder) { sa.pickFolder(Boolean(pl.watch), pl.recursive !== false); return; }
         if (cmd === "pick_book_cover" && sa.pickCover) { sa.pickCover(String(pl.id || "")); return; }
         if (cmd === "import_backup" && sa.pickBackup) { sa.pickBackup(); return; }
+        if (cmd === "pick_custom_font" && sa.pickFont) { sa.pickFont(); return; }
         if (cmd === "open_url" && sa.openUrl) { sa.openUrl(String(pl.url || "")); return; }
         if (cmd === "copy_text" && sa.copyText) { sa.copyText(String(pl.text || "")); return; }
         if (cmd === "win_fullscreen" && sa.setImmersive) { sa.setImmersive(Boolean(pl.on)); return; }
@@ -589,10 +590,15 @@
 
       const upd = this.state.update_info;
       const skipped = (() => {
-        try { return localStorage.getItem("storm_skipped_ver") || ""; } catch { return ""; }
+        let v = String((this.state.settings && this.state.settings.skipped_update_version) || "").replace(/^[vV]/, "");
+        if (!v) {
+          try { v = String(localStorage.getItem("storm_skipped_ver") || "").replace(/^[vV]/, ""); } catch {}
+        }
+        return v;
       })();
+      const latestClean = upd ? String(upd.latest_version || "").replace(/^[vV]/, "") : "";
       const pill = document.getElementById("btnUpdatePill");
-      if (upd && upd.has_update && upd.latest_version !== skipped) {
+      if (upd && upd.has_update && latestClean && latestClean !== skipped) {
         pill.classList.remove("hidden");
         pill.textContent = `${this.t("update_available")} ${upd.latest_version}`;
       } else {
@@ -2147,12 +2153,13 @@
         ],
       },
       {
-        label: "Хоррор; Фантастический боевик; Страшилки и ужастики; Мистический триллер",
+        label: "Хоррор; Фантастический боевик; Страшилки и ужастики; Мистический триллер; Классика ужасов",
         items: [
           { id: 8752, name: "Хоррор" },
           { id: 12108, name: "Фантастический боевик" },
           { id: 14026, name: "Страшилки и ужастики" },
           { id: 9439, name: "Мистический триллер" },
+          { id: 15533, name: "Классика ужасов" },
         ],
       },
     ],
@@ -2665,13 +2672,27 @@
             </div>
             ${pv.warnings && pv.warnings.length ? `<div class="pub-warn">${pv.warnings.map((w) => this.esc(w)).join("<br/>")}</div>` : ""}
             <div class="pub-ch-list">${pv.chapters.map((ch) => {
-              const checked = this.pub.selectedChapters
-                ? this.pub.selectedChapters.includes(ch.index)
-                : !(o.skip_cover_and_titlepage && ch.skipped_by_default);
-              return `<div class="pub-ch-item">
-                <input type="checkbox" id="pubCh_${ch.index}" data-pub-ch="${ch.index}" ${checked ? "checked" : ""}/>
-                <label for="pubCh_${ch.index}">${this.esc(ch.title)}</label>
-                <span class="pub-ch-meta tabular">${ch.paragraphs} ${this.esc(this.t("pub_p_short"))} / ${ch.images} ${this.esc(this.t("pub_img_short"))}</span>
+              const kind = ch.is_cover ? "cover" : (ch.is_annotation ? "annotation" : "body");
+              const checked = ch.is_cover
+                ? (o.sync_cover !== false)
+                : (ch.is_annotation
+                  ? (o.sync_annotation !== false)
+                  : (this.pub.selectedChapters
+                    ? this.pub.selectedChapters.includes(ch.index)
+                    : !(o.skip_cover_and_titlepage && ch.skipped_by_default)));
+              const label = ch.is_cover
+                ? this.t("pub_meta_cover")
+                : (ch.is_annotation ? this.t("pub_meta_ann") : ch.title);
+              const metaText = (ch.is_cover || ch.is_annotation)
+                ? this.t("pub_card_only")
+                : `${ch.paragraphs} ${this.t("pub_p_short")} / ${ch.images} ${this.t("pub_img_short")}`;
+              const itemTip = ch.is_cover
+                ? this.t("pub_opt_sync_cover")
+                : (ch.is_annotation ? this.t("pub_opt_sync_ann") : ch.title);
+              return `<div class="pub-ch-item" title="${this.esc(itemTip)}">
+                <input type="checkbox" id="pubCh_${ch.index}" data-pub-ch="${ch.index}" data-pub-ch-kind="${kind}" ${checked ? "checked" : ""}/>
+                <label for="pubCh_${ch.index}">${this.esc(label)}</label>
+                <span class="pub-ch-meta tabular">${this.esc(metaText)}</span>
               </div>`;
             }).join("")}</div>` : `<button class="btn-3d btn-sm btn-ghost" id="btnPubLoadPreview" type="button">${this.esc(this.t("pub_preview_title"))}</button>`}
           </section>
@@ -2724,7 +2745,7 @@
             <label style="font-size:12px;color:var(--muted)">${this.esc(this.t("pub_trial_label"))}</label>
             <select class="storm-select" id="optTrialEnd" style="height:30px">
               <option value="">${this.esc(this.t("pub_trial_none"))}</option>
-              ${pv ? pv.chapters.map((c) => `<option value="${c.index}" ${o.insert_trial_end_after_chapter === c.index ? "selected" : ""}>${this.esc(c.title)}</option>`).join("") : ""}
+              ${pv ? pv.chapters.filter((c) => !c.is_cover && !c.is_annotation).map((c) => `<option value="${c.index}" ${o.insert_trial_end_after_chapter === c.index ? "selected" : ""}>${this.esc(c.title)}</option>`).join("") : ""}
             </select>
           </div>
           <div id="pubStep3LockNotice">${targetLock ? this.renderTargetStatusHtml(parsedId) : ""}</div>
@@ -2744,6 +2765,7 @@
           ${this.pub.lastResult ? `<div class="pub-result-box">
             <strong>${this.esc(this.t("pub_done_title"))}</strong>
             <div style="font-size:12.4px">${this.pub.lastResult.chapters_count} ${this.esc(this.t("pub_chapters"))}, ${this.pub.lastResult.paragraphs_count} ${this.esc(this.t("pub_paragraphs"))}, ${this.pub.lastResult.images_uploaded} ${this.esc(this.t("pub_images"))}, ${this.pub.lastResult.total_blocks} ${this.esc(this.t("pub_blocks"))}</div>
+            ${this.pub.lastResult.warnings && this.pub.lastResult.warnings.length ? `<div class="pub-warn">${this.pub.lastResult.warnings.map((w) => this.esc(this.localizeBackendText(w))).join("<br/>")}</div>` : ""}
             ${this.renderVerifyHtml(this.pub.lastResult.verification)}
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn-3d btn-sm btn-primary" id="btnResOpenEditor" type="button">${this.esc(this.t("pub_open_editor"))}</button>
@@ -2864,8 +2886,23 @@
       }
       root.querySelectorAll("[data-pub-ch]").forEach((chk) => {
         chk.onchange = () => {
-          const allChecked = Array.from(root.querySelectorAll("[data-pub-ch]")).filter((x) => x.checked).map((x) => Number(x.dataset.pubCh));
-          this.pub.selectedChapters = allChecked;
+          const kind = chk.dataset.pubChKind || "body";
+          if (kind === "cover") {
+            this.pub.opts.sync_cover = chk.checked;
+            const sc = document.getElementById("optSyncCover");
+            if (sc) sc.checked = chk.checked;
+            root.querySelectorAll('[data-pub-ch-kind="cover"]').forEach((c) => { c.checked = chk.checked; });
+          } else if (kind === "annotation") {
+            this.pub.opts.sync_annotation = chk.checked;
+            const sa = document.getElementById("optSyncAnn");
+            if (sa) sa.checked = chk.checked;
+            root.querySelectorAll('[data-pub-ch-kind="annotation"]').forEach((c) => { c.checked = chk.checked; });
+          } else {
+            const allChecked = Array.from(root.querySelectorAll('[data-pub-ch][data-pub-ch-kind="body"]'))
+              .filter((x) => x.checked)
+              .map((x) => Number(x.dataset.pubCh));
+            this.pub.selectedChapters = allChecked;
+          }
         };
       });
 
@@ -2873,6 +2910,11 @@
         const el = document.getElementById(id);
         if (el) el.onchange = () => {
           this.pub.opts[key] = el.checked;
+          if (key === "sync_cover") {
+            root.querySelectorAll('[data-pub-ch-kind="cover"]').forEach((c) => { c.checked = el.checked; });
+          } else if (key === "sync_annotation") {
+            root.querySelectorAll('[data-pub-ch-kind="annotation"]').forEach((c) => { c.checked = el.checked; });
+          }
           if (rerenderPv) this.requestSelfPubPreview();
         };
       };
@@ -3004,6 +3046,12 @@
       }
       const bk = typeof bookOrId === "string" ? (this.state.books || []).find((x) => x.id === bookOrId) : bookOrId;
       if (!bk) return;
+      const fmt = String(bk.format || "").toLowerCase();
+      if (fmt === "djvu" || fmt === "djv") {
+        // DjVu uses dedicated 2D raster engine; open directly in classic 2D reader
+        this.openClassicBook(bk);
+        return;
+      }
       if (window.STORM_READER) window.STORM_READER.closeShell();
       if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
         window.STORM_SANCTUARY.unmount();
@@ -3196,14 +3244,54 @@
       window.stormCloseSelectMenu && window.stormCloseSelectMenu();
       const bd = document.getElementById("modalBackdrop");
       const card = document.getElementById("modalCard");
+      if (bd && bd.classList.contains("hidden")) {
+        this._modalPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      }
       bd.classList.remove("modal-closing");
       card.style.width = "";
       card.style.height = "";
       card.className = "modal-card " + (sizeClass || "");
+      card.setAttribute("role", "dialog");
+      card.setAttribute("aria-modal", "true");
+      card.tabIndex = -1;
       card.innerHTML = html;
       bd.classList.remove("hidden");
       void card.offsetWidth;
       if (window.stormSyncAllSelects) window.stormSyncAllSelects(card);
+
+      // Focus trap (Tab / Shift+Tab stays inside active modal card)
+      const onTrapKey = (ev) => {
+        if (ev.key !== "Tab") return;
+        if (document.getElementById("stormSelectPortal")) return;
+        const focusables = Array.from(
+          card.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]):not(.storm-select-native), [tabindex]:not([tabindex="-1"])')
+        ).filter((el) => el.offsetParent !== null);
+        if (!focusables.length) {
+          ev.preventDefault();
+          card.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (ev.shiftKey) {
+          if (document.activeElement === first || !card.contains(document.activeElement)) {
+            ev.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !card.contains(document.activeElement)) {
+          ev.preventDefault();
+          first.focus();
+        }
+      };
+      document.addEventListener("keydown", onTrapKey, true);
+      this._modalTrapCleanup = () => document.removeEventListener("keydown", onTrapKey, true);
+      if (!this.isAndroid()) {
+        setTimeout(() => {
+          if (!bd.classList.contains("hidden") && !card.contains(document.activeElement)) {
+            card.focus({ preventScroll: true });
+          }
+        }, 16);
+      }
     },
 
     cleanupModalListeners() {
@@ -3215,6 +3303,10 @@
         this._modalKeyCleanup();
         this._modalKeyCleanup = null;
       }
+      if (this._modalTrapCleanup) {
+        this._modalTrapCleanup();
+        this._modalTrapCleanup = null;
+      }
     },
 
     closeModal(immediate) {
@@ -3225,11 +3317,16 @@
       const card = document.getElementById("modalCard");
       if (!bd || bd.classList.contains("hidden")) return;
       if (this._modalCloseTimer) { clearTimeout(this._modalCloseTimer); this._modalCloseTimer = 0; }
+      const prevFocus = this._modalPrevFocus;
+      this._modalPrevFocus = null;
       const finishHide = () => {
         card.style.width = "";
         card.style.height = "";
         bd.classList.remove("modal-closing");
         bd.classList.add("hidden");
+        if (prevFocus && prevFocus.isConnected && !this.isAndroid()) {
+          try { prevFocus.focus({ preventScroll: true }); } catch {}
+        }
       };
       if (immediate) {
         finishHide();
@@ -3713,7 +3810,7 @@
           </div>
           <div class="about-ack-card">
             <strong class="about-ack-title">${this.esc(this.t("ack_title"))}</strong>
-            <p class="about-ack-line">Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest, Mozilla PDF.js, DjVu.js, SelfPub (ReadEra, Calibre, Foliate, KOReader - UX) - STORM AURORA FLUID.</p>
+            <p class="about-ack-line">Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest (MIT/Apache-2.0), Mozilla PDF.js (Apache-2.0), Three.js (MIT), Piper Voices &amp; ONNX Runtime Web (MIT), DjVu.js (GPL-2.0), SelfPub (ReadEra, Calibre, Foliate, KOReader - UX) - STORM AURORA FLUID. See THIRD_PARTY_NOTICES.md.</p>
           </div>`;
       }
 
@@ -4368,10 +4465,22 @@
       }
     });
   };
-  window.stormCloseSelectMenu = function () {
+  window.stormCloseSelectMenu = function (restoreFocus) {
+    if (window._stormSelectKeyHandler) {
+      document.removeEventListener("keydown", window._stormSelectKeyHandler, true);
+      window._stormSelectKeyHandler = null;
+    }
     const old = document.getElementById("stormSelectPortal");
     if (old) old.remove();
-    document.querySelectorAll(".storm-select-trigger.open").forEach((t) => t.classList.remove("open"));
+    let openTrig = null;
+    document.querySelectorAll(".storm-select-trigger.open").forEach((t) => {
+      openTrig = t;
+      t.classList.remove("open");
+      t.setAttribute("aria-expanded", "false");
+    });
+    if (restoreFocus && openTrig && openTrig.isConnected) {
+      try { openTrig.focus({ preventScroll: true }); } catch {}
+    }
   };
   function stormCloneSelectIcon(sel) {
     const row = sel.closest(".settings-form-row, .setting-row, .setting-row-inline, .field-block, .form-row");
@@ -4388,6 +4497,7 @@
     window.stormCloseSelectMenu();
     if (wasOpen || sel.disabled) return;
     trigger.classList.add("open");
+    trigger.setAttribute("aria-expanded", "true");
 
     const portal = document.createElement("div");
     portal.id = "stormSelectPortal";
@@ -4458,7 +4568,10 @@
     for (const opt of opts) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "ss-item" + (opt.value === sel.value ? " active" : "");
+      const isSelected = opt.value === sel.value;
+      btn.className = "ss-item" + (isSelected ? " active" : "");
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", isSelected ? "true" : "false");
       btn.disabled = opt.disabled;
       btn.dataset.ssText = String(opt.textContent || "").toLowerCase();
       btn.dataset.ssEmptyVal = opt.value === "" ? "1" : "0";
@@ -4475,7 +4588,7 @@
         sel.value = opt.value;
         const tLbl = trigger.querySelector(".ss-trig-label");
         if (tLbl) tLbl.textContent = opt.textContent || "";
-        window.stormCloseSelectMenu();
+        window.stormCloseSelectMenu(true);
         sel.dispatchEvent(new Event("change", { bubbles: true }));
       };
       listWrap.appendChild(btn);
@@ -4486,6 +4599,21 @@
     emptyEl.className = "ss-empty hidden";
     emptyEl.textContent = APP.t("select_no_matches");
     listWrap.appendChild(emptyEl);
+
+    const visibleItems = () => itemNodes.filter((b) => !b.classList.contains("hidden") && !b.disabled);
+    let kbdIdx = Math.max(0, visibleItems().findIndex((b) => b.classList.contains("active")));
+    const setKbdHighlight = (idx, focusBtn) => {
+      const vis = visibleItems();
+      itemNodes.forEach((b) => b.classList.remove("ss-kbd-focus"));
+      if (!vis.length) { kbdIdx = -1; return; }
+      kbdIdx = ((idx % vis.length) + vis.length) % vis.length;
+      const target = vis[kbdIdx];
+      target.classList.add("ss-kbd-focus");
+      target.scrollIntoView({ block: "nearest" });
+      if (focusBtn && !APP.isAndroid()) {
+        try { target.focus({ preventScroll: true }); } catch {}
+      }
+    };
 
     if (searchInput) {
       searchInput.addEventListener("input", () => {
@@ -4498,14 +4626,44 @@
           if (hit) shown += 1;
         }
         emptyEl.classList.toggle("hidden", shown > 0);
-      });
-      searchInput.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter") {
-          const first = itemNodes.find((b) => !b.classList.contains("hidden") && !b.disabled);
-          if (first) { ev.preventDefault(); first.click(); }
-        }
+        setKbdHighlight(0, false);
       });
     }
+
+    const onSelectKey = (ev) => {
+      if (!document.getElementById("stormSelectPortal")) return;
+      const vis = visibleItems();
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        window.stormCloseSelectMenu(true);
+      } else if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setKbdHighlight(kbdIdx + 1, !searchInput);
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setKbdHighlight(kbdIdx - 1, !searchInput);
+      } else if (ev.key === "Home" && document.activeElement !== searchInput) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setKbdHighlight(0, !searchInput);
+      } else if (ev.key === "End" && document.activeElement !== searchInput) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setKbdHighlight(vis.length - 1, !searchInput);
+      } else if (ev.key === "Enter") {
+        const target = (kbdIdx >= 0 && vis[kbdIdx]) ? vis[kbdIdx] : vis[0];
+        if (target) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          target.click();
+        }
+      }
+    };
+    window._stormSelectKeyHandler = onSelectKey;
+    document.addEventListener("keydown", onSelectKey, true);
 
     card.appendChild(listWrap);
     portal.appendChild(card);
@@ -4513,7 +4671,7 @@
     let downOnPortal = false;
     portal.addEventListener("pointerdown", (ev) => { downOnPortal = (ev.target === portal); });
     portal.addEventListener("click", (ev) => {
-      if (downOnPortal && ev.target === portal) window.stormCloseSelectMenu();
+      if (downOnPortal && ev.target === portal) window.stormCloseSelectMenu(true);
       downOnPortal = false;
     });
     document.body.appendChild(portal);
@@ -4522,6 +4680,8 @@
     if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
     if (searchInput && !APP.isAndroid()) {
       setTimeout(() => searchInput.focus(), 20);
+    } else if (!APP.isAndroid()) {
+      setTimeout(() => setKbdHighlight(kbdIdx, true), 20);
     }
   };
   window.stormSyncAllSelects = function (root) {
@@ -4546,6 +4706,8 @@
       const trig = document.createElement("button");
       trig.type = "button";
       trig.className = "storm-select-trigger";
+      trig.setAttribute("aria-haspopup", "listbox");
+      trig.setAttribute("aria-expanded", "false");
       if (sel.style.height) trig.style.height = sel.style.height;
       trig.disabled = sel.disabled;
 
@@ -4790,7 +4952,7 @@
   };
   window.__stormSelfPubAutoMeta = function (meta) {
     APP.pub.autoMeta = meta;
-    APP.initMetaEdits(meta);
+    if (!APP.pub.metaEdits) APP.initMetaEdits(meta);
     if (APP.nav === "publish") APP.renderAutoMetaPanel();
   };
   window.__stormSelfPubProgress = function (stage, done, total, msg) {
@@ -4903,6 +5065,7 @@
       pickFolder: () => sa.pickFolder && sa.pickFolder(Boolean(args[0]), args[1] !== false),
       pickCover: () => sa.pickCover && sa.pickCover(String(args[0] || "")),
       pickBackup: () => sa.pickBackup && sa.pickBackup(),
+      pickFont: () => sa.pickFont && sa.pickFont(),
       openUrl: () => sa.openUrl && sa.openUrl(String(args[0] || "")),
       copyText: () => sa.copyText && sa.copyText(String(args[0] || "")),
       setImmersive: () => sa.setImmersive && sa.setImmersive(Boolean(args[0])),

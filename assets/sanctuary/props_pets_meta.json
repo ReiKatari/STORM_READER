@@ -34,132 +34,2057 @@
   },
   "pets": {
     "pet_cat_tabby_rest": {
-      "w": 384,
-      "h": 295,
+      "w": 347,
+      "h": 256,
       "eye_uv": [
-        0.54,
-        0.34
-      ]
+        0.115,
+        0.32
+      ],
+      "aspect": 1.355,
+      "pose": "rest",
+      "eye_l": [
+        0.115,
+        0.32
+      ],
+      "eye_r": [
+        0.27,
+        0.335
+      ],
+      "eye_size": [
+        0.036,
+        0.042
+      ],
+      "head_center": [
+        0.195,
+        0.305
+      ],
+      "head_pivot": [
+        0.215,
+        0.52
+      ],
+      "head_r": [
+        0.21,
+        0.305
+      ],
+      "ear_l": [
+        0.05,
+        0.055
+      ],
+      "ear_r": [
+        0.385,
+        0.075
+      ],
+      "tail_pivot": [
+        0.94,
+        0.76
+      ],
+      "tail_tip": [
+        0.6,
+        0.84
+      ],
+      "tail_width": 0.13,
+      "tail_style": "swish",
+      "can_blink": true
     },
     "pet_cat_tabby_walk": {
-      "w": 384,
-      "h": 337,
+      "w": 348,
+      "h": 299,
       "eye_uv": [
-        0.64,
-        0.3
-      ]
+        0.8,
+        0.25
+      ],
+      "aspect": 1.164,
+      "pose": "walk",
+      "head_center": [
+        0.76,
+        0.28
+      ],
+      "head_pivot": [
+        0.66,
+        0.4
+      ],
+      "head_r": [
+        0.18,
+        0.24
+      ],
+      "eye_l": [
+        0.8,
+        0.25
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.026,
+        0.03
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.22,
+        0.44
+      ],
+      "tail_tip": [
+        0.06,
+        0.36
+      ],
+      "tail_width": 0.15,
+      "tail_style": "swish",
+      "can_blink": true
     },
     "pet_cat_fluffy_rest": {
-      "w": 384,
-      "h": 280,
+      "w": 348,
+      "h": 242,
       "eye_uv": [
-        0.54,
-        0.34
-      ]
+        0.17,
+        0.33
+      ],
+      "aspect": 1.438,
+      "pose": "rest",
+      "eye_l": [
+        0.17,
+        0.33
+      ],
+      "eye_r": [
+        0.315,
+        0.345
+      ],
+      "eye_size": [
+        0.034,
+        0.042
+      ],
+      "head_center": [
+        0.245,
+        0.315
+      ],
+      "head_pivot": [
+        0.245,
+        0.53
+      ],
+      "head_r": [
+        0.21,
+        0.31
+      ],
+      "ear_l": [
+        0.095,
+        0.055
+      ],
+      "ear_r": [
+        0.435,
+        0.085
+      ],
+      "tail_pivot": [
+        0.92,
+        0.77
+      ],
+      "tail_tip": [
+        0.58,
+        0.88
+      ],
+      "tail_width": 0.15,
+      "tail_style": "swish",
+      "can_blink": true
     },
     "pet_cat_fluffy_walk": {
-      "w": 384,
-      "h": 286,
+      "w": 348,
+      "h": 247,
       "eye_uv": [
-        0.64,
-        0.3
-      ]
+        0.8,
+        0.25
+      ],
+      "aspect": 1.409,
+      "pose": "walk",
+      "head_center": [
+        0.76,
+        0.28
+      ],
+      "head_pivot": [
+        0.66,
+        0.4
+      ],
+      "head_r": [
+        0.18,
+        0.24
+      ],
+      "eye_l": [
+        0.8,
+        0.25
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.026,
+        0.03
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.22,
+        0.44
+      ],
+      "tail_tip": [
+        0.06,
+        0.36
+      ],
+      "tail_width": 0.15,
+      "tail_style": "swish",
+      "can_blink": true
     },
     "pet_cat_sleek_rest": {
-      "w": 384,
-      "h": 283,
+      "w": 348,
+      "h": 245,
       "eye_uv": [
-        0.54,
-        0.34
-      ]
+        0.135,
+        0.325
+      ],
+      "aspect": 1.42,
+      "pose": "rest",
+      "eye_l": [
+        0.135,
+        0.325
+      ],
+      "eye_r": [
+        0.28,
+        0.345
+      ],
+      "eye_size": [
+        0.035,
+        0.044
+      ],
+      "head_center": [
+        0.205,
+        0.315
+      ],
+      "head_pivot": [
+        0.22,
+        0.54
+      ],
+      "head_r": [
+        0.21,
+        0.31
+      ],
+      "ear_l": [
+        0.06,
+        0.055
+      ],
+      "ear_r": [
+        0.395,
+        0.08
+      ],
+      "tail_pivot": [
+        0.93,
+        0.75
+      ],
+      "tail_tip": [
+        0.64,
+        0.84
+      ],
+      "tail_width": 0.12,
+      "tail_style": "swish",
+      "can_blink": true
     },
     "pet_cat_sleek_walk": {
-      "w": 384,
-      "h": 248,
+      "w": 351,
+      "h": 209,
       "eye_uv": [
-        0.64,
-        0.3
-      ]
+        0.8,
+        0.25
+      ],
+      "aspect": 1.679,
+      "pose": "walk",
+      "head_center": [
+        0.76,
+        0.28
+      ],
+      "head_pivot": [
+        0.66,
+        0.4
+      ],
+      "head_r": [
+        0.18,
+        0.24
+      ],
+      "eye_l": [
+        0.8,
+        0.25
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.026,
+        0.03
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.22,
+        0.44
+      ],
+      "tail_tip": [
+        0.06,
+        0.36
+      ],
+      "tail_width": 0.15,
+      "tail_style": "swish",
+      "can_blink": true
     },
     "pet_dog_corgi_rest": {
-      "w": 383,
-      "h": 384,
+      "w": 347,
+      "h": 346,
       "eye_uv": [
-        0.54,
-        0.34
-      ]
+        0.172,
+        0.302
+      ],
+      "aspect": 1.003,
+      "pose": "rest",
+      "eye_l": [
+        0.172,
+        0.302
+      ],
+      "eye_r": [
+        0.352,
+        0.318
+      ],
+      "eye_size": [
+        0.034,
+        0.034
+      ],
+      "head_center": [
+        0.265,
+        0.295
+      ],
+      "head_pivot": [
+        0.27,
+        0.545
+      ],
+      "head_r": [
+        0.235,
+        0.295
+      ],
+      "ear_l": [
+        0.08,
+        0.095
+      ],
+      "ear_r": [
+        0.545,
+        0.105
+      ],
+      "tail_pivot": [
+        0.92,
+        0.72
+      ],
+      "tail_tip": [
+        0.97,
+        0.79
+      ],
+      "tail_width": 0.1,
+      "tail_style": "wag",
+      "can_blink": true
     },
     "pet_dog_corgi_walk": {
-      "w": 384,
-      "h": 290,
+      "w": 347,
+      "h": 252,
       "eye_uv": [
-        0.64,
-        0.3
-      ]
+        0.8,
+        0.25
+      ],
+      "aspect": 1.377,
+      "pose": "walk",
+      "head_center": [
+        0.76,
+        0.28
+      ],
+      "head_pivot": [
+        0.66,
+        0.4
+      ],
+      "head_r": [
+        0.18,
+        0.24
+      ],
+      "eye_l": [
+        0.8,
+        0.25
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.026,
+        0.03
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.22,
+        0.44
+      ],
+      "tail_tip": [
+        0.06,
+        0.36
+      ],
+      "tail_width": 0.15,
+      "tail_style": "wag",
+      "can_blink": true
     },
     "pet_dog_retriever_rest": {
-      "w": 384,
-      "h": 262,
+      "w": 351,
+      "h": 223,
       "eye_uv": [
-        0.54,
-        0.34
-      ]
+        0.275,
+        0.14
+      ],
+      "aspect": 1.574,
+      "pose": "rest",
+      "eye_l": [
+        0.275,
+        0.14
+      ],
+      "eye_r": [
+        0.372,
+        0.152
+      ],
+      "eye_size": [
+        0.024,
+        0.03
+      ],
+      "head_center": [
+        0.33,
+        0.195
+      ],
+      "head_pivot": [
+        0.335,
+        0.395
+      ],
+      "head_r": [
+        0.21,
+        0.29
+      ],
+      "ear_l": [
+        0.205,
+        0.22
+      ],
+      "ear_r": [
+        0.47,
+        0.23
+      ],
+      "tail_pivot": [
+        0.83,
+        0.62
+      ],
+      "tail_tip": [
+        0.96,
+        0.73
+      ],
+      "tail_width": 0.13,
+      "tail_style": "wag",
+      "can_blink": true
     },
     "pet_dog_retriever_walk": {
-      "w": 384,
-      "h": 251,
+      "w": 348,
+      "h": 213,
       "eye_uv": [
-        0.64,
-        0.3
-      ]
+        0.8,
+        0.25
+      ],
+      "aspect": 1.634,
+      "pose": "walk",
+      "head_center": [
+        0.76,
+        0.28
+      ],
+      "head_pivot": [
+        0.66,
+        0.4
+      ],
+      "head_r": [
+        0.18,
+        0.24
+      ],
+      "eye_l": [
+        0.8,
+        0.25
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.026,
+        0.03
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.22,
+        0.44
+      ],
+      "tail_tip": [
+        0.06,
+        0.36
+      ],
+      "tail_width": 0.15,
+      "tail_style": "wag",
+      "can_blink": true
     },
     "pet_dog_husky_rest": {
-      "w": 384,
-      "h": 281,
+      "w": 348,
+      "h": 243,
       "eye_uv": [
-        0.54,
-        0.34
-      ]
+        0.255,
+        0.262
+      ],
+      "aspect": 1.432,
+      "pose": "rest",
+      "eye_l": [
+        0.255,
+        0.262
+      ],
+      "eye_r": [
+        0.352,
+        0.275
+      ],
+      "eye_size": [
+        0.026,
+        0.03
+      ],
+      "head_center": [
+        0.305,
+        0.26
+      ],
+      "head_pivot": [
+        0.315,
+        0.49
+      ],
+      "head_r": [
+        0.21,
+        0.29
+      ],
+      "ear_l": [
+        0.23,
+        0.055
+      ],
+      "ear_r": [
+        0.425,
+        0.075
+      ],
+      "tail_pivot": [
+        0.88,
+        0.76
+      ],
+      "tail_tip": [
+        0.95,
+        0.82
+      ],
+      "tail_width": 0.13,
+      "tail_style": "wag",
+      "can_blink": true
     },
     "pet_dog_husky_walk": {
-      "w": 384,
-      "h": 276,
+      "w": 348,
+      "h": 238,
       "eye_uv": [
-        0.64,
-        0.3
-      ]
+        0.8,
+        0.25
+      ],
+      "aspect": 1.462,
+      "pose": "walk",
+      "head_center": [
+        0.76,
+        0.28
+      ],
+      "head_pivot": [
+        0.66,
+        0.4
+      ],
+      "head_r": [
+        0.18,
+        0.24
+      ],
+      "eye_l": [
+        0.8,
+        0.25
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.026,
+        0.03
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.22,
+        0.44
+      ],
+      "tail_tip": [
+        0.06,
+        0.36
+      ],
+      "tail_width": 0.15,
+      "tail_style": "wag",
+      "can_blink": true
     },
     "pet_dog_dachshund_rest": {
-      "w": 384,
-      "h": 271,
+      "w": 348,
+      "h": 233,
       "eye_uv": [
-        0.54,
+        0.132,
+        0.18
+      ],
+      "aspect": 1.494,
+      "pose": "rest",
+      "eye_l": [
+        0.132,
+        0.18
+      ],
+      "eye_r": [
+        0.275,
+        0.195
+      ],
+      "eye_size": [
+        0.03,
+        0.036
+      ],
+      "head_center": [
+        0.21,
+        0.245
+      ],
+      "head_pivot": [
+        0.26,
+        0.47
+      ],
+      "head_r": [
+        0.21,
+        0.29
+      ],
+      "ear_l": [
+        0.045,
         0.34
-      ]
+      ],
+      "ear_r": [
+        0.405,
+        0.35
+      ],
+      "tail_pivot": [
+        0.95,
+        0.68
+      ],
+      "tail_tip": [
+        0.89,
+        0.92
+      ],
+      "tail_width": 0.1,
+      "tail_style": "wag",
+      "can_blink": true
     },
     "pet_dog_dachshund_walk": {
-      "w": 384,
-      "h": 224,
+      "w": 349,
+      "h": 186,
       "eye_uv": [
-        0.64,
-        0.3
-      ]
+        0.8,
+        0.25
+      ],
+      "aspect": 1.876,
+      "pose": "walk",
+      "head_center": [
+        0.76,
+        0.28
+      ],
+      "head_pivot": [
+        0.66,
+        0.4
+      ],
+      "head_r": [
+        0.18,
+        0.24
+      ],
+      "eye_l": [
+        0.8,
+        0.25
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.026,
+        0.03
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.22,
+        0.44
+      ],
+      "tail_tip": [
+        0.06,
+        0.36
+      ],
+      "tail_width": 0.15,
+      "tail_style": "wag",
+      "can_blink": true
     },
     "pet_dog_frenchie_rest": {
-      "w": 384,
-      "h": 283,
+      "w": 348,
+      "h": 245,
       "eye_uv": [
-        0.54,
-        0.34
-      ]
+        0.2,
+        0.332
+      ],
+      "aspect": 1.42,
+      "pose": "rest",
+      "eye_l": [
+        0.2,
+        0.332
+      ],
+      "eye_r": [
+        0.365,
+        0.352
+      ],
+      "eye_size": [
+        0.032,
+        0.036
+      ],
+      "head_center": [
+        0.285,
+        0.335
+      ],
+      "head_pivot": [
+        0.305,
+        0.58
+      ],
+      "head_r": [
+        0.21,
+        0.305
+      ],
+      "ear_l": [
+        0.175,
+        0.085
+      ],
+      "ear_r": [
+        0.475,
+        0.115
+      ],
+      "tail_pivot": [
+        0.84,
+        0.58
+      ],
+      "tail_tip": [
+        0.94,
+        0.62
+      ],
+      "tail_width": 0.1,
+      "tail_style": "wag",
+      "can_blink": true
     },
     "pet_dog_frenchie_walk": {
-      "w": 384,
-      "h": 304,
+      "w": 348,
+      "h": 266,
       "eye_uv": [
-        0.64,
+        0.8,
+        0.25
+      ],
+      "aspect": 1.308,
+      "pose": "walk",
+      "head_center": [
+        0.76,
+        0.28
+      ],
+      "head_pivot": [
+        0.66,
+        0.4
+      ],
+      "head_r": [
+        0.18,
+        0.24
+      ],
+      "eye_l": [
+        0.8,
+        0.25
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.026,
+        0.03
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.22,
+        0.44
+      ],
+      "tail_tip": [
+        0.06,
+        0.36
+      ],
+      "tail_width": 0.15,
+      "tail_style": "wag",
+      "can_blink": true
+    },
+    "pet_cat_tabby_desk": {
+      "w": 420,
+      "h": 249,
+      "aspect": 1.687,
+      "pose": "desk",
+      "eye_uv": [
+        0.17,
+        0.58
+      ],
+      "eye_l": [
+        0.17,
+        0.58
+      ],
+      "eye_r": [
+        0.29,
+        0.53
+      ],
+      "eye_size": [
+        0.03,
+        0.03
+      ],
+      "head_center": [
+        0.22,
+        0.46
+      ],
+      "head_pivot": [
+        0.31,
+        0.48
+      ],
+      "head_r": [
+        0.19,
+        0.29
+      ],
+      "ear_l": [
+        0.04,
         0.3
-      ]
+      ],
+      "ear_r": [
+        0.34,
+        0.17
+      ],
+      "tail_pivot": [
+        0.92,
+        0.72
+      ],
+      "tail_tip": [
+        0.34,
+        0.82
+      ],
+      "tail_width": 0.16,
+      "tail_style": "swish",
+      "can_blink": false
+    },
+    "pet_dog_poodle_rest": {
+      "w": 420,
+      "h": 303,
+      "aspect": 1.386,
+      "pose": "rest",
+      "eye_uv": [
+        0.292,
+        0.214
+      ],
+      "eye_l": [
+        0.292,
+        0.214
+      ],
+      "eye_r": [
+        0.405,
+        0.236
+      ],
+      "eye_size": [
+        0.028,
+        0.032
+      ],
+      "head_center": [
+        0.345,
+        0.25
+      ],
+      "head_pivot": [
+        0.35,
+        0.465
+      ],
+      "head_r": [
+        0.21,
+        0.29
+      ],
+      "ear_l": [
+        0.165,
+        0.3
+      ],
+      "ear_r": [
+        0.545,
+        0.33
+      ],
+      "tail_pivot": [
+        0.865,
+        0.615
+      ],
+      "tail_tip": [
+        0.935,
+        0.425
+      ],
+      "tail_width": 0.12,
+      "tail_style": "wag",
+      "can_blink": true
+    },
+    "pet_dog_poodle_walk": {
+      "w": 420,
+      "h": 308,
+      "aspect": 1.364,
+      "pose": "walk",
+      "eye_uv": [
+        0.8,
+        0.25
+      ],
+      "head_center": [
+        0.76,
+        0.28
+      ],
+      "head_pivot": [
+        0.66,
+        0.4
+      ],
+      "head_r": [
+        0.18,
+        0.24
+      ],
+      "eye_l": [
+        0.8,
+        0.25
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.026,
+        0.03
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.22,
+        0.44
+      ],
+      "tail_tip": [
+        0.06,
+        0.36
+      ],
+      "tail_width": 0.15,
+      "tail_style": "wag",
+      "can_blink": true
+    },
+    "pet_cat_siberian_rest": {
+      "w": 420,
+      "h": 264,
+      "aspect": 1.591,
+      "pose": "rest",
+      "eye_uv": [
+        0.185,
+        0.295
+      ],
+      "eye_l": [
+        0.185,
+        0.295
+      ],
+      "eye_r": [
+        0.305,
+        0.305
+      ],
+      "eye_size": [
+        0.032,
+        0.038
+      ],
+      "head_center": [
+        0.255,
+        0.25
+      ],
+      "head_pivot": [
+        0.25,
+        0.48
+      ],
+      "head_r": [
+        0.215,
+        0.305
+      ],
+      "ear_l": [
+        0.125,
+        0.055
+      ],
+      "ear_r": [
+        0.395,
+        0.085
+      ],
+      "tail_pivot": [
+        0.92,
+        0.74
+      ],
+      "tail_tip": [
+        0.62,
+        0.89
+      ],
+      "tail_width": 0.15,
+      "tail_style": "swish",
+      "can_blink": true
+    },
+    "pet_cat_sib_maine_rest": {
+      "w": 420,
+      "h": 252,
+      "aspect": 1.667,
+      "pose": "rest",
+      "eye_uv": [
+        0.245,
+        0.245
+      ],
+      "eye_l": [
+        0.245,
+        0.245
+      ],
+      "eye_r": [
+        0.34,
+        0.25
+      ],
+      "eye_size": [
+        0.028,
+        0.036
+      ],
+      "head_center": [
+        0.29,
+        0.235
+      ],
+      "head_pivot": [
+        0.285,
+        0.44
+      ],
+      "head_r": [
+        0.21,
+        0.29
+      ],
+      "ear_l": [
+        0.18,
+        0.045
+      ],
+      "ear_r": [
+        0.395,
+        0.055
+      ],
+      "tail_pivot": [
+        0.91,
+        0.72
+      ],
+      "tail_tip": [
+        0.58,
+        0.88
+      ],
+      "tail_width": 0.16,
+      "tail_style": "swish",
+      "can_blink": true
+    },
+    "pet_cat_siberian_desk": {
+      "w": 420,
+      "h": 263,
+      "aspect": 1.597,
+      "pose": "desk",
+      "eye_uv": [
+        0.19,
+        0.59
+      ],
+      "eye_l": [
+        0.19,
+        0.59
+      ],
+      "eye_r": [
+        0.28,
+        0.55
+      ],
+      "eye_size": [
+        0.03,
+        0.03
+      ],
+      "head_center": [
+        0.22,
+        0.46
+      ],
+      "head_pivot": [
+        0.32,
+        0.48
+      ],
+      "head_r": [
+        0.19,
+        0.3
+      ],
+      "ear_l": [
+        0.04,
+        0.39
+      ],
+      "ear_r": [
+        0.31,
+        0.22
+      ],
+      "tail_pivot": [
+        0.92,
+        0.7
+      ],
+      "tail_tip": [
+        0.46,
+        0.86
+      ],
+      "tail_width": 0.17,
+      "tail_style": "swish",
+      "can_blink": false
+    },
+    "pet_parrot_macaw_perch": {
+      "w": 146,
+      "h": 420,
+      "aspect": 0.348,
+      "pose": "perch",
+      "eye_uv": [
+        0.295,
+        0.056
+      ],
+      "claws_v": 0.5,
+      "eye_l": [
+        0.295,
+        0.056
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.055,
+        0.02
+      ],
+      "head_center": [
+        0.24,
+        0.085
+      ],
+      "head_pivot": [
+        0.28,
+        0.175
+      ],
+      "head_r": [
+        0.26,
+        0.105
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.62,
+        0.54
+      ],
+      "tail_tip": [
+        0.76,
+        0.97
+      ],
+      "tail_width": 0.24,
+      "tail_style": "bob",
+      "can_blink": true
+    },
+    "pet_parrot_cockatiel_perch": {
+      "w": 147,
+      "h": 420,
+      "aspect": 0.35,
+      "pose": "perch",
+      "eye_uv": [
+        0.275,
+        0.205
+      ],
+      "claws_v": 0.37,
+      "eye_l": [
+        0.275,
+        0.205
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.065,
+        0.022
+      ],
+      "head_center": [
+        0.26,
+        0.2
+      ],
+      "head_pivot": [
+        0.3,
+        0.31
+      ],
+      "head_r": [
+        0.26,
+        0.15
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.64,
+        0.68
+      ],
+      "tail_tip": [
+        0.84,
+        0.98
+      ],
+      "tail_width": 0.22,
+      "tail_style": "bob",
+      "can_blink": true
+    },
+    "pet_parrot_budgie_perch": {
+      "w": 228,
+      "h": 420,
+      "aspect": 0.543,
+      "pose": "perch",
+      "eye_uv": [
+        0.255,
+        0.095
+      ],
+      "claws_v": 0.34,
+      "eye_l": [
+        0.255,
+        0.095
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.045,
+        0.022
+      ],
+      "head_center": [
+        0.22,
+        0.135
+      ],
+      "head_pivot": [
+        0.26,
+        0.25
+      ],
+      "head_r": [
+        0.24,
+        0.135
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.66,
+        0.69
+      ],
+      "tail_tip": [
+        0.92,
+        0.98
+      ],
+      "tail_width": 0.2,
+      "tail_style": "bob",
+      "can_blink": true
+    },
+    "pet_parrot_grey_perch": {
+      "w": 250,
+      "h": 420,
+      "aspect": 0.595,
+      "pose": "perch",
+      "eye_uv": [
+        0.278,
+        0.082
+      ],
+      "claws_v": 0.18,
+      "eye_l": [
+        0.278,
+        0.082
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.042,
+        0.022
+      ],
+      "head_center": [
+        0.24,
+        0.125
+      ],
+      "head_pivot": [
+        0.29,
+        0.245
+      ],
+      "head_r": [
+        0.25,
+        0.135
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.72,
+        0.78
+      ],
+      "tail_tip": [
+        0.84,
+        0.98
+      ],
+      "tail_width": 0.22,
+      "tail_style": "bob",
+      "can_blink": true
+    },
+    "pet_parrot_fly": {
+      "w": 420,
+      "h": 305,
+      "aspect": 1.377,
+      "pose": "fly",
+      "eye_uv": [
+        0.8,
+        0.25
+      ],
+      "head_center": [
+        0.76,
+        0.28
+      ],
+      "head_pivot": [
+        0.66,
+        0.4
+      ],
+      "head_r": [
+        0.18,
+        0.2
+      ],
+      "eye_l": [
+        0.8,
+        0.25
+      ],
+      "eye_r": [
+        0,
+        0
+      ],
+      "eye_size": [
+        0.026,
+        0.03
+      ],
+      "ear_l": [
+        0,
+        0
+      ],
+      "ear_r": [
+        0,
+        0
+      ],
+      "tail_pivot": [
+        0.22,
+        0.44
+      ],
+      "tail_tip": [
+        0.06,
+        0.36
+      ],
+      "tail_width": 0.15,
+      "tail_style": "bob",
+      "can_blink": true
+    },
+    "pet_dog_poodle_blink": {
+      "w": 420,
+      "h": 303,
+      "aspect": 1.386,
+      "pose": "blink",
+      "ecc": 0.9978
+    },
+    "pet_cat_siberian_blink": {
+      "w": 420,
+      "h": 264,
+      "aspect": 1.591,
+      "pose": "blink",
+      "ecc": 0.9968
+    },
+    "pet_cat_sib_maine_blink": {
+      "w": 420,
+      "h": 252,
+      "aspect": 1.667,
+      "pose": "blink",
+      "ecc": 0.9973
+    },
+    "pet_cat_tabby_blink": {
+      "w": 347,
+      "h": 256,
+      "aspect": 1.355,
+      "pose": "blink",
+      "ecc": 0.9957
+    },
+    "pet_dog_corgi_blink": {
+      "w": 347,
+      "h": 346,
+      "aspect": 1.003,
+      "pose": "blink",
+      "ecc": 0.9988
+    },
+    "pet_dog_poodle_tongue": {
+      "eye_uv": [
+        0.292,
+        0.214
+      ],
+      "eye_l": [
+        0.292,
+        0.214
+      ],
+      "eye_r": [
+        0.405,
+        0.236
+      ],
+      "eye_size": [
+        0.028,
+        0.032
+      ],
+      "head_center": [
+        0.345,
+        0.25
+      ],
+      "head_pivot": [
+        0.35,
+        0.465
+      ],
+      "head_r": [
+        0.21,
+        0.29
+      ],
+      "ear_l": [
+        0.165,
+        0.3
+      ],
+      "ear_r": [
+        0.545,
+        0.33
+      ],
+      "tail_pivot": [
+        0.865,
+        0.615
+      ],
+      "tail_tip": [
+        0.935,
+        0.425
+      ],
+      "tail_width": 0.12,
+      "tail_style": "wag",
+      "can_blink": false,
+      "w": 420,
+      "h": 303,
+      "aspect": 1.386,
+      "pose": "tongue"
+    },
+    "pet_dog_corgi_tongue": {
+      "eye_uv": [
+        0.172,
+        0.302
+      ],
+      "eye_l": [
+        0.172,
+        0.302
+      ],
+      "eye_r": [
+        0.352,
+        0.318
+      ],
+      "eye_size": [
+        0.034,
+        0.034
+      ],
+      "head_center": [
+        0.265,
+        0.295
+      ],
+      "head_pivot": [
+        0.27,
+        0.545
+      ],
+      "head_r": [
+        0.235,
+        0.295
+      ],
+      "ear_l": [
+        0.08,
+        0.095
+      ],
+      "ear_r": [
+        0.545,
+        0.105
+      ],
+      "tail_pivot": [
+        0.92,
+        0.72
+      ],
+      "tail_tip": [
+        0.97,
+        0.79
+      ],
+      "tail_width": 0.1,
+      "tail_style": "wag",
+      "can_blink": false,
+      "w": 347,
+      "h": 346,
+      "aspect": 1.003,
+      "pose": "tongue"
+    },
+    "pet_dog_retriever_tongue": {
+      "eye_uv": [
+        0.275,
+        0.14
+      ],
+      "eye_l": [
+        0.275,
+        0.14
+      ],
+      "eye_r": [
+        0.372,
+        0.152
+      ],
+      "eye_size": [
+        0.024,
+        0.03
+      ],
+      "head_center": [
+        0.33,
+        0.195
+      ],
+      "head_pivot": [
+        0.335,
+        0.395
+      ],
+      "head_r": [
+        0.21,
+        0.29
+      ],
+      "ear_l": [
+        0.205,
+        0.22
+      ],
+      "ear_r": [
+        0.47,
+        0.23
+      ],
+      "tail_pivot": [
+        0.83,
+        0.62
+      ],
+      "tail_tip": [
+        0.96,
+        0.73
+      ],
+      "tail_width": 0.13,
+      "tail_style": "wag",
+      "can_blink": false,
+      "w": 351,
+      "h": 223,
+      "aspect": 1.574,
+      "pose": "tongue"
+    },
+    "pet_dog_husky_tongue": {
+      "eye_uv": [
+        0.255,
+        0.262
+      ],
+      "eye_l": [
+        0.255,
+        0.262
+      ],
+      "eye_r": [
+        0.352,
+        0.275
+      ],
+      "eye_size": [
+        0.026,
+        0.03
+      ],
+      "head_center": [
+        0.305,
+        0.26
+      ],
+      "head_pivot": [
+        0.315,
+        0.49
+      ],
+      "head_r": [
+        0.21,
+        0.29
+      ],
+      "ear_l": [
+        0.23,
+        0.055
+      ],
+      "ear_r": [
+        0.425,
+        0.075
+      ],
+      "tail_pivot": [
+        0.88,
+        0.76
+      ],
+      "tail_tip": [
+        0.95,
+        0.82
+      ],
+      "tail_width": 0.13,
+      "tail_style": "wag",
+      "can_blink": false,
+      "w": 348,
+      "h": 243,
+      "aspect": 1.432,
+      "pose": "tongue"
+    },
+    "pet_dog_dachshund_tongue": {
+      "eye_uv": [
+        0.132,
+        0.18
+      ],
+      "eye_l": [
+        0.132,
+        0.18
+      ],
+      "eye_r": [
+        0.275,
+        0.195
+      ],
+      "eye_size": [
+        0.03,
+        0.036
+      ],
+      "head_center": [
+        0.21,
+        0.245
+      ],
+      "head_pivot": [
+        0.26,
+        0.47
+      ],
+      "head_r": [
+        0.21,
+        0.29
+      ],
+      "ear_l": [
+        0.045,
+        0.34
+      ],
+      "ear_r": [
+        0.405,
+        0.35
+      ],
+      "tail_pivot": [
+        0.95,
+        0.68
+      ],
+      "tail_tip": [
+        0.89,
+        0.92
+      ],
+      "tail_width": 0.1,
+      "tail_style": "wag",
+      "can_blink": false,
+      "w": 348,
+      "h": 233,
+      "aspect": 1.494,
+      "pose": "tongue"
+    },
+    "pet_dog_frenchie_tongue": {
+      "eye_uv": [
+        0.2,
+        0.332
+      ],
+      "eye_l": [
+        0.2,
+        0.332
+      ],
+      "eye_r": [
+        0.365,
+        0.352
+      ],
+      "eye_size": [
+        0.032,
+        0.036
+      ],
+      "head_center": [
+        0.285,
+        0.335
+      ],
+      "head_pivot": [
+        0.305,
+        0.58
+      ],
+      "head_r": [
+        0.21,
+        0.305
+      ],
+      "ear_l": [
+        0.175,
+        0.085
+      ],
+      "ear_r": [
+        0.475,
+        0.115
+      ],
+      "tail_pivot": [
+        0.84,
+        0.58
+      ],
+      "tail_tip": [
+        0.94,
+        0.62
+      ],
+      "tail_width": 0.1,
+      "tail_style": "wag",
+      "can_blink": false,
+      "w": 348,
+      "h": 245,
+      "aspect": 1.42,
+      "pose": "tongue"
+    },
+    "pet_cat_siberian_groom": {
+      "eye_uv": [
+        0.185,
+        0.295
+      ],
+      "eye_l": [
+        0.185,
+        0.295
+      ],
+      "eye_r": [
+        0.305,
+        0.305
+      ],
+      "eye_size": [
+        0.032,
+        0.038
+      ],
+      "head_center": [
+        0.26,
+        0.3
+      ],
+      "head_pivot": [
+        0.28,
+        0.54
+      ],
+      "head_r": [
+        0.22,
+        0.28
+      ],
+      "ear_l": [
+        0.125,
+        0.055
+      ],
+      "ear_r": [
+        0.395,
+        0.085
+      ],
+      "tail_pivot": [
+        0.92,
+        0.74
+      ],
+      "tail_tip": [
+        0.62,
+        0.89
+      ],
+      "tail_width": 0.15,
+      "tail_style": "swish",
+      "can_blink": false,
+      "w": 418,
+      "h": 266,
+      "aspect": 1.571,
+      "pose": "groom"
+    },
+    "pet_cat_sib_maine_groom": {
+      "eye_uv": [
+        0.245,
+        0.245
+      ],
+      "eye_l": [
+        0.245,
+        0.245
+      ],
+      "eye_r": [
+        0.34,
+        0.25
+      ],
+      "eye_size": [
+        0.028,
+        0.036
+      ],
+      "head_center": [
+        0.26,
+        0.3
+      ],
+      "head_pivot": [
+        0.28,
+        0.54
+      ],
+      "head_r": [
+        0.22,
+        0.28
+      ],
+      "ear_l": [
+        0.18,
+        0.045
+      ],
+      "ear_r": [
+        0.395,
+        0.055
+      ],
+      "tail_pivot": [
+        0.91,
+        0.72
+      ],
+      "tail_tip": [
+        0.58,
+        0.88
+      ],
+      "tail_width": 0.16,
+      "tail_style": "swish",
+      "can_blink": false,
+      "w": 418,
+      "h": 249,
+      "aspect": 1.679,
+      "pose": "groom"
+    },
+    "pet_cat_tabby_groom": {
+      "eye_uv": [
+        0.115,
+        0.32
+      ],
+      "eye_l": [
+        0.115,
+        0.32
+      ],
+      "eye_r": [
+        0.27,
+        0.335
+      ],
+      "eye_size": [
+        0.036,
+        0.042
+      ],
+      "head_center": [
+        0.26,
+        0.3
+      ],
+      "head_pivot": [
+        0.28,
+        0.54
+      ],
+      "head_r": [
+        0.22,
+        0.28
+      ],
+      "ear_l": [
+        0.05,
+        0.055
+      ],
+      "ear_r": [
+        0.385,
+        0.075
+      ],
+      "tail_pivot": [
+        0.94,
+        0.76
+      ],
+      "tail_tip": [
+        0.6,
+        0.84
+      ],
+      "tail_width": 0.13,
+      "tail_style": "swish",
+      "can_blink": false,
+      "w": 418,
+      "h": 294,
+      "aspect": 1.422,
+      "pose": "groom"
+    },
+    "pet_cat_fluffy_groom": {
+      "eye_uv": [
+        0.17,
+        0.33
+      ],
+      "eye_l": [
+        0.17,
+        0.33
+      ],
+      "eye_r": [
+        0.315,
+        0.345
+      ],
+      "eye_size": [
+        0.034,
+        0.042
+      ],
+      "head_center": [
+        0.26,
+        0.3
+      ],
+      "head_pivot": [
+        0.28,
+        0.54
+      ],
+      "head_r": [
+        0.22,
+        0.28
+      ],
+      "ear_l": [
+        0.095,
+        0.055
+      ],
+      "ear_r": [
+        0.435,
+        0.085
+      ],
+      "tail_pivot": [
+        0.92,
+        0.77
+      ],
+      "tail_tip": [
+        0.58,
+        0.88
+      ],
+      "tail_width": 0.15,
+      "tail_style": "swish",
+      "can_blink": false,
+      "w": 418,
+      "h": 284,
+      "aspect": 1.472,
+      "pose": "groom"
+    },
+    "pet_cat_sleek_groom": {
+      "eye_uv": [
+        0.135,
+        0.325
+      ],
+      "eye_l": [
+        0.135,
+        0.325
+      ],
+      "eye_r": [
+        0.28,
+        0.345
+      ],
+      "eye_size": [
+        0.035,
+        0.044
+      ],
+      "head_center": [
+        0.26,
+        0.3
+      ],
+      "head_pivot": [
+        0.28,
+        0.54
+      ],
+      "head_r": [
+        0.22,
+        0.28
+      ],
+      "ear_l": [
+        0.06,
+        0.055
+      ],
+      "ear_r": [
+        0.395,
+        0.08
+      ],
+      "tail_pivot": [
+        0.93,
+        0.75
+      ],
+      "tail_tip": [
+        0.64,
+        0.84
+      ],
+      "tail_width": 0.12,
+      "tail_style": "swish",
+      "can_blink": false,
+      "w": 418,
+      "h": 298,
+      "aspect": 1.403,
+      "pose": "groom"
     }
   }
 }

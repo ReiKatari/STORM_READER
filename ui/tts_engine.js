@@ -146,10 +146,17 @@
         this.eqHigh = this.audioCtx.createBiquadFilter();
         this.eqHigh.type = "highshelf";
         this.gainNode = this.audioCtx.createGain();
+        this.limiter = this.audioCtx.createDynamicsCompressor();
+        this.limiter.threshold.value = -3.0;
+        this.limiter.knee.value = 6.0;
+        this.limiter.ratio.value = 12.0;
+        this.limiter.attack.value = 0.003;
+        this.limiter.release.value = 0.15;
         this.eqLow.connect(this.eqMid);
         this.eqMid.connect(this.eqHigh);
         this.eqHigh.connect(this.gainNode);
-        this.gainNode.connect(this.audioCtx.destination);
+        this.gainNode.connect(this.limiter);
+        this.limiter.connect(this.audioCtx.destination);
       }
       if (this.audioCtx.state === "suspended") {
         this.audioCtx.resume().catch(() => {});
@@ -299,6 +306,7 @@
       this.playing = true;
       this.paused = false;
       this.prefetchCache.clear();
+      this.syncDucking();
       this.emitUi();
       this.playStep();
     },
@@ -460,6 +468,16 @@
       }
     },
 
+    syncDucking() {
+      const active = Boolean(this.playing && !this.paused);
+      if (window.STORM_SOUNDSCAPE && window.STORM_SOUNDSCAPE.setDucking) {
+        window.STORM_SOUNDSCAPE.setDucking(active);
+      }
+      if (window.STORM_SANCTUARY_AUDIO && window.STORM_SANCTUARY_AUDIO.setDucking) {
+        window.STORM_SANCTUARY_AUDIO.setDucking(active);
+      }
+    },
+
     pause() {
       if (!this.playing) return;
       this.paused = true;
@@ -469,12 +487,14 @@
         this.activeSource = null;
       }
       if (window.speechSynthesis) window.speechSynthesis.cancel();
+      this.syncDucking();
       this.emitUi();
     },
 
     resume() {
       if (!this.playing || !this.paused) return;
       this.paused = false;
+      this.syncDucking();
       this.emitUi();
       this.playStep();
     },
@@ -566,6 +586,7 @@
         this.currentIdx = 0;
         this.prefetchCache.clear();
       }
+      this.syncDucking();
       this.emitUi();
     },
   };

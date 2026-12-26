@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 
-use encoding_rs::{Encoding, WINDOWS_1251, WINDOWS_1252};
+use encoding_rs::{Encoding, UTF_8, WINDOWS_1251, WINDOWS_1252};
 
-use crate::formats::{count_words, fallback_title_from_path, html_escape, strip_html_tags};
+use crate::formats::{
+    count_words, fallback_title_from_path, html_escape, read_file_bounded, strip_html_tags,
+    MAX_TEXT_DOC_BYTES,
+};
 use crate::models::{estimate_pages, BookChapter, BookContent, ParsedMeta, TocEntry};
 
 #[derive(Clone, Default)]
@@ -19,6 +21,7 @@ struct RtfState {
 
 fn codepage_encoding(cp: u32) -> &'static Encoding {
     match cp {
+        65001 => UTF_8,
         1251 => WINDOWS_1251,
         1252 => WINDOWS_1252,
         1250 => encoding_rs::WINDOWS_1250,
@@ -52,43 +55,31 @@ fn parse_rtf_bytes(data: &[u8]) -> RtfParsed {
     let mut paragraphs: Vec<String> = Vec::new();
     let mut cur_p = String::new();
     let mut hex_buf: Vec<u8> = Vec::new();
+    let mut run_buf = String::new();
+    let mut run_style = (false, false, false);
 
-    let flush_hex = |hex_buf: &mut Vec<u8>,
-                     enc: &'static Encoding,
-                     cur: &RtfState,
-                     cur_p: &mut String,
-                     title: &mut String,
-                     author: &mut String| {
-        if hex_buf.is_empty() {
+    let flush_run = |run_buf: &mut String, run_style: (bool, bool, bool), cur_p: &mut String| {
+        if run_buf.is_empty() {
             return;
         }
-        let decoded = {
-            let (cow, _, _) = enc.decode(hex_buf);
-            cow.into_owned()
-        };
-        hex_buf.clear();
-        let escaped = html_escape(&decoded);
-        if cur.dest == "title" {
-            title.push_str(&decoded);
-        } else if cur.dest == "author" {
-            author.push_str(&decoded);
-        } else if !cur.skip {
-            let mut s = escaped;
-            if cur.bold {
-                s = format!("<strong>{s}</strong>");
-            }
-            if cur.italic {
-                s = format!("<em>{s}</em>");
-            }
-            if cur.underline {
-                s = format!("<u>{s}</u>");
-            }
-            cur_p.push_str(&s);
+        let mut s = html_escape(run_buf);
+        run_buf.clear();
+        if run_style.0 {
+            s = format!("<strong>{s}</strong>");
         }
+        if run_style.1 {
+            s = format!("<em>{s}</em>");
+        }
+        if run_style.2 {
+            s = format!("<u>{s}</u>");
+        }
+        cur_p.push_str(&s);
     };
 
     let push_text = |s_raw: &str,
                      cur: &RtfState,
+                     run_buf: &mut String,
+                     run_style: &mut (bool, bool, bool),
                      cur_p: &mut String,
                      title: &mut String,
                      author: &mut String| {
@@ -100,18 +91,32 @@ fn parse_rtf_bytes(data: &[u8]) -> RtfParsed {
         } else if cur.dest == "author" {
             author.push_str(s_raw);
         } else if !cur.skip {
-            let mut s = html_escape(s_raw);
-            if cur.bold {
-                s = format!("<strong>{s}</strong>");
+            let target = (cur.bold, cur.italic, cur.underline);
+            if *run_style != target {
+                flush_run(run_buf, *run_style, cur_p);
+                *run_style = target;
             }
-            if cur.italic {
-                s = format!("<em>{s}</em>");
-            }
-            if cur.underline {
-                s = format!("<u>{s}</u>");
-            }
-            cur_p.push_str(&s);
+            run_buf.push_str(s_raw);
         }
+    };
+
+    let flush_hex = |hex_buf: &mut Vec<u8>,
+                     enc: &'static Encoding,
+                     cur: &RtfState,
+                     run_buf: &mut String,
+                     run_style: &mut (bool, bool, bool),
+                     cur_p: &mut String,
+                     title: &mut String,
+                     author: &mut String| {
+        if hex_buf.is_empty() {
+            return;
+        }
+        let decoded = {
+            let (cow, _, _) = enc.decode(hex_buf);
+            cow.into_owned()
+        };
+        hex_buf.clear();
+        push_text(&decoded, cur, run_buf, run_style, cur_p, title, author);
     };
 
     let mut i = 0usize;
@@ -129,12 +134,12 @@ fn parse_rtf_bytes(data: &[u8]) -> RtfParsed {
 
         match b {
             b'{' => {
-                flush_hex(&mut hex_buf, encoding, &cur, &mut cur_p, &mut title, &mut author);
+                flush_hex(&mut hex_buf, encoding, &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author);
                 stack.push(cur.clone());
                 i += 1;
             }
             b'}' => {
-                flush_hex(&mut hex_buf, encoding, &cur, &mut cur_p, &mut title, &mut author);
+                flush_hex(&mut hex_buf, encoding, &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author);
                 if let Some(prev) = stack.pop() {
                     cur = prev;
                 }
@@ -154,7 +159,7 @@ fn parse_rtf_bytes(data: &[u8]) -> RtfParsed {
                     i += 3;
                     continue;
                 }
-                flush_hex(&mut hex_buf, encoding, &cur, &mut cur_p, &mut title, &mut author);
+                flush_hex(&mut hex_buf, encoding, &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author);
                 match next {
                     b'*' => {
                         cur.skip = true;
@@ -162,21 +167,22 @@ fn parse_rtf_bytes(data: &[u8]) -> RtfParsed {
                     }
                     b'\\' | b'{' | b'}' => {
                         let ch = next as char;
-                        push_text(&ch.to_string(), &cur, &mut cur_p, &mut title, &mut author);
+                        push_text(&ch.to_string(), &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author);
                         i += 1;
                     }
                     b'\n' | b'\r' => {
+                        flush_run(&mut run_buf, run_style, &mut cur_p);
                         if !cur.skip && !cur_p.trim().is_empty() {
                             paragraphs.push(std::mem::take(&mut cur_p));
                         }
                         i += 1;
                     }
                     b'~' => {
-                        push_text(" ", &cur, &mut cur_p, &mut title, &mut author);
+                        push_text(" ", &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author);
                         i += 1;
                     }
                     b'-' => {
-                        push_text("-", &cur, &mut cur_p, &mut title, &mut author);
+                        push_text("-", &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author);
                         i += 1;
                     }
                     _ if next.is_ascii_alphabetic() => {
@@ -211,6 +217,13 @@ fn parse_rtf_bytes(data: &[u8]) -> RtfParsed {
                             | "footer" | "xmlnstbl" | "generator" | "themedata" | "colorschememapping" => {
                                 cur.skip = true;
                             }
+                            "bin" => {
+                                if let Some(n) = param {
+                                    if n > 0 {
+                                        i = i.saturating_add(n as usize).min(data.len());
+                                    }
+                                }
+                            }
                             "info" => {
                                 cur.skip = true;
                             }
@@ -234,7 +247,7 @@ fn parse_rtf_bytes(data: &[u8]) -> RtfParsed {
                                 if let Some(v) = param {
                                     let code = if v < 0 { (v + 65536) as u32 } else { v as u32 };
                                     if let Some(ch) = char::from_u32(code) {
-                                        push_text(&ch.to_string(), &cur, &mut cur_p, &mut title, &mut author);
+                                        push_text(&ch.to_string(), &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author);
                                     }
                                     skip_next_bytes = cur.uc;
                                 }
@@ -249,19 +262,21 @@ fn parse_rtf_bytes(data: &[u8]) -> RtfParsed {
                                 cur.underline = false;
                             }
                             "par" | "sect" | "page" => {
+                                flush_run(&mut run_buf, run_style, &mut cur_p);
                                 if !cur.skip && !cur_p.trim().is_empty() {
                                     paragraphs.push(std::mem::take(&mut cur_p));
                                 }
                             }
                             "line" => {
+                                flush_run(&mut run_buf, run_style, &mut cur_p);
                                 if !cur.skip {
                                     cur_p.push_str("<br/>");
                                 }
                             }
-                            "tab" => push_text("    ", &cur, &mut cur_p, &mut title, &mut author),
-                            "emdash" | "endash" => push_text("-", &cur, &mut cur_p, &mut title, &mut author),
-                            "lquote" | "rquote" => push_text("'", &cur, &mut cur_p, &mut title, &mut author),
-                            "ldblquote" | "rdblquote" => push_text("\"", &cur, &mut cur_p, &mut title, &mut author),
+                            "tab" => push_text("    ", &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author),
+                            "emdash" | "endash" => push_text("-", &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author),
+                            "lquote" | "rquote" => push_text("'", &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author),
+                            "ldblquote" | "rdblquote" => push_text("\"", &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author),
                             _ => {}
                         }
                     }
@@ -274,16 +289,21 @@ fn parse_rtf_bytes(data: &[u8]) -> RtfParsed {
                 i += 1;
             }
             _ => {
-                flush_hex(&mut hex_buf, encoding, &cur, &mut cur_p, &mut title, &mut author);
-                let mut ch_buf = [0u8; 1];
-                ch_buf[0] = b;
-                let (cow, _, _) = encoding.decode(&ch_buf);
-                push_text(&cow, &cur, &mut cur_p, &mut title, &mut author);
+                if encoding == UTF_8 && b >= 0x80 {
+                    hex_buf.push(b);
+                } else {
+                    flush_hex(&mut hex_buf, encoding, &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author);
+                    let mut ch_buf = [0u8; 1];
+                    ch_buf[0] = b;
+                    let (cow, _, _) = encoding.decode(&ch_buf);
+                    push_text(&cow, &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author);
+                }
                 i += 1;
             }
         }
     }
-    flush_hex(&mut hex_buf, encoding, &cur, &mut cur_p, &mut title, &mut author);
+    flush_hex(&mut hex_buf, encoding, &cur, &mut run_buf, &mut run_style, &mut cur_p, &mut title, &mut author);
+    flush_run(&mut run_buf, run_style, &mut cur_p);
     if !cur_p.trim().is_empty() {
         paragraphs.push(cur_p);
     }
@@ -296,7 +316,7 @@ fn parse_rtf_bytes(data: &[u8]) -> RtfParsed {
 }
 
 pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
-    let data = fs::read(path).map_err(|e| format!("Cannot read RTF: {e}"))?;
+    let data = read_file_bounded(path, MAX_TEXT_DOC_BYTES, "RTF")?;
     let parsed = parse_rtf_bytes(&data);
     let words: usize = parsed.paragraphs.iter().map(|p| count_words(&strip_html_tags(p))).sum();
     Ok(ParsedMeta {
@@ -318,7 +338,7 @@ pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
 }
 
 pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
-    let data = fs::read(path).map_err(|e| format!("Cannot read RTF: {e}"))?;
+    let data = read_file_bounded(path, MAX_TEXT_DOC_BYTES, "RTF")?;
     let parsed = parse_rtf_bytes(&data);
     let title = parsed.title.unwrap_or_else(|| fallback_title_from_path(path));
     let mut chapters = Vec::new();

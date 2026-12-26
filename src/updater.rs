@@ -317,6 +317,79 @@ pub fn extract_expected_sha256(notes: &str, asset_name: &str) -> Option<String> 
     None
 }
 
+pub const STORM_CERT_THUMBPRINT_SHA1: &str = "D996584B7CA0B17D2A348D321D06F1071CA46E58";
+
+#[cfg(target_os = "windows")]
+fn verify_embedded_signer_thumbprint(wide_path: &[u16], expected_sha1_hex: &str) -> bool {
+    use windows_sys::Win32::Security::Cryptography::{
+        CertCloseStore, CertEnumCertificatesInStore, CertFreeCertificateContext,
+        CertGetCertificateContextProperty, CryptMsgClose, CryptQueryObject,
+        CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED, CERT_QUERY_FORMAT_FLAG_BINARY,
+        CERT_QUERY_OBJECT_FILE, CERT_SHA1_HASH_PROP_ID,
+    };
+    let mut enc_type: u32 = 0;
+    let mut content_type: u32 = 0;
+    let mut format_type: u32 = 0;
+    let mut h_store: *mut core::ffi::c_void = std::ptr::null_mut();
+    let mut h_msg: *mut core::ffi::c_void = std::ptr::null_mut();
+    let ok = unsafe {
+        CryptQueryObject(
+            CERT_QUERY_OBJECT_FILE,
+            wide_path.as_ptr() as *const core::ffi::c_void,
+            CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
+            CERT_QUERY_FORMAT_FLAG_BINARY,
+            0,
+            &mut enc_type,
+            &mut content_type,
+            &mut format_type,
+            &mut h_store,
+            &mut h_msg,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 || h_store.is_null() {
+        if !h_msg.is_null() {
+            unsafe { CryptMsgClose(h_msg); }
+        }
+        return false;
+    }
+
+    let mut matched = false;
+    let mut prev = std::ptr::null();
+    loop {
+        let cert = unsafe { CertEnumCertificatesInStore(h_store, prev) };
+        if cert.is_null() {
+            break;
+        }
+        let mut hash_buf = [0u8; 20];
+        let mut hash_len: u32 = hash_buf.len() as u32;
+        let got = unsafe {
+            CertGetCertificateContextProperty(
+                cert,
+                CERT_SHA1_HASH_PROP_ID,
+                hash_buf.as_mut_ptr() as *mut core::ffi::c_void,
+                &mut hash_len,
+            )
+        };
+        if got != 0 && hash_len == 20 {
+            let hex: String = hash_buf.iter().map(|b| format!("{b:02X}")).collect();
+            if hex.eq_ignore_ascii_case(expected_sha1_hex) {
+                matched = true;
+                unsafe { CertFreeCertificateContext(cert); }
+                break;
+            }
+        }
+        prev = cert;
+    }
+    unsafe {
+        CertCloseStore(h_store, 0);
+        if !h_msg.is_null() {
+            CryptMsgClose(h_msg);
+        }
+    }
+    matched
+}
+
 #[cfg(target_os = "windows")]
 fn verify_authenticode(path: &std::path::Path) -> bool {
     use std::ffi::OsStr;
@@ -364,7 +437,7 @@ fn verify_authenticode(path: &std::path::Path) -> bool {
             &mut trust_data as *mut _ as *mut _,
         );
     }
-    status == 0
+    status == 0 && verify_embedded_signer_thumbprint(&wide, STORM_CERT_THUMBPRINT_SHA1)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -400,7 +473,14 @@ where
             .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '_' | '-' | '.'))
             .collect()
     };
-    let dest = crate::storage::updates_dir().join(safe_name);
+    // Fail-closed: mandatory SHA-256 checksum in release notes on every platform
+    let Some(expected_hex) = extract_expected_sha256(&info.notes, &info.asset_name) else {
+        return Err("Update release notes missing mandatory SHA-256 checksum".to_string());
+    };
+
+    let updates_dir = crate::storage::updates_dir();
+    let dest = updates_dir.join(&safe_name);
+    let part = updates_dir.join(format!("{safe_name}.part.{}", std::process::id()));
 
     let resp = client
         .get(url)
@@ -421,45 +501,59 @@ where
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     let total = resp.content_length().unwrap_or(0);
-    let mut file = std::fs::File::create(&dest).map_err(|e| format!("Cannot create update file: {e}"))?;
+    let mut file = std::fs::File::create(&part).map_err(|e| format!("Cannot create update file: {e}"))?;
     let mut stream = resp.bytes_stream();
     let mut downloaded: u64 = 0;
     let mut last_pct: u8 = 255;
 
-    while let Some(chunk) = stream.next().await {
-        let bytes = chunk.map_err(|e| format!("Stream error: {e}"))?;
-        if downloaded.saturating_add(bytes.len() as u64) > 300 * 1024 * 1024 {
-            let _ = std::fs::remove_file(&dest);
-            return Err("Update package exceeds 300 MB safety cap".to_string());
+    let download_res: Result<(), String> = async {
+        while let Some(chunk) = stream.next().await {
+            let bytes = chunk.map_err(|e| format!("Stream error: {e}"))?;
+            if downloaded.saturating_add(bytes.len() as u64) > 300 * 1024 * 1024 {
+                return Err("Update package exceeds 300 MB safety cap".to_string());
+            }
+            hasher.update(&bytes);
+            file.write_all(&bytes)
+                .map_err(|e| format!("Write error: {e}"))?;
+            downloaded += bytes.len() as u64;
+            let pct = if total > 0 {
+                ((downloaded as f64 / total as f64) * 100.0).min(100.0) as u8
+            } else {
+                0
+            };
+            if pct != last_pct {
+                last_pct = pct;
+                on_progress(downloaded, total, pct);
+            }
         }
-        hasher.update(&bytes);
-        file.write_all(&bytes)
-            .map_err(|e| format!("Write error: {e}"))?;
-        downloaded += bytes.len() as u64;
-        let pct = if total > 0 {
-            ((downloaded as f64 / total as f64) * 100.0).min(100.0) as u8
-        } else {
-            0
-        };
-        if pct != last_pct {
-            last_pct = pct;
-            on_progress(downloaded, total, pct);
-        }
+        file.flush().map_err(|e| e.to_string())?;
+        let _ = file.sync_all();
+        Ok(())
     }
-    file.flush().map_err(|e| e.to_string())?;
+    .await;
     drop(file);
+    if let Err(e) = download_res {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
 
     let actual_hex: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if let Some(expected_hex) = extract_expected_sha256(&info.notes, &info.asset_name) {
-        if actual_hex != expected_hex {
-            let _ = std::fs::remove_file(&dest);
-            return Err("SHA-256 verification failed for downloaded update".to_string());
-        }
+    if actual_hex != expected_hex {
+        let _ = std::fs::remove_file(&part);
+        return Err("SHA-256 verification failed for downloaded update".to_string());
     }
-    if !verify_authenticode(&dest) {
-        let _ = std::fs::remove_file(&dest);
+    if !verify_authenticode(&part) {
+        let _ = std::fs::remove_file(&part);
         return Err("Authenticode signature verification failed for downloaded update".to_string());
     }
+
+    if dest.exists() {
+        let _ = std::fs::remove_file(&dest);
+    }
+    std::fs::rename(&part, &dest).map_err(|e| {
+        let _ = std::fs::remove_file(&part);
+        format!("Failed to finalize update file: {e}")
+    })?;
 
     on_progress(downloaded, total.max(downloaded), 100);
     Ok(dest)
@@ -544,5 +638,19 @@ mod tests {
         assert!(chosen.sgw_release_url.is_empty());
         assert_eq!(chosen.github_asset_name, "new.exe");
         assert_eq!(chosen.github_asset_size, 200);
+    }
+
+    #[tokio::test]
+    async fn download_installer_fails_closed_without_sha256() {
+        let client = reqwest::Client::new();
+        let info = UpdateInfo {
+            latest_version: "9.9.9".to_string(),
+            download_url: "https://github.com/ReiKatari/STORM_READER/releases/download/9.9.9/STORM_READER_9.9.9_Setup.exe".to_string(),
+            asset_name: "STORM_READER_9.9.9_Setup.exe".to_string(),
+            notes: "Release notes without checksum".to_string(),
+            ..Default::default()
+        };
+        let err = download_installer(&client, &info, |_, _, _| {}).await.unwrap_err();
+        assert!(err.contains("SHA-256"), "unexpected err: {err}");
     }
 }

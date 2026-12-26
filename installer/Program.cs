@@ -1444,7 +1444,7 @@ namespace StormReader.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM READER";
-        private const string AppVersion = "1.0.16";
+        private const string AppVersion = "1.0.17";
         private const string AppFolderName = "STORM READER";
         private const string ExeName = "STORM READER.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -3056,22 +3056,25 @@ namespace StormReader.Installer
 
             if (!string.IsNullOrWhiteSpace(installDir) && Directory.Exists(installDir))
             {
-                string full = Path.GetFullPath(installDir);
-                // Safe self-cleanup using ArgumentList (zero shell command injection)
-                string psScript = $"Start-Sleep -Milliseconds 900; Remove-Item -LiteralPath '{full.Replace("'", "''")}' -Recurse -Force -ErrorAction SilentlyContinue";
-                var psi = new ProcessStartInfo
+                string full = Path.GetFullPath(installDir).TrimEnd('\\', '/');
+                if (IsSafeUninstallDir(full))
                 {
-                    FileName = "powershell.exe",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
-                psi.ArgumentList.Add("-NoProfile");
-                psi.ArgumentList.Add("-WindowStyle");
-                psi.ArgumentList.Add("Hidden");
-                psi.ArgumentList.Add("-Command");
-                psi.ArgumentList.Add(psScript);
-                try { Process.Start(psi); } catch { }
+                    // Safe self-cleanup using ArgumentList (zero shell command injection)
+                    string psScript = $"Start-Sleep -Milliseconds 900; Remove-Item -LiteralPath '{full.Replace("'", "''")}' -Recurse -Force -ErrorAction SilentlyContinue";
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = "powershell.exe",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        WindowStyle = ProcessWindowStyle.Hidden
+                    };
+                    psi.ArgumentList.Add("-NoProfile");
+                    psi.ArgumentList.Add("-WindowStyle");
+                    psi.ArgumentList.Add("Hidden");
+                    psi.ArgumentList.Add("-Command");
+                    psi.ArgumentList.Add(psScript);
+                    try { Process.Start(psi); } catch { }
+                }
             }
 
             SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
@@ -3079,6 +3082,44 @@ namespace StormReader.Installer
             {
                 MessageBox.Show(lp.UninstDone, lp.UninstTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
+        }
+
+        private static bool IsSafeUninstallDir(string fullPath)
+        {
+            if (string.IsNullOrWhiteSpace(fullPath)) return false;
+            string norm = Path.GetFullPath(fullPath).TrimEnd('\\', '/');
+            string root = (Path.GetPathRoot(norm) ?? "").TrimEnd('\\', '/');
+            if (string.IsNullOrEmpty(root) || string.Equals(norm, root, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var forbidden = new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                Environment.GetFolderPath(Environment.SpecialFolder.System),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+            };
+            foreach (var f in forbidden)
+            {
+                if (string.IsNullOrWhiteSpace(f)) continue;
+                string fn = Path.GetFullPath(f).TrimEnd('\\', '/');
+                if (string.Equals(norm, fn, StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+            string winDir = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.Windows)).TrimEnd('\\', '/');
+            if (norm.StartsWith(winDir + "\\", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            // Require an actual STORM READER binary marker inside the target directory
+            return File.Exists(Path.Combine(norm, ExeName))
+                || (File.Exists(Path.Combine(norm, UninstallExeName))
+                    && Path.GetFileName(norm).Contains("STORM", StringComparison.OrdinalIgnoreCase));
         }
 
         private static void AddFirewallRules(string exePath, string name)

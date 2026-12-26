@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, RwLock};
 
 use image::imageops::FilterType;
@@ -247,8 +248,8 @@ pub fn write_runtime_endpoint_full(port: u16, token: &str, pid: u32, hwnd: isize
     let payload = format!("{port}:{token}:{pid}:{hwnd}");
     let primary = runtime_port_path();
     let _ = write_atomic_bytes(&primary, payload.as_bytes());
-    let fallback = fallback_runtime_port_path();
-    let _ = fs::write(&fallback, payload.as_bytes());
+    // Never write session_token into shared %TEMP%; purge any legacy file
+    let _ = fs::remove_file(fallback_runtime_port_path());
 }
 
 pub fn write_runtime_endpoint(port: u16, token: &str) {
@@ -257,11 +258,6 @@ pub fn write_runtime_endpoint(port: u16, token: &str) {
 
 pub fn read_runtime_endpoint_full() -> Option<(u16, String, u32, isize)> {
     if let Ok(raw) = fs::read_to_string(runtime_port_path()) {
-        if let Some(parsed) = parse_runtime_endpoint(&raw) {
-            return Some(parsed);
-        }
-    }
-    if let Ok(raw) = fs::read_to_string(fallback_runtime_port_path()) {
         if let Some(parsed) = parse_runtime_endpoint(&raw) {
             return Some(parsed);
         }
@@ -275,21 +271,17 @@ pub fn read_runtime_endpoint() -> Option<(u16, String)> {
 
 pub fn clear_runtime_port() {
     let _ = fs::remove_file(runtime_port_path());
-    let fb = fallback_runtime_port_path();
-    if let Ok(raw) = fs::read_to_string(&fb) {
-        if let Some((_, _, pid, _)) = parse_runtime_endpoint(&raw) {
-            if pid == 0 || pid == std::process::id() {
-                let _ = fs::remove_file(&fb);
-            }
-        }
-    }
+    let _ = fs::remove_file(fallback_runtime_port_path());
 }
+
+static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub fn write_atomic_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
     }
-    let tmp = append_suffix(path, &format!(".tmp.{}", std::process::id()));
+    let seq = ATOMIC_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = append_suffix(path, &format!(".tmp.{}.{seq}", std::process::id()));
     {
         let mut f = fs::File::create(&tmp).map_err(|e| format!("Create tmp failed: {e}"))?;
         f.write_all(data)
@@ -741,36 +733,74 @@ pub fn save_settings(s: &AppSettings) -> Result<(), String> {
     save_settings_in_dir(&data_dir(), s)
 }
 
+pub fn load_json_with_backup<T: DeserializeOwned + Serialize + Default>(path: &Path, stem: &str) -> T {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let bak = append_suffix(path, ".bak");
+    if let Ok(bytes) = fs::read(path) {
+        if let Ok(parsed) = serde_json::from_slice::<T>(&bytes) {
+            if !bak.exists() {
+                let _ = write_atomic_bytes(&bak, &bytes);
+            }
+            return parsed;
+        }
+    }
+    if path.exists() {
+        let _ = quarantine_corrupt_file(path, stem);
+    }
+    if let Ok(bytes) = fs::read(&bak) {
+        if let Ok(parsed) = serde_json::from_slice::<T>(&bytes) {
+            let _ = write_atomic_bytes(path, &bytes);
+            return parsed;
+        }
+    }
+    T::default()
+}
+
+pub fn save_json_with_backup<T: Serialize + DeserializeOwned>(path: &Path, value: &T) -> Result<(), String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let bak = append_suffix(path, ".bak");
+    if let Ok(existing) = fs::read(path) {
+        if serde_json::from_slice::<T>(&existing).is_ok() {
+            let _ = write_atomic_bytes(&bak, &existing);
+        }
+    }
+    save_json(path, value)?;
+    if !bak.exists() {
+        let _ = save_json(&bak, value);
+    }
+    Ok(())
+}
+
 pub fn load_books() -> Vec<BookRecord> {
-    load_json_or_default(&library_path())
+    load_json_with_backup(&library_path(), "library")
 }
 
 pub fn save_books(books: &[BookRecord]) -> Result<(), String> {
-    save_json(&library_path(), &books)
+    save_json_with_backup::<Vec<BookRecord>>(&library_path(), &books.to_vec())
 }
 
 pub fn load_collections() -> Vec<CollectionRecord> {
-    load_json_or_default(&collections_path())
+    load_json_with_backup(&collections_path(), "collections")
 }
 
 pub fn save_collections(cols: &[CollectionRecord]) -> Result<(), String> {
-    save_json(&collections_path(), &cols)
+    save_json_with_backup::<Vec<CollectionRecord>>(&collections_path(), &cols.to_vec())
 }
 
 pub fn load_annotations() -> Vec<AnnotationRecord> {
-    load_json_or_default(&annotations_path())
+    load_json_with_backup(&annotations_path(), "annotations")
 }
 
 pub fn save_annotations(ann: &[AnnotationRecord]) -> Result<(), String> {
-    save_json(&annotations_path(), &ann)
+    save_json_with_backup::<Vec<AnnotationRecord>>(&annotations_path(), &ann.to_vec())
 }
 
 pub fn load_stats() -> ReadingStats {
-    load_json_or_default(&stats_path())
+    load_json_with_backup(&stats_path(), "stats")
 }
 
 pub fn save_stats(stats: &ReadingStats) -> Result<(), String> {
-    save_json(&stats_path(), stats)
+    save_json_with_backup(&stats_path(), stats)
 }
 
 pub fn cover_path_for(book_id: &str) -> PathBuf {
@@ -1195,7 +1225,64 @@ mod tests {
         assert!(legacy_sc.pet_enabled);
         assert!((legacy_sc.book_zoom - 1.0).abs() < 0.01);
         assert!((legacy_sc.ambient_volume - 0.55).abs() < 0.01);
+        assert!(legacy_sc.prop_positions.is_empty());
+
+        let with_pos: crate::models::SanctuarySettings = serde_json::from_str(
+            r#"{"prop_positions":{"desk":{"candle":[-2.4,-0.5],"coffee":[1.3,-1.4]}}}"#,
+        )
+        .unwrap();
+        let desk_map = with_pos.prop_positions.get("desk").unwrap();
+        assert_eq!(desk_map.get("candle").unwrap(), &[-2.4, -0.5]);
+        assert_eq!(desk_map.get("coffee").unwrap(), &[1.3, -1.4]);
 
         let _ = fs::remove_dir_all(&tmp_root);
+    }
+
+    #[test]
+    fn json_backup_recovery_and_corrupt_quarantine() {
+        let tmp = std::env::temp_dir().join(format!("storm_bak_w1_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let p = tmp.join("collections.json");
+        let cols = vec![CollectionRecord {
+            id: "c1".to_string(),
+            name: "Sci-Fi".to_string(),
+            ..Default::default()
+        }];
+        save_json_with_backup(&p, &cols).unwrap();
+        // Corrupt primary file
+        fs::write(&p, b"{ broken json").unwrap();
+        let recovered: Vec<CollectionRecord> = load_json_with_backup(&p, "collections");
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].name, "Sci-Fi");
+        let has_quarantine = fs::read_dir(&tmp)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().contains("collections.corrupt."));
+        assert!(has_quarantine, "Corrupt file must be quarantined");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn write_atomic_bytes_concurrent_threads_never_collide() {
+        let tmp = std::env::temp_dir().join(format!("storm_atom_w1_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let p = tmp.join("race.json");
+        std::thread::scope(|s| {
+            for t in 0..4 {
+                let p_ref = &p;
+                s.spawn(move || {
+                    for iter in 0..8 {
+                        let data = format!(r#"{{"t":{t},"i":{iter}}}"#);
+                        let _ = write_atomic_bytes(p_ref, data.as_bytes());
+                    }
+                });
+            }
+        });
+        let raw = fs::read_to_string(&p).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert!(parsed.get("t").is_some());
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

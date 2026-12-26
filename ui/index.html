@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>STORM READER</title>
   <link rel="stylesheet" href="/fonts.css"/>
   <link rel="stylesheet" href="/styles.css"/>
@@ -222,10 +222,10 @@
       </nav>
 
       <!-- PC-Only 3D Living Bookshelf Overlay (Sanctuary Mode) -->
-      <section class="sanctuary-shell hidden" id="sanctuaryShell"></section>
+      <section class="sanctuary-shell hidden desktop-only" id="sanctuaryShell" role="region" aria-label="3D Sanctuary"></section>
 
       <!-- PC-Only 3D Photorealistic Open Book Overlay -->
-      <section class="sanctuary-book-shell hidden desktop-only" id="sanctuaryBookShell"></section>
+      <section class="sanctuary-book-shell hidden desktop-only" id="sanctuaryBookShell" role="region" aria-label="3D Open Book"></section>
 
       <!-- Reader Workspace Overlay (Multi-Book Tabs) -->
       <section class="reader-shell paper-sync hidden" id="readerShell">

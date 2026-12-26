@@ -3,8 +3,10 @@
 
 let runtimeLoaded = false;
 let phonemizerWasmBytes = null;
-let phonemizerDataBytes = null;
-const sessions = new Map(); // voiceId -> { session, config }
+let phonemizerWasmModule = null;
+let phonemizerWasmBlobUrl = null;
+let phonemizerDataBlobUrl = null;
+const sessions = new Map(); // voiceId -> { session, config } (LRU order)
 
 async function ensureRuntime() {
   if (runtimeLoaded && self.ort && self.createPiperPhonemize) return;
@@ -23,12 +25,26 @@ async function ensureRuntime() {
     throw new Error("TTS runtime assets missing");
   }
   phonemizerWasmBytes = await wasmRes.arrayBuffer();
-  phonemizerDataBytes = await dataRes.arrayBuffer();
+  const dataBytes = await dataRes.arrayBuffer();
+  // Pre-compile WASM module once and keep stable Blob URLs (zero per-sentence recompilation/Blob churn)
+  try {
+    phonemizerWasmModule = await WebAssembly.compile(phonemizerWasmBytes);
+  } catch {
+    phonemizerWasmModule = null;
+  }
+  phonemizerWasmBlobUrl = URL.createObjectURL(new Blob([phonemizerWasmBytes], { type: "application/wasm" }));
+  phonemizerDataBlobUrl = URL.createObjectURL(new Blob([dataBytes], { type: "application/octet-stream" }));
   runtimeLoaded = true;
 }
 
 async function ensureVoice(voiceId) {
-  if (sessions.has(voiceId)) return sessions.get(voiceId);
+  if (sessions.has(voiceId)) {
+    // True LRU touch
+    const existing = sessions.get(voiceId);
+    sessions.delete(voiceId);
+    sessions.set(voiceId, existing);
+    return existing;
+  }
   await ensureRuntime();
 
   const [cfgRes, modelRes] = await Promise.all([
@@ -44,10 +60,16 @@ async function ensureVoice(voiceId) {
     executionProviders: ["wasm"],
     graphOptimizationLevel: "all",
   });
-  // Keep at most 2 cached sessions (narrator + optional dialogue voice) to preserve RAM
+  // Keep at most 2 cached sessions (narrator + optional dialogue voice) and release evicted WASM memory
   if (sessions.size >= 2) {
     const oldestKey = sessions.keys().next().value;
-    if (oldestKey) sessions.delete(oldestKey);
+    if (oldestKey) {
+      const oldEntry = sessions.get(oldestKey);
+      sessions.delete(oldestKey);
+      if (oldEntry && oldEntry.session && typeof oldEntry.session.release === "function") {
+        try { await oldEntry.session.release(); } catch {}
+      }
+    }
   }
   const entry = { session, config };
   sessions.set(voiceId, entry);
@@ -56,66 +78,71 @@ async function ensureVoice(voiceId) {
 
 async function phonemizeText(text, espeakVoice) {
   const input = JSON.stringify([{ text: String(text || "").trim() }]);
-  const wasmBlobUrl = URL.createObjectURL(new Blob([phonemizerWasmBytes], { type: "application/wasm" }));
-  const dataBlobUrl = URL.createObjectURL(new Blob([phonemizerDataBytes], { type: "application/octet-stream" }));
-  try {
-    return await new Promise((resolve, reject) => {
-      let resolved = false;
-      self.createPiperPhonemize({
-        print: (data) => {
-          try {
-            const parsed = JSON.parse(data);
-            if (!resolved && Array.isArray(parsed.phoneme_ids)) {
-              resolved = true;
-              resolve(parsed.phoneme_ids);
-            }
-          } catch (err) {
-            if (!resolved) {
-              resolved = true;
-              reject(err);
-            }
-          }
-        },
-        printErr: (msg) => {
-          if (!resolved && msg && String(msg).toLowerCase().includes("error")) {
-            resolved = true;
-            reject(new Error(String(msg)));
-          }
-        },
-        locateFile: (url) => {
-          if (url.endsWith(".wasm")) return wasmBlobUrl;
-          if (url.endsWith(".data")) return dataBlobUrl;
-          return url;
-        },
-      }).then((mod) => {
+  return await new Promise((resolve, reject) => {
+    let resolved = false;
+    const opts = {
+      print: (data) => {
         try {
-          mod.callMain([
-            "-l",
-            espeakVoice || "ru",
-            "--input",
-            input,
-            "--espeak_data",
-            "/espeak-ng-data",
-          ]);
+          const parsed = JSON.parse(data);
+          if (!resolved && Array.isArray(parsed.phoneme_ids)) {
+            resolved = true;
+            resolve(parsed.phoneme_ids);
+          }
         } catch (err) {
           if (!resolved) {
             resolved = true;
             reject(err);
           }
         }
-      }).catch((err) => {
+      },
+      printErr: (msg) => {
+        if (!resolved && msg && String(msg).toLowerCase().includes("error")) {
+          resolved = true;
+          reject(new Error(String(msg)));
+        }
+      },
+      locateFile: (url) => {
+        if (url.endsWith(".wasm")) return phonemizerWasmBlobUrl;
+        if (url.endsWith(".data")) return phonemizerDataBlobUrl;
+        return url;
+      },
+    };
+    if (phonemizerWasmModule) {
+      opts.instantiateWasm = (imports, successCallback) => {
+        WebAssembly.instantiate(phonemizerWasmModule, imports)
+          .then((instance) => successCallback(instance, phonemizerWasmModule))
+          .catch((err) => {
+            if (!resolved) {
+              resolved = true;
+              reject(err);
+            }
+          });
+        return {};
+      };
+    }
+    self.createPiperPhonemize(opts).then((mod) => {
+      try {
+        mod.callMain([
+          "-l",
+          espeakVoice || "ru",
+          "--input",
+          input,
+          "--espeak_data",
+          "/espeak-ng-data",
+        ]);
+      } catch (err) {
         if (!resolved) {
           resolved = true;
           reject(err);
         }
-      });
+      }
+    }).catch((err) => {
+      if (!resolved) {
+        resolved = true;
+        reject(err);
+      }
     });
-  } finally {
-    setTimeout(() => {
-      try { URL.revokeObjectURL(wasmBlobUrl); } catch {}
-      try { URL.revokeObjectURL(dataBlobUrl); } catch {}
-    }, 100);
-  }
+  });
 }
 
 self.onmessage = async (ev) => {

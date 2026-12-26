@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Instant;
 
 use bytes::Bytes;
 use chrono::{Duration, Local, NaiveDate, Utc};
@@ -34,6 +35,8 @@ pub struct LibraryState {
 #[derive(Clone)]
 pub struct LibraryEngine {
     inner: Arc<RwLock<LibraryState>>,
+    last_progress_save: Arc<Mutex<Option<Instant>>>,
+    dirty_progress: Arc<AtomicBool>,
 }
 
 pub fn make_id(prefix: &str) -> String {
@@ -94,6 +97,8 @@ impl LibraryEngine {
                 cover_cache: HashMap::new(),
                 cover_order: VecDeque::new(),
             })),
+            last_progress_save: Arc::new(Mutex::new(None)),
+            dirty_progress: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -112,6 +117,8 @@ impl LibraryEngine {
                 cover_cache: HashMap::new(),
                 cover_order: VecDeque::new(),
             })),
+            last_progress_save: Arc::new(Mutex::new(None)),
+            dirty_progress: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -247,8 +254,9 @@ impl LibraryEngine {
             Err(String),
         }
 
+        // Always leave >= 1 CPU core free (Rule 4)
         let workers = std::thread::available_parallelism()
-            .map(|n| n.get().clamp(1, 4))
+            .map(|n| n.get().saturating_sub(1).clamp(1, 3))
             .unwrap_or(2)
             .min(total);
         let next_idx = AtomicUsize::new(0);
@@ -506,8 +514,12 @@ impl LibraryEngine {
         persist: bool,
     ) {
         let clamped = progress.clamp(0.0, 1.0);
-        let (books_snap, stats_snap) = self.write(|s| {
+        let mut important_change = false;
+        self.write(|s| {
             if let Some(b) = s.books.iter_mut().find(|x| x.id == book_id) {
+                if b.current_chapter != chapter {
+                    important_change = true;
+                }
                 b.progress = clamped;
                 b.current_chapter = chapter;
                 b.current_page = page.max(1);
@@ -521,8 +533,10 @@ impl LibraryEngine {
                     b.status = "finished".to_string();
                     b.finished_at = Some(Utc::now());
                     s.stats.books_finished = s.stats.books_finished.saturating_add(1);
+                    important_change = true;
                 } else if clamped > 0.005 && (b.status == "unread" || b.status == "to_read") {
                     b.status = "reading".to_string();
+                    important_change = true;
                 }
             }
             if session_secs > 0 || pages_delta > 0 {
@@ -537,11 +551,39 @@ impl LibraryEngine {
                 s.stats.total_pages_read = s.stats.total_pages_read.saturating_add(pages_delta);
                 recompute_streaks(&mut s.stats);
             }
-            (s.books.clone(), s.stats.clone())
         });
         if persist {
+            let should_flush = {
+                let mut guard = self.last_progress_save.lock().unwrap_or_else(|e| e.into_inner());
+                let now = Instant::now();
+                let due = match *guard {
+                    None => true,
+                    Some(prev) => important_change || now.duration_since(prev).as_secs() >= 5,
+                };
+                if due {
+                    *guard = Some(now);
+                }
+                due
+            };
+            if should_flush {
+                self.dirty_progress.store(false, Ordering::Relaxed);
+                let (books_snap, stats_snap) = self.read(|s| (s.books.clone(), s.stats.clone()));
+                let _ = storage::save_books(&books_snap);
+                let _ = storage::save_stats(&stats_snap);
+            } else {
+                self.dirty_progress.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
+    pub fn flush_pending_saves(&self) {
+        if self.dirty_progress.swap(false, Ordering::AcqRel) {
+            let (books_snap, stats_snap) = self.read(|s| (s.books.clone(), s.stats.clone()));
             let _ = storage::save_books(&books_snap);
             let _ = storage::save_stats(&stats_snap);
+            if let Ok(mut guard) = self.last_progress_save.lock() {
+                *guard = Some(Instant::now());
+            }
         }
     }
 
@@ -705,13 +747,22 @@ impl LibraryEngine {
                 (id, m)
             })
             .collect();
-        self.write(|s| {
+        let changed = self.write(|s| {
+            let mut diff = false;
             for b in &mut s.books {
                 if let Some(&m) = map.get(&b.id) {
-                    b.missing_file = m;
+                    if b.missing_file != m {
+                        b.missing_file = m;
+                        diff = true;
+                    }
                 }
             }
+            diff
         });
+        if changed {
+            let snap = self.read(|s| s.books.clone());
+            let _ = storage::save_books(&snap);
+        }
         (missing, total)
     }
 
@@ -760,6 +811,35 @@ impl LibraryEngine {
             let _ = storage::save_annotations(&snap);
         }
         ann
+    }
+
+    pub fn update_annotation(
+        &self,
+        id: &str,
+        note_text: Option<String>,
+        color: Option<String>,
+        persist: bool,
+    ) -> bool {
+        let (found, snap) = self.write(|s| {
+            if let Some(a) = s.annotations.iter_mut().find(|x| x.id == id) {
+                if let Some(note) = note_text {
+                    a.note_text = note;
+                }
+                if let Some(col) = color {
+                    if matches!(col.as_str(), "yellow" | "green" | "cyan" | "violet" | "rose") {
+                        a.color = col;
+                    }
+                }
+                return (true, Some(s.annotations.clone()));
+            }
+            (false, None)
+        });
+        if persist {
+            if let Some(s) = snap {
+                let _ = storage::save_annotations(&s);
+            }
+        }
+        found
     }
 
     pub fn delete_annotation(&self, id: &str, persist: bool) {

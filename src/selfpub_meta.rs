@@ -104,6 +104,20 @@ pub fn clean_plain_text(raw: &str) -> String {
     re_ws().replace_all(&cleaned, " ").trim().to_string()
 }
 
+pub fn clean_plain_text_multiline(raw: &str) -> String {
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<String> = normalized
+        .split('\n')
+        .map(clean_plain_text)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if lines.is_empty() {
+        clean_plain_text(raw)
+    } else {
+        lines.join("\n")
+    }
+}
+
 pub fn trim_at_sentence_or_word(text: &str, max_chars: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= max_chars {
@@ -158,27 +172,82 @@ pub fn extract_book_annotation(
         }
     }
 
-    // 2. Dedicated annotation chapter detected inside manuscript
+    // 2. Dedicated annotation / titlepage / duplicate-book-title chapter detected inside manuscript
+    let bt_norm = clean_plain_text(book_title).to_lowercase();
     for ch in &content.chapters {
         let tl = ch.title.to_lowercase();
+        let tl_norm = clean_plain_text(&ch.title).to_lowercase();
         let hl = ch.href.to_lowercase();
+        let hlow = ch.html.to_lowercase();
+        let is_dup_title_front = content.chapters.len() > 1
+            && ch.index <= 2
+            && !bt_norm.is_empty()
+            && tl_norm == bt_norm
+            && !hl.contains("cover");
         let is_ann = tl.contains("аннотац")
             || tl.contains("annotation")
             || tl.contains("synopsis")
             || tl.contains("blurbs")
             || tl == "о книге"
+            || tl.contains("титул")
             || hl.contains("annotation")
-            || hl.contains("synopsis");
+            || hl.contains("synopsis")
+            || hl.contains("titlepage")
+            || hl.contains("/title.")
+            || hl == "title.xhtml"
+            || hl == "title.htm"
+            || hlow.contains("epub:type=\"titlepage\"")
+            || hlow.contains("epub:type='titlepage'")
+            || hlow.contains("class=\"annotation\"")
+            || hlow.contains("class=\"book-annotation\"")
+            || hlow.contains("class=\"titlepage-annotation\"")
+            || hlow.contains("<h2>аннотация</h2>")
+            || hlow.contains("<h1>аннотация</h1>")
+            || is_dup_title_front;
         if is_ann {
-            let plain = clean_plain_text(&ch.html);
-            // Remove leading heading label "Аннотация" if present
-            let stripped = plain
+            static RE_ANN_EL: OnceLock<Regex> = OnceLock::new();
+            let re_ann_el = RE_ANN_EL.get_or_init(|| {
+                Regex::new(r#"(?is)<(?:p|div)\b[^>]*class\s*=\s*["'][^"']*(?:book-annotation|titlepage-annotation|\bannotation\b)[^"']*["'][^>]*>(.*?)</(?:p|div)>"#)
+                    .expect("valid ann element regex")
+            });
+            let explicit_parts: Vec<String> = re_ann_el
+                .captures_iter(&ch.html)
+                .filter_map(|c| c.get(1).map(|m| clean_plain_text(m.as_str())))
+                .filter(|s| !s.is_empty())
+                .collect();
+            let explicit_joined = explicit_parts.join("\n");
+            if explicit_joined.chars().count() >= 70 {
+                return trim_at_sentence_or_word(&explicit_joined, 990);
+            }
+
+            static RE_STRIP_H: OnceLock<Regex> = OnceLock::new();
+            let re_strip_h = RE_STRIP_H.get_or_init(|| {
+                Regex::new(r"(?is)<h[1-6][^>]*>.*?</h[1-6]>").expect("valid heading strip regex")
+            });
+            let without_headings = re_strip_h.replace_all(&ch.html, " ");
+            let plain_no_h = clean_plain_text(&without_headings);
+            let plain = if plain_no_h.chars().count() >= 70 {
+                plain_no_h
+            } else {
+                clean_plain_text(&ch.html)
+            };
+            // Remove leading heading label "Аннотация" or book title prefix if present
+            let mut stripped = plain
                 .strip_prefix("Аннотация")
                 .or_else(|| plain.strip_prefix("АННОТАЦИЯ"))
                 .or_else(|| plain.strip_prefix("Annotation"))
                 .or_else(|| plain.strip_prefix("О книге"))
                 .unwrap_or(&plain)
                 .trim_start_matches([':', '-', '.', ' ']);
+            let bt = book_title.trim();
+            if !bt.is_empty() {
+                if let Some(after_t) = stripped.strip_prefix(bt) {
+                    let cand = after_t.trim_start_matches([':', '-', '.', ' ']);
+                    if cand.chars().count() >= 70 {
+                        stripped = cand;
+                    }
+                }
+            }
             if stripped.chars().count() >= 70 {
                 return trim_at_sentence_or_word(stripped, 990);
             }
@@ -388,6 +457,58 @@ pub fn detect_lgbt_mark(full_text: &str) -> (bool, Vec<String>) {
     (!hits.is_empty(), hits)
 }
 
+fn contains_word_prefix(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let mut start = 0usize;
+    while let Some(rel) = haystack[start..].find(needle) {
+        let pos = start + rel;
+        let prev_ok = if pos == 0 {
+            true
+        } else {
+            haystack[..pos]
+                .chars()
+                .next_back()
+                .map(|c| !c.is_alphanumeric())
+                .unwrap_or(true)
+        };
+        if prev_ok {
+            return true;
+        }
+        start = pos + needle.len();
+    }
+    false
+}
+
+fn count_word_prefix_hits(haystack: &str, needle: &str, max_hits: usize) -> usize {
+    if needle.is_empty() || max_hits == 0 {
+        return 0;
+    }
+    let mut count = 0usize;
+    let mut start = 0usize;
+    while count < max_hits {
+        let Some(rel) = haystack[start..].find(needle) else {
+            break;
+        };
+        let pos = start + rel;
+        let prev_ok = if pos == 0 {
+            true
+        } else {
+            haystack[..pos]
+                .chars()
+                .next_back()
+                .map(|c| !c.is_alphanumeric())
+                .unwrap_or(true)
+        };
+        if prev_ok {
+            count += 1;
+        }
+        start = pos + needle.len();
+    }
+    count
+}
+
 pub fn classify_age_rating(
     full_text: &str,
     genres: &[SelfPubGenreEntry],
@@ -416,7 +537,7 @@ pub fn classify_age_rating(
         "обнаженная грудь", "страстно целовал", "стонал от удовольств", "эротическ",
         "жестокая пытка", "вырвал сердце", "вскрыл вены", "повесилс",
     ];
-    let adult_score: usize = adult_terms.iter().filter(|t| lower.contains(*t)).count();
+    let adult_score: usize = adult_terms.iter().filter(|t| contains_word_prefix(&lower, t)).count();
     if adult_score >= 2 {
         return (18, "Взрослые сцены / насилие / наркотики (18+)".to_string());
     }
@@ -429,7 +550,7 @@ pub fn classify_age_rating(
         "шестилетн", "десятилетн", "дружб", "звери", "принцесс", "гномик",
         "фея", "чудес", "игрушк", "школьник", "детск", "приключени",
     ];
-    let kids_hits: usize = kids_terms.iter().filter(|t| lower.contains(*t)).count();
+    let kids_hits: usize = kids_terms.iter().filter(|t| contains_word_prefix(&lower, t)).count();
     let has_kids_genre = kids_genres.iter().any(|id| genre_ids.contains(id));
 
     let sixteen_genres = [1906u64, 1907, 1110, 1113, 1114, 1902, 1120, 1903];
@@ -439,7 +560,7 @@ pub fn classify_age_rating(
         "преступлен", "пистолет", "выстрел", "нож", "рана", "пытки", "страх", "тьма",
         "алкогол", "водк", "виски", "сигарет", "курил", "пьян", "война", "окоп",
     ];
-    let sixteen_hits: usize = sixteen_terms.iter().filter(|t| lower.contains(*t)).count();
+    let sixteen_hits: usize = sixteen_terms.iter().filter(|t| contains_word_prefix(&lower, t)).count();
     if (!has_kids_genre || sixteen_hits >= 8)
         && (sixteen_genres.iter().any(|id| genre_ids.contains(id)) || sixteen_hits >= 4)
     {
@@ -452,7 +573,7 @@ pub fn classify_age_rating(
         "дракон", "эльф", "поединок", "сражен", "опасность", "любовь", "поцелуй",
         "интриг", "приключен", "экспедици", "подземель",
     ];
-    let twelve_hits: usize = twelve_terms.iter().filter(|t| lower.contains(*t)).count();
+    let twelve_hits: usize = twelve_terms.iter().filter(|t| contains_word_prefix(&lower, t)).count();
     if has_kids_genre && kids_hits >= 3 && sixteen_hits < 4 {
         return (6, String::new());
     }
@@ -756,13 +877,13 @@ pub fn classify_genres(
             }
         }
         for kw in rule.keywords {
-            if title_l.contains(kw) {
+            if contains_word_prefix(&title_l, kw) {
                 sc += 28;
             }
-            if ann_l.contains(kw) {
+            if contains_word_prefix(&ann_l, kw) {
                 sc += 18;
             }
-            let body_hits = text_l.matches(kw).take(40).count() as u64;
+            let body_hits = count_word_prefix_hits(&text_l, kw, 40) as u64;
             sc += body_hits * 2;
         }
         if sc > 0 {
@@ -944,11 +1065,11 @@ pub fn search_local_tags(query: &str, limit: usize) -> Vec<SelfPubTagEntry> {
     let ql = query.trim().to_lowercase();
     CURATED_SELFPUB_TAGS
         .iter()
-        .enumerate()
-        .filter(|(_, name)| ql.is_empty() || name.to_lowercase().contains(&ql))
+        .filter(|name| ql.is_empty() || name.to_lowercase().contains(&ql))
         .take(limit)
-        .map(|(idx, name)| SelfPubTagEntry {
-            id: 0u64.wrapping_add(idx as u64),
+        .map(|name| SelfPubTagEntry {
+            // id=0 signals unresolved local suggestion so SelfPubClient resolves real server tag_id by name
+            id: 0,
             name: (*name).to_string(),
         })
         .collect()
@@ -1129,5 +1250,97 @@ mod tests {
         assert!(m.genres.iter().any(|g| g.id == 1914 || g.id == 1913));
         assert!(m.annotation.chars().count() >= 70);
         assert!(m.tag_candidates.len() >= 5);
+    }
+
+    #[test]
+    fn extract_book_annotation_reads_titlepage_chapter_when_description_missing() {
+        let content = BookContent {
+            book_id: "tp1".to_string(),
+            format: "epub".to_string(),
+            mode: "reflow".to_string(),
+            title: "Старый маяк".to_string(),
+            authors: vec!["Автор".to_string()],
+            chapters: vec![
+                BookChapter {
+                    index: 0,
+                    id: "tp".to_string(),
+                    title: "Титульная страница".to_string(),
+                    href: "OEBPS/titlepage.xhtml".to_string(),
+                    html: r#"<section epub:type="titlepage"><h1>Старый маяк</h1><h2>Аннотация</h2><p>Эта история рассказывает о загадочном береге, старом смотрителе и сигналах света, приходящих из зимнего тумана каждую полночь.</p></section>"#.to_string(),
+                    word_count: 18,
+                },
+                BookChapter {
+                    index: 1,
+                    id: "ch1".to_string(),
+                    title: "Глава 1".to_string(),
+                    href: "OEBPS/ch1.xhtml".to_string(),
+                    html: r#"<h2>Глава 1</h2><p>Море было тихим и темным.</p>"#.to_string(),
+                    word_count: 6,
+                },
+            ],
+            toc: vec![],
+            footnotes: BTreeMap::new(),
+            comic_pages: vec![],
+            total_pages: 1,
+            word_count: 24,
+            drm_protected: false,
+            warning: None,
+            raw_url: None,
+            description: None,
+        };
+        let ann = extract_book_annotation("Старый маяк", None, &content);
+        assert!(ann.contains("Эта история рассказывает о загадочном береге"));
+        assert!(!ann.starts_with("Аннотация"));
+        assert!(!ann.starts_with("Старый маяк"));
+    }
+
+    #[test]
+    fn extract_book_annotation_reads_book_annotation_element_without_header_noise() {
+        let content = BookContent {
+            book_id: "b_title_xhtml".to_string(),
+            format: "epub".to_string(),
+            mode: "reflow".to_string(),
+            title: "Обратная пирамида".to_string(),
+            authors: vec!["Автор".to_string()],
+            chapters: vec![
+                BookChapter {
+                    index: 0,
+                    id: "cover".to_string(),
+                    title: "Chapter 1".to_string(),
+                    href: "OEBPS/cover.xhtml".to_string(),
+                    html: r#"<div class="cover-container"><img class="cover" src="cover.jpg"/></div>"#.to_string(),
+                    word_count: 0,
+                },
+                BookChapter {
+                    index: 1,
+                    id: "title".to_string(),
+                    title: "Обратная пирамида".to_string(),
+                    href: "OEBPS/title.xhtml".to_string(),
+                    html: r#"<section epub:type="titlepage" class="title-page"><div class="book-header"><div class="genre-label">ХОРРОР</div><h1 class="book-title">Обратная пирамида</h1><div class="book-tagline">СЛОГАН</div><div class="author-name">Автор</div></div><p class="book-annotation">После редкой песчаной бури в пустыне открываются три черные пирамиды, ведущие к древнему гравитационному затвору под песками.</p></section>"#.to_string(),
+                    word_count: 25,
+                },
+                BookChapter {
+                    index: 2,
+                    id: "ch1".to_string(),
+                    title: "Глава 1".to_string(),
+                    href: "OEBPS/chapter01.xhtml".to_string(),
+                    html: r#"<h2>Глава 1</h2><p>Начало первой главы.</p>"#.to_string(),
+                    word_count: 5,
+                },
+            ],
+            toc: Vec::new(),
+            footnotes: BTreeMap::new(),
+            comic_pages: Vec::new(),
+            total_pages: 1,
+            word_count: 30,
+            drm_protected: false,
+            warning: None,
+            raw_url: None,
+            description: None,
+        };
+        let ann = extract_book_annotation("Обратная пирамида", None, &content);
+        assert!(ann.starts_with("После редкой песчаной бури"));
+        assert!(!ann.contains("ХОРРОР"));
+        assert!(!ann.contains("СЛОГАН"));
     }
 }

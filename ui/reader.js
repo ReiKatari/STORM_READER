@@ -119,8 +119,9 @@
           book: book,
           content: content,
           chapterIdx: Math.min(book.current_chapter || 0, Math.max(0, (content.chapters || []).length - 1)),
-          pageIdx: 0,
+          pageIdx: Math.max(0, (book.current_page || 1) - 1),
           totalChPages: 1,
+          pdfRenderTasks: [],
           scrollRatio: book.scroll_ratio || 0,
           pdfDoc: null,
           djvuDoc: null,
@@ -150,6 +151,8 @@
       const tab = this.tabs.find((t) => t.bookId === bookId);
       if (tab) {
         this.flushProgress(tab);
+        this.cancelPdfRenderTasks(tab);
+        this.releaseCanvasesIn(document.getElementById("readerCanvasRoot"));
         if (tab.pdfDoc) {
           try { if (typeof tab.pdfDoc.destroy === "function") tab.pdfDoc.destroy(); else if (typeof tab.pdfDoc.cleanup === "function") tab.pdfDoc.cleanup(); } catch {}
           tab.pdfDoc = null;
@@ -436,6 +439,25 @@
             }
           });
         });
+        prose.querySelectorAll("mark[data-ann-id]").forEach((mk) => {
+          mk.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            this.openAnnotationEditModal(mk.dataset.annId);
+          });
+        });
+      }
+    },
+
+    openAnnotationEditModal(annId) {
+      const app = window.STORM_APP;
+      if (!app || !app.state) return;
+      const ann = (app.state.annotations || []).find((a) => a.id === annId);
+      if (!ann) return;
+      if (app.stormPrompt) {
+        app.stormPrompt(this.t("hl_note"), ann.note_text || "", (nextNote) => {
+          this.ipc("update_annotation", { id: ann.id, note_text: nextNote || "" });
+          setTimeout(() => this.renderActive(), 80);
+        });
       }
     },
 
@@ -455,7 +477,8 @@
         const totalW = cols.scrollWidth;
         tab.totalChPages = Math.max(1, Math.ceil((totalW + gap) / Math.max(1, stride)));
         if (tab.pageIdx >= tab.totalChPages) tab.pageIdx = Math.max(0, tab.totalChPages - 1);
-        cols.style.transform = `translateX(${-tab.pageIdx * stride}px)`;
+        const dirSign = document.documentElement.dir === "rtl" ? 1 : -1;
+        cols.style.transform = `translateX(${dirSign * tab.pageIdx * stride}px)`;
         this.updateBottomBar(tab);
         this.renderPaperAtmosphere(tab);
       });
@@ -491,28 +514,44 @@
       );
       if (anns.length > 0) {
         for (const a of anns) {
-          const needle = a.quote_text;
+          const needle = String(a.quote_text || "").trim();
+          if (needle.length < 3) continue;
           const walker = document.createTreeWalker(tpl.content, NodeFilter.SHOW_TEXT, null);
+          const segments = [];
+          let joined = "";
           let node;
           while ((node = walker.nextNode())) {
             const parent = node.parentNode;
             if (!parent || parent.nodeName === "MARK" || parent.nodeName === "SCRIPT" || parent.nodeName === "STYLE") continue;
-            const idx = node.nodeValue.indexOf(needle);
-            if (idx >= 0) {
-              const range = document.createRange();
-              range.setStart(node, idx);
-              range.setEnd(node, idx + needle.length);
-              const mark = document.createElement("mark");
-              mark.className = "hl-" + (["yellow", "green", "cyan", "violet", "rose"].includes(a.color) ? a.color : "yellow");
-              if (a.note_text) mark.title = a.note_text;
-              try {
-                range.surroundContents(mark);
-              } catch {
-                const frag = range.extractContents();
-                mark.appendChild(frag);
-                range.insertNode(mark);
-              }
-              break;
+            const val = node.nodeValue || "";
+            if (!val) continue;
+            segments.push({ node, start: joined.length, end: joined.length + val.length });
+            joined += val;
+          }
+          const matchIdx = joined.indexOf(needle);
+          if (matchIdx < 0) continue;
+          const matchEnd = matchIdx + needle.length;
+          const hlCls = "hl-" + (["yellow", "green", "cyan", "violet", "rose"].includes(a.color) ? a.color : "yellow");
+          // Wrap each overlapping text node slice safely (works across <em>/<strong>/<span> boundaries)
+          for (let si = segments.length - 1; si >= 0; si--) {
+            const seg = segments[si];
+            if (seg.end <= matchIdx || seg.start >= matchEnd) continue;
+            const localStart = Math.max(0, matchIdx - seg.start);
+            const localEnd = Math.min(seg.node.nodeValue.length, matchEnd - seg.start);
+            if (localEnd <= localStart) continue;
+            const range = document.createRange();
+            range.setStart(seg.node, localStart);
+            range.setEnd(seg.node, localEnd);
+            const mark = document.createElement("mark");
+            mark.className = hlCls;
+            mark.dataset.annId = a.id || "";
+            if (a.note_text) mark.title = a.note_text;
+            try {
+              range.surroundContents(mark);
+            } catch {
+              const frag = range.extractContents();
+              mark.appendChild(frag);
+              range.insertNode(mark);
             }
           }
         }
@@ -528,9 +567,26 @@
       return mod;
     },
 
+    releaseCanvasesIn(el) {
+      if (!el || !el.querySelectorAll) return;
+      el.querySelectorAll("canvas").forEach((c) => {
+        try { c.width = 0; c.height = 0; } catch {}
+      });
+    },
+
+    cancelPdfRenderTasks(tab) {
+      if (!tab || !Array.isArray(tab.pdfRenderTasks)) return;
+      for (const task of tab.pdfRenderTasks) {
+        try { if (task && typeof task.cancel === "function") task.cancel(); } catch {}
+      }
+      tab.pdfRenderTasks = [];
+    },
+
     async renderPdf(tab) {
+      this.cancelPdfRenderTasks(tab);
       const seq = (tab.renderSeq = (tab.renderSeq || 0) + 1);
       const root = document.getElementById("readerCanvasRoot");
+      this.releaseCanvasesIn(root);
       const rs = this.getSettings();
       if (!tab.pdfDoc) {
         root.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%">${this.esc(this.t("loading_pdf"))}</div>`;
@@ -581,12 +637,29 @@
         canvas.width = Math.floor(vp.width);
         canvas.height = Math.floor(vp.height);
         const ctx = canvas.getContext("2d");
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
-        if (tab.renderSeq !== seq) return;
+        const rTask = page.render({ canvasContext: ctx, viewport: vp });
+        tab.pdfRenderTasks = tab.pdfRenderTasks || [];
+        tab.pdfRenderTasks.push(rTask);
+        try {
+          await rTask.promise;
+        } catch (err) {
+          try { canvas.width = 0; canvas.height = 0; } catch {}
+          if (err && err.name === "RenderingCancelledException") return;
+          throw err;
+        } finally {
+          try { if (typeof page.cleanup === "function") page.cleanup(); } catch {}
+        }
+        if (tab.renderSeq !== seq) {
+          try { canvas.width = 0; canvas.height = 0; } catch {}
+          return;
+        }
 
         let displayCanvas = canvas;
         if (rs.pdf_auto_crop) {
           displayCanvas = this.autoCropCanvas(canvas);
+          if (displayCanvas !== canvas) {
+            try { canvas.width = 0; canvas.height = 0; } catch {}
+          }
         }
         displayCanvas.style.width = Math.floor(displayCanvas.width / dpr) + "px";
         displayCanvas.style.height = Math.floor(displayCanvas.height / dpr) + "px";
@@ -604,6 +677,7 @@
     async renderDjvu(tab) {
       const seq = (tab.renderSeq = (tab.renderSeq || 0) + 1);
       const root = document.getElementById("readerCanvasRoot");
+      this.releaseCanvasesIn(root);
       const rs = this.getSettings();
       if (!tab.djvuDoc) {
         root.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%">${this.esc(this.t("loading_djvu"))}</div>`;
@@ -616,26 +690,40 @@
         tab.djvuDoc = new window.DjVu.Document(buf);
         tab.content.total_pages = tab.djvuDoc.getPagesQuantity();
       }
-      tab.djvuPage = Math.max(1, Math.min(tab.content.total_pages || 1, tab.djvuPage));
-      const page = await tab.djvuDoc.getPage(tab.djvuPage);
-      if (tab.renderSeq !== seq) return;
-      const imgData = page.getImageData();
-      let canvas = document.createElement("canvas");
-      canvas.width = imgData.width;
-      canvas.height = imgData.height;
-      canvas.getContext("2d").putImageData(imgData, 0, 0);
-      if (rs.pdf_auto_crop) canvas = this.autoCropCanvas(canvas);
+      const total = tab.content.total_pages || 1;
+      tab.djvuPage = Math.max(1, Math.min(total, tab.djvuPage));
+      const isSpread = rs.layout_mode === "spread" && total > 1;
+      root.innerHTML = `<div class="fixed-stage ${isSpread ? "row-spread" : ""}" id="djvuStage"></div>`;
+      const stage = document.getElementById("djvuStage");
+      const pagesToRender = isSpread && tab.djvuPage < total ? [tab.djvuPage, tab.djvuPage + 1] : [tab.djvuPage];
       const zoom = rs.pdf_zoom || 1.0;
-      canvas.style.maxWidth = Math.round(92 * zoom) + "%";
-      canvas.style.height = "auto";
-      canvas.style.display = "block";
 
-      root.innerHTML = `<div class="fixed-stage"><div class="pdf-page-box" id="djvuBox"></div></div>`;
-      document.getElementById("djvuBox").appendChild(canvas);
-
-      if (tab.djvuPage === 1 && !tab.coverCaptured) {
-        tab.coverCaptured = true;
-        this.uploadCoverSnapshot(tab.bookId, canvas);
+      for (const pNum of pagesToRender) {
+        const page = await tab.djvuDoc.getPage(pNum);
+        if (tab.renderSeq !== seq) return;
+        const imgData = page.getImageData();
+        let canvas = document.createElement("canvas");
+        canvas.width = imgData.width;
+        canvas.height = imgData.height;
+        canvas.getContext("2d").putImageData(imgData, 0, 0);
+        if (rs.pdf_auto_crop) {
+          const cropped = this.autoCropCanvas(canvas);
+          if (cropped !== canvas) {
+            try { canvas.width = 0; canvas.height = 0; } catch {}
+            canvas = cropped;
+          }
+        }
+        canvas.style.maxWidth = Math.round((isSpread ? 46 : 92) * zoom) + "%";
+        canvas.style.height = "auto";
+        canvas.style.display = "block";
+        const box = document.createElement("div");
+        box.className = "pdf-page-box";
+        box.appendChild(canvas);
+        stage.appendChild(box);
+        if (pNum === 1 && !tab.coverCaptured) {
+          tab.coverCaptured = true;
+          this.uploadCoverSnapshot(tab.bookId, canvas);
+        }
       }
     },
 
@@ -676,8 +764,11 @@
     uploadCoverSnapshot(bookId, canvas) {
       canvas.toBlob((blob) => {
         if (!blob) return;
+        const tok = window.STORM_APP && window.STORM_APP.getSessionToken ? window.STORM_APP.getSessionToken() : "";
+        const headers = tok ? { "X-Storm-Token": tok } : {};
         fetch(`/api/book/${encodeURIComponent(bookId)}/cover-snapshot`, {
           method: "POST",
+          headers,
           body: blob,
         }).catch(() => {});
       }, "image/png");
@@ -730,8 +821,13 @@
         return;
       }
       if (tab.content.mode === "djvu") {
-        if (tab.djvuPage < (tab.content.total_pages || 1)) {
-          tab.djvuPage += 1;
+        const step = rs.layout_mode === "spread" ? 2 : 1;
+        if (tab.djvuPage + step <= (tab.content.total_pages || 1)) {
+          tab.djvuPage += step;
+          this.pagesDeltaPending += step;
+          this.renderActive();
+        } else if (tab.djvuPage < (tab.content.total_pages || 1)) {
+          tab.djvuPage = tab.content.total_pages || 1;
           this.pagesDeltaPending += 1;
           this.renderActive();
         }
@@ -777,7 +873,8 @@
         return;
       }
       if (tab.content.mode === "djvu") {
-        tab.djvuPage = Math.max(1, tab.djvuPage - 1);
+        const step = rs.layout_mode === "spread" ? 2 : 1;
+        tab.djvuPage = Math.max(1, tab.djvuPage - step);
         this.renderActive();
         return;
       }
@@ -1220,9 +1317,7 @@
         this.renderDrawer();
         return;
       }
-      if (window.STORM_SOUNDSCAPE && window.STORM_SOUNDSCAPE.setDucking) {
-        window.STORM_SOUNDSCAPE.setDucking(Boolean(eng.playing && !eng.paused));
-      }
+      if (eng.syncDucking) eng.syncDucking();
       const playBtn = document.getElementById("btnTtsPlay");
       if (playBtn) {
         playBtn.textContent = this.t(eng.playing && !eng.paused ? "tts_pause" : "tts_play");
@@ -1314,9 +1409,12 @@
           card.addEventListener("click", () => {
             if (tab.content.mode === "pdf") tab.pdfPage = Number(card.dataset.bmPg || 1);
             else if (tab.content.mode === "djvu") tab.djvuPage = Number(card.dataset.bmPg || 1);
-            else {
+            else if (tab.content.mode === "comic") {
+              const total = (tab.content.comic_pages || []).length;
+              tab.comicPage = Math.max(0, Math.min(Math.max(0, total - 1), Number(card.dataset.bmPg || 1) - 1));
+            } else {
               tab.chapterIdx = Number(card.dataset.bmCh || 0);
-              tab.pageIdx = 0;
+              tab.pageIdx = Math.max(0, Number(card.dataset.bmPg || 1) - 1);
             }
             this.renderActive();
           });
@@ -1856,10 +1954,10 @@
             paper_theme: "sync", layout_mode: "paginated", font_family: "georgia", font_size: 18, font_weight: 400,
             line_height: 1.65, paragraph_spacing: 0.65, first_line_indent: 1.5, margin_x: 8, text_align: "justify",
             letter_spacing: 0, word_spacing: 0, max_line_width: 0, brightness: 1.0, warmth: 0, contrast: 1.0,
-            hyphens: true, drop_caps: false, bionic_reading: false, reading_ruler: false, ruler_height: 44, focus_dim: false,
-            paper_torn_edges: true, paper_margin_notes: true, page_anim: "slide", show_header_footer: true,
-            show_clock: true, keep_screen_on: false, volume_keys_turn: true, autoscroll_speed: 35,
-            reading_wpm: 280, pdf_auto_crop: false, pdf_zoom: 1.0, comic_direction: "ltr", comic_fit: "width",
+            hyphens: true, drop_caps: false, bionic_reading: false, reading_ruler: false, ruler_height: 42, focus_dim: false,
+            paper_torn_edges: false, paper_margin_notes: false, page_anim: true, show_header_footer: true,
+            show_clock: true, keep_screen_on: true, volume_keys_turn: true, autoscroll_speed: 35,
+            reading_wpm: 220, pdf_auto_crop: false, pdf_zoom: 1.0, comic_direction: "ltr", comic_fit: "page",
           }, true, true);
           drawer.querySelectorAll("[data-paper]").forEach((b) => (b.onclick = () => {
             const p = b.dataset.paper;
@@ -1980,11 +2078,11 @@
         kind: "bookmark",
         color: "cyan",
         chapter_index: tab.chapterIdx,
-        page_number: tab.content.mode === "pdf" ? tab.pdfPage : tab.content.mode === "djvu" ? tab.djvuPage : tab.pageIdx + 1,
+        page_number: tab.content.mode === "pdf" ? tab.pdfPage : tab.content.mode === "djvu" ? tab.djvuPage : tab.content.mode === "comic" ? (tab.comicPage + 1) : (tab.pageIdx + 1),
         offset_ratio: this.computeProgress(tab),
         quote_text: "",
         note_text: "",
-        chapter_title: ch ? ch.title : `${this.t("reader_page")} ${tab.pdfPage || tab.djvuPage || 1}`,
+        chapter_title: ch ? ch.title : `${this.t("reader_page")} ${tab.content.mode === "comic" ? (tab.comicPage + 1) : (tab.pdfPage || tab.djvuPage || 1)}`,
         created_at: new Date().toISOString(),
       });
       window.__stormToast && window.__stormToast("success", this.t("reader_add_bookmark"));
@@ -2612,8 +2710,12 @@
           else if (m === "tools") this.toggleDrawer("tools");
         };
       });
-      document.getElementById("tapPrev").onclick = () => this.prevPage();
-      document.getElementById("tapNext").onclick = () => this.nextPage();
+      document.getElementById("tapPrev").onclick = () => {
+        if (document.documentElement.dir === "rtl") this.nextPage(); else this.prevPage();
+      };
+      document.getElementById("tapNext").onclick = () => {
+        if (document.documentElement.dir === "rtl") this.prevPage(); else this.nextPage();
+      };
       const tapCenter = document.getElementById("tapCenter");
       if (tapCenter) {
         tapCenter.onclick = () => {
@@ -2658,14 +2760,20 @@
         }
       });
 
-      // Selection Highlight -> Centered Modal (Law 55)
+      // Selection Highlight -> Centered Modal (Law 55, mouse + touch pointerup)
       const vp = document.getElementById("readerViewport");
-      vp.addEventListener("mouseup", () => {
-        const sel = window.getSelection();
-        const text = sel ? sel.toString().trim() : "";
-        if (text.length < 3 || !this.getActive()) return;
-        this.openSelectionModal(text);
-      });
+      let _selTimer = 0;
+      const triggerSelectionCheck = () => {
+        clearTimeout(_selTimer);
+        _selTimer = setTimeout(() => {
+          const sel = window.getSelection();
+          const text = sel ? sel.toString().trim() : "";
+          if (text.length < 3 || !this.getActive()) return;
+          if (!vp.contains(sel.anchorNode)) return;
+          this.openSelectionModal(text);
+        }, 120);
+      };
+      vp.addEventListener("pointerup", triggerSelectionCheck);
 
       document.querySelectorAll("#selPopover .hl-dot").forEach((dot) => {
         dot.addEventListener("click", () => {
@@ -2791,7 +2899,7 @@
       }, { passive: false });
 
       // Touch gestures: swipe page turn, left-edge brightness drag, two-finger pinch font/zoom
-      let touchStartX = 0, touchStartY = 0, touchMode = "", startBright = 1.0, pinchStartDist = 0, pinchStartSize = 18;
+      let touchStartX = 0, touchStartY = 0, touchMode = "", startBright = 1.0, pinchStartDist = 0, pinchStartSize = 18, pinchStartZoom = 1.0;
       let brightTimer = 0;
       const showBrightPill = (val) => {
         const pill = document.getElementById("readerBrightPill");
@@ -2809,6 +2917,7 @@
           const dy = e.touches[0].clientY - e.touches[1].clientY;
           pinchStartDist = Math.hypot(dx, dy);
           pinchStartSize = Number(this.getSettings().font_size) || 18;
+          pinchStartZoom = Number(this.getSettings().pdf_zoom) || 1.0;
           return;
         }
         if (e.touches.length !== 1) return;
@@ -2839,10 +2948,13 @@
           const dy = e.touches[0].clientY - e.touches[1].clientY;
           const dist = Math.hypot(dx, dy);
           const scale = dist / pinchStartDist;
-          const nextSize = Math.max(12, Math.min(36, Math.round(pinchStartSize * scale)));
           const tab = this.getActive();
           if (tab && tab.content.mode === "reflow") {
-            this.patchReader({ font_size: nextSize }, false);
+            const nextSize = Math.max(12, Math.min(36, Math.round(pinchStartSize * scale)));
+            this.patchReader({ font_size: nextSize }, true);
+          } else if (tab && (tab.content.mode === "pdf" || tab.content.mode === "djvu")) {
+            const nextZoom = Math.max(0.5, Math.min(2.5, Number((pinchStartZoom * scale).toFixed(2))));
+            this.patchReader({ pdf_zoom: nextZoom }, true);
           }
         }
       }, { passive: true });

@@ -129,6 +129,18 @@ impl AppController {
         });
     }
 
+    pub fn save_collections_async(&self, cols: Vec<crate::models::CollectionRecord>) {
+        self.rt.spawn_blocking(move || {
+            let _ = storage::save_collections(&cols);
+        });
+    }
+
+    pub fn save_annotations_async(&self, anns: Vec<AnnotationRecord>) {
+        self.rt.spawn_blocking(move || {
+            let _ = storage::save_annotations(&anns);
+        });
+    }
+
     #[allow(dead_code)]
     pub fn eval_js(&self, js: String) {
         self.host.emit_js(js);
@@ -397,6 +409,12 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             }
         }
         "rescan_watch_folders" => {
+            let lib = ctrl.library.clone();
+            let ctrl_c = ctrl.clone();
+            ctrl.rt.spawn_blocking(move || {
+                let _ = lib.scan_missing_files();
+                ctrl_c.push_state();
+            });
             let specs: Vec<(PathBuf, bool)> = ctrl.library.read(|s| {
                 s.settings
                     .watch_folders
@@ -736,12 +754,16 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             ctrl.toast_key("success", "toast_missing_removed", &removed.to_string());
         }
         "find_duplicates" => {
-            let groups = ctrl.library.find_duplicate_groups();
-            let cnt = groups.len();
-            ctrl.toast_key("info", "toast_dups_found", &cnt.to_string());
-            if let Ok(gv) = serde_json::to_value(&groups) {
-                ctrl.call_ui("__stormOnDuplicatesFound", vec![gv]);
-            }
+            let lib = ctrl.library.clone();
+            let ctrl_c = ctrl.clone();
+            ctrl.rt.spawn_blocking(move || {
+                let groups = lib.find_duplicate_groups();
+                let cnt = groups.len();
+                ctrl_c.toast_key("info", "toast_dups_found", &cnt.to_string());
+                if let Ok(gv) = serde_json::to_value(&groups) {
+                    ctrl_c.call_ui("__stormOnDuplicatesFound", vec![gv]);
+                }
+            });
         }
         "export_catalog" => {
             let fmt = msg
@@ -803,9 +825,13 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
             if !name.trim().is_empty() {
-                let col = ctrl.library.create_collection(name, desc, color, icon, true);
+                let col = ctrl.library.create_collection(name, desc, color, icon, false);
+                let cols_snap = ctrl.library.read(|s| s.collections.clone());
+                ctrl.save_collections_async(cols_snap);
                 if let Some(bid) = assign_book {
-                    ctrl.library.toggle_book_collection(&bid, &col.id, true, true);
+                    ctrl.library.toggle_book_collection(&bid, &col.id, true, false);
+                    let books_snap = ctrl.library.read(|s| s.books.clone());
+                    ctrl.save_books_async(books_snap);
                 }
                 ctrl.push_state();
             }
@@ -837,13 +863,19 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .unwrap_or("")
                 .to_string();
             if !id.is_empty() {
-                ctrl.library.update_collection(id, name, desc, color, icon, true);
+                ctrl.library.update_collection(id, name, desc, color, icon, false);
+                let cols_snap = ctrl.library.read(|s| s.collections.clone());
+                ctrl.save_collections_async(cols_snap);
                 ctrl.push_state();
             }
         }
         "delete_collection" => {
             if let Some(id) = msg.payload.get("id").and_then(|v| v.as_str()) {
-                ctrl.library.delete_collection(id, true);
+                ctrl.library.delete_collection(id, false);
+                let (cols_snap, books_snap) =
+                    ctrl.library.read(|s| (s.collections.clone(), s.books.clone()));
+                ctrl.save_collections_async(cols_snap);
+                ctrl.save_books_async(books_snap);
                 ctrl.push_state();
             }
         }
@@ -864,19 +896,36 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true);
             if !bid.is_empty() && !cid.is_empty() {
-                ctrl.library.toggle_book_collection(bid, cid, assign, true);
+                ctrl.library.toggle_book_collection(bid, cid, assign, false);
+                let books_snap = ctrl.library.read(|s| s.books.clone());
+                ctrl.save_books_async(books_snap);
                 ctrl.push_state();
             }
         }
         "add_annotation" => {
             if let Ok(ann) = serde_json::from_value::<AnnotationRecord>(msg.payload) {
-                ctrl.library.add_annotation(ann, true);
+                ctrl.library.add_annotation(ann, false);
+                let anns_snap = ctrl.library.read(|s| s.annotations.clone());
+                ctrl.save_annotations_async(anns_snap);
                 ctrl.push_state();
+            }
+        }
+        "update_annotation" => {
+            if let Some(id) = msg.payload.get("id").and_then(|v| v.as_str()) {
+                let note = msg.payload.get("note_text").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let color = msg.payload.get("color").and_then(|v| v.as_str()).map(|s| s.to_string());
+                if ctrl.library.update_annotation(id, note, color, false) {
+                    let anns_snap = ctrl.library.read(|s| s.annotations.clone());
+                    ctrl.save_annotations_async(anns_snap);
+                    ctrl.push_state();
+                }
             }
         }
         "delete_annotation" => {
             if let Some(id) = msg.payload.get("id").and_then(|v| v.as_str()) {
-                ctrl.library.delete_annotation(id, true);
+                ctrl.library.delete_annotation(id, false);
+                let anns_snap = ctrl.library.read(|s| s.annotations.clone());
+                ctrl.save_annotations_async(anns_snap);
                 ctrl.push_state();
             }
         }
@@ -1126,7 +1175,8 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     let has_cov =
                         formats::extract_original_cover(Path::new(&book.file_path), &book.format)
                             .is_some()
-                            || storage::cover_path_for(&book.id).exists();
+                            || storage::cover_path_for(&book.id).exists()
+                            || crate::selfpub::has_cover_in_chapters(&content);
                     let auto_meta = selfpub_meta::analyze_book(
                         &book.title,
                         book.description.as_deref(),

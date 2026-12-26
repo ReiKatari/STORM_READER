@@ -2,10 +2,11 @@
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use storm_reader_core::ipc::{handle_ipc, AppController, HostBridge, IpcMessage};
@@ -29,7 +30,9 @@ use windows_sys::Win32::System::Threading::{AttachThreadInput, CreateMutexW, Get
 use windows_sys::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
-use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+use windows_sys::Win32::UI::Shell::{
+    SHChangeNotify, SetCurrentProcessExplicitAppUserModelID, SHCNE_ASSOCCHANGED, SHCNF_IDLIST,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, BringWindowToTop, ChangeWindowMessageFilterEx, EnumWindows,
     GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
@@ -264,6 +267,7 @@ impl HostBridge for WindowsHostBridge {
     }
 
     fn associate_book_formats(&self, ctrl: AppController) {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let rt = Arc::clone(&ctrl.rt);
         rt.spawn_blocking(move || {
             let exe = std::env::current_exe().unwrap_or_default();
@@ -271,6 +275,7 @@ impl HostBridge for WindowsHostBridge {
             let mut ok = true;
             for ext in [".epub", ".fb2", ".pdf", ".djvu", ".mobi", ".azw3", ".cbz"] {
                 let s1 = std::process::Command::new("reg.exe")
+                    .creation_flags(CREATE_NO_WINDOW)
                     .args([
                         "add",
                         &format!(r"HKCU\Software\Classes\{ext}"),
@@ -285,6 +290,7 @@ impl HostBridge for WindowsHostBridge {
                 ok = ok && s1;
             }
             let s2 = std::process::Command::new("reg.exe")
+                .creation_flags(CREATE_NO_WINDOW)
                 .args([
                     "add",
                     r"HKCU\Software\Classes\STORM.READER.Book\shell\open\command",
@@ -297,6 +303,7 @@ impl HostBridge for WindowsHostBridge {
                 .map(|o| o.status.success())
                 .unwrap_or(false);
             let _ = std::process::Command::new("reg.exe")
+                .creation_flags(CREATE_NO_WINDOW)
                 .args([
                     "add",
                     r"HKCU\Software\Classes\STORM.READER.Book\DefaultIcon",
@@ -306,6 +313,9 @@ impl HostBridge for WindowsHostBridge {
                     "/f",
                 ])
                 .output();
+            unsafe {
+                SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, ptr::null(), ptr::null());
+            }
             if ok && s2 {
                 ctrl.toast_key("success", "toast_assoc_ok", "");
             } else {
@@ -315,7 +325,10 @@ impl HostBridge for WindowsHostBridge {
     }
 
     fn launch_update(&self, ctrl: AppController, installer_path: PathBuf) {
-        let _ = open::that(&installer_path);
+        if let Err(e) = open::that(&installer_path) {
+            ctrl.toast("error", &format!("Failed to launch update installer: {e}"));
+            return;
+        }
         let rt = Arc::clone(&ctrl.rt);
         rt.spawn(async move {
             tokio::time::sleep(Duration::from_millis(600)).await;
@@ -556,6 +569,106 @@ fn apply_compact_mode(window: &Window, compact: bool, always_on_top: bool) {
     }
 }
 
+fn apply_initial_window_geometry(window: &Window, settings: &models::AppSettings) {
+    if settings.compact_mode {
+        apply_compact_mode(window, true, settings.always_on_top);
+        return;
+    }
+    window.set_always_on_top(settings.always_on_top);
+    window.set_min_inner_size(Some(LogicalSize::new(1140.0, 680.0)));
+    let (def_sz, def_pos) = compute_normal_geometry(window);
+    let mut target_sz = def_sz;
+    if let (Some(sw), Some(sh)) = (settings.window_w, settings.window_h) {
+        if sw >= 1140 && sh >= 680 && sw <= 7680 && sh <= 4320 {
+            target_sz = LogicalSize::new(sw as f64, sh as f64);
+        }
+    }
+    let mut target_pos = def_pos;
+    if let (Some(sx), Some(sy)) = (settings.window_x, settings.window_y) {
+        let mut on_any_monitor = false;
+        for m in window.available_monitors() {
+            let sc = m.scale_factor().max(1.0);
+            let mp = m.position();
+            let ms = m.size();
+            let mx0 = mp.x as f64 / sc;
+            let my0 = mp.y as f64 / sc;
+            let mx1 = mx0 + (ms.width as f64 / sc);
+            let my1 = my0 + (ms.height as f64 / sc);
+            let wx0 = sx as f64;
+            let wy0 = sy as f64;
+            let wx1 = wx0 + target_sz.width;
+            let wy1 = wy0 + target_sz.height;
+            // Require at least 120x60 logical px visible on an active monitor
+            let inter_w = wx1.min(mx1) - wx0.max(mx0);
+            let inter_h = wy1.min(my1) - wy0.max(my0);
+            if inter_w >= 120.0 && inter_h >= 60.0 {
+                on_any_monitor = true;
+                break;
+            }
+        }
+        if on_any_monitor {
+            target_pos = Some(LogicalPosition::new(sx as f64, sy as f64));
+        }
+    }
+    window.set_inner_size(target_sz);
+    if let Some(p) = target_pos {
+        window.set_outer_position(p);
+    }
+    if settings.window_maximized {
+        window.set_maximized(true);
+    }
+}
+
+fn capture_window_geometry(window: &Window, ctrl: &AppController, persist_now: bool) -> bool {
+    if window.is_minimized() || window.fullscreen().is_some() {
+        return false;
+    }
+    let compact = ctrl.library.read(|s| s.settings.compact_mode);
+    if compact {
+        return false;
+    }
+    let is_max = window.is_maximized();
+    let scale = window.scale_factor().max(1.0);
+    let inner = window.inner_size().to_logical::<f64>(scale);
+    let outer_pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(scale));
+    let mut changed = false;
+    let snapshot = ctrl.library.write(|s| {
+        if s.settings.window_maximized != is_max {
+            s.settings.window_maximized = is_max;
+            changed = true;
+        }
+        if !is_max && inner.width >= 1140.0 && inner.height >= 680.0 {
+            let nw = inner.width.round() as u32;
+            let nh = inner.height.round() as u32;
+            if s.settings.window_w != Some(nw) || s.settings.window_h != Some(nh) {
+                s.settings.window_w = Some(nw);
+                s.settings.window_h = Some(nh);
+                changed = true;
+            }
+            if let Some(op) = outer_pos {
+                let nx = op.x.round() as i32;
+                let ny = op.y.round() as i32;
+                if nx > -30000 && ny > -30000 && (s.settings.window_x != Some(nx) || s.settings.window_y != Some(ny)) {
+                    s.settings.window_x = Some(nx);
+                    s.settings.window_y = Some(ny);
+                    changed = true;
+                }
+            }
+        }
+        if changed || persist_now {
+            Some(s.settings.clone())
+        } else {
+            None
+        }
+    });
+    if persist_now {
+        if let Some(s) = snapshot {
+            ctrl.save_settings_async(s);
+        }
+    }
+    changed
+}
+
 fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
     const CF_UNICODETEXT: u32 = 13;
     let wide: Vec<u16> = OsStr::new(text).encode_wide().chain(std::iter::once(0)).collect();
@@ -598,6 +711,18 @@ fn parse_resize_dir(s: &str) -> Option<ResizeDirection> {
 }
 
 fn run_self_test() -> Result<(), String> {
+    // Isolate --self-test completely from real %APPDATA%\STORM READER profile
+    let tmp_dir = std::env::temp_dir().join(format!("storm_reader_selftest_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    storage::set_data_dir_override(tmp_dir.clone());
+    storage::set_private_dir_override(tmp_dir.clone());
+    let res = run_self_test_inner();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    res
+}
+
+fn run_self_test_inner() -> Result<(), String> {
     let enc = storage::dpapi_encrypt("storm_self_test_secret")?;
     let dec = storage::dpapi_decrypt(&enc)?;
     if dec != "storm_self_test_secret" {
@@ -633,6 +758,34 @@ fn run_self_test() -> Result<(), String> {
             .map_err(|e| format!("Unauth check failed: {e}"))?;
         if unauth.status().as_u16() != 401 {
             return Err(format!("Expected 401 on unauth /api/, got {}", unauth.status()));
+        }
+        let bad_host = client
+            .get(format!("http://127.0.0.1:{}/", srv.port))
+            .header(reqwest::header::HOST, "evil.local:80")
+            .send()
+            .await
+            .map_err(|e| format!("Host check failed: {e}"))?;
+        if bad_host.status().as_u16() != 403 {
+            return Err(format!("Expected 403 on foreign Host, got {}", bad_host.status()));
+        }
+        let csrf_ipc = client
+            .post(format!("http://127.0.0.1:{}/api/ipc", srv.port))
+            .header(reqwest::header::COOKIE, format!("storm_sid={}", srv.token))
+            .json(&json!({ "cmd": "ui_ready", "payload": {} }))
+            .send()
+            .await
+            .map_err(|e| format!("CSRF check failed: {e}"))?;
+        if csrf_ipc.status().as_u16() != 401 {
+            return Err(format!("Expected 401 on cookie-only POST /api/ipc, got {}", csrf_ipc.status()));
+        }
+        let fonts_ok = client
+            .get(format!("http://127.0.0.1:{}/api/system-fonts", srv.port))
+            .header("X-Storm-Token", &srv.token)
+            .send()
+            .await
+            .map_err(|e| format!("System fonts check failed: {e}"))?;
+        if !fonts_ok.status().is_success() {
+            return Err(format!("Expected 200 on /api/system-fonts, got {}", fonts_ok.status()));
         }
         for route in [
             "/",
@@ -791,7 +944,7 @@ fn main() {
         let _ = ChangeWindowMessageFilterEx(win_hwnd as HWND, WM_COPYDATA_MSG, MSGFLT_ALLOW, ptr::null_mut());
         let _ = ChangeWindowMessageFilterEx(win_hwnd as HWND, WM_COPYGLOBALDATA_MSG, MSGFLT_ALLOW, ptr::null_mut());
     }
-    apply_compact_mode(&window, settings.compact_mode, settings.always_on_top);
+    apply_initial_window_geometry(&window, &settings);
 
     let taskbar_ctrl = taskbar::TaskbarController::new();
     taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, clean_title);
@@ -867,15 +1020,42 @@ fn main() {
     });
 
     let mut shown_once = false;
+    let mut last_geom_save = Instant::now();
+    let mut geom_dirty = false;
     event_loop.run(move |event, _, control_flow| {
         let _ = &web_context;
         *control_flow = ControlFlow::Wait;
 
         match event {
             Event::WindowEvent {
+                event: WindowEvent::Moved(_) | WindowEvent::Resized(_),
+                ..
+            } => {
+                if shown_once {
+                    let due = last_geom_save.elapsed() >= Duration::from_millis(900);
+                    let changed = capture_window_geometry(&window, &ctrl, due);
+                    if changed {
+                        if due {
+                            last_geom_save = Instant::now();
+                            geom_dirty = false;
+                        } else {
+                            geom_dirty = true;
+                        }
+                    } else if geom_dirty && due {
+                        capture_window_geometry(&window, &ctrl, true);
+                        last_geom_save = Instant::now();
+                        geom_dirty = false;
+                    }
+                }
+            }
+            Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                if shown_once {
+                    capture_window_geometry(&window, &ctrl, true);
+                    geom_dirty = false;
+                }
                 if ctrl.library.read(|s| s.settings.close_to_tray) {
                     window.set_visible(false);
                 } else {
@@ -908,6 +1088,11 @@ fn main() {
                 UserEvent::ToggleMaximizeWindow => {
                     window.set_maximized(!window.is_maximized());
                     let is_max = window.is_maximized();
+                    if shown_once {
+                        capture_window_geometry(&window, &ctrl, true);
+                        last_geom_save = Instant::now();
+                        geom_dirty = false;
+                    }
                     let _ = webview.evaluate_script(&format!(
                         "window.__stormOnMaxState && window.__stormOnMaxState({});",
                         if is_max { "true" } else { "false" }
@@ -1126,6 +1311,12 @@ fn main() {
                     let _ = webview.evaluate_script(&script);
                 }
                 UserEvent::ExitApp => {
+                    if shown_once {
+                        capture_window_geometry(&window, &ctrl, false);
+                        let snap = ctrl.library.read(|s| s.settings.clone());
+                        let _ = storage::save_settings(&snap);
+                    }
+                    ctrl.library.flush_pending_saves();
                     storage::clear_runtime_port();
                     tray_handle.shutdown();
                     *control_flow = ControlFlow::Exit;

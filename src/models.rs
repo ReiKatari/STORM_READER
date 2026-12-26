@@ -164,6 +164,8 @@ pub struct SanctuarySettings {
     pub ambient_volume: f32,
     #[serde(default = "default_desk_lighting")]
     pub desk_lighting: String,
+    #[serde(default)]
+    pub prop_positions: std::collections::BTreeMap<String, std::collections::BTreeMap<String, [f32; 2]>>,
 }
 
 fn default_book_font_size() -> f32 {
@@ -215,6 +217,7 @@ impl Default for SanctuarySettings {
             book_font_size: 18.0,
             ambient_volume: 0.55,
             desk_lighting: "warm".to_string(),
+            prop_positions: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -780,6 +783,10 @@ pub struct SelfPubPreviewChapter {
     pub images: usize,
     pub chars: usize,
     pub skipped_by_default: bool,
+    #[serde(default)]
+    pub is_cover: bool,
+    #[serde(default)]
+    pub is_annotation: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

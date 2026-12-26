@@ -1,17 +1,16 @@
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 
 use regex::Regex;
 
 use crate::formats::{
-    count_words, decode_text_auto, fallback_title_from_path, html_escape, sanitize_html,
-    strip_html_tags,
+    count_words, decode_text_auto, fallback_title_from_path, html_escape, read_file_bounded,
+    sanitize_html, strip_html_tags, MAX_TEXT_DOC_BYTES,
 };
 use crate::models::{estimate_pages, BookChapter, BookContent, ParsedMeta, TocEntry};
 
 pub fn parse_txt_metadata(path: &Path) -> Result<ParsedMeta, String> {
-    let bytes = fs::read(path).map_err(|e| format!("Cannot read TXT: {e}"))?;
+    let bytes = read_file_bounded(path, MAX_TEXT_DOC_BYTES, "TXT")?;
     let text = decode_text_auto(&bytes);
     let words = count_words(&text);
     Ok(ParsedMeta {
@@ -33,7 +32,7 @@ pub fn parse_txt_metadata(path: &Path) -> Result<ParsedMeta, String> {
 }
 
 pub fn load_txt_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
-    let bytes = fs::read(path).map_err(|e| format!("Cannot read TXT: {e}"))?;
+    let bytes = read_file_bounded(path, MAX_TEXT_DOC_BYTES, "TXT")?;
     let text = decode_text_auto(&bytes).replace("\r\n", "\n").replace('\r', "\n");
     let title = fallback_title_from_path(path);
 
@@ -363,7 +362,7 @@ fn markdown_to_chapters(md: &str, fallback_title: &str) -> (Vec<BookChapter>, Ve
 }
 
 pub fn parse_md_metadata(path: &Path) -> Result<ParsedMeta, String> {
-    let bytes = fs::read(path).map_err(|e| format!("Cannot read MD: {e}"))?;
+    let bytes = read_file_bounded(path, MAX_TEXT_DOC_BYTES, "MD")?;
     let text = decode_text_auto(&bytes);
     let title = text
         .lines()
@@ -390,7 +389,7 @@ pub fn parse_md_metadata(path: &Path) -> Result<ParsedMeta, String> {
 }
 
 pub fn load_md_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
-    let bytes = fs::read(path).map_err(|e| format!("Cannot read MD: {e}"))?;
+    let bytes = read_file_bounded(path, MAX_TEXT_DOC_BYTES, "MD")?;
     let text = decode_text_auto(&bytes);
     let fallback = fallback_title_from_path(path);
     let (chapters, toc) = markdown_to_chapters(&text, &fallback);
@@ -418,28 +417,26 @@ pub fn load_md_content(book_id: &str, path: &Path) -> Result<BookContent, String
     })
 }
 
-pub fn parse_html_metadata(path: &Path) -> Result<ParsedMeta, String> {
-    let bytes = fs::read(path).map_err(|e| format!("Cannot read HTML: {e}"))?;
-    let raw = decode_text_auto(&bytes);
+fn parse_html_meta_from_str(path: &Path, raw: &str) -> ParsedMeta {
     static RE_TITLE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     static RE_AUTHOR: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     static RE_DESC: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let re_title = RE_TITLE.get_or_init(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").expect("valid html title"));
     let title = re_title
-        .captures(&raw)
+        .captures(raw)
         .and_then(|c| c.get(1))
         .map(|m| strip_html_tags(m.as_str()).trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| fallback_title_from_path(path));
     let re_author = RE_AUTHOR.get_or_init(|| Regex::new(r#"(?is)<meta[^>]+name=["']author["'][^>]+content=["']([^"']+)["']"#).expect("valid html author"));
     let authors = re_author
-        .captures(&raw)
+        .captures(raw)
         .map(|c| vec![c[1].trim().to_string()])
         .unwrap_or_default();
     let re_desc = RE_DESC.get_or_init(|| Regex::new(r#"(?is)<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']"#).expect("valid html desc"));
-    let description = re_desc.captures(&raw).map(|c| c[1].trim().to_string());
-    let words = count_words(&strip_html_tags(&raw));
-    Ok(ParsedMeta {
+    let description = re_desc.captures(raw).map(|c| c[1].trim().to_string());
+    let words = count_words(&strip_html_tags(raw));
+    ParsedMeta {
         format: "html".to_string(),
         title,
         authors,
@@ -454,13 +451,19 @@ pub fn parse_html_metadata(path: &Path) -> Result<ParsedMeta, String> {
         total_pages: estimate_pages(words),
         cover_bytes: None,
         cover_ext: None,
-    })
+    }
+}
+
+pub fn parse_html_metadata(path: &Path) -> Result<ParsedMeta, String> {
+    let bytes = read_file_bounded(path, MAX_TEXT_DOC_BYTES, "HTML")?;
+    let raw = decode_text_auto(&bytes);
+    Ok(parse_html_meta_from_str(path, &raw))
 }
 
 pub fn load_html_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
-    let meta = parse_html_metadata(path)?;
-    let bytes = fs::read(path).map_err(|e| format!("Cannot read HTML: {e}"))?;
+    let bytes = read_file_bounded(path, MAX_TEXT_DOC_BYTES, "HTML")?;
     let raw = decode_text_auto(&bytes);
+    let meta = parse_html_meta_from_str(path, &raw);
     static RE_BODY: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let re_body = RE_BODY.get_or_init(|| Regex::new(r"(?is)<body[^>]*>(.*)</body>").expect("valid html body"));
     let body = re_body

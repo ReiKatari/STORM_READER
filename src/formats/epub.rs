@@ -395,6 +395,110 @@ fn parse_ncx_toc(path: &Path, opf: &OpfData) -> Vec<(String, String, usize)> {
     entries
 }
 
+fn parse_nav_toc(path: &Path, opf: &OpfData) -> Vec<(String, String, usize)> {
+    let nav_href = opf.nav_href.clone().or_else(|| {
+        opf.manifest
+            .values()
+            .find(|(h, m, _)| {
+                m.contains("html")
+                    && (h.to_ascii_lowercase().ends_with("nav.xhtml")
+                        || h.to_ascii_lowercase().ends_with("/nav.xhtml"))
+            })
+            .map(|(h, _, _)| h.clone())
+    });
+    let Some(href) = nav_href else {
+        return Vec::new();
+    };
+    let full = resolve_relative_zip_path(&opf.opf_path, &href);
+    let Some(bytes) = read_zip_entry_bytes(path, &full) else {
+        return Vec::new();
+    };
+    let raw = String::from_utf8_lossy(&bytes);
+
+    static RE_NAV_TOC: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_NAV_ANY: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_NAV_TOK: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re_nav_toc = RE_NAV_TOC.get_or_init(|| {
+        Regex::new(r#"(?is)<nav\b[^>]*(?:epub:type|role)\s*=\s*["'][^"']*\btoc\b[^"']*["'][^>]*>(.*?)</nav>"#)
+            .expect("valid nav toc regex")
+    });
+    let re_nav_any = RE_NAV_ANY.get_or_init(|| {
+        Regex::new(r"(?is)<nav\b[^>]*>(.*?)</nav>").expect("valid nav any regex")
+    });
+    let nav_inner = re_nav_toc
+        .captures(&raw)
+        .or_else(|| re_nav_any.captures(&raw))
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str())
+        .unwrap_or(&raw);
+
+    let re_tok = RE_NAV_TOK.get_or_init(|| {
+        Regex::new(r#"(?is)<(/?)ol\b[^>]*>|<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>"#)
+            .expect("valid nav token regex")
+    });
+
+    let mut depth = 0usize;
+    let mut entries = Vec::new();
+    for cap in re_tok.captures_iter(nav_inner) {
+        if let Some(ol_close) = cap.get(1) {
+            if ol_close.as_str().is_empty() {
+                depth += 1;
+            } else {
+                depth = depth.saturating_sub(1);
+            }
+            continue;
+        }
+        if let (Some(href_m), Some(label_m)) = (cap.get(2), cap.get(3)) {
+            let label = strip_html_tags(label_m.as_str())
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let src = href_m.as_str().trim();
+            if label.is_empty() || src.is_empty() {
+                continue;
+            }
+            let (file_part, anchor) = match src.split_once('#') {
+                Some((f, a)) => (f, a),
+                None => (src, ""),
+            };
+            let resolved = resolve_relative_zip_path(&full, file_part);
+            let full_ref = if anchor.is_empty() {
+                resolved
+            } else {
+                format!("{resolved}#{anchor}")
+            };
+            entries.push((label, full_ref, depth.saturating_sub(1)));
+        }
+    }
+    entries
+}
+
+fn extract_head_title(raw: &str) -> Option<String> {
+    static RE_TITLE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re_title = RE_TITLE.get_or_init(|| {
+        Regex::new(r"(?is)<title[^>]*>(.*?)</title>").expect("valid head title regex")
+    });
+    re_title
+        .captures(raw)
+        .and_then(|c| c.get(1))
+        .map(|m| {
+            strip_html_tags(m.as_str())
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|s| !s.is_empty())
+}
+
+fn is_explicit_frontmatter_head_title(s: &str) -> bool {
+    let tl = s.trim().trim_end_matches(':').trim().to_lowercase();
+    matches!(
+        tl.as_str(),
+        "обложка" | "cover" | "аннотация" | "annotation" | "титульный лист" | "титул"
+            | "title page" | "titlepage" | "о книге" | "синопсис" | "synopsis"
+    )
+}
+
 fn extract_body_html(raw: &str) -> String {
     static RE_BODY: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let re_body = RE_BODY.get_or_init(|| Regex::new(r"(?is)<body[^>]*>(.*)</body>").expect("valid body regex"));
@@ -453,7 +557,18 @@ fn rewrite_epub_urls(html: &str, book_id: &str, chapter_path: &str) -> String {
 
 pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
     let opf = parse_opf(path)?;
+    let nav_entries = parse_nav_toc(path, &opf);
     let ncx_entries = parse_ncx_toc(path, &opf);
+    let toc_entries = if !nav_entries.is_empty() && (nav_entries.len() >= ncx_entries.len() || ncx_entries.len() <= 1) {
+        nav_entries
+    } else {
+        ncx_entries
+    };
+    let opf_title_norm = opf
+        .title
+        .as_deref()
+        .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase())
+        .unwrap_or_default();
 
     let mut chapters = Vec::new();
     let mut href_to_idx: BTreeMap<String, usize> = BTreeMap::new();
@@ -478,15 +593,32 @@ pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
         href_to_idx.insert(full.clone(), chapter_idx);
         href_to_idx.insert(full.to_ascii_lowercase(), chapter_idx);
 
-        // Guess chapter title from first h1/h2/h3 or TOC
+        // Guess chapter title from first h1/h2/h3, <head><title>, or fallback
         static RE_H: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
         let re_h = RE_H.get_or_init(|| Regex::new(r"(?is)<h[1-3][^>]*>(.*?)</h[1-3]>").expect("valid h regex"));
-        let title = re_h
+        let head_title = extract_head_title(&raw);
+        let heading_title = re_h
             .captures(&html)
             .and_then(|c| c.get(1))
-            .map(|m| strip_html_tags(m.as_str()).trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| format!("Chapter {}", idx + 1));
+            .map(|m| {
+                strip_html_tags(m.as_str())
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .filter(|s| !s.is_empty());
+        let title = match (&heading_title, &head_title) {
+            (Some(ht), Some(head_t))
+                if is_explicit_frontmatter_head_title(head_t)
+                    && !opf_title_norm.is_empty()
+                    && ht.to_lowercase() == opf_title_norm =>
+            {
+                head_t.clone()
+            }
+            (Some(ht), _) => ht.clone(),
+            (None, Some(head_t)) => head_t.clone(),
+            (None, None) => format!("Chapter {}", idx + 1),
+        };
 
         chapters.push(BookChapter {
             index: chapter_idx,
@@ -498,9 +630,9 @@ pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
         });
     }
 
-    // Build TOC from NCX if present, updating chapter titles when matched
+    // Build TOC from EPUB 3 nav.xhtml or NCX if present, updating chapter titles when matched
     let mut toc = Vec::new();
-    for (label, target, level) in ncx_entries {
+    for (label, target, level) in toc_entries {
         let (file_part, anchor) = match target.split_once('#') {
             Some((f, a)) => (f, a.to_string()),
             None => (target.as_str(), String::new()),
@@ -550,4 +682,103 @@ pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
         raw_url: None,
         description: opf.description,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn epub3_nav_and_head_title_label_cover_and_annotation_when_ncx_incomplete() {
+        let tmp = std::env::temp_dir().join(format!(
+            "storm_reader_epub3_nav_test_{}.epub",
+            std::process::id()
+        ));
+        {
+            let file = fs::File::create(&tmp).unwrap();
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = SimpleFileOptions::default();
+
+            zw.start_file("META-INF/container.xml", opts).unwrap();
+            zw.write_all(
+                br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/content.opf", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Обратная пирамида</dc:title>
+    <dc:creator>Автор</dc:creator>
+    <meta name="cover" content="cover-image"/>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="cover-image" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/>
+    <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>
+    <item id="title" href="title.xhtml" media-type="application/xhtml+xml"/>
+    <item id="chapter01" href="chapter01.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine toc="ncx">
+    <itemref idref="cover"/>
+    <itemref idref="title"/>
+    <itemref idref="chapter01"/>
+  </spine>
+</package>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/toc.ncx", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><ncx><navMap><navPoint id="n1"><navLabel><text>Глава 1. Начало</text></navLabel><content src="chapter01.xhtml"/></navPoint></navMap></ncx>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/nav.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><body><nav epub:type="toc"><ol><li><a href="cover.xhtml">Обложка</a></li><li><a href="title.xhtml">Аннотация</a></li><li><a href="chapter01.xhtml">Глава 1. Начало</a></li></ol></nav></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/cover.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><head><title>Обложка</title></head><body><div class="cover-container"><img class="cover" src="cover.jpg"/></div></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/title.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><head><title>Аннотация</title></head><body><section epub:type="titlepage"><h1>Обратная пирамида</h1><p class="book-annotation">Подробная аннотация книги для проверки корректного заголовка и извлечения.</p></section></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/chapter01.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><head><title>Глава 1. Начало</title></head><body><h2>Глава 1. Начало</h2><p>Первый абзац истории.</p></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.finish().unwrap();
+        }
+
+        let content = load_content("test-epub3", &tmp).unwrap();
+        let _ = fs::remove_file(&tmp);
+
+        assert_eq!(content.chapters.len(), 3);
+        assert_eq!(content.chapters[0].title, "Обложка");
+        assert_eq!(content.chapters[1].title, "Аннотация");
+        assert_eq!(content.chapters[2].title, "Глава 1. Начало");
+        assert_eq!(content.toc.len(), 3);
+    }
 }

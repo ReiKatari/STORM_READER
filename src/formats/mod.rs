@@ -18,6 +18,8 @@ use zip::ZipArchive;
 use crate::models::{BookContent, ParsedMeta, SearchHit};
 
 pub const MAX_ZIP_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_TEXT_DOC_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_MOBI_BYTES: u64 = 128 * 1024 * 1024;
 
 pub fn read_bounded<R: Read>(reader: R, max_bytes: u64) -> Option<Vec<u8>> {
     let mut out = Vec::new();
@@ -26,6 +28,23 @@ pub fn read_bounded<R: Read>(reader: R, max_bytes: u64) -> Option<Vec<u8>> {
         return None;
     }
     Some(out)
+}
+
+pub fn read_file_bounded(path: &Path, max_bytes: u64, label: &str) -> Result<Vec<u8>, String> {
+    let meta = fs::metadata(path).map_err(|e| format!("Cannot read {label}: {e}"))?;
+    if meta.len() > max_bytes {
+        return Err(format!(
+            "{label} file exceeds size limit ({} MB)",
+            max_bytes / (1024 * 1024)
+        ));
+    }
+    let file = fs::File::open(path).map_err(|e| format!("Cannot read {label}: {e}"))?;
+    read_bounded(file, max_bytes).ok_or_else(|| {
+        format!(
+            "{label} file exceeds size limit ({} MB)",
+            max_bytes / (1024 * 1024)
+        )
+    })
 }
 
 pub fn detect_format(path: &Path) -> Option<String> {
@@ -205,18 +224,18 @@ pub fn html_escape(s: &str) -> String {
 pub fn strip_html_tags(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut in_tag = false;
-    let mut in_script = false;
     let lower = html.to_ascii_lowercase();
     let bytes = html.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         if !in_tag && lower[i..].starts_with("<script") {
-            in_script = true;
             if let Some(end) = lower[i..].find("</script>") {
                 i += end + 9;
-                in_script = false;
                 out.push(' ');
                 continue;
+            } else {
+                // Unclosed <script> consumes the remainder without char-boundary slicing risk
+                break;
             }
         }
         if !in_tag && lower[i..].starts_with("<style") {
@@ -224,13 +243,13 @@ pub fn strip_html_tags(html: &str) -> String {
                 i += end + 8;
                 out.push(' ');
                 continue;
+            } else {
+                break;
             }
         }
-        if in_script {
-            i += 1;
-            continue;
-        }
-        let ch = html[i..].chars().next().unwrap_or(' ');
+        let Some(ch) = html[i..].chars().next() else {
+            break;
+        };
         if ch == '<' {
             in_tag = true;
             out.push(' ');
@@ -862,5 +881,40 @@ mod tests {
         assert_eq!(h2.len(), 1);
         let h3 = search_in_content(&content, "i̇");
         let _ = h3;
+    }
+
+    #[test]
+    fn strip_html_tags_handles_unclosed_script_and_style_with_cyrillic_utf8() {
+        let s1 = strip_html_tags("<p>Привет</p><script>текст на русском без закрытия");
+        assert!(s1.contains("Привет"));
+        assert!(!s1.contains("текст"));
+        let s2 = strip_html_tags("<p>Мир</p><style>кириллица { color: red; }");
+        assert!(s2.contains("Мир"));
+        assert!(!s2.contains("кириллица"));
+    }
+
+    #[test]
+    fn rtf_supports_utf8_bin_and_coalesced_bold_runs() {
+        let tmp = std::env::temp_dir().join(format!("storm_rtf_w1_{}.rtf", std::process::id()));
+        let rtf = "{\\rtf1\\ansi\\ansicpg65001 {\\b Привет мир}\\bin4 XXXX\\par Вторая строка}";
+        fs::write(&tmp, rtf.as_bytes()).unwrap();
+        let content = load_book_content("rtf_w1", &tmp, "rtf").unwrap();
+        let _ = fs::remove_file(&tmp);
+        let html = &content.chapters[0].html;
+        assert!(html.contains("<strong>Привет мир</strong>"), "html={html}");
+        assert!(!html.contains("XXXX"), "bin payload leaked: {html}");
+        assert!(html.contains("Вторая строка"), "html={html}");
+    }
+
+    #[test]
+    fn palmdoc_decompress_caps_bomb_safely() {
+        // Repeated back-reference attempting huge expansion
+        let mut bomb = vec![b'A', b'B', b'C', b'D'];
+        for _ in 0..8000 {
+            bomb.push(0x80);
+            bomb.push(0x0F); // dist=1, len=10
+        }
+        let out = mobi::palmdoc_decompress(&bomb);
+        assert!(out.len() <= 4 * 1024 * 1024);
     }
 }

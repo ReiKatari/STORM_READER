@@ -359,8 +359,9 @@ pub fn load_docx_content(book_id: &str, path: &Path) -> Result<BookContent, Stri
                             if a.key.as_ref().ends_with(b"id") {
                                 let fid = a.unescape_value().map(|s| s.into_owned()).unwrap_or_default();
                                 if !fid.is_empty() {
+                                    let safe_fid = html_escape(&fid);
                                     p_html.push_str(&format!(
-                                        r##"<a href="#{fid}" class="footnote-link" data-footnote-id="{fid}">[{fid}]</a>"##
+                                        r##"<a href="#{safe_fid}" class="footnote-link" data-footnote-id="{safe_fid}">[{safe_fid}]</a>"##
                                     ));
                                 }
                             }

@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 
 use regex::Regex;
 
 use crate::formats::{
-    count_words, fallback_title_from_path, mime_for_path, sanitize_html, strip_html_tags,
+    count_words, fallback_title_from_path, mime_for_path, read_file_bounded, sanitize_html,
+    strip_html_tags, MAX_MOBI_BYTES,
 };
 use crate::models::{estimate_pages, BookChapter, BookContent, ParsedMeta, TocEntry};
 
@@ -28,7 +28,7 @@ fn read_u32_be(data: &[u8], off: usize) -> Option<u32> {
 }
 
 fn parse_pdb(path: &Path) -> Result<PdbInfo, String> {
-    let data = fs::read(path).map_err(|e| format!("Cannot read MOBI: {e}"))?;
+    let data = read_file_bounded(path, MAX_MOBI_BYTES, "MOBI")?;
     if data.len() < 78 {
         return Err("MOBI file too small".to_string());
     }
@@ -183,18 +183,26 @@ fn parse_mobi_header(pdb: &PdbInfo, path: &Path) -> Result<MobiHeader, String> {
 }
 
 fn decode_mobi_str(bytes: &[u8], encoding: u32) -> String {
-    if encoding == 65001 {
-        String::from_utf8_lossy(bytes).into_owned()
-    } else {
-        let (cow, _, _) = encoding_rs::WINDOWS_1252.decode(bytes);
-        cow.into_owned()
+    match encoding {
+        65001 => String::from_utf8_lossy(bytes).into_owned(),
+        1251 => encoding_rs::WINDOWS_1251.decode(bytes).0.into_owned(),
+        1250 => encoding_rs::WINDOWS_1250.decode(bytes).0.into_owned(),
+        1253 => encoding_rs::WINDOWS_1253.decode(bytes).0.into_owned(),
+        1254 => encoding_rs::WINDOWS_1254.decode(bytes).0.into_owned(),
+        1255 => encoding_rs::WINDOWS_1255.decode(bytes).0.into_owned(),
+        1256 => encoding_rs::WINDOWS_1256.decode(bytes).0.into_owned(),
+        1257 => encoding_rs::WINDOWS_1257.decode(bytes).0.into_owned(),
+        20866 => encoding_rs::KOI8_R.decode(bytes).0.into_owned(),
+        _ => encoding_rs::WINDOWS_1252.decode(bytes).0.into_owned(),
     }
 }
 
 pub fn palmdoc_decompress(input: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(input.len() * 2);
+    const MAX_PALMDOC_OUT: usize = 4 * 1024 * 1024;
+    let cap = input.len().saturating_mul(16).clamp(65_536, MAX_PALMDOC_OUT);
+    let mut out = Vec::with_capacity(input.len().saturating_mul(2).min(cap));
     let mut i = 0;
-    while i < input.len() {
+    while i < input.len() && out.len() < cap {
         let b = input[i];
         i += 1;
         if b == 0x00 || (0x09..=0x7F).contains(&b) {
@@ -202,7 +210,9 @@ pub fn palmdoc_decompress(input: &[u8]) -> Vec<u8> {
         } else if (0x01..=0x08).contains(&b) {
             let count = b as usize;
             let end = (i + count).min(input.len());
-            out.extend_from_slice(&input[i..end]);
+            let avail = cap.saturating_sub(out.len());
+            let take_end = i + (end - i).min(avail);
+            out.extend_from_slice(&input[i..take_end]);
             i = end;
         } else if (0x80..=0xBF).contains(&b) {
             if i >= input.len() {
@@ -217,13 +227,18 @@ pub fn palmdoc_decompress(input: &[u8]) -> Vec<u8> {
                 continue;
             }
             for _ in 0..length {
+                if out.len() >= cap {
+                    break;
+                }
                 let idx = out.len() - dist;
                 let byte = out[idx];
                 out.push(byte);
             }
         } else {
             out.push(b' ');
-            out.push(b ^ 0x80);
+            if out.len() < cap {
+                out.push(b ^ 0x80);
+            }
         }
     }
     out

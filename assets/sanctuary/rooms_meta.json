@@ -8,8 +8,8 @@
           "bay": 0,
           "x0": 0.33,
           "x1": 0.483,
-          "yTop": 0.168,
-          "yBottom": 0.318
+          "yTop": 0.1343,
+          "yBottom": 0.2751
         },
         {
           "id": "r0_b1",
@@ -17,8 +17,8 @@
           "bay": 1,
           "x0": 0.52,
           "x1": 0.673,
-          "yTop": 0.168,
-          "yBottom": 0.318
+          "yTop": 0.1343,
+          "yBottom": 0.2751
         },
         {
           "id": "r1_b0",
@@ -26,8 +26,8 @@
           "bay": 0,
           "x0": 0.33,
           "x1": 0.483,
-          "yTop": 0.332,
-          "yBottom": 0.482
+          "yTop": 0.2883,
+          "yBottom": 0.4291
         },
         {
           "id": "r1_b1",
@@ -35,8 +35,8 @@
           "bay": 1,
           "x0": 0.52,
           "x1": 0.673,
-          "yTop": 0.332,
-          "yBottom": 0.482
+          "yTop": 0.2883,
+          "yBottom": 0.4291
         },
         {
           "id": "r2_b0",
@@ -44,8 +44,8 @@
           "bay": 0,
           "x0": 0.33,
           "x1": 0.483,
-          "yTop": 0.496,
-          "yBottom": 0.654
+          "yTop": 0.4423,
+          "yBottom": 0.5906
         },
         {
           "id": "r2_b1",
@@ -53,8 +53,8 @@
           "bay": 1,
           "x0": 0.52,
           "x1": 0.673,
-          "yTop": 0.496,
-          "yBottom": 0.654
+          "yTop": 0.4423,
+          "yBottom": 0.5906
         },
         {
           "id": "r3_b0",
@@ -62,8 +62,8 @@
           "bay": 0,
           "x0": 0.33,
           "x1": 0.483,
-          "yTop": 0.668,
-          "yBottom": 0.822
+          "yTop": 0.6038,
+          "yBottom": 0.7484
         },
         {
           "id": "r3_b1",
@@ -71,27 +71,37 @@
           "bay": 1,
           "x0": 0.52,
           "x1": 0.673,
-          "yTop": 0.668,
-          "yBottom": 0.822
+          "yTop": 0.6038,
+          "yBottom": 0.7484
         }
       ],
       "window": {
         "x0": 0.088,
         "x1": 0.27,
-        "y0": 0.18,
-        "y1": 0.708
+        "y0": 0.1455,
+        "y1": 0.6413
       },
       "hearth": {
         "x0": 0.774,
         "x1": 0.922,
-        "y0": 0.672,
-        "y1": 0.935,
+        "y0": 0.6075,
+        "y1": 0.8545,
         "cx": 0.848,
-        "cy": 0.835
+        "cy": 0.7606
       },
       "lamp": {
         "cx": 0.118,
-        "cy": 0.642
+        "cy": 0.5793
+      },
+      "_floor_extended_v2": true,
+      "floor": {
+        "floorY": 0.954,
+        "hearthRestU": 0.725,
+        "walkMinU": 0.24,
+        "walkMaxU": 0.745,
+        "perchU": 0.725,
+        "petScale": 1.0,
+        "darkWoodFloor": true
       }
     },
     "scandi": {
@@ -186,6 +196,15 @@
       "lamp": {
         "cx": 0.094,
         "cy": 0.598
+      },
+      "floor": {
+        "floorY": 0.952,
+        "hearthRestU": 0.675,
+        "walkMinU": 0.24,
+        "walkMaxU": 0.745,
+        "perchU": 0.755,
+        "petScale": 1.0,
+        "darkWoodFloor": false
       }
     },
     "gothic": {
@@ -280,6 +299,15 @@
       "lamp": {
         "cx": 0.104,
         "cy": 0.586
+      },
+      "floor": {
+        "floorY": 0.946,
+        "hearthRestU": 0.648,
+        "walkMinU": 0.25,
+        "walkMaxU": 0.715,
+        "perchU": 0.74,
+        "petScale": 1.02,
+        "darkWoodFloor": true
       }
     },
     "victorian": {
@@ -374,6 +402,15 @@
       "lamp": {
         "cx": 0.15,
         "cy": 0.625
+      },
+      "floor": {
+        "floorY": 0.952,
+        "hearthRestU": 0.665,
+        "walkMinU": 0.25,
+        "walkMaxU": 0.735,
+        "perchU": 0.735,
+        "petScale": 1.02,
+        "darkWoodFloor": true
       }
     }
   }

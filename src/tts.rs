@@ -359,7 +359,9 @@ where
     if let Some(parent) = dest.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let tmp = dest.with_extension(format!("part.{}", std::process::id()));
+    static TTS_PART_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let seq = TTS_PART_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dest.with_extension(format!("part.{}.{seq}", std::process::id()));
     let mut file = tokio::fs::File::create(&tmp)
         .await
         .map_err(|e| format!("ERR:err_tts_download|{e}"))?;
@@ -393,6 +395,24 @@ where
     Ok(())
 }
 
+struct InflightVoiceGuard {
+    key: String,
+}
+
+impl Drop for InflightVoiceGuard {
+    fn drop(&mut self) {
+        if let Some(set) = INFLIGHT_VOICES.get() {
+            if let Ok(mut g) = set.lock() {
+                g.remove(&self.key);
+            }
+        }
+    }
+}
+
+static INFLIGHT_VOICES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::OnceLock::new();
+static RUNTIME_DL_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+
 pub async fn download_voice_and_runtime<F>(
     client: &reqwest::Client,
     voice_id: &str,
@@ -406,8 +426,22 @@ where
         .find(|v| v.id == voice_id)
         .ok_or_else(|| "ERR:err_tts_invalid_voice".to_string())?;
 
-    // 1. Ensure WASM runtime files (~28 MB total, one-time download)
-    if !is_runtime_ready() {
+    // Guard against parallel duplicate downloads of the same voice
+    let _voice_guard = {
+        let set = INFLIGHT_VOICES.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+        let mut g = set.lock().unwrap_or_else(|e| e.into_inner());
+        if !g.insert(voice_id.to_string()) {
+            return Err("ERR:err_tts_download|in_progress".to_string());
+        }
+        InflightVoiceGuard {
+            key: voice_id.to_string(),
+        }
+    };
+
+    // 1. Ensure WASM runtime files (~28 MB total, one-time download, serialized across tasks)
+    {
+        let _rt_guard = RUNTIME_DL_LOCK.get_or_init(|| tokio::sync::Mutex::new(())).lock().await;
+        if !is_runtime_ready() {
         let rt_dir = runtime_dir();
         let count = RUNTIME_FILES.len();
         for (idx, (fname, base)) in RUNTIME_FILES.iter().enumerate() {
@@ -429,6 +463,7 @@ where
                 }
             })
             .await?;
+        }
         }
     }
     on_progress("voice", 36);

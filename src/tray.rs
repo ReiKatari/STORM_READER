@@ -10,11 +10,14 @@ use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
     CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetMonitorInfoW,
     InvalidateRect, LineTo, MonitorFromPoint, MoveToEx, SelectObject, SetBkMode, SetTextColor,
-    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DT_LEFT,
-    DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_BOLD, FW_NORMAL, HFONT, MONITORINFO,
+    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DT_LEFT, DT_RIGHT,
+    DT_RTLREADING, DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_BOLD, FW_NORMAL, HFONT, MONITORINFO,
     MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::HiDpi::{
+    GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow, MDT_EFFECTIVE_DPI,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE,
 };
@@ -108,6 +111,13 @@ struct ThreadCtx {
     menu_hwnd: HWND,
     hovered_idx: i32,
     tracking_mouse: bool,
+    current_dpi: u32,
+}
+
+#[inline]
+fn scale_px(base: i32, dpi: u32) -> i32 {
+    let eff = dpi.max(96) as f32;
+    ((base as f32) * (eff / 96.0)).round() as i32
 }
 
 fn to_wide(s: &str) -> Vec<u16> {
@@ -142,14 +152,25 @@ struct MenuRow {
     cmd: Option<usize>,
 }
 
-fn menu_rows() -> [MenuRow; 6] {
-    let y0 = PAD_V;
-    let y1 = y0 + ITEM_HEIGHT;
-    let y2 = y1 + ITEM_HEIGHT;
-    let y3 = y2 + ITEM_HEIGHT;
-    let y4 = y3 + ITEM_HEIGHT;
-    let y5 = y4 + SEP_HEIGHT;
-    let y6 = y5 + ITEM_HEIGHT;
+fn menu_dimensions(dpi: u32) -> (i32, i32) {
+    let w = scale_px(MENU_WIDTH, dpi);
+    let pad = scale_px(PAD_V, dpi);
+    let ih = scale_px(ITEM_HEIGHT, dpi);
+    let sh = scale_px(SEP_HEIGHT, dpi);
+    (w, pad * 2 + ih * 5 + sh)
+}
+
+fn menu_rows(dpi: u32) -> [MenuRow; 6] {
+    let pad = scale_px(PAD_V, dpi);
+    let ih = scale_px(ITEM_HEIGHT, dpi);
+    let sh = scale_px(SEP_HEIGHT, dpi);
+    let y0 = pad;
+    let y1 = y0 + ih;
+    let y2 = y1 + ih;
+    let y3 = y2 + ih;
+    let y4 = y3 + ih;
+    let y5 = y4 + sh;
+    let y6 = y5 + ih;
     [
         MenuRow { top: y0, bottom: y1, cmd: Some(CMD_OPEN) },
         MenuRow { top: y1, bottom: y2, cmd: Some(CMD_IMPORT) },
@@ -160,8 +181,8 @@ fn menu_rows() -> [MenuRow; 6] {
     ]
 }
 
-fn hit_test_row(y: i32) -> i32 {
-    for (i, row) in menu_rows().iter().enumerate() {
+fn hit_test_row(y: i32, dpi: u32) -> i32 {
+    for (i, row) in menu_rows(dpi).iter().enumerate() {
         if row.cmd.is_some() && y >= row.top && y < row.bottom {
             return i as i32;
         }
@@ -274,6 +295,10 @@ pub fn spawn_tray(
             nid.hIcon = hicon;
             write_tip(&mut nid, "STORM READER");
 
+            let init_dpi = {
+                let d = GetDpiForWindow(menu_hwnd);
+                if d >= 96 { d } else { GetDpiForSystem().max(96) }
+            };
             let ctx = Box::new(ThreadCtx {
                 proxy,
                 shared: shared_clone,
@@ -281,6 +306,7 @@ pub fn spawn_tray(
                 menu_hwnd,
                 hovered_idx: -1,
                 tracking_mouse: false,
+                current_dpi: init_dpi,
             });
             let ctx_ptr = Box::into_raw(ctx);
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, ctx_ptr as isize);
@@ -311,6 +337,18 @@ unsafe fn show_popup_menu(ctx: &mut ThreadCtx) {
     GetCursorPos(&mut pt);
 
     let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+    let mut dpi_x: u32 = 96;
+    let mut dpi_y: u32 = 96;
+    let dpi = if GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) == 0 && dpi_x >= 96 {
+        dpi_x
+    } else {
+        let d = GetDpiForWindow(ctx.menu_hwnd);
+        if d >= 96 { d } else { GetDpiForSystem().max(96) }
+    };
+    ctx.current_dpi = dpi;
+    let (menu_w, menu_h) = menu_dimensions(dpi);
+    let margin = scale_px(4, dpi);
+
     let mut mi: MONITORINFO = std::mem::zeroed();
     mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
     let (work_left, work_top, work_right, work_bottom) = if GetMonitorInfoW(hmon, &mut mi) != 0 {
@@ -320,18 +358,18 @@ unsafe fn show_popup_menu(ctx: &mut ThreadCtx) {
     };
 
     let mut x = pt.x;
-    let mut y = pt.y - MENU_HEIGHT;
-    if x + MENU_WIDTH > work_right {
-        x = work_right - MENU_WIDTH - 4;
+    let mut y = pt.y - menu_h;
+    if x + menu_w > work_right {
+        x = work_right - menu_w - margin;
     }
     if x < work_left {
-        x = work_left + 4;
+        x = work_left + margin;
     }
     if y < work_top {
         y = pt.y;
     }
-    if y + MENU_HEIGHT > work_bottom {
-        y = work_bottom - MENU_HEIGHT - 4;
+    if y + menu_h > work_bottom {
+        y = work_bottom - menu_h - margin;
     }
 
     ctx.hovered_idx = -1;
@@ -355,8 +393,8 @@ unsafe fn show_popup_menu(ctx: &mut ThreadCtx) {
         HWND_TOPMOST,
         x,
         y,
-        MENU_WIDTH,
-        MENU_HEIGHT,
+        menu_w,
+        menu_h,
         SWP_SHOWWINDOW | SWP_NOACTIVATE,
     );
     ShowWindow(ctx.menu_hwnd, SW_SHOW);
@@ -466,7 +504,7 @@ unsafe extern "system" fn menu_wnd_proc(
                     ctx.tracking_mouse = true;
                 }
                 let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
-                let hit = hit_test_row(y);
+                let hit = hit_test_row(y, ctx.current_dpi);
                 if hit != ctx.hovered_idx {
                     ctx.hovered_idx = hit;
                     InvalidateRect(hwnd, ptr::null(), 0);
@@ -489,10 +527,11 @@ unsafe extern "system" fn menu_wnd_proc(
             if !ctx_ptr.is_null() {
                 let ctx = &mut *ctx_ptr;
                 let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
-                let hit = hit_test_row(y);
+                let dpi = ctx.current_dpi;
+                let hit = hit_test_row(y, dpi);
                 ShowWindow(hwnd, SW_HIDE);
                 if hit >= 0 {
-                    if let Some(cmd) = menu_rows()[hit as usize].cmd {
+                    if let Some(cmd) = menu_rows(dpi)[hit as usize].cmd {
                         execute_cmd(ctx, cmd);
                     }
                 }
@@ -578,19 +617,32 @@ unsafe fn paint_menu(hwnd: HWND, ctx: &ThreadCtx) {
     SelectObject(mem_dc, old_pen);
     DeleteObject(pen);
 
+    let dpi = ctx.current_dpi.max(96);
+    let font_h = -scale_px(13, dpi);
+    let row_pad_x = scale_px(5, dpi);
+    let text_pad_start = scale_px(14, dpi);
+    let text_pad_end = scale_px(12, dpi);
+    let sep_pad_x = scale_px(12, dpi);
+    let is_rtl = lang == "ar" || lang == "ur";
+    let dt_flags = if is_rtl {
+        DT_RIGHT | DT_RTLREADING | DT_VCENTER | DT_SINGLELINE
+    } else {
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE
+    };
+
     SetBkMode(mem_dc, TRANSPARENT as i32);
-    let font_regular = make_font(-12, false);
-    let font_bold = make_font(-12, true);
+    let font_regular = make_font(font_h, false);
+    let font_bold = make_font(font_h, true);
     let old_font = SelectObject(mem_dc, font_regular);
 
-    let rows = menu_rows();
+    let rows = menu_rows(dpi);
     for (i, row) in rows.iter().enumerate() {
         if let Some(cmd) = row.cmd {
             let hovered = ctx.hovered_idx == i as i32;
             let row_rc = RECT {
-                left: 5,
+                left: row_pad_x,
                 top: row.top,
-                right: w - 5,
+                right: w - row_pad_x,
                 bottom: row.bottom,
             };
             if hovered {
@@ -623,9 +675,9 @@ unsafe fn paint_menu(hwnd: HWND, ctx: &ThreadCtx) {
                 },
             );
             let mut text_rc = RECT {
-                left: 14,
+                left: if is_rtl { text_pad_end } else { text_pad_start },
                 top: row.top,
-                right: w - 12,
+                right: w - if is_rtl { text_pad_start } else { text_pad_end },
                 bottom: row.bottom,
             };
             let wide = to_wide(text);
@@ -634,14 +686,14 @@ unsafe fn paint_menu(hwnd: HWND, ctx: &ThreadCtx) {
                 wide.as_ptr(),
                 (wide.len() - 1) as i32,
                 &mut text_rc,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                dt_flags,
             );
         } else {
             let mid = (row.top + row.bottom) / 2;
             let spen = CreatePen(PS_SOLID as i32, 1, colors.separator);
             let prev = SelectObject(mem_dc, spen);
-            MoveToEx(mem_dc, 12, mid, ptr::null_mut());
-            LineTo(mem_dc, w - 12, mid);
+            MoveToEx(mem_dc, sep_pad_x, mid, ptr::null_mut());
+            LineTo(mem_dc, w - sep_pad_x, mid);
             SelectObject(mem_dc, prev);
             DeleteObject(spen);
         }

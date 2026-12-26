@@ -7,6 +7,7 @@
  */
 import * as THREE from "/vendor/three.module.min.js";
 import { SanctuaryPetRig, PET_BREEDS } from "/sanctuary_pets.js";
+import { buildParrotPerch3D } from "/sanctuary_props_3d.js";
 
 const INTERIORS = [
   {
@@ -605,6 +606,7 @@ const ROOM_FRAG = `
   uniform float uLightning;
   uniform vec2 uLampUv;
   uniform vec2 uHearthUv;
+  uniform vec4 uHearthRect; // x0, yBottomGL, x1, yTopGL
   uniform vec2 uWinUv;
   uniform vec3 uTintWood;
   uniform float uHasTintWood;
@@ -689,31 +691,95 @@ const ROOM_FRAG = `
       lit += (col * 1.2 + vec3(0.12, 0.18, 0.30)) * winBounce * uLightning * 0.95;
     }
 
-    // 6. Live Roaring Hearth Firelight + Animated GLSL Flames strictly inside firebox mask!
+    // 6. Live Roaring Hearth Firelight + Multi-Tongue GLSL Flames, Charred Logs & Ember Bed strictly inside fireMask!
+    if (fireMask > 0.01) {
+      vec2 hrSize = max(uHearthRect.zw - uHearthRect.xy, vec2(0.05));
+      vec2 hl = clamp((vUv - uHearthRect.xy) / hrSize, 0.0, 1.0); // (0..1, 0=bottom, 1=top)
+
+      // Darken baked photo fire into realistic soot/brick firebox cavity so OFF=cold ash, ON=crisp procedural flames
+      vec3 cavity = mix(col * 0.16, vec3(0.025, 0.015, 0.010), 0.75);
+      // Subtle heat-shimmer ripple on back-wall soot above active flames
+      if (uFireOn > 0.01 && hl.y > 0.35) {
+        float shimmer = sin(hl.y * 28.0 - uTime * 9.5 + hl.x * 12.0) * 0.0022 * uFireOn;
+        vec3 backWarm = texture2D(tRoom, clamp(vUv + vec2(shimmer, 0.0), 0.002, 0.998)).rgb;
+        cavity = mix(cavity, backWarm * 0.24, 0.42);
+      }
+
+      // Crossed dark charred oak logs + iron grate bar across lower firebox
+      float logY1 = 0.16 + (hl.x - 0.5) * 0.18;
+      float logY2 = 0.17 - (hl.x - 0.5) * 0.16;
+      float logMask1 = (1.0 - smoothstep(0.042, 0.068, abs(hl.y - logY1))) * smoothstep(0.10, 0.20, hl.x) * (1.0 - smoothstep(0.78, 0.88, hl.x));
+      float logMask2 = (1.0 - smoothstep(0.040, 0.064, abs(hl.y - logY2))) * smoothstep(0.14, 0.24, hl.x) * (1.0 - smoothstep(0.82, 0.90, hl.x));
+      float grateBar = (1.0 - smoothstep(0.010, 0.020, abs(hl.y - 0.11))) * smoothstep(0.06, 0.14, hl.x) * (1.0 - smoothstep(0.86, 0.94, hl.x));
+      float logMask = max(logMask1, logMask2);
+
+      float barkGrain = 0.65 + 0.55 * fbm(vec2(hl.x * 36.0, hl.y * 18.0 + 2.7));
+      vec3 logCol = vec3(0.042, 0.025, 0.016) * barkGrain;
+      float emberCrack = fbm(vec2(hl.x * 18.0, hl.y * 22.0 + 1.3));
+      float pulseEmb = 0.72 + 0.28 * sin(uTime * 4.1 + emberCrack * 9.0);
+      vec3 emberFissures = vec3(1.0, 0.28, 0.03) * smoothstep(0.58, 0.82, emberCrack) * (1.0 - smoothstep(0.0, 0.30, hl.y)) * pulseEmb * uFireOn;
+
+      // Glowing coal/ember bed along firebox floor (rich orange-red coals with dark ash contrast)
+      float bedMask = (1.0 - smoothstep(0.02, 0.24, hl.y)) * smoothstep(0.08, 0.20, hl.x) * (1.0 - smoothstep(0.80, 0.92, hl.x));
+      float bedNoise = fbm(vec2(hl.x * 16.0, hl.y * 14.0 - uTime * 0.4));
+      vec3 coalCol = mix(vec3(0.32, 0.05, 0.005), vec3(1.0, 0.42, 0.04), smoothstep(0.32, 0.76, bedNoise)) * (0.78 + 0.22 * sin(uTime * 3.4 + hl.x * 11.0));
+      cavity = mix(cavity, coalCol * (0.14 + 1.15 * uFireOn), bedMask * 0.88);
+      cavity = mix(cavity, logCol + emberFissures * 1.10, logMask * 0.94);
+      cavity = mix(cavity, vec3(0.028, 0.024, 0.020), grateBar * 0.94);
+
+      vec3 fireResult = cavity;
+      if (uFireOn > 0.01) {
+        float flick = 0.86 + 0.09 * sin(uTime * 7.3) + 0.06 * sin(uTime * 19.1) + 0.04 * sin(uTime * 31.4);
+        // 3-layer domain-warped turbulent licking flames (sculpted crimson->orange->gold, NO blown white blob!)
+        float tx = (hl.x - 0.5) * 2.0;
+        float adv1 = fbm(vec2(hl.x * 5.2, hl.y * 4.4 - uTime * 3.1));
+        float adv2 = fbm(vec2(hl.x * 8.6 + 4.3, hl.y * 6.4 - uTime * 5.0));
+        float warpX = (adv1 - 0.5) * 0.44 + (adv2 - 0.5) * 0.24;
+
+        // 3 distinct separated swirling flame tongues curling gracefully upward
+        float tL = exp(-pow((tx + 0.40 + warpX * 0.95 + sin(uTime * 5.4 + hl.y * 6.8) * 0.08) / mix(0.22, 0.065, hl.y), 2.0));
+        float tC = exp(-pow((tx - 0.02 + warpX * 1.15 + sin(uTime * 6.8 + hl.y * 8.2 + 1.1) * 0.09) / mix(0.28, 0.080, hl.y), 2.0));
+        float tR = exp(-pow((tx - 0.38 + warpX * 0.95 + cos(uTime * 5.9 + hl.y * 7.0) * 0.08) / mix(0.21, 0.060, hl.y), 2.0));
+        float tongues = tL * 0.85 + tC * 1.05 + tR * 0.80;
+
+        // High-frequency carved negative-space licks so flames look sharp & photographic
+        float lick = fbm(vec2((tx + warpX * 1.1) * 6.4, hl.y * 5.2 - uTime * 6.0));
+        float carve = smoothstep(0.24, 0.80, lick);
+        float vEnv = smoothstep(0.08, 0.26, hl.y) * (1.0 - smoothstep(0.36, 0.92, hl.y));
+        float flame = clamp(tongues * carve * vEnv * 1.42 - 0.06, 0.0, 1.0);
+        // Keep dark charred logs crisp across bottom front of flames for real depth!
+        float frontLogOccl = logMask1 * smoothstep(0.28, 0.12, hl.y) * 0.72;
+        flame *= (1.0 - frontLogOccl);
+
+        // Balanced cinematic flame color ramp (ACES-friendly, keeps orange & crimson rich!)
+        vec3 fCol = mix(vec3(0.55, 0.05, 0.005), vec3(0.95, 0.26, 0.02), smoothstep(0.06, 0.38, flame));
+        fCol = mix(fCol, vec3(1.0, 0.56, 0.07), smoothstep(0.38, 0.72, flame));
+        fCol = mix(fCol, vec3(1.0, 0.88, 0.42), smoothstep(0.76, 0.98, flame));
+        float blueOxy = smoothstep(0.26, 0.13, hl.y) * smoothstep(0.10, 0.35, hl.y) * smoothstep(0.18, 0.65, flame) * 0.45;
+        fCol = mix(fCol, vec3(0.22, 0.38, 0.92), blueOxy);
+
+        // Warm inner firebox glow on soot bricks behind flames
+        vec3 wallBounce = vec3(0.88, 0.30, 0.06) * exp(-length(vec2(tx * 0.95, (hl.y - 0.32) * 1.4)) * 1.85) * 0.44 * flick;
+        fireResult = cavity + wallBounce + fCol * flame * (1.18 * flick);
+      }
+      lit = mix(lit, fireResult, clamp(fireMask * 1.15, 0.0, 1.0));
+    }
+
     if (uFireOn > 0.01) {
-      float flick = 0.85 + 0.11 * sin(uTime * 7.2) + 0.06 * sin(uTime * 19.3) + 0.04 * sin(uTime * 31.7);
+      float flick = 0.84 + 0.12 * sin(uTime * 7.3) + 0.07 * sin(uTime * 19.1) + 0.04 * sin(uTime * 31.4);
       // Warm dancing hearth bounce onto stone mantel, floor & right carved pilaster
       vec2 dF = (vUv - uHearthUv) * vec2(1.68, 1.0);
       float distF = length(dF);
-      float bounce = exp(-distF * 2.55) * flick * uFireOn;
+      float bounce = exp(-distF * 2.45) * flick * uFireOn;
       vec3 lDirF = normalize(vec3(-dF, 0.32));
       float ndlF = clamp(dot(nrm, lDirF) * 0.55 + 0.45, 0.25, 1.0);
-      lit += col * vec3(1.0, 0.48, 0.14) * bounce * ndlF * 1.15;
-
-      // Actual animated multi-tongue roaring hearth flames strictly inside fireMask!
-      if (fireMask > 0.01) {
-        vec2 fp = vec2((vUv.x - uHearthUv.x) * 14.5, (vUv.y - (uHearthUv.y - 0.055)) * 10.2);
-        float n1 = fbm(vec2(fp.x * 0.95, fp.y * 1.15 - uTime * 3.1));
-        float n2 = fbm(vec2(fp.x * 2.1 + 3.1, fp.y * 2.2 - uTime * 4.8));
-        float shape = (1.0 - smoothstep(-0.08, 1.42, fp.y)) * smoothstep(-0.55, 0.08, fp.y) * (1.0 - smoothstep(0.14, 0.92, abs(fp.x)));
-        float flame = clamp((n1 * 0.65 + n2 * 0.62) * shape * 2.15 - 0.14, 0.0, 1.0);
-        float embers = pow(clamp(1.0 - abs(fp.y + 0.05) * 2.1, 0.0, 1.0), 2.0) * (0.7 + 0.3 * n2) * (1.0 - smoothstep(0.2, 0.9, abs(fp.x)));
-        vec3 fCol = mix(vec3(0.98, 0.24, 0.02), vec3(1.0, 0.66, 0.14), smoothstep(0.14, 0.56, flame));
-        fCol = mix(fCol, vec3(1.0, 0.96, 0.72), smoothstep(0.60, 0.92, flame));
-        vec3 emberCol = vec3(1.0, 0.32, 0.05) * embers * 1.15;
-        lit = mix(lit, lit * 0.48 + fCol * (1.65 * flick) + emberCol, clamp(fireMask * (flame * 1.15 + embers * 0.55) * uFireOn, 0.0, 1.0));
-      }
+      lit += col * vec3(1.0, 0.48, 0.14) * bounce * ndlF * 1.28;
     }
+
+    // Subtle warm cinematic vignette around study frame edges
+    vec2 vigUv = vUv - 0.5;
+    float vig = 1.0 - dot(vigUv, vigUv) * 0.34;
+    lit *= clamp(vig, 0.72, 1.0);
 
     lit *= uBrightness;
     gl_FragColor = vec4(lit, alpha);
@@ -760,7 +826,7 @@ const OUTDOOR_FRAG = `
 const WINDOW_GLASS_FRAG = `
   uniform sampler2D tMask;
   uniform float uTime;
-  uniform float uWeatherMode; // 2=rain, 3=storm, 4=snow
+  uniform float uWeatherMode; // 2=rain, 3=storm, 4=snow, 6=hail
   uniform float uIntensity;
   uniform float uLightning;
   varying vec2 vUv;
@@ -812,6 +878,14 @@ const WINDOW_GLASS_FRAG = `
       float frost = smoothstep(0.04, 0.22, edge.x * 0.8 + edge.y * 0.45) * (0.55 + 0.45 * n) * 0.42 * uIntensity;
       sheen = vec3(0.84, 0.92, 1.0);
       alpha = frost;
+    } else if (uWeatherMode > 5.5) {
+      // Hail impacts: icy streaking droplets + sharp crystalline hailstone glints on panes
+      float h1 = rainDropLayer(vUv * vec2(1.78, 1.0), uTime * (0.95 + uIntensity * 0.75), 36.0);
+      float h2 = rainDropLayer(vUv * vec2(1.78, 1.0) + 11.4, uTime * (1.25 + uIntensity * 0.85), 58.0);
+      float glint = step(0.985, hash21(floor(vUv * vec2(96.0, 54.0) + floor(uTime * 14.0))));
+      float impacts = clamp(h1 * 0.85 + h2 * 0.75 + glint * 1.1, 0.0, 1.0) * (0.72 + 0.45 * uIntensity);
+      sheen = mix(vec3(0.82, 0.92, 1.0), vec3(1.0), glint * 0.85) * (0.9 + impacts * 0.45);
+      alpha = clamp(impacts * 0.72 + 0.10 * uIntensity, 0.0, 0.88);
     } else {
       // Subtle diagonal architectural glass reflection
       float gl = smoothstep(0.02, 0.14, abs(fract(vUv.x * 2.2 + vUv.y * 0.9) - 0.5));
@@ -820,6 +894,8 @@ const WINDOW_GLASS_FRAG = `
     }
 
     gl_FragColor = vec4(sheen, alpha * glassMask);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -888,6 +964,10 @@ class LivingBookshelfEngine {
     this.booksGroup = new THREE.Group();
     this.plaquesGroup = new THREE.Group();
     this.shadowGroup = new THREE.Group();
+    this.hearthSparks = null;
+    this.hearthSparkData = [];
+    this.dustMotes = null;
+    this.dustData = [];
 
     this.roomMat = null;
     this.outdoorMat = null;
@@ -987,6 +1067,11 @@ class LivingBookshelfEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.03;
     canvasHost.appendChild(this.renderer.domElement);
+    this._contextLost = false;
+    this._onCtxLost = (ev) => { ev.preventDefault(); this._contextLost = true; };
+    this._onCtxRestored = () => { this._contextLost = false; if (this.active) this.rebuildScene(); };
+    this.renderer.domElement.addEventListener("webglcontextlost", this._onCtxLost, false);
+    this.renderer.domElement.addEventListener("webglcontextrestored", this._onCtxRestored, false);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(CAM_FOV, w / h, 0.1, 80);
@@ -1002,24 +1087,30 @@ class LivingBookshelfEngine {
     this.scene.add(this.shadowGroup);
     this.scene.add(this.plaquesGroup);
     this.scene.add(this.booksGroup);
+    if (this.floorPerch) {
+      this.scene.remove(this.floorPerch);
+      if (this.floorPerch.userData && typeof this.floorPerch.userData.dispose === 'function') this.floorPerch.userData.dispose();
+      this.floorPerch = null;
+    }
+    this.floorPerch = buildParrotPerch3D({ height: 1.45, radius: 0.34, barWidth: 0.72 });
+    this.floorPerch.visible = false;
+    this.scene.add(this.floorPerch);
+
     if (this.petRig) { this.petRig.dispose(); this.petRig = null; }
     this.petRig = new SanctuaryPetRig({
-      size: 1.52,
-      bounds: { minX: -2.6, maxX: 3.4, baseY: -this.H_room * 0.34, z: -0.35, exitOffset: 3.8 },
+      mode: 'floor2d',
+      size: 1.04,
+      bounds: { minX: -4.2, maxX: 5.2, baseY: -this.H_room * 0.468, z: -0.35, exitOffset: 3.4, restX: 4.5, perchX: 3.2 },
       onGone: () => { if (this.active && this.openPopover === 'pet') this.renderHud(); },
     });
     this.scene.add(this.petRig.group);
-    fetch('/sanctuary/tex/props_pets_meta.json').then((r) => r.ok ? r.json() : null).then((pm) => { if (this.petRig && pm) this.petRig.setMeta(pm); }).catch(() => {});
-    if (this.settings.pet_enabled !== false && this.settings.pet_species !== 'none') {
-      this.petRig.configure({
-        enabled: true,
-        species: this.settings.pet_species || 'cat',
-        breed: this.settings.pet_breed || 'ginger_tabby',
-        color: this.settings.pet_color || '',
-        immediateRest: true,
-        startX: 2.55,
-      });
-    }
+    fetch('/sanctuary/tex/props_pets_meta.json').then((r) => r.ok ? r.json() : null).then((pm) => {
+      if (this.petRig && pm) {
+        this.petRig.setMeta(pm);
+        this._syncShelfPetConfig(true);
+      }
+    }).catch(() => {});
+    this._syncShelfPetConfig(true);
 
     this.buildLights();
     this.buildDropMarker();
@@ -1034,9 +1125,16 @@ class LivingBookshelfEngine {
     });
 
     this.clock.start();
+    this._onVisChange = () => {
+      if (!document.hidden && this.active) {
+        this.clock.getDelta();
+      }
+    };
+    document.addEventListener("visibilitychange", this._onVisChange);
     const tick = () => {
       if (!this.active) return;
       this.rafId = requestAnimationFrame(tick);
+      if (document.hidden || this._contextLost) return;
       this.animate();
     };
     tick();
@@ -1068,6 +1166,11 @@ class LivingBookshelfEngine {
           if (name.startsWith("leather_") || name.startsWith("linen_")) {
             tex.wrapS = THREE.RepeatWrapping;
             tex.wrapT = THREE.RepeatWrapping;
+          }
+          if (!this.active || !this.renderer || !this.scene) {
+            tex.dispose();
+            resolve(null);
+            return;
           }
           if (name === "study_env.jpg") {
             tex.mapping = THREE.EquirectangularReflectionMapping;
@@ -1156,8 +1259,30 @@ class LivingBookshelfEngine {
     if (this.edgeTex) { this.edgeTex.dispose(); this.edgeTex = null; }
     if (this.aoStripTex) { this.aoStripTex.dispose(); this.aoStripTex = null; }
     if (this.contactShadowTex) { this.contactShadowTex.dispose(); this.contactShadowTex = null; }
+    if (this.floorPerch) {
+      this.scene.remove(this.floorPerch);
+      if (this.floorPerch.userData && typeof this.floorPerch.userData.dispose === 'function') this.floorPerch.userData.dispose();
+      this.floorPerch = null;
+    }
+    if (this._onVisChange) {
+      document.removeEventListener("visibilitychange", this._onVisChange);
+      this._onVisChange = null;
+    }
+    if (this.dropMarker) {
+      if (this.scene) this.scene.remove(this.dropMarker);
+      if (this.dropMarker.geometry) this.dropMarker.geometry.dispose();
+      if (this.dropMarker.material) this.dropMarker.material.dispose();
+      this.dropMarker = null;
+    }
+    this._disposePoints("hearthSparks");
+    this._disposePoints("dustMotes");
     if (this.petRig) { this.petRig.dispose(); this.petRig = null; }
-    if (this.renderer) { this.renderer.dispose(); this.renderer = null; }
+    if (this.renderer) {
+      if (this._onCtxLost) this.renderer.domElement.removeEventListener("webglcontextlost", this._onCtxLost);
+      if (this._onCtxRestored) this.renderer.domElement.removeEventListener("webglcontextrestored", this._onCtxRestored);
+      this.renderer.dispose();
+      this.renderer = null;
+    }
     this.scene = null;
     this.camera = null;
     if (this.container) this.container.innerHTML = "";
@@ -1311,6 +1436,7 @@ class LivingBookshelfEngine {
         uLightning: { value: 0 },
         uLampUv: { value: new THREE.Vector2(meta.lamp.cx, 1.0 - meta.lamp.cy) },
         uHearthUv: { value: new THREE.Vector2(meta.hearth.cx, 1.0 - meta.hearth.cy) },
+        uHearthRect: { value: new THREE.Vector4(meta.hearth.x0, 1.0 - meta.hearth.y1, meta.hearth.x1, 1.0 - meta.hearth.y0) },
         uWinUv: { value: new THREE.Vector2((meta.window.x0 + meta.window.x1) * 0.5, 1.0 - (meta.window.y0 + meta.window.y1) * 0.5) },
         uTintWood: { value: new THREE.Color(intDef.wood) },
         uHasTintWood: { value: 0 },
@@ -1350,7 +1476,199 @@ class LivingBookshelfEngine {
     this.computeShelfDefs(meta.bays);
     this.buildShadowCatchersAndPlaques(intDef);
     this.buildRealBooks();
+    this.buildHearthSparks(meta);
+    this.buildDustMotes();
+    this._syncPetFloorGrounding(meta);
     this.applyRoomUniforms();
+  }
+
+  _disposePoints(propName) {
+    const obj = this[propName];
+    if (obj) {
+      if (obj.parent) obj.parent.remove(obj);
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) obj.material.dispose();
+      this[propName] = null;
+    }
+  }
+
+  buildHearthSparks(meta) {
+    this._disposePoints("hearthSparks");
+    this.hearthSparkData = [];
+    if (!meta || !meta.hearth || !this.scene) return;
+    const h = meta.hearth;
+    const x0 = (h.x0 - 0.5) * this.W_room;
+    const x1 = (h.x1 - 0.5) * this.W_room;
+    const yBot = (0.5 - h.y1) * this.H_room;
+    const yTop = (0.5 - h.y0) * this.H_room;
+    const count = 55;
+    const pos = new Float32Array(count * 3);
+    const col = new Float32Array(count * 3);
+    const sz = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      const life = Math.random();
+      const sx = x0 + (x1 - x0) * (0.16 + Math.random() * 0.68);
+      const sy = yBot + (yTop - yBot) * (0.10 + life * 0.85);
+      pos[i * 3] = sx;
+      pos[i * 3 + 1] = sy;
+      pos[i * 3 + 2] = PLANE_Z + 0.045;
+      col[i * 3] = 1.0;
+      col[i * 3 + 1] = 0.82 * (1.0 - life * 0.65);
+      col[i * 3 + 2] = 0.25 * (1.0 - life * 0.85);
+      sz[i] = 3.2 + Math.random() * 4.8;
+      this.hearthSparkData.push({
+        x0, x1, yBot, yTop,
+        baseX: sx,
+        life,
+        speed: 0.35 + Math.random() * 0.45,
+        swirl: Math.random() * Math.PI * 2,
+      });
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("aColor", new THREE.BufferAttribute(col, 3));
+    geo.setAttribute("aSize", new THREE.BufferAttribute(sz, 1));
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: `
+        attribute vec3 aColor; attribute float aSize;
+        varying vec3 vColor; varying float vAlpha;
+        uniform float uPixelRatio;
+        void main() {
+          vColor = aColor;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vAlpha = 0.92;
+          gl_PointSize = aSize * uPixelRatio * (12.0 / max(4.0, -mv.z));
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor; varying float vAlpha;
+        void main() {
+          float d = length(gl_PointCoord - 0.5);
+          if (d > 0.5) discard;
+          float glow = exp(-d * d * 18.0);
+          gl_FragColor = vec4(vColor * 1.45, glow * vAlpha);
+        }
+      `,
+      uniforms: { uPixelRatio: { value: this.renderer ? this.renderer.getPixelRatio() : 1 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.hearthSparks = new THREE.Points(geo, mat);
+    this.hearthSparks.renderOrder = 4;
+    this.scene.add(this.hearthSparks);
+  }
+
+  buildDustMotes() {
+    this._disposePoints("dustMotes");
+    this.dustData = [];
+    if (!this.scene) return;
+    const count = 42;
+    const pos = new Float32Array(count * 3);
+    const sz = new Float32Array(count);
+    const alpha = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      const px = (Math.random() - 0.5) * this.W_room * 0.88;
+      const py = (Math.random() - 0.5) * this.H_room * 0.78;
+      const pz = PLANE_Z + 0.25 + Math.random() * 0.65;
+      pos[i * 3] = px; pos[i * 3 + 1] = py; pos[i * 3 + 2] = pz;
+      sz[i] = 3.0 + Math.random() * 6.5;
+      alpha[i] = 0.08 + Math.random() * 0.20;
+      this.dustData.push({
+        baseX: px, baseY: py, z: pz,
+        ph: Math.random() * Math.PI * 2,
+        sp: 0.14 + Math.random() * 0.26,
+      });
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("aSize", new THREE.BufferAttribute(sz, 1));
+    geo.setAttribute("aAlpha", new THREE.BufferAttribute(alpha, 1));
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: `
+        attribute float aSize; attribute float aAlpha;
+        varying float vAlpha;
+        uniform float uPixelRatio;
+        void main() {
+          vAlpha = aAlpha;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * uPixelRatio * (12.0 / max(4.0, -mv.z));
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying float vAlpha;
+        void main() {
+          float d = length(gl_PointCoord - 0.5);
+          float soft = exp(-d * d * 12.0) * smoothstep(0.5, 0.1, d);
+          gl_FragColor = vec4(1.0, 0.91, 0.76, soft * vAlpha);
+        }
+      `,
+      uniforms: { uPixelRatio: { value: this.renderer ? this.renderer.getPixelRatio() : 1 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.dustMotes = new THREE.Points(geo, mat);
+    this.dustMotes.renderOrder = 3;
+    this.scene.add(this.dustMotes);
+  }
+
+  _syncPetFloorGrounding(meta) {
+    if (!this.petRig) return;
+    const fl = (meta && meta.floor) || { floorY: 0.954, hearthRestU: 0.648, walkMinU: 0.24, walkMaxU: 0.715, perchU: 0.725, petScale: 1.0, darkWoodFloor: true };
+    const floorWorldY = (0.5 - fl.floorY) * this.H_room;
+    const restX = (fl.hearthRestU - 0.5) * this.W_room;
+    const minX = (fl.walkMinU - 0.5) * this.W_room;
+    const maxX = (fl.walkMaxU - 0.5) * this.W_room;
+    const perchX = (fl.perchU - 0.5) * this.W_room;
+    const petSize = Math.max(0.88, Math.min(1.42, (fl.petScale || 1.0) * 1.04 * (this.H_room / 8.8)));
+
+    if (typeof this.petRig.setFloorBounds === 'function') {
+      this.petRig.setFloorBounds({
+        minX, maxX, baseY: floorWorldY, z: -0.35, exitOffset: 3.2,
+        size: petSize, restX, perchX, darkWoodFloor: Boolean(fl.darkWoodFloor),
+      });
+    } else {
+      this.petRig.bounds = { minX, maxX, baseY: floorWorldY, z: -0.35, exitOffset: 3.2, restX, perchX, darkWoodFloor: Boolean(fl.darkWoodFloor) };
+      this.petRig.x = restX;
+    }
+    if (this.floorPerch) {
+      this.floorPerch.position.set(perchX, floorWorldY, -0.40);
+      const isParrot = this.settings.pet_enabled !== false && this.settings.pet_species === 'parrot';
+      this.floorPerch.visible = isParrot && this.viewMode !== 'window';
+      if (isParrot && typeof this.petRig.setPerchAnchor === 'function') {
+        const barY = floorWorldY + (this.floorPerch.userData.perchBarY || 1.45);
+        this.petRig.setPerchAnchor(perchX, barY, -0.36);
+      }
+    }
+  }
+
+  _syncShelfPetConfig(immediateRest = false) {
+    if (!this.petRig) return;
+    const enabled = this.settings.pet_enabled !== false && this.settings.pet_species !== 'none';
+    const sp = this.settings.pet_species || 'cat';
+    const rk = this.getInteriorDef().roomKey;
+    const meta = this.roomsMeta && this.roomsMeta.rooms ? this.roomsMeta.rooms[rk] : null;
+    this._syncPetFloorGrounding(meta);
+    if (!enabled) {
+      if (this.floorPerch) this.floorPerch.visible = false;
+      this.petRig.configure({ enabled: false });
+      return;
+    }
+    const defB = ((PET_BREEDS[sp] || PET_BREEDS.cat)[0] || {}).id || 'ginger_tabby';
+    const breed = this.settings.pet_breed || defB;
+    const fl = (meta && meta.floor) || { hearthRestU: 0.825 };
+    const startX = (fl.hearthRestU - 0.5) * this.W_room;
+    this.petRig.configure({
+      enabled: true,
+      species: sp,
+      breed,
+      color: this.settings.pet_color || '',
+      immediateRest,
+      startX,
+    });
   }
 
   rebuildOutdoorWeather() {
@@ -1406,7 +1724,7 @@ class LivingBookshelfEngine {
     }
 
     // ALL precipitation strictly confined between z = -3.3 and z = -1.45 (BEHIND the opaque room wall!)
-    if (win === "rain" || win === "storm") {
+    if (win === "rain" || win === "storm" || win === "hail") {
       const count = win === "storm" ? 180 : (win === "hail" ? 135 : 110);
       const geo = win === "hail"
         ? new THREE.SphereGeometry(0.048, 6, 6)
@@ -1994,7 +2312,19 @@ class LivingBookshelfEngine {
           prev.thumbTex = tex;
         }
         prev.spineColor = spineCol;
+        // Touch LRU order and enforce strict 48-entry GPU texture cap
+        this.coverCache.delete(bk.id);
         this.coverCache.set(bk.id, prev);
+        while (this.coverCache.size > 48) {
+          const oldKey = this.coverCache.keys().next().value;
+          if (!oldKey || oldKey === bk.id) break;
+          const oldEntry = this.coverCache.get(oldKey);
+          this.coverCache.delete(oldKey);
+          if (oldEntry) {
+            if (oldEntry.thumbTex) oldEntry.thumbTex.dispose();
+            if (oldEntry.hdTex) oldEntry.hdTex.dispose();
+          }
+        }
 
         const ud = group.userData;
         if (ud && ud.coverMat) {
@@ -2040,12 +2370,15 @@ class LivingBookshelfEngine {
         this.lightningSeed = Math.random() * 100.0;
         this.lightningTimer = 4.2 + Math.random() * 5.8;
         if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playThunder();
+        if (this.petRig && typeof this.petRig.triggerAlert === "function") this.petRig.triggerAlert(0.9);
       }
       if (this.lightningFlash > 0) this.lightningFlash = Math.max(0, this.lightningFlash - dt * 2.5);
     } else {
       this.lightningFlash = 0;
     }
     const pulse = this.lightningFlash > 0.7 || (this.lightningFlash > 0.34 && this.lightningFlash < 0.5) ? this.lightningFlash : this.lightningFlash * 0.15;
+    const fireOn = this.settings.light_fire !== false;
+    const fireFlicker = 0.84 + 0.14 * Math.sin(t * 7.3) + 0.08 * Math.sin(t * 19.1) + 0.05 * Math.sin(t * 31.4);
 
     if (this.roomMat) {
       this.roomMat.uniforms.uTime.value = t;
@@ -2063,8 +2396,49 @@ class LivingBookshelfEngine {
       this.lightningMat.uniforms.uFlash.value = pulse * wi;
       this.lightningMat.uniforms.uSeed.value = this.lightningSeed;
     }
-    if (this.firePointLight && this.settings.light_fire !== false) {
-      this.firePointLight.intensity = 14 * bright * (0.86 + 0.12 * Math.sin(t * 7.1) + 0.06 * Math.sin(t * 19.3));
+    if (this.firePointLight && fireOn) {
+      this.firePointLight.intensity = 15 * bright * fireFlicker;
+    }
+
+    // Animate rising fireplace ember sparks strictly inside firebox opening
+    if (this.hearthSparks) {
+      this.hearthSparks.visible = fireOn && this.viewMode !== "window";
+      if (this.hearthSparks.visible && this.hearthSparkData.length) {
+        const pArr = this.hearthSparks.geometry.attributes.position.array;
+        const cArr = this.hearthSparks.geometry.attributes.aColor.array;
+        for (let i = 0; i < this.hearthSparkData.length; i++) {
+          const d = this.hearthSparkData[i];
+          d.life += dt * d.speed;
+          if (d.life >= 1.0) {
+            d.life = 0.0;
+            d.baseX = d.x0 + (d.x1 - d.x0) * (0.18 + Math.random() * 0.64);
+          }
+          const ly = d.yBot + (d.yTop - d.yBot) * (0.08 + d.life * 0.88);
+          const lx = d.baseX + Math.sin(t * 2.8 + d.swirl + d.life * 6.0) * 0.12 * (0.3 + d.life);
+          pArr[i * 3] = Math.max(d.x0 + 0.04, Math.min(d.x1 - 0.04, lx));
+          pArr[i * 3 + 1] = ly;
+          const cool = Math.pow(1.0 - d.life, 0.75);
+          cArr[i * 3] = 1.0 * cool;
+          cArr[i * 3 + 1] = (0.86 - d.life * 0.62) * cool;
+          cArr[i * 3 + 2] = (0.28 - d.life * 0.25) * cool;
+        }
+        this.hearthSparks.geometry.attributes.position.needsUpdate = true;
+        this.hearthSparks.geometry.attributes.aColor.needsUpdate = true;
+      }
+    }
+
+    // Animate backlit floating study dust motes
+    if (this.dustMotes) {
+      this.dustMotes.visible = this.viewMode !== "window";
+      if (this.dustMotes.visible && this.dustData.length) {
+        const dArr = this.dustMotes.geometry.attributes.position.array;
+        for (let i = 0; i < this.dustData.length; i++) {
+          const d = this.dustData[i];
+          dArr[i * 3] = d.baseX + Math.sin(t * d.sp + d.ph) * 0.24;
+          dArr[i * 3 + 1] = d.baseY + Math.cos(t * d.sp * 0.75 + d.ph) * 0.18;
+        }
+        this.dustMotes.geometry.attributes.position.needsUpdate = true;
+      }
     }
 
     // Animate outdoor precipitation STRICTLY behind window glass!
@@ -2165,14 +2539,34 @@ class LivingBookshelfEngine {
     this.showcaseRim.intensity += (showMix * 14 - this.showcaseRim.intensity) * Math.min(1, dt * 6);
 
     if (this.petRig) {
+      const intDef = this.getInteriorDef();
+      const isDark = isDarkHex(intDef.wall);
+      const winMode = this.settings.light_window || "warm";
+      const ambTint = winMode === "rain" ? "#c2d0e4"
+        : (winMode === "storm" || winMode === "hail" ? "#a8bad6"
+        : (winMode === "snow" ? "#d4e0f2"
+        : (winMode === "night" ? "#8ca2c8" : "#efe0cc")));
+      const winCol = (winMode === "rain" || winMode === "storm" || winMode === "hail") ? "#9ab8e2"
+        : (winMode === "snow" ? "#dce8ff" : (winMode === "night" ? "#6c86b8" : "#ffe6bc"));
+      const groundTint = intDef.roomKey === "scandi" ? "#b8a48c" : "#2c1b10";
       this.petRig.setLighting({
-        lightGain: bright,
-        fireColor: '#ff9842',
-        fireAmt: this.settings.light_fire !== false ? 0.50 : 0.08,
-        winColor: this.settings.light_window === 'storm' || this.settings.light_window === 'hail' ? '#a0bcdf' : '#ffe6bc',
-        winAmt: 0.28 + pulse * 0.4,
+        ambientGain: (isDark ? 0.50 : 0.80) * bright,
+        ambientTint: ambTint,
+        fireColor: "#ff923a",
+        fireAmt: fireOn ? (0.88 * fireFlicker) : 0.06,
+        fireDirX: 1.0,
+        winColor: winCol,
+        winAmt: (winMode === "sun" ? 0.44 : 0.30) + pulse * 0.48,
+        groundTint,
+        contactAO: 0.42,
+        shadowColor: intDef.roomKey === "scandi" ? "#3a3228" : "#0e0804",
+        shadowOpacity: isDark ? 0.96 : 0.72,
+        reflOpacity: intDef.roomKey === "scandi" ? 0.0 : 0.14,
       });
       this.petRig.group.visible = this.viewMode !== 'window' && this.petRig.state !== 'gone';
+      if (this.floorPerch) {
+        this.floorPerch.visible = this.viewMode !== 'window' && this.settings.pet_enabled !== false && this.settings.pet_species === 'parrot' && this.petRig.state !== 'gone';
+      }
       this.petRig.update(dt, t);
     }
     this.renderer.render(this.scene, this.camera);
@@ -2257,9 +2651,15 @@ class LivingBookshelfEngine {
         return;
       }
 
+      if (this.petRig && typeof this.petRig.setCursorLook === "function") {
+        const hitPt = new THREE.Vector3();
+        this.raycaster.ray.intersectPlane(this.dragPlane, hitPt);
+        const distPet = Math.hypot(hitPt.x - this.petRig.x, hitPt.y - (this.petRig.y + 0.45));
+        const near = Math.max(0, Math.min(1, 1.0 - (distPet - 0.55) / 2.2));
+        this.petRig.setCursorLook(this.mouseNdc.x, this.mouseNdc.y, near);
+      }
       if (this.petRig && this.petRig.hitTest(this.raycaster)) {
         dom.style.cursor = 'grab';
-        this.petRig.stroke(0.05);
         this.hideTooltip();
         return;
       }
@@ -2319,6 +2719,7 @@ class LivingBookshelfEngine {
           fire: this.settings.light_fire !== false,
           windowMode: this.settings.light_window || "warm",
           weatherIntensity: this.settings.weather_intensity ?? 0.65,
+          volume: Number(this.settings.ambient_volume ?? 0.55),
         });
       }
     };
@@ -2348,6 +2749,19 @@ class LivingBookshelfEngine {
     };
 
     this._domRef = dom;
+    this._onFirstInteract = () => {
+      if (this.settings.sound_enabled !== false && window.STORM_SANCTUARY_AUDIO) {
+        window.STORM_SANCTUARY_AUDIO.unlock({
+          enabled: true,
+          fire: this.settings.light_fire !== false,
+          windowMode: this.settings.light_window || "warm",
+          weatherIntensity: Number(this.settings.weather_intensity ?? 0.65),
+          volume: Number(this.settings.ambient_volume ?? 0.55),
+        });
+      }
+    };
+    window.addEventListener("pointerdown", this._onFirstInteract, { once: true, passive: true });
+    window.addEventListener("keydown", this._onFirstInteract, { once: true, passive: true });
     dom.addEventListener("pointermove", this._onPointerMove);
     dom.addEventListener("pointerdown", this._onPointerDown);
     dom.addEventListener("dblclick", this._onDblClick);
@@ -2357,6 +2771,11 @@ class LivingBookshelfEngine {
   unbindEvents() {
     if (this._onResize) window.removeEventListener("resize", this._onResize);
     if (this._onPointerUp) window.removeEventListener("pointerup", this._onPointerUp);
+    if (this._onFirstInteract) {
+      window.removeEventListener("pointerdown", this._onFirstInteract);
+      window.removeEventListener("keydown", this._onFirstInteract);
+      this._onFirstInteract = null;
+    }
     if (this._domRef) {
       if (this._onPointerMove) this._domRef.removeEventListener("pointermove", this._onPointerMove);
       if (this._onPointerDown) this._domRef.removeEventListener("pointerdown", this._onPointerDown);
@@ -2479,6 +2898,7 @@ class LivingBookshelfEngine {
       fire: this.settings.light_fire !== false,
       windowMode: this.settings.light_window || "warm",
       weatherIntensity: Number(this.settings.weather_intensity ?? 0.65),
+      volume: Number(this.settings.ambient_volume ?? 0.55),
       forceStart: Boolean(forceStart),
     });
   }
@@ -2577,13 +2997,14 @@ class LivingBookshelfEngine {
       ${(() => {
         if (this.openPopover !== "pet") return "";
         const petOn = this.settings.pet_enabled !== false && this.settings.pet_species !== "none";
-        const petSp = this.settings.pet_species === "dog" ? "dog" : "cat";
+        const petSp = this.settings.pet_species === "dog" ? "dog" : (this.settings.pet_species === "parrot" ? "parrot" : "cat");
         const breeds = PET_BREEDS[petSp] || PET_BREEDS.cat;
         return `<div class="sanc-popover sanc-pop-right">
           <div class="sanc-pop-title">${this.esc(this.t("sanc_tab_pet"))}</div>
           <div class="sanc-chip-row">
             <button type="button" class="sanc-chip ${petOn && petSp === "cat" ? "active" : ""}" data-sanc-petsp="cat">${this.esc(this.t("sanc_pet_cat"))}</button>
             <button type="button" class="sanc-chip ${petOn && petSp === "dog" ? "active" : ""}" data-sanc-petsp="dog">${this.esc(this.t("sanc_pet_dog"))}</button>
+            <button type="button" class="sanc-chip ${petOn && petSp === "parrot" ? "active" : ""}" data-sanc-petsp="parrot">${this.esc(this.t("sanc_pet_parrot"))}</button>
             <button type="button" class="sanc-chip ${!petOn ? "active" : ""}" data-sanc-petsp="none">${this.esc(this.t("sanc_pet_remove"))}</button>
           </div>
           ${petOn ? `<div class="sanc-pop-sub">${this.esc(this.t("sanc_pet_breed"))}</div>
@@ -2656,6 +3077,7 @@ class LivingBookshelfEngine {
         const sp = btn.dataset.sancPetsp;
         if (sp === "none") {
           this.settings.pet_enabled = false;
+          if (this.floorPerch) this.floorPerch.visible = false;
           if (this.petRig) this.petRig.dismiss();
           this.app && this.app.updateSanctuarySettings({ pet_enabled: false }, true);
         } else {
@@ -2663,7 +3085,7 @@ class LivingBookshelfEngine {
           this.settings.pet_species = sp;
           const defB = (PET_BREEDS[sp] || PET_BREEDS.cat)[0].id;
           this.settings.pet_breed = defB;
-          if (this.petRig) this.petRig.configure({ enabled: true, species: sp, breed: defB, color: this.settings.pet_color || "" });
+          this._syncShelfPetConfig(true);
           this.app && this.app.updateSanctuarySettings({ pet_enabled: true, pet_species: sp, pet_breed: defB }, true);
         }
         this.renderHud();
@@ -2672,7 +3094,7 @@ class LivingBookshelfEngine {
     this.hudLayer.querySelectorAll("[data-sanc-breed]").forEach((btn) => {
       btn.onclick = () => {
         this.settings.pet_breed = btn.dataset.sancBreed;
-        if (this.petRig) this.petRig.configure({ enabled: true, species: this.settings.pet_species, breed: this.settings.pet_breed, color: this.settings.pet_color || "" });
+        this._syncShelfPetConfig(true);
         this.renderHud();
         this.app && this.app.updateSanctuarySettings({ pet_breed: this.settings.pet_breed }, true);
       };
@@ -2680,13 +3102,13 @@ class LivingBookshelfEngine {
     const pcInp = q("#sancPetColor");
     if (pcInp) pcInp.oninput = (e) => {
       this.settings.pet_color = e.target.value;
-      if (this.petRig) this.petRig.configure({ enabled: true, species: this.settings.pet_species, breed: this.settings.pet_breed, color: e.target.value });
+      this._syncShelfPetConfig(true);
       this.app && this.app.updateSanctuarySettings({ pet_color: e.target.value }, true);
     };
     const pcRes = q("#sancPetColorReset");
     if (pcRes) pcRes.onclick = () => {
       this.settings.pet_color = "";
-      if (this.petRig) this.petRig.configure({ enabled: true, species: this.settings.pet_species, breed: this.settings.pet_breed, color: "" });
+      this._syncShelfPetConfig(true);
       this.renderHud();
       this.app && this.app.updateSanctuarySettings({ pet_color: "" }, true);
     };

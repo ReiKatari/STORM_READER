@@ -54,6 +54,8 @@ const UI_SANCTUARY_SHELF_JS: &str = include_str!("../ui/sanctuary_shelf.js");
 #[cfg(not(target_os = "android"))]
 const UI_SANCTUARY_PETS_JS: &str = include_str!("../ui/sanctuary_pets.js");
 #[cfg(not(target_os = "android"))]
+const UI_SANCTUARY_PROPS_3D_JS: &str = include_str!("../ui/sanctuary_props_3d.js");
+#[cfg(not(target_os = "android"))]
 const UI_SANCTUARY_BOOK_JS: &str = include_str!("../ui/sanctuary_book.js");
 const GUIDE_LIB_PNG: &[u8] = include_bytes!("../assets/guide/library.png");
 const GUIDE_READER_PNG: &[u8] = include_bytes!("../assets/guide/reader.png");
@@ -149,11 +151,18 @@ fn ct_eq(a: &str, b: &str) -> bool {
     diff == 0
 }
 
-fn has_valid_token(headers: &HeaderMap, expected: &str) -> bool {
+fn has_valid_header_token(headers: &HeaderMap, expected: &str) -> bool {
     if let Some(hv) = headers.get("x-storm-token").and_then(|v| v.to_str().ok()) {
         if ct_eq(hv.trim(), expected) {
             return true;
         }
+    }
+    false
+}
+
+fn has_valid_token(headers: &HeaderMap, expected: &str) -> bool {
+    if has_valid_header_token(headers, expected) {
+        return true;
     }
     if let Some(ck) = headers.get(COOKIE).and_then(|v| v.to_str().ok()) {
         for part in ck.split(';') {
@@ -199,21 +208,26 @@ async fn security_middleware(
         .headers()
         .get(HOST)
         .and_then(|v| v.to_str().ok())
-        .map(|h| {
-            h == st.expected_host
-                || h.starts_with("127.0.0.1:")
-                || h.starts_with("localhost:")
-        })
-        .unwrap_or(true);
+        .map(|h| h.trim() == st.expected_host)
+        .unwrap_or(false);
     if !host_ok {
         return StatusCode::FORBIDDEN.into_response();
     }
 
     let path = req.uri().path();
     if path.starts_with("/api/") {
-        let ok = has_valid_token(req.headers(), &st.session_token)
-            || (path == "/api/events"
-                && has_valid_query_token(req.uri().query(), &st.session_token));
+        let is_mutating = !matches!(
+            *req.method(),
+            axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+        );
+        let ok = if is_mutating {
+            // Mutating POST/PUT/PATCH/DELETE endpoints strictly require X-Storm-Token header (anti-CSRF)
+            has_valid_header_token(req.headers(), &st.session_token)
+        } else {
+            has_valid_token(req.headers(), &st.session_token)
+                || (path == "/api/events"
+                    && has_valid_query_token(req.uri().query(), &st.session_token))
+        };
         if !ok {
             return StatusCode::UNAUTHORIZED.into_response();
         }
@@ -296,6 +310,7 @@ pub async fn start_local_server(
         .route("/sanctuary_audio.js", get(serve_sanctuary_audio_js))
         .route("/sanctuary_shelf.js", get(serve_sanctuary_shelf_js))
         .route("/sanctuary_pets.js", get(serve_sanctuary_pets_js))
+        .route("/sanctuary_props_3d.js", get(serve_sanctuary_props_3d_js))
         .route("/sanctuary_book.js", get(serve_sanctuary_book_js))
         .route("/sanctuary/tex/{file}", get(serve_sanctuary_tex))
         .route("/api/ipc", post(handle_api_ipc))
@@ -352,13 +367,25 @@ async fn handle_api_ipc(
 
 async fn handle_api_events(State(st): State<Arc<WebState>>) -> impl IntoResponse {
     let rx = st.events_tx.subscribe();
-    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+    let st_c = Arc::clone(&st);
+    let stream = futures_util::stream::unfold((rx, st_c), |(mut rx, st)| async move {
         loop {
             match rx.recv().await {
                 Ok(payload) => {
-                    return Some((Ok::<Event, Infallible>(Event::default().data(payload)), rx));
+                    return Some((Ok::<Event, Infallible>(Event::default().data(payload)), (rx, st)));
                 }
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    // Resync client state when broadcast channel overflows
+                    let maybe_ctrl = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    if let Some(ctrl) = maybe_ctrl {
+                        let snap = ctrl.snapshot_payload();
+                        if let Ok(val) = serde_json::to_value(&snap) {
+                            let resync = json!({ "fn": "__stormOnState", "args": [val] }).to_string();
+                            return Some((Ok::<Event, Infallible>(Event::default().data(resync)), (rx, st)));
+                        }
+                    }
+                    continue;
+                }
                 Err(broadcast::error::RecvError::Closed) => return None,
             }
         }
@@ -390,7 +417,9 @@ async fn stream_body_to_file(
             .await
             .map_err(|e| e.to_string())?;
     }
-    let tmp = dest.with_extension(format!("part.{}", std::process::id()));
+    static UPLOAD_PART_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let seq = UPLOAD_PART_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dest.with_extension(format!("part.{}.{seq}", std::process::id()));
     let mut file = tokio::fs::File::create(&tmp)
         .await
         .map_err(|e| format!("Create upload failed: {e}"))?;
@@ -608,6 +637,21 @@ async fn serve_sanctuary_pets_js() -> Response {
     StatusCode::NOT_FOUND.into_response()
 }
 #[cfg(not(target_os = "android"))]
+async fn serve_sanctuary_props_3d_js() -> Response {
+    (
+        [
+            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (CACHE_CONTROL, "no-cache"),
+        ],
+        UI_SANCTUARY_PROPS_3D_JS,
+    )
+        .into_response()
+}
+#[cfg(target_os = "android")]
+async fn serve_sanctuary_props_3d_js() -> Response {
+    StatusCode::NOT_FOUND.into_response()
+}
+#[cfg(not(target_os = "android"))]
 async fn serve_sanctuary_book_js() -> Response {
     (
         [
@@ -659,6 +703,9 @@ async fn serve_sanctuary_tex(AxumPath(file): AxumPath<String>) -> Response {
         "surf_bed_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_bed_nrm.jpg"))),
         "surf_lap.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_lap.jpg"))),
         "surf_lap_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_lap_nrm.jpg"))),
+        "surf_walnut_planks.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_walnut_planks.jpg"))),
+        "surf_walnut_planks_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_walnut_planks_nrm.jpg"))),
+        "surf_walnut_planks_rough.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_walnut_planks_rough.jpg"))),
         "prop_coffee.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_coffee.png"))),
         "prop_tea.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_tea.png"))),
         "prop_candle.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_candle.png"))),
@@ -685,6 +732,33 @@ async fn serve_sanctuary_tex(AxumPath(file): AxumPath<String>) -> Response {
         "pet_dog_dachshund_walk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_dachshund_walk.png"))),
         "pet_dog_frenchie_rest.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_frenchie_rest.png"))),
         "pet_dog_frenchie_walk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_frenchie_walk.png"))),
+        "pet_cat_tabby_desk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_tabby_desk.png"))),
+        "pet_cat_siberian_rest.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_siberian_rest.png"))),
+        "pet_cat_siberian_desk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_siberian_desk.png"))),
+        "pet_cat_sib_maine_rest.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_sib_maine_rest.png"))),
+        "pet_dog_poodle_rest.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_poodle_rest.png"))),
+        "pet_dog_poodle_walk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_poodle_walk.png"))),
+        "pet_parrot_macaw_perch.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_parrot_macaw_perch.png"))),
+        "pet_parrot_cockatiel_perch.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_parrot_cockatiel_perch.png"))),
+        "pet_parrot_budgie_perch.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_parrot_budgie_perch.png"))),
+        "pet_parrot_grey_perch.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_parrot_grey_perch.png"))),
+        "pet_parrot_fly.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_parrot_fly.png"))),
+        "pet_dog_poodle_blink.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_poodle_blink.png"))),
+        "pet_cat_siberian_blink.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_siberian_blink.png"))),
+        "pet_cat_sib_maine_blink.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_sib_maine_blink.png"))),
+        "pet_cat_tabby_blink.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_tabby_blink.png"))),
+        "pet_dog_corgi_blink.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_corgi_blink.png"))),
+        "pet_dog_poodle_tongue.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_poodle_tongue.png"))),
+        "pet_dog_corgi_tongue.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_corgi_tongue.png"))),
+        "pet_dog_retriever_tongue.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_retriever_tongue.png"))),
+        "pet_dog_husky_tongue.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_husky_tongue.png"))),
+        "pet_dog_dachshund_tongue.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_dachshund_tongue.png"))),
+        "pet_dog_frenchie_tongue.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_frenchie_tongue.png"))),
+        "pet_cat_siberian_groom.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_siberian_groom.png"))),
+        "pet_cat_sib_maine_groom.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_sib_maine_groom.png"))),
+        "pet_cat_tabby_groom.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_tabby_groom.png"))),
+        "pet_cat_fluffy_groom.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_fluffy_groom.png"))),
+        "pet_cat_sleek_groom.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_sleek_groom.png"))),
         _ => None,
     };
     match entry {
@@ -1242,4 +1316,87 @@ async fn handle_open_arg(
         }
     }
     Json(json!({ "ok": true })).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::LibraryEngine;
+
+    #[tokio::test]
+    async fn strict_host_and_mutating_header_token_enforcement() {
+        let lib = LibraryEngine::empty_for_test();
+        let srv = start_local_server(lib, None).await.unwrap();
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+
+        // 1. Foreign Host header -> 403 Forbidden
+        let bad_host = client
+            .get(format!("http://127.0.0.1:{}/", srv.port))
+            .header(HOST, "evil.example:80")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_host.status(), StatusCode::FORBIDDEN);
+
+        // 2. Wrong loopback port Host header -> 403 Forbidden
+        let wrong_port = client
+            .get(format!("http://127.0.0.1:{}/", srv.port))
+            .header(HOST, format!("127.0.0.1:{}", srv.port.wrapping_add(1)))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong_port.status(), StatusCode::FORBIDDEN);
+
+        // 3. Exact Host on index -> 200 OK
+        let ok_idx = client
+            .get(format!("http://127.0.0.1:{}/", srv.port))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ok_idx.status(), StatusCode::OK);
+
+        // 4. Mutating POST /api/ipc with cookie-only storm_sid MUST be rejected 401 (anti-CSRF)
+        let csrf_post = client
+            .post(format!("http://127.0.0.1:{}/api/ipc", srv.port))
+            .header(COOKIE, format!("storm_sid={}", srv.token))
+            .json(&json!({ "cmd": "ui_ready", "payload": {} }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(csrf_post.status(), StatusCode::UNAUTHORIZED);
+
+        // 5. Mutating POST /api/ipc with X-Storm-Token header passes auth (503 since ctrl not bound)
+        let ok_post = client
+            .post(format!("http://127.0.0.1:{}/api/ipc", srv.port))
+            .header("X-Storm-Token", &srv.token)
+            .json(&json!({ "cmd": "ui_ready", "payload": {} }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ok_post.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // 6. GET /api/book/x/content with storm_sid cookie passes auth (400 missing book, not 401)
+        let ok_get = client
+            .get(format!("http://127.0.0.1:{}/api/book/x/content", srv.port))
+            .header(COOKIE, format!("storm_sid={}", srv.token))
+            .send()
+            .await
+            .unwrap();
+        assert_ne!(ok_get.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(ok_get.status(), StatusCode::BAD_REQUEST);
+
+        // 7. GET /api/system-fonts with storm_sid cookie -> 200 OK
+        let fonts_get = client
+            .get(format!("http://127.0.0.1:{}/api/system-fonts", srv.port))
+            .header(COOKIE, format!("storm_sid={}", srv.token))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(fonts_get.status(), StatusCode::OK);
+
+        srv.join.abort();
+    }
 }

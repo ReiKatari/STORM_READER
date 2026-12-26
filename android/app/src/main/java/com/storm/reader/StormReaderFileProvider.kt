@@ -15,19 +15,27 @@ import java.io.FileNotFoundException
 class StormReaderFileProvider : ContentProvider() {
 
     companion object {
+        private fun candidateRoots(context: Context): List<File> = listOfNotNull(
+            File(Environment.getExternalStorageDirectory(), "STORM READER"),
+            File(context.filesDir, "storm_reader_fallback"),
+            context.filesDir,
+            context.cacheDir,
+            context.externalCacheDir
+        )
+
         fun getUriForFile(context: Context, file: File): Uri {
             val authority = "${context.packageName}.provider"
-            val rel = try {
-                val root = File(Environment.getExternalStorageDirectory(), "STORM READER").canonicalPath
+            var rel = file.name
+            try {
                 val canon = file.canonicalPath
-                if (canon.startsWith(root + File.separator)) {
-                    canon.substring(root.length + 1).replace(File.separatorChar, '/')
-                } else {
-                    file.name
+                for (root in candidateRoots(context)) {
+                    val rc = root.canonicalPath
+                    if (canon.startsWith(rc + File.separator)) {
+                        rel = canon.substring(rc.length + 1).replace(File.separatorChar, '/')
+                        break
+                    }
                 }
-            } catch (_: Exception) {
-                file.name
-            }
+            } catch (_: Exception) {}
             val b = Uri.Builder()
                 .scheme("content")
                 .authority(authority)
@@ -47,12 +55,8 @@ class StormReaderFileProvider : ContentProvider() {
                 if (s.isBlank() || s == "." || s == ".." || s.contains('/') || s.contains('\\')) return null
             }
             val rel = segs.joinToString(File.separator)
-            val roots = listOfNotNull(
-                File(Environment.getExternalStorageDirectory(), "STORM READER"),
-                context.filesDir,
-                context.cacheDir,
-                context.externalCacheDir
-            )
+            val roots = candidateRoots(context)
+            // First pass: exact relative path match under any allowed root
             for (root in roots) {
                 try {
                     val rc = root.canonicalPath
@@ -61,7 +65,22 @@ class StormReaderFileProvider : ContentProvider() {
                     if (cc.startsWith(rc + File.separator) && cand.exists() && cand.isFile) {
                         return cand
                     }
-                    val flat = File(root, segs.last())
+                } catch (_: Exception) {}
+            }
+            // Second pass: known subdirectories & flat fallback
+            val subdirs = listOf("exports", "backups", "updates", "books", "covers")
+            val leaf = segs.last()
+            for (root in roots) {
+                try {
+                    val rc = root.canonicalPath
+                    for (sub in subdirs) {
+                        val subCand = File(File(root, sub), leaf)
+                        val sc = subCand.canonicalPath
+                        if (sc.startsWith(rc + File.separator) && subCand.exists() && subCand.isFile) {
+                            return subCand
+                        }
+                    }
+                    val flat = File(root, leaf)
                     val fc = flat.canonicalPath
                     if (fc.startsWith(rc + File.separator) && flat.exists() && flat.isFile) {
                         return flat

@@ -38,6 +38,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.Locale
 import kotlin.concurrent.thread
 
@@ -50,6 +51,13 @@ class MainActivity : Activity() {
         private const val REQ_PICK_FOLDER = 2002
         private const val REQ_PICK_COVER = 2003
         private const val REQ_PICK_BACKUP = 2004
+        private const val REQ_PICK_FONT = 2005
+
+        private val BOOK_EXTENSIONS = setOf(
+            "epub", "fb2", "zip", "pdf", "djvu", "djv",
+            "mobi", "azw", "azw3", "prc", "docx", "odt",
+            "rtf", "cbz", "cbt", "txt", "md", "html", "htm"
+        )
     }
 
     private lateinit var webView: WebView
@@ -423,16 +431,74 @@ class MainActivity : Activity() {
     private fun resolveTreePath(treeUri: Uri): String? {
         return try {
             val docId = DocumentsContract.getTreeDocumentId(treeUri)
-            if (docId.startsWith("primary:")) {
-                val rel = docId.removePrefix("primary:").trimStart('/')
-                val f = if (rel.isEmpty()) Environment.getExternalStorageDirectory()
-                else File(Environment.getExternalStorageDirectory(), rel)
-                if (f.isDirectory) f.absolutePath else null
-            } else {
-                null
+            when {
+                docId.startsWith("primary:") -> {
+                    val rel = docId.removePrefix("primary:").trimStart('/')
+                    val f = if (rel.isEmpty()) Environment.getExternalStorageDirectory()
+                    else File(Environment.getExternalStorageDirectory(), rel)
+                    if (f.isDirectory && f.canRead()) f.absolutePath else null
+                }
+                docId.startsWith("raw:") -> {
+                    val f = File(docId.removePrefix("raw:"))
+                    if (f.isDirectory && f.canRead()) f.absolutePath else null
+                }
+                docId.contains(":") -> {
+                    val splitIdx = docId.indexOf(':')
+                    val vol = docId.substring(0, splitIdx)
+                    val rel = docId.substring(splitIdx + 1).trimStart('/')
+                    if (vol.isNotBlank() && !vol.contains('/') && !vol.contains("..")) {
+                        val base = File("/storage", vol)
+                        val f = if (rel.isEmpty()) base else File(base, rel)
+                        if (f.isDirectory && f.canRead()) f.absolutePath else null
+                    } else null
+                }
+                else -> null
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun importSafTree(treeUri: Uri, recursive: Boolean) {
+        val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return
+        val queue = ArrayDeque<String>()
+        queue.add(rootDocId)
+        val visited = HashSet<String>()
+        var importedCount = 0
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        while (queue.isNotEmpty() && importedCount < 2000) {
+            val docId = queue.removeFirst()
+            if (!visited.add(docId)) continue
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+            runCatching {
+                contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
+                    val idIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val mimeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    while (c.moveToNext()) {
+                        val childId = if (idIdx >= 0) c.getString(idIdx) else continue
+                        val name = if (nameIdx >= 0) (c.getString(nameIdx) ?: "") else ""
+                        val mime = if (mimeIdx >= 0) (c.getString(mimeIdx) ?: "") else ""
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                            if (recursive) queue.add(childId)
+                        } else {
+                            val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                            if (ext in BOOK_EXTENSIONS) {
+                                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                                val copied = copyUriToBooksDir(docUri)
+                                if (copied != null) {
+                                    RustCore.importFile(copied.absolutePath, false)
+                                    importedCount++
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -466,6 +532,9 @@ class MainActivity : Activity() {
                 val realPath = resolveTreePath(treeUri)
                 if (realPath != null && hasAllFilesAccess()) {
                     RustCore.importFolder(realPath, pendingRecursive, pendingWatch)
+                } else if (!pendingWatch || hasAllFilesAccess()) {
+                    val rec = pendingRecursive
+                    thread { importSafTree(treeUri, rec) }
                 } else {
                     openAllFilesSettings()
                     if (::webView.isInitialized) {
@@ -504,6 +573,28 @@ class MainActivity : Activity() {
                         conn.doOutput = true
                         conn.setRequestProperty("X-Storm-Token", sessionToken)
                         conn.setRequestProperty("Content-Type", "application/zip")
+                        contentResolver.openInputStream(uri)?.use { inp ->
+                            conn.outputStream.use { out -> inp.copyTo(out, 64 * 1024) }
+                        }
+                        conn.responseCode
+                        conn.disconnect()
+                    }
+                }
+            }
+            REQ_PICK_FONT -> {
+                val uri = data.data ?: return
+                thread {
+                    runCatching {
+                        val rawName = queryDisplayName(uri)
+                        val ext = rawName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                        val safeName = if (ext in setOf("ttf", "otf", "woff2", "woff")) rawName else "${rawName}.ttf"
+                        val encName = URLEncoder.encode(safeName, "UTF-8")
+                        val url = URL("http://127.0.0.1:$serverPort/api/fonts/upload?name=$encName")
+                        val conn = url.openConnection() as HttpURLConnection
+                        conn.requestMethod = "POST"
+                        conn.doOutput = true
+                        conn.setRequestProperty("X-Storm-Token", sessionToken)
+                        conn.setRequestProperty("Content-Type", "application/octet-stream")
                         contentResolver.openInputStream(uri)?.use { inp ->
                             conn.outputStream.use { out -> inp.copyTo(out, 64 * 1024) }
                         }
@@ -593,6 +684,30 @@ class MainActivity : Activity() {
                     type = "application/zip"
                 }
                 startActivityForResult(i, REQ_PICK_BACKUP)
+            }
+        }
+
+        @JavascriptInterface
+        fun pickFont() {
+            runOnUiThread {
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(
+                        Intent.EXTRA_MIME_TYPES,
+                        arrayOf(
+                            "font/ttf",
+                            "font/otf",
+                            "font/woff2",
+                            "font/woff",
+                            "application/x-font-ttf",
+                            "application/x-font-opentype",
+                            "application/font-woff",
+                            "application/octet-stream"
+                        )
+                    )
+                }
+                startActivityForResult(i, REQ_PICK_FONT)
             }
         }
 
