@@ -3902,3 +3902,409 @@ body.theme-day .accent-dot.active { border-color: #0f172a; box-shadow: 0 0 0 2px
 .bm-item.warn { color: var(--ico-orange); border-color: rgba(249, 115, 22, 0.35); }
 .bm-item.warn svg { color: var(--ico-orange); }
 .bm-item.warn:hover { background: rgba(249, 115, 22, 0.15); border-color: var(--ico-orange); }
+
+/* ==================== PC-ONLY 3D LIVING BOOKSHELF (SANCTUARY STAGE 1) ==================== */
+body.is-android .desktop-only { display: none !important; }
+.sanctuary-shell {
+  position: absolute;
+  inset: 0;
+  z-index: 150;
+  background: #140f0c;
+  overflow: hidden;
+  user-select: none;
+}
+.sanctuary-canvas-host { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sanctuary-canvas-host canvas { display: block; width: 100%; height: 100%; }
+.sanctuary-hud-layer { position: absolute; inset: 0; pointer-events: none; }
+.sanctuary-hud-layer > * { pointer-events: auto; }
+.sanc-hud-top {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+}
+.sanc-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(18, 14, 12, 0.72);
+  border: 1px solid rgba(255, 232, 198, 0.16);
+  backdrop-filter: blur(16px) saturate(130%);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+}
+.sanc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #f4eadb;
+  font-family: inherit;
+  font-size: 12.2px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.sanc-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+.sanc-btn:hover { background: rgba(255, 226, 178, 0.14); border-color: rgba(255, 226, 178, 0.22); }
+.sanc-btn.active { background: rgba(var(--accent-rgb), 0.36); border-color: var(--accent); color: #fff; }
+.sanc-search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  height: 30px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 232, 198, 0.14);
+}
+.sanc-search-wrap svg { width: 13px; height: 13px; color: #d6c3aa; flex-shrink: 0; }
+.sanc-search-wrap input {
+  width: 185px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #f7efe4;
+  font-family: inherit;
+  font-size: 12px;
+}
+.sanc-search-wrap input::placeholder { color: rgba(244, 234, 219, 0.54); }
+.sanc-search-drop {
+  position: absolute;
+  top: 36px;
+  left: 0;
+  min-width: 260px;
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 5px;
+  border-radius: 12px;
+  background: rgba(22, 17, 15, 0.94);
+  border: 1px solid rgba(255, 232, 198, 0.18);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+}
+.sanc-search-drop button {
+  text-align: left;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #f4eadb;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sanc-search-drop button:hover { background: rgba(var(--accent-rgb), 0.34); }
+.sanc-popover {
+  position: absolute;
+  top: 62px;
+  width: 340px;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(18, 14, 12, 0.88);
+  border: 1px solid rgba(255, 232, 198, 0.18);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.58);
+  color: #f4eadb;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sanc-pop-right { right: 16px; }
+[dir="rtl"] .sanc-pop-right { right: auto; left: 16px; }
+.sanc-pop-title { font-size: 13px; font-weight: 700; color: #f8e8ce; }
+.sanc-pop-sub { font-size: 11px; font-weight: 700; color: rgba(244, 234, 219, 0.68); margin-top: 2px; }
+.sanc-interior-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sanc-interior-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 232, 198, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f4eadb;
+  font-family: inherit;
+  font-size: 11.4px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.sanc-interior-card:hover { background: rgba(255, 255, 255, 0.10); }
+.sanc-interior-card.active { border-color: #eab308; background: rgba(234, 179, 8, 0.18); }
+.sanc-swatches { display: inline-flex; gap: 2px; flex-shrink: 0; }
+.sanc-swatches i { width: 10px; height: 18px; border-radius: 3px; border: 1px solid rgba(255, 255, 255, 0.25); }
+.sanc-color-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11.4px; }
+.sanc-color-row label { display: inline-flex; align-items: center; gap: 6px; color: #e8dcc8; }
+.sanc-color-row input[type="color"] { width: 26px; height: 22px; border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 5px; background: transparent; cursor: pointer; padding: 0; }
+.sanc-mini-btn {
+  margin-left: auto;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 232, 198, 0.22);
+  background: transparent;
+  color: #e8dcc8;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.sanc-chip-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.sanc-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 232, 198, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f4eadb;
+  font-family: inherit;
+  font-size: 11.4px;
+  cursor: pointer;
+}
+.sanc-chip.active { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.36); color: #fff; font-weight: 700; }
+.sanc-toggle-row { display: flex; gap: 14px; font-size: 12px; }
+.sanc-toggle-row label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.sanc-slider-row { display: grid; grid-template-columns: 78px 1fr 40px; align-items: center; gap: 8px; font-size: 11.6px; }
+.sanc-tooltip {
+  position: absolute;
+  max-width: 248px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(18, 14, 12, 0.90);
+  border: 1px solid rgba(234, 179, 8, 0.42);
+  color: #f7efe4;
+  font-size: 12px;
+  pointer-events: none;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  z-index: 165;
+}
+.sanc-tt-sub { font-size: 11px; color: #d6c3aa; margin-top: 2px; }
+.sanc-tt-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 10.6px; color: #eab308; margin-top: 4px; }
+.sanc-tt-hint { font-size: 10.4px; color: rgba(244, 234, 219, 0.65); margin-top: 4px; }
+.sanc-bottom-hint {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(18, 14, 12, 0.62);
+  border: 1px solid rgba(255, 232, 198, 0.14);
+  color: rgba(244, 234, 219, 0.85);
+  font-size: 11.5px;
+  pointer-events: none;
+}
+.sanc-book-bar {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: rgba(18, 14, 12, 0.88);
+  border: 1px solid rgba(234, 179, 8, 0.45);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+  color: #f7efe4;
+}
+.sanc-bb-meta { display: flex; flex-direction: column; max-width: 300px; }
+.sanc-bb-meta strong { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sanc-bb-meta span { font-size: 11.2px; color: #d6c3aa; }
+.sanc-bb-actions { display: flex; gap: 8px; }
+.sanc-empty-pill {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 12px 20px;
+  border-radius: 14px;
+  background: rgba(18, 14, 12, 0.82);
+  border: 1px solid rgba(255, 232, 198, 0.22);
+  color: #f7efe4;
+  font-size: 13px;
+}
+.sanc-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #f4eadb;
+  font-size: 13.5px;
+}
+
+/* ==================== PC-ONLY 3D OPEN BOOK & LIVING STUDY (STAGES 2-4) ==================== */
+.sanctuary-book-shell {
+  position: absolute;
+  inset: 0;
+  z-index: 160;
+  background: #140f0c;
+  overflow: hidden;
+  user-select: none;
+}
+.sanc-book-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sanc-book-canvas canvas { display: block; width: 100%; height: 100%; }
+.sanc-title-pill { gap: 8px; max-width: 42vw; }
+.sanc-book-title {
+  font-size: 12.6px;
+  font-weight: 700;
+  color: #f6e8ce;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+.sanc-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 232, 198, 0.22);
+  flex-shrink: 0;
+}
+.sanc-mini-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 232, 198, 0.20);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f6e8ce;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sanc-mini-icon:hover { background: rgba(255, 226, 178, 0.18); }
+.sanc-zoom-lbl { font-size: 11.4px; color: #e8d8bc; min-width: 38px; text-align: center; }
+.sanc-pop-left { left: 16px; right: auto; }
+[dir="rtl"] .sanc-pop-left { left: auto; right: 16px; }
+.sanc-toc-pop { width: 300px; max-height: 70vh; }
+.sanc-toc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 58vh;
+  overflow-y: auto;
+}
+.sanc-toc-list button {
+  text-align: left;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #f4eadb;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sanc-toc-list button:hover { background: rgba(var(--accent-rgb), 0.34); }
+.sanc-paper-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.sanc-prop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 10px; font-size: 12px; }
+.sanc-prop-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+}
+.sanc-prop-item:hover { background: rgba(255, 255, 255, 0.09); }
+.sanc-tool-bar {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(20, 16, 13, 0.80);
+  border: 1px solid rgba(255, 232, 198, 0.18);
+  backdrop-filter: blur(18px) saturate(135%);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56);
+  color: #f4eadb;
+}
+.sanc-tool-btn {
+  width: 34px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #f4eadb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+.sanc-tool-btn svg { width: 17px; height: 17px; }
+.sanc-tool-btn:hover { background: rgba(255, 226, 178, 0.14); transform: translateY(-1px); }
+.sanc-tool-btn.active {
+  background: rgba(var(--accent-rgb), 0.36);
+  border-color: var(--accent);
+  color: #fff;
+}
+.sanc-page-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f2e4cb;
+  min-width: 78px;
+  text-align: center;
+}
+.sanc-ink-bar {
+  position: absolute;
+  bottom: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(20, 16, 13, 0.86);
+  border: 1px solid rgba(255, 232, 198, 0.20);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.48);
+}
+.sanc-swatch-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  padding: 0;
+}
+.sanc-swatch-dot.active { border-color: #fff; transform: scale(1.18); box-shadow: 0 0 0 2px var(--accent); }
+.sanc-mag-lens {
+  position: absolute;
+  width: 210px;
+  height: 210px;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 180;
+  border: 6px solid #c29548;
+  box-shadow:
+    inset 0 0 18px rgba(0, 0, 0, 0.35),
+    0 0 0 2px #6b4d1d,
+    0 18px 40px rgba(0, 0, 0, 0.58);
+  overflow: hidden;
+  background: #140f0c;
+}
+.sanc-mag-lens canvas { display: block; width: 100%; height: 100%; }

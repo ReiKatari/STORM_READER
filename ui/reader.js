@@ -2592,6 +2592,15 @@
       const asStop = document.getElementById("btnAsStop");
       if (asStop) asStop.onclick = () => this.stopAutoScroll();
       document.getElementById("btnReaderSettings").onclick = () => this.toggleDrawer("settings");
+      const s3dBtn = document.getElementById("btnReaderSanctuary3d");
+      if (s3dBtn) s3dBtn.onclick = () => {
+        const tab = this.getActive();
+        if (tab && tab.book && window.STORM_APP && window.STORM_APP.openSanctuaryBook) {
+          this.flushProgress(tab);
+          this.closeShell();
+          window.STORM_APP.openSanctuaryBook(tab.book);
+        }
+      };
       document.getElementById("btnReaderZen").onclick = () => this.setZen(!this.zenMode);
       document.querySelectorAll("#readerMobileBar [data-mtool]").forEach((btn) => {
         btn.onclick = () => {

@@ -524,6 +524,11 @@
       document.querySelectorAll("[data-i18n]").forEach((el) => {
         el.textContent = this.t(el.dataset.i18n);
       });
+      const hLbl = document.getElementById("headerBookLabel");
+      if (hLbl) {
+        const aliveN = (this.state.books || []).filter((b) => b.status !== "trash").length;
+        hLbl.textContent = this.pluralBooksLabel(aliveN);
+      }
       document.querySelectorAll("[data-i18n-title]").forEach((el) => {
         const val = this.t(el.dataset.i18nTitle);
         el.setAttribute("title", val);
@@ -547,10 +552,29 @@
       if (window.STORM_READER) window.STORM_READER.applyVisualSettings();
     },
 
+    pluralBooksLabel(n) {
+      const count = Math.abs(Math.trunc(Number(n) || 0));
+      const lang = this.lang();
+      const mod10 = count % 10;
+      const mod100 = count % 100;
+      if (lang === "ru" || lang === "uk" || lang === "be") {
+        if (mod10 === 1 && mod100 !== 11) return this.t("live_books_1");
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return this.t("live_books_2");
+        return this.t("live_books");
+      }
+      if (count === 1) {
+        const s1 = this.t("live_books_1");
+        if (s1 && s1 !== "live_books_1") return s1;
+      }
+      return this.t("live_books");
+    },
+
     updateSidebar() {
       const books = this.state.books || [];
       const alive = books.filter((b) => b.status !== "trash");
       document.getElementById("headerBookCount").textContent = String(alive.length);
+      const hLbl = document.getElementById("headerBookLabel");
+      if (hLbl) hLbl.textContent = this.pluralBooksLabel(alive.length);
       document.getElementById("badgeAll").textContent = String(alive.length);
       document.getElementById("badgeReading").textContent = String(alive.filter((b) => b.status === "reading").length);
       document.getElementById("badgeFav").textContent = String(alive.filter((b) => b.favorite).length);
@@ -2939,6 +2963,101 @@
       this.ipc("selfpub_preview", { book_id: this.pub.bookId, options: this.pub.opts });
     },
 
+    async ensureSanctuaryLoaded(withBook = false) {
+      if (this.isAndroid()) return false;
+      if (!window.STORM_SANCTUARY_AUDIO) {
+        await new Promise((resolve) => {
+          const sc = document.createElement("script");
+          sc.src = "/sanctuary_audio.js";
+          sc.onload = resolve;
+          sc.onerror = resolve;
+          document.head.appendChild(sc);
+        });
+      }
+      if (!window.STORM_SANCTUARY && !withBook) {
+        await import("/sanctuary_shelf.js");
+      }
+      if (withBook && !window.STORM_SANCTUARY_BOOK) {
+        await import("/sanctuary_book.js");
+      }
+      return Boolean(withBook ? window.STORM_SANCTUARY_BOOK : window.STORM_SANCTUARY);
+    },
+
+    openClassicBook(bookOrId) {
+      const bk = typeof bookOrId === "string" ? (this.state.books || []).find((x) => x.id === bookOrId) : bookOrId;
+      if (!bk) return;
+      const bShell = document.getElementById("sanctuaryBookShell");
+      if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) window.STORM_SANCTUARY_BOOK.unmount();
+      if (bShell) bShell.classList.add("hidden");
+      if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
+        window.STORM_SANCTUARY.unmount();
+        const sShell = document.getElementById("sanctuaryShell");
+        if (sShell) sShell.classList.add("hidden");
+      }
+      if (window.STORM_READER) window.STORM_READER.openBook(bk);
+    },
+
+    async openSanctuaryBook(bookOrId) {
+      if (this.isAndroid()) {
+        this.openClassicBook(bookOrId);
+        return;
+      }
+      const bk = typeof bookOrId === "string" ? (this.state.books || []).find((x) => x.id === bookOrId) : bookOrId;
+      if (!bk) return;
+      if (window.STORM_READER) window.STORM_READER.closeShell();
+      if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
+        window.STORM_SANCTUARY.unmount();
+      }
+      const sShell = document.getElementById("sanctuaryShell");
+      if (sShell) sShell.classList.add("hidden");
+      const bShell = document.getElementById("sanctuaryBookShell");
+      if (!bShell) return;
+      bShell.classList.remove("hidden");
+      const ok = await this.ensureSanctuaryLoaded(true);
+      if (!ok || !window.STORM_SANCTUARY_BOOK) return;
+      window.STORM_SANCTUARY_BOOK.mount(bShell, this, bk, {
+        onBack: () => this.openSanctuary(),
+      });
+    },
+
+    async openSanctuary() {
+      if (this.isAndroid()) return;
+      const bShell = document.getElementById("sanctuaryBookShell");
+      if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) window.STORM_SANCTUARY_BOOK.unmount();
+      if (bShell) bShell.classList.add("hidden");
+      const shell = document.getElementById("sanctuaryShell");
+      if (!shell) return;
+      if (window.STORM_READER) window.STORM_READER.closeShell();
+      shell.classList.remove("hidden");
+      const ok = await this.ensureSanctuaryLoaded(false);
+      if (!ok || !window.STORM_SANCTUARY) return;
+      window.STORM_SANCTUARY.mount(shell, this);
+      this.updateSanctuarySettings({ active: true }, true);
+    },
+
+    closeSanctuary() {
+      const bShell = document.getElementById("sanctuaryBookShell");
+      if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) window.STORM_SANCTUARY_BOOK.unmount();
+      if (bShell) bShell.classList.add("hidden");
+      const shell = document.getElementById("sanctuaryShell");
+      if (window.STORM_SANCTUARY) window.STORM_SANCTUARY.unmount();
+      if (shell) shell.classList.add("hidden");
+      if (!this.isAndroid()) this.updateSanctuarySettings({ active: false }, true);
+    },
+
+    toggleSanctuary() {
+      if (this.isAndroid()) return;
+      const shell = document.getElementById("sanctuaryShell");
+      if (shell && !shell.classList.contains("hidden")) this.closeSanctuary();
+      else this.openSanctuary();
+    },
+
+    updateSanctuarySettings(patch, silent = true) {
+      if (!this.state.settings.sanctuary) this.state.settings.sanctuary = {};
+      Object.assign(this.state.settings.sanctuary, patch || {});
+      this.ipc("update_sanctuary", Object.assign({}, this.state.settings.sanctuary, { _silent: Boolean(silent) }));
+    },
+
     showBookMenu(b) {
       this.openBookMenuModal(b);
     },
@@ -3991,6 +4110,8 @@
         this.ipc("update_settings", this.state.settings);
         this.applyTheme();
       };
+      const sancBtn = document.getElementById("btnSanctuaryMode");
+      if (sancBtn) sancBtn.onclick = () => this.toggleSanctuary();
       document.getElementById("btnCompactMode").onclick = () => this.ipc("win_compact");
       const cmdBtn = document.getElementById("btnCmdPalette");
       if (cmdBtn) cmdBtn.onclick = () => this.openCommandPalette();
@@ -4033,6 +4154,10 @@
       document.querySelectorAll(".sidebar .nav-pill[data-nav]").forEach((btn) => {
         btn.onclick = () => {
           this.haptic();
+          if (btn.dataset.nav === "sanctuary") {
+            this.openSanctuary();
+            return;
+          }
           this.clearSeriesSortOverride();
           this.nav = btn.dataset.nav;
           this.selectedIds.clear();
@@ -4078,6 +4203,43 @@
           }
           if (!document.getElementById("footnotePopover").classList.contains("hidden")) {
             document.getElementById("footnotePopover").classList.add("hidden");
+            return;
+          }
+          if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) {
+            if (window.STORM_SANCTUARY_BOOK.openPopover) {
+              window.STORM_SANCTUARY_BOOK.openPopover = null;
+              window.STORM_SANCTUARY_BOOK.renderHud();
+              return;
+            }
+            if (window.STORM_SANCTUARY_BOOK.viewMode === "window") {
+              window.STORM_SANCTUARY_BOOK.viewMode = "book";
+              window.STORM_SANCTUARY_BOOK.renderHud();
+              return;
+            }
+            if (window.STORM_SANCTUARY_BOOK.magnifierOn) {
+              window.STORM_SANCTUARY_BOOK.magnifierOn = false;
+              window.STORM_SANCTUARY_BOOK.renderHud();
+              return;
+            }
+            window.STORM_SANCTUARY_BOOK.unmount();
+            this.openSanctuary();
+            return;
+          }
+          if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive() && document.getElementById("readerShell").classList.contains("hidden")) {
+            if (window.STORM_SANCTUARY.openPopover) {
+              window.STORM_SANCTUARY.openPopover = null;
+              window.STORM_SANCTUARY.renderHud();
+              return;
+            }
+            if (window.STORM_SANCTUARY.takenBook) {
+              window.STORM_SANCTUARY.putBackBook();
+              return;
+            }
+            if (window.STORM_SANCTUARY.viewMode === "window") {
+              window.STORM_SANCTUARY.setViewMode("room");
+              return;
+            }
+            this.closeSanctuary();
             return;
           }
           if (window.STORM_READER && !document.getElementById("rsvpOverlay").classList.contains("hidden")) {
@@ -4441,6 +4603,15 @@
     APP.render();
     if (window.STORM_READER && window.STORM_READER.drawerMode === "bookmarks") {
       window.STORM_READER.renderDrawer();
+    }
+    if (!APP.isAndroid() && payload && payload.settings && payload.settings.sanctuary) {
+      const shell = document.getElementById("sanctuaryShell");
+      if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
+        window.STORM_SANCTUARY.syncData(payload.books, payload.collections, payload.settings.sanctuary);
+      } else if (payload.settings.sanctuary.active && shell && shell.classList.contains("hidden") && !APP._sancAutoOpened) {
+        APP._sancAutoOpened = true;
+        APP.openSanctuary();
+      }
     }
   };
   window.__stormOnDuplicatesFound = function (groups) {

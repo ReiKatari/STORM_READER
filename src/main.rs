@@ -25,14 +25,16 @@ use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Threading::{AttachThreadInput, CreateMutexW, GetCurrentThreadId};
 use windows_sys::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ChangeWindowMessageFilterEx, EnumWindows, GetWindowTextW, IsIconic, SetForegroundWindow,
-    ShowWindow, MSGFLT_ALLOW, SW_RESTORE, SW_SHOW,
+    AllowSetForegroundWindow, BringWindowToTop, ChangeWindowMessageFilterEx, EnumWindows,
+    GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+    IsWindow, SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST,
+    MSGFLT_ALLOW, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE, SW_SHOW,
 };
 use wry::{DragDropEvent, WebContext, WebViewBuilder};
 
@@ -384,12 +386,63 @@ fn extract_cli_file_arg() -> Option<String> {
     None
 }
 
+unsafe fn restore_and_focus_window(hwnd: HWND, keep_topmost: bool) {
+    if hwnd.is_null() || IsWindow(hwnd) == 0 {
+        return;
+    }
+    if IsIconic(hwnd) != 0 {
+        ShowWindow(hwnd, SW_RESTORE);
+    } else {
+        ShowWindow(hwnd, SW_SHOW);
+    }
+    let fg = GetForegroundWindow();
+    let fg_tid = if !fg.is_null() {
+        GetWindowThreadProcessId(fg, ptr::null_mut())
+    } else {
+        0
+    };
+    let cur_tid = GetCurrentThreadId();
+    let attached = fg_tid != 0 && fg_tid != cur_tid && AttachThreadInput(cur_tid, fg_tid, 1) != 0;
+    BringWindowToTop(hwnd);
+    SetWindowPos(
+        hwnd,
+        HWND_TOPMOST,
+        0,
+        0,
+        0,
+        0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+    );
+    if !keep_topmost {
+        SetWindowPos(
+            hwnd,
+            HWND_NOTOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+        );
+    }
+    SetForegroundWindow(hwnd);
+    if attached {
+        AttachThreadInput(cur_tid, fg_tid, 0);
+    }
+}
+
 fn activate_existing_instance(cli_arg: Option<&str>) -> bool {
     unsafe {
         let name = to_wide("Local\\STORM_READER_SINGLE_INSTANCE_V1");
         let _mutex = CreateMutexW(ptr::null(), 1, name.as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Some((port, tok)) = storage::read_runtime_endpoint() {
+            AllowSetForegroundWindow(0xFFFF_FFFF);
+            let mut http_ok = false;
+            let mut saved_hwnd: isize = 0;
+            if let Some((port, tok, pid, hwnd)) = storage::read_runtime_endpoint_full() {
+                saved_hwnd = hwnd;
+                if pid != 0 {
+                    AllowSetForegroundWindow(pid);
+                }
                 if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
                     let client = reqwest::Client::builder()
                         .timeout(Duration::from_secs(2))
@@ -398,37 +451,61 @@ fn activate_existing_instance(cli_arg: Option<&str>) -> bool {
                     if let Some(c) = client {
                         let url = format!("http://127.0.0.1:{port}/api/open-arg");
                         let body = json!({ "path": cli_arg.unwrap_or("") });
-                        let _ = rt.block_on(async {
+                        let res = rt.block_on(async {
                             c.post(&url)
                                 .header("X-Storm-Token", &tok)
                                 .json(&body)
                                 .send()
                                 .await
                         });
-                    }
-                }
-            }
-            unsafe extern "system" fn enum_proc(hwnd: HWND, _lp: LPARAM) -> BOOL {
-                let mut buf = [0u16; 128];
-                let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
-                if len > 0 {
-                    let title = String::from_utf16_lossy(&buf[..len as usize]);
-                    if title.starts_with("STORM READER")
-                        && !title.ends_with("Tray")
-                        && !title.ends_with("Menu")
-                    {
-                        if IsIconic(hwnd) != 0 {
-                            ShowWindow(hwnd, SW_RESTORE);
-                        } else {
-                            ShowWindow(hwnd, SW_SHOW);
+                        if let Ok(resp) = res {
+                            http_ok = resp.status().is_success();
                         }
-                        SetForegroundWindow(hwnd);
-                        return 0;
                     }
                 }
-                1
             }
-            EnumWindows(Some(enum_proc), 0);
+            if !http_ok {
+                if saved_hwnd != 0 && IsWindow(saved_hwnd as HWND) != 0 {
+                    restore_and_focus_window(saved_hwnd as HWND, false);
+                } else {
+                    unsafe extern "system" fn enum_proc(hwnd: HWND, _lp: LPARAM) -> BOOL {
+                        let mut owner_pid: u32 = 0;
+                        GetWindowThreadProcessId(hwnd, &mut owner_pid);
+                        if owner_pid == std::process::id() {
+                            return 1;
+                        }
+                        let mut tbuf = [0u16; 128];
+                        let tlen = GetWindowTextW(hwnd, tbuf.as_mut_ptr(), tbuf.len() as i32);
+                        if tlen <= 0 {
+                            return 1;
+                        }
+                        let title = String::from_utf16_lossy(&tbuf[..tlen as usize]);
+                        if title != "STORM READER" {
+                            return 1;
+                        }
+                        let mut cbuf = [0u16; 128];
+                        let clen = GetClassNameW(hwnd, cbuf.as_mut_ptr(), cbuf.len() as i32);
+                        let cls = if clen > 0 {
+                            String::from_utf16_lossy(&cbuf[..clen as usize])
+                        } else {
+                            String::new()
+                        };
+                        if matches!(
+                            cls.as_str(),
+                            "CabinetWClass"
+                                | "ExploreWClass"
+                                | "Chrome_WidgetWin_1"
+                                | "MozillaWindowClass"
+                                | "ApplicationFrameWindow"
+                        ) {
+                            return 1;
+                        }
+                        restore_and_focus_window(hwnd, false);
+                        0
+                    }
+                    EnumWindows(Some(enum_proc), 0);
+                }
+            }
             return true;
         }
     }
@@ -582,6 +659,16 @@ fn run_self_test() -> Result<(), String> {
             "/vendor/pdf.min.mjs",
             "/vendor/pdf.worker.min.mjs",
             "/vendor/djvu.js",
+            "/vendor/three.module.min.js",
+            "/sanctuary_audio.js",
+            "/sanctuary_shelf.js",
+            "/sanctuary_pets.js",
+            "/sanctuary_book.js",
+            "/sanctuary/tex/room_walnut.jpg",
+            "/sanctuary/tex/rooms_meta.json",
+            "/sanctuary/tex/props_pets_meta.json",
+            "/sanctuary/tex/surf_desk.jpg",
+            "/sanctuary/tex/study_env.jpg",
         ] {
             let r = client
                 .get(format!("http://127.0.0.1:{}{route}", srv.port))
@@ -691,6 +778,7 @@ fn main() {
     }
     let window = wb.build(&event_loop).expect("Failed to create window");
     let win_hwnd = window.hwnd();
+    storage::write_runtime_endpoint_full(server_port, &session_token, std::process::id(), win_hwnd);
     unsafe {
         let dark: i32 = if settings.theme == "day" { 0 } else { 1 };
         let _ = DwmSetWindowAttribute(
@@ -805,10 +893,11 @@ fn main() {
                     }
                 }
                 UserEvent::ShowWindow => {
+                    let keep_top = ctrl.library.read(|s| s.settings.always_on_top || s.settings.compact_mode);
                     shown_once = true;
                     window.set_visible(true);
                     window.set_minimized(false);
-                    window.set_focus();
+                    unsafe { restore_and_focus_window(win_hwnd as HWND, keep_top); }
                 }
                 UserEvent::HideToTray => {
                     window.set_visible(false);
@@ -910,19 +999,21 @@ fn main() {
                     apply_compact_mode(&window, compact, always_on_top);
                 }
                 UserEvent::RequestExit => {
+                    let keep_top = ctrl.library.read(|s| s.settings.always_on_top || s.settings.compact_mode);
                     shown_once = true;
                     window.set_visible(true);
                     window.set_minimized(false);
-                    window.set_focus();
+                    unsafe { restore_and_focus_window(win_hwnd as HWND, keep_top); }
                     let _ = webview.evaluate_script(
                         "window.__stormRequestExit && window.__stormRequestExit();",
                     );
                 }
                 UserEvent::OpenAbout => {
+                    let keep_top = ctrl.library.read(|s| s.settings.always_on_top || s.settings.compact_mode);
                     shown_once = true;
                     window.set_visible(true);
                     window.set_minimized(false);
-                    window.set_focus();
+                    unsafe { restore_and_focus_window(win_hwnd as HWND, keep_top); }
                     let _ = webview.evaluate_script(
                         "window.__stormOpenAbout && window.__stormOpenAbout();",
                     );
@@ -940,16 +1031,19 @@ fn main() {
                     ));
                 }
                 UserEvent::OpenFileFromExternal(fp) => {
+                    let keep_top = ctrl.library.read(|s| s.settings.always_on_top || s.settings.compact_mode);
                     shown_once = true;
                     window.set_visible(true);
                     window.set_minimized(false);
-                    window.set_focus();
+                    unsafe { restore_and_focus_window(win_hwnd as HWND, keep_top); }
                     ctrl.spawn_import_paths(vec![PathBuf::from(fp)], true);
                 }
                 UserEvent::TriggerImportFromTray => {
+                    let keep_top = ctrl.library.read(|s| s.settings.always_on_top || s.settings.compact_mode);
                     shown_once = true;
                     window.set_visible(true);
-                    window.set_focus();
+                    window.set_minimized(false);
+                    unsafe { restore_and_focus_window(win_hwnd as HWND, keep_top); }
                     handle_ipc(
                         &ctrl,
                         IpcMessage {
@@ -959,9 +1053,11 @@ fn main() {
                     );
                 }
                 UserEvent::TriggerUpdateCheckFromTray => {
+                    let keep_top = ctrl.library.read(|s| s.settings.always_on_top || s.settings.compact_mode);
                     shown_once = true;
                     window.set_visible(true);
-                    window.set_focus();
+                    window.set_minimized(false);
+                    unsafe { restore_and_focus_window(win_hwnd as HWND, keep_top); }
                     ctrl.spawn_check_updates(true);
                 }
                 UserEvent::TaskbarProgress { done, total } => {

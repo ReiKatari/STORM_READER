@@ -123,7 +123,100 @@ pub struct AppSettings {
     pub settings_modal_h: Option<u32>,
     pub font_default_v2_migrated: bool,
     pub skipped_update_version: Option<String>,
+    pub sanctuary: SanctuarySettings,
     pub reader: ReaderSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SanctuarySettings {
+    pub active: bool,
+    pub interior: String,
+    pub wall_color: String,
+    pub wood_color: String,
+    pub shelf_material: String,
+    pub light_lamp: bool,
+    pub light_fire: bool,
+    pub light_window: String,
+    pub light_level: f32,
+    pub weather_intensity: f32,
+    pub sound_enabled: bool,
+    pub shelf_mode: String,
+    pub shelf_slots: std::collections::BTreeMap<String, Vec<String>>,
+    pub seating: String,
+    pub surface: String,
+    pub book_binding: String,
+    pub book_condition: String,
+    pub book_cover_style: String,
+    pub paper_style: String,
+    pub drink: String,
+    pub desk_items: Vec<String>,
+    pub pet_species: String,
+    pub pet_breed: String,
+    pub pet_color: String,
+    #[serde(default = "default_true_bool")]
+    pub pet_enabled: bool,
+    #[serde(default = "default_one_f32")]
+    pub book_zoom: f32,
+    #[serde(default = "default_book_font_size")]
+    pub book_font_size: f32,
+    #[serde(default = "default_ambient_vol")]
+    pub ambient_volume: f32,
+    #[serde(default = "default_desk_lighting")]
+    pub desk_lighting: String,
+}
+
+fn default_book_font_size() -> f32 {
+    18.0
+}
+
+fn default_ambient_vol() -> f32 {
+    0.55
+}
+
+fn default_desk_lighting() -> String {
+    "warm".to_string()
+}
+
+impl Default for SanctuarySettings {
+    fn default() -> Self {
+        Self {
+            active: false,
+            interior: "walnut_study".to_string(),
+            wall_color: String::new(),
+            wood_color: String::new(),
+            shelf_material: "wood".to_string(),
+            light_lamp: true,
+            light_fire: true,
+            light_window: "warm".to_string(),
+            light_level: 1.0,
+            weather_intensity: 0.55,
+            sound_enabled: true,
+            shelf_mode: "auto".to_string(),
+            shelf_slots: std::collections::BTreeMap::new(),
+            seating: "armchair".to_string(),
+            surface: "desk".to_string(),
+            book_binding: "sewn".to_string(),
+            book_condition: "new".to_string(),
+            book_cover_style: "dust_jacket".to_string(),
+            paper_style: "book_wove".to_string(),
+            drink: "coffee".to_string(),
+            desk_items: vec![
+                "coffee".to_string(),
+                "candle".to_string(),
+                "pocket_watch".to_string(),
+                "spectacles".to_string(),
+            ],
+            pet_species: "cat".to_string(),
+            pet_breed: "ginger_tabby".to_string(),
+            pet_color: String::new(),
+            pet_enabled: true,
+            book_zoom: 1.0,
+            book_font_size: 18.0,
+            ambient_volume: 0.55,
+            desk_lighting: "warm".to_string(),
+        }
+    }
 }
 
 impl Default for AppSettings {
@@ -157,6 +250,7 @@ impl Default for AppSettings {
             settings_modal_h: Some(748),
             font_default_v2_migrated: true,
             skipped_update_version: None,
+            sanctuary: SanctuarySettings::default(),
             reader: ReaderSettings::default(),
         }
     }

@@ -272,6 +272,23 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 ctrl.push_state();
             }
         }
+        "update_sanctuary" => {
+            let silent = msg
+                .payload
+                .get("_silent")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            if let Ok(new_sc) = serde_json::from_value::<crate::models::SanctuarySettings>(msg.payload) {
+                let s_snap = ctrl.library.write(|s| {
+                    s.settings.sanctuary = new_sc;
+                    s.settings.clone()
+                });
+                ctrl.save_settings_async(s_snap);
+                if !silent {
+                    ctrl.push_state();
+                }
+            }
+        }
         "associate_book_formats" => ctrl.host.associate_book_formats(ctrl.clone()),
         "pick_books" => ctrl.host.pick_books(ctrl.clone()),
         "pick_folder" => {

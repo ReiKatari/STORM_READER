@@ -211,23 +211,78 @@ pub fn runtime_port_path() -> PathBuf {
     data_dir().join("runtime_port.txt")
 }
 
+pub fn fallback_runtime_port_path() -> PathBuf {
+    std::env::temp_dir().join("storm_reader_instance.txt")
+}
+
+pub fn parse_runtime_endpoint(raw: &str) -> Option<(u16, String, u32, isize)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = trimmed.split(':').collect();
+    match parts.as_slice() {
+        [p] => {
+            let port = p.parse::<u16>().ok()?;
+            Some((port, String::new(), 0, 0))
+        }
+        [p, tok] => {
+            let port = p.parse::<u16>().ok()?;
+            Some((port, (*tok).to_string(), 0, 0))
+        }
+        [p, tok, pid_s, hwnd_s] => {
+            let port = p.parse::<u16>().ok()?;
+            let pid = pid_s.parse::<u32>().unwrap_or(0);
+            let hwnd = hwnd_s.parse::<isize>().unwrap_or(0);
+            Some((port, (*tok).to_string(), pid, hwnd))
+        }
+        _ => {
+            let port = parts[0].parse::<u16>().ok()?;
+            Some((port, parts[1].to_string(), 0, 0))
+        }
+    }
+}
+
+pub fn write_runtime_endpoint_full(port: u16, token: &str, pid: u32, hwnd: isize) {
+    let payload = format!("{port}:{token}:{pid}:{hwnd}");
+    let primary = runtime_port_path();
+    let _ = write_atomic_bytes(&primary, payload.as_bytes());
+    let fallback = fallback_runtime_port_path();
+    let _ = fs::write(&fallback, payload.as_bytes());
+}
+
 pub fn write_runtime_endpoint(port: u16, token: &str) {
-    let _ = fs::write(runtime_port_path(), format!("{port}:{token}"));
+    write_runtime_endpoint_full(port, token, std::process::id(), 0);
+}
+
+pub fn read_runtime_endpoint_full() -> Option<(u16, String, u32, isize)> {
+    if let Ok(raw) = fs::read_to_string(runtime_port_path()) {
+        if let Some(parsed) = parse_runtime_endpoint(&raw) {
+            return Some(parsed);
+        }
+    }
+    if let Ok(raw) = fs::read_to_string(fallback_runtime_port_path()) {
+        if let Some(parsed) = parse_runtime_endpoint(&raw) {
+            return Some(parsed);
+        }
+    }
+    None
 }
 
 pub fn read_runtime_endpoint() -> Option<(u16, String)> {
-    let raw = fs::read_to_string(runtime_port_path()).ok()?;
-    let trimmed = raw.trim();
-    if let Some((p, tok)) = trimmed.split_once(':') {
-        let port = p.parse::<u16>().ok()?;
-        return Some((port, tok.to_string()));
-    }
-    let port = trimmed.parse::<u16>().ok()?;
-    Some((port, String::new()))
+    read_runtime_endpoint_full().map(|(p, t, _, _)| (p, t))
 }
 
 pub fn clear_runtime_port() {
     let _ = fs::remove_file(runtime_port_path());
+    let fb = fallback_runtime_port_path();
+    if let Ok(raw) = fs::read_to_string(&fb) {
+        if let Some((_, _, pid, _)) = parse_runtime_endpoint(&raw) {
+            if pid == 0 || pid == std::process::id() {
+                let _ = fs::remove_file(&fb);
+            }
+        }
+    }
 }
 
 pub fn write_atomic_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
@@ -300,6 +355,53 @@ pub fn annotations_path() -> PathBuf {
 }
 pub fn stats_path() -> PathBuf {
     data_dir().join("stats.json")
+}
+pub fn sketches_dir() -> PathBuf {
+    let d = data_dir().join("sketches");
+    let _ = fs::create_dir_all(&d);
+    d
+}
+pub fn sanitize_book_id_filename(book_id: &str) -> String {
+    let s: String = book_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(120)
+        .collect();
+    if s.is_empty() {
+        "book".to_string()
+    } else {
+        s
+    }
+}
+pub fn sketch_path_for(book_id: &str) -> PathBuf {
+    sketches_dir().join(format!("{}.json", sanitize_book_id_filename(book_id)))
+}
+pub fn load_book_sketches_in_dir(root_dir: &Path, book_id: &str) -> String {
+    let p = root_dir
+        .join("sketches")
+        .join(format!("{}.json", sanitize_book_id_filename(book_id)));
+    match fs::read_to_string(&p) {
+        Ok(s) if !s.trim().is_empty() => s,
+        _ => "{}".to_string(),
+    }
+}
+pub fn save_book_sketches_in_dir(root_dir: &Path, book_id: &str, raw_json: &[u8]) -> Result<(), String> {
+    const MAX_SKETCH_BYTES: usize = 8 * 1024 * 1024;
+    if raw_json.len() > MAX_SKETCH_BYTES {
+        return Err("Sketch payload exceeds 8 MB limit".to_string());
+    }
+    let _: serde_json::Value =
+        serde_json::from_slice(raw_json).map_err(|e| format!("Invalid sketch JSON: {e}"))?;
+    let dir = root_dir.join("sketches");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let target = dir.join(format!("{}.json", sanitize_book_id_filename(book_id)));
+    write_atomic_bytes(&target, raw_json)
+}
+pub fn load_book_sketches(book_id: &str) -> String {
+    load_book_sketches_in_dir(&data_dir(), book_id)
+}
+pub fn save_book_sketches(book_id: &str, raw_json: &[u8]) -> Result<(), String> {
+    save_book_sketches_in_dir(&data_dir(), book_id, raw_json)
 }
 pub fn selfpub_session_path() -> PathBuf {
     private_dir().join("selfpub_session.json")
@@ -835,6 +937,25 @@ pub fn export_backup_zip(out_path: &Path, root_dir: &Path) -> Result<u64, String
         }
     }
 
+    let sketches = root_dir.join("sketches");
+    if sketches.is_dir() {
+        if let Ok(rd) = fs::read_dir(&sketches) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if p.is_file() {
+                    if let Some(fname) = p.file_name().and_then(|s| s.to_str()) {
+                        if fname.ends_with(".json") {
+                            let data = fs::read(&p).map_err(|e| e.to_string())?;
+                            zw.start_file(format!("sketches/{fname}"), opts)
+                                .map_err(|e| e.to_string())?;
+                            zw.write_all(&data).map_err(|e| e.to_string())?;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     zw.finish().map_err(|e| e.to_string())?;
     let bytes = fs::metadata(out_path).map(|m| m.len()).unwrap_or(0);
     Ok(bytes)
@@ -886,7 +1007,8 @@ pub fn import_backup_zip(zip_path: &Path, root_dir: &Path) -> Result<usize, Stri
                 | "collections.json"
                 | "annotations.json"
                 | "stats.json"
-        ) || (name.starts_with("covers/") && name.ends_with(".png"));
+        ) || (name.starts_with("covers/") && name.ends_with(".png"))
+            || (name.starts_with("sketches/") && name.ends_with(".json"));
         if !allowed {
             continue;
         }
@@ -1023,6 +1145,56 @@ mod tests {
             .filter_map(|e| e.ok())
             .any(|e| e.file_name().to_string_lossy().starts_with("settings.corrupt."));
         assert!(has_quarantine);
+
+        let _ = fs::remove_dir_all(&tmp_root);
+    }
+
+    #[test]
+    fn runtime_endpoint_roundtrip_parses_pid_and_hwnd() {
+        assert_eq!(
+            parse_runtime_endpoint("45123:tok_abc:9876:131072"),
+            Some((45123, "tok_abc".to_string(), 9876, 131072))
+        );
+        assert_eq!(
+            parse_runtime_endpoint("45123:tok_xyz"),
+            Some((45123, "tok_xyz".to_string(), 0, 0))
+        );
+        assert_eq!(
+            parse_runtime_endpoint("45123"),
+            Some((45123, String::new(), 0, 0))
+        );
+        assert_eq!(parse_runtime_endpoint(""), None);
+        assert_eq!(parse_runtime_endpoint("notaport:tok"), None);
+    }
+
+    #[test]
+    fn sketches_roundtrip_and_sanctuary_compat() {
+        let tmp_root = std::env::temp_dir().join(format!("storm_reader_sk_test_{}", std::process::id()));
+        let src = tmp_root.join("src");
+        let dst = tmp_root.join("dst");
+        let zip_file = tmp_root.join("bak_sk.zip");
+        let _ = fs::remove_dir_all(&tmp_root);
+        fs::create_dir_all(&src).unwrap();
+
+        let payload = br##"{"p_2":[{"tool":"pen","color":"#23180e","width":2.2,"pts":[[0.1,0.2],[0.3,0.4]]}]}"##;
+        save_book_sketches_in_dir(&src, "bk_test/../../evil", payload).unwrap();
+        let loaded = load_book_sketches_in_dir(&src, "bk_test/../../evil");
+        assert!(loaded.contains("\"tool\":\"pen\""));
+        assert_eq!(load_book_sketches_in_dir(&src, "missing_id"), "{}");
+
+        export_backup_zip(&zip_file, &src).unwrap();
+        let restored = import_backup_zip(&zip_file, &dst).unwrap();
+        assert_eq!(restored, 1);
+        let reloaded = load_book_sketches_in_dir(&dst, "bk_test/../../evil");
+        assert!(reloaded.contains("\"tool\":\"pen\""));
+
+        let legacy_sc: crate::models::SanctuarySettings =
+            serde_json::from_str(r#"{"interior":"scandi_oak","light_window":"rain"}"#).unwrap();
+        assert_eq!(legacy_sc.interior, "scandi_oak");
+        assert_eq!(legacy_sc.light_window, "rain");
+        assert!(legacy_sc.pet_enabled);
+        assert!((legacy_sc.book_zoom - 1.0).abs() < 0.01);
+        assert!((legacy_sc.ambient_volume - 0.55).abs() < 0.01);
 
         let _ = fs::remove_dir_all(&tmp_root);
     }

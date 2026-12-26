@@ -1,0 +1,165 @@
+{
+  "props": {
+    "prop_coffee": {},
+    "prop_tea": {},
+    "prop_candle": {
+      "wick_uv": [
+        0.502,
+        0.066
+      ]
+    },
+    "prop_lampada": {
+      "wick_uv": [
+        0.502,
+        0.065
+      ]
+    },
+    "prop_lamp": {},
+    "prop_watch": {
+      "dial_uv": [
+        0.516,
+        0.629
+      ]
+    },
+    "pocket_watch": {
+      "dial_uv": [
+        0.516,
+        0.629
+      ]
+    },
+    "prop_hourglass": {},
+    "prop_spectacles": {},
+    "prop_inkwell": {},
+    "prop_plant": {}
+  },
+  "pets": {
+    "pet_cat_tabby_rest": {
+      "w": 384,
+      "h": 295,
+      "eye_uv": [
+        0.54,
+        0.34
+      ]
+    },
+    "pet_cat_tabby_walk": {
+      "w": 384,
+      "h": 337,
+      "eye_uv": [
+        0.64,
+        0.3
+      ]
+    },
+    "pet_cat_fluffy_rest": {
+      "w": 384,
+      "h": 280,
+      "eye_uv": [
+        0.54,
+        0.34
+      ]
+    },
+    "pet_cat_fluffy_walk": {
+      "w": 384,
+      "h": 286,
+      "eye_uv": [
+        0.64,
+        0.3
+      ]
+    },
+    "pet_cat_sleek_rest": {
+      "w": 384,
+      "h": 283,
+      "eye_uv": [
+        0.54,
+        0.34
+      ]
+    },
+    "pet_cat_sleek_walk": {
+      "w": 384,
+      "h": 248,
+      "eye_uv": [
+        0.64,
+        0.3
+      ]
+    },
+    "pet_dog_corgi_rest": {
+      "w": 383,
+      "h": 384,
+      "eye_uv": [
+        0.54,
+        0.34
+      ]
+    },
+    "pet_dog_corgi_walk": {
+      "w": 384,
+      "h": 290,
+      "eye_uv": [
+        0.64,
+        0.3
+      ]
+    },
+    "pet_dog_retriever_rest": {
+      "w": 384,
+      "h": 262,
+      "eye_uv": [
+        0.54,
+        0.34
+      ]
+    },
+    "pet_dog_retriever_walk": {
+      "w": 384,
+      "h": 251,
+      "eye_uv": [
+        0.64,
+        0.3
+      ]
+    },
+    "pet_dog_husky_rest": {
+      "w": 384,
+      "h": 281,
+      "eye_uv": [
+        0.54,
+        0.34
+      ]
+    },
+    "pet_dog_husky_walk": {
+      "w": 384,
+      "h": 276,
+      "eye_uv": [
+        0.64,
+        0.3
+      ]
+    },
+    "pet_dog_dachshund_rest": {
+      "w": 384,
+      "h": 271,
+      "eye_uv": [
+        0.54,
+        0.34
+      ]
+    },
+    "pet_dog_dachshund_walk": {
+      "w": 384,
+      "h": 224,
+      "eye_uv": [
+        0.64,
+        0.3
+      ]
+    },
+    "pet_dog_frenchie_rest": {
+      "w": 384,
+      "h": 283,
+      "eye_uv": [
+        0.54,
+        0.34
+      ]
+    },
+    "pet_dog_frenchie_walk": {
+      "w": 384,
+      "h": 304,
+      "eye_uv": [
+        0.64,
+        0.3
+      ]
+    }
+  }
+}

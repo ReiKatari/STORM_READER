@@ -45,6 +45,16 @@ const UI_APP_JS: &str = include_str!("../ui/app.js");
 const VENDOR_PDF_MJS: &[u8] = include_bytes!("../ui/vendor/pdf.min.mjs");
 const VENDOR_PDF_WORKER_MJS: &[u8] = include_bytes!("../ui/vendor/pdf.worker.min.mjs");
 const VENDOR_DJVU_JS: &[u8] = include_bytes!("../ui/vendor/djvu.js");
+#[cfg(not(target_os = "android"))]
+const VENDOR_THREE_MJS: &[u8] = include_bytes!("../ui/vendor/three.module.min.js");
+#[cfg(not(target_os = "android"))]
+const UI_SANCTUARY_AUDIO_JS: &str = include_str!("../ui/sanctuary_audio.js");
+#[cfg(not(target_os = "android"))]
+const UI_SANCTUARY_SHELF_JS: &str = include_str!("../ui/sanctuary_shelf.js");
+#[cfg(not(target_os = "android"))]
+const UI_SANCTUARY_PETS_JS: &str = include_str!("../ui/sanctuary_pets.js");
+#[cfg(not(target_os = "android"))]
+const UI_SANCTUARY_BOOK_JS: &str = include_str!("../ui/sanctuary_book.js");
 const GUIDE_LIB_PNG: &[u8] = include_bytes!("../assets/guide/library.png");
 const GUIDE_READER_PNG: &[u8] = include_bytes!("../assets/guide/reader.png");
 const GUIDE_PUBLISH_PNG: &[u8] = include_bytes!("../assets/guide/publish.png");
@@ -282,6 +292,12 @@ pub async fn start_local_server(
         .route("/vendor/pdf.min.mjs", get(serve_pdf_mjs))
         .route("/vendor/pdf.worker.min.mjs", get(serve_pdf_worker_mjs))
         .route("/vendor/djvu.js", get(serve_djvu_js))
+        .route("/vendor/three.module.min.js", get(serve_three_mjs))
+        .route("/sanctuary_audio.js", get(serve_sanctuary_audio_js))
+        .route("/sanctuary_shelf.js", get(serve_sanctuary_shelf_js))
+        .route("/sanctuary_pets.js", get(serve_sanctuary_pets_js))
+        .route("/sanctuary_book.js", get(serve_sanctuary_book_js))
+        .route("/sanctuary/tex/{file}", get(serve_sanctuary_tex))
         .route("/api/ipc", post(handle_api_ipc))
         .route("/api/events", get(handle_api_events))
         .route("/api/system-fonts", get(serve_system_fonts))
@@ -292,6 +308,7 @@ pub async fn start_local_server(
         .route("/api/tts/runtime/{file}", get(serve_tts_runtime))
         .route("/api/tts/voices/{id}/{file}", get(serve_tts_voice_file))
         .route("/api/cover/{id}", get(serve_cover))
+        .route("/api/cover-hd/{id}", get(serve_cover_hd))
         .route("/api/book/{id}/content", get(serve_book_content))
         .route("/api/book/{id}/res/{*path}", get(serve_book_resource))
         .route("/api/book/{id}/comic/{idx}", get(serve_comic_page))
@@ -299,6 +316,7 @@ pub async fn start_local_server(
         .route("/api/book/{id}/cover-snapshot", post(upload_cover_snapshot))
         .route("/api/book/{id}/cover-upload", post(upload_cover_snapshot))
         .route("/api/book/{id}/search", get(search_book))
+        .route("/api/book/{id}/sketches", get(serve_book_sketches).post(save_book_sketches_api))
         .route("/api/open-arg", post(handle_open_arg))
         .layer(DefaultBodyLimit::max(12 * 1024 * 1024));
 
@@ -529,6 +547,162 @@ async fn serve_tts_worker_js() -> impl IntoResponse {
         UI_TTS_WORKER_JS,
     )
 }
+#[cfg(not(target_os = "android"))]
+async fn serve_three_mjs() -> Response {
+    (
+        [
+            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        VENDOR_THREE_MJS,
+    )
+        .into_response()
+}
+#[cfg(target_os = "android")]
+async fn serve_three_mjs() -> Response {
+    StatusCode::NOT_FOUND.into_response()
+}
+#[cfg(not(target_os = "android"))]
+async fn serve_sanctuary_audio_js() -> Response {
+    (
+        [
+            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (CACHE_CONTROL, "no-cache"),
+        ],
+        UI_SANCTUARY_AUDIO_JS,
+    )
+        .into_response()
+}
+#[cfg(target_os = "android")]
+async fn serve_sanctuary_audio_js() -> Response {
+    StatusCode::NOT_FOUND.into_response()
+}
+#[cfg(not(target_os = "android"))]
+async fn serve_sanctuary_shelf_js() -> Response {
+    (
+        [
+            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (CACHE_CONTROL, "no-cache"),
+        ],
+        UI_SANCTUARY_SHELF_JS,
+    )
+        .into_response()
+}
+#[cfg(target_os = "android")]
+async fn serve_sanctuary_shelf_js() -> Response {
+    StatusCode::NOT_FOUND.into_response()
+}
+#[cfg(not(target_os = "android"))]
+async fn serve_sanctuary_pets_js() -> Response {
+    (
+        [
+            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (CACHE_CONTROL, "no-cache"),
+        ],
+        UI_SANCTUARY_PETS_JS,
+    )
+        .into_response()
+}
+#[cfg(target_os = "android")]
+async fn serve_sanctuary_pets_js() -> Response {
+    StatusCode::NOT_FOUND.into_response()
+}
+#[cfg(not(target_os = "android"))]
+async fn serve_sanctuary_book_js() -> Response {
+    (
+        [
+            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (CACHE_CONTROL, "no-cache"),
+        ],
+        UI_SANCTUARY_BOOK_JS,
+    )
+        .into_response()
+}
+#[cfg(target_os = "android")]
+async fn serve_sanctuary_book_js() -> Response {
+    StatusCode::NOT_FOUND.into_response()
+}
+#[cfg(not(target_os = "android"))]
+async fn serve_sanctuary_tex(AxumPath(file): AxumPath<String>) -> Response {
+    let entry: Option<(&'static str, &'static [u8])> = match file.as_str() {
+        "room_walnut.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/room_walnut.jpg"))),
+        "room_walnut_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/room_walnut_nrm.jpg"))),
+        "room_walnut_mask.png" => Some(("image/png", include_bytes!("../assets/sanctuary/room_walnut_mask.png"))),
+        "room_walnut_fire.png" => Some(("image/png", include_bytes!("../assets/sanctuary/room_walnut_fire.png"))),
+        "room_scandi.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/room_scandi.jpg"))),
+        "room_scandi_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/room_scandi_nrm.jpg"))),
+        "room_scandi_mask.png" => Some(("image/png", include_bytes!("../assets/sanctuary/room_scandi_mask.png"))),
+        "room_scandi_fire.png" => Some(("image/png", include_bytes!("../assets/sanctuary/room_scandi_fire.png"))),
+        "room_gothic.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/room_gothic.jpg"))),
+        "room_gothic_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/room_gothic_nrm.jpg"))),
+        "room_gothic_mask.png" => Some(("image/png", include_bytes!("../assets/sanctuary/room_gothic_mask.png"))),
+        "room_gothic_fire.png" => Some(("image/png", include_bytes!("../assets/sanctuary/room_gothic_fire.png"))),
+        "room_victorian.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/room_victorian.jpg"))),
+        "room_victorian_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/room_victorian_nrm.jpg"))),
+        "room_victorian_mask.png" => Some(("image/png", include_bytes!("../assets/sanctuary/room_victorian_mask.png"))),
+        "room_victorian_fire.png" => Some(("image/png", include_bytes!("../assets/sanctuary/room_victorian_fire.png"))),
+        "out_garden_day.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/out_garden_day.jpg"))),
+        "out_forest_storm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/out_forest_storm.jpg"))),
+        "out_winter_snow.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/out_winter_snow.jpg"))),
+        "rooms_meta.json" => Some(("application/json; charset=utf-8", include_bytes!("../assets/sanctuary/rooms_meta.json"))),
+        "leather_grain.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/leather_grain.jpg"))),
+        "leather_grain_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/leather_grain_nrm.jpg"))),
+        "linen_cloth.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/linen_cloth.jpg"))),
+        "linen_cloth_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/linen_cloth_nrm.jpg"))),
+        "study_env.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/study_env.jpg"))),
+        "props_pets_meta.json" => Some(("application/json; charset=utf-8", include_bytes!("../assets/sanctuary/props_pets_meta.json"))),
+        "surf_desk.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_desk.jpg"))),
+        "surf_desk_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_desk_nrm.jpg"))),
+        "surf_sidetable.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_sidetable.jpg"))),
+        "surf_sidetable_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_sidetable_nrm.jpg"))),
+        "surf_bed.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_bed.jpg"))),
+        "surf_bed_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_bed_nrm.jpg"))),
+        "surf_lap.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_lap.jpg"))),
+        "surf_lap_nrm.jpg" => Some(("image/jpeg", include_bytes!("../assets/sanctuary/surf_lap_nrm.jpg"))),
+        "prop_coffee.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_coffee.png"))),
+        "prop_tea.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_tea.png"))),
+        "prop_candle.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_candle.png"))),
+        "prop_lampada.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_lampada.png"))),
+        "prop_lamp.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_lamp.png"))),
+        "prop_watch.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_watch.png"))),
+        "prop_hourglass.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_hourglass.png"))),
+        "prop_spectacles.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_spectacles.png"))),
+        "prop_inkwell.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_inkwell.png"))),
+        "prop_plant.png" => Some(("image/png", include_bytes!("../assets/sanctuary/prop_plant.png"))),
+        "pet_cat_tabby_rest.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_tabby_rest.png"))),
+        "pet_cat_tabby_walk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_tabby_walk.png"))),
+        "pet_cat_fluffy_rest.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_fluffy_rest.png"))),
+        "pet_cat_fluffy_walk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_fluffy_walk.png"))),
+        "pet_cat_sleek_rest.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_sleek_rest.png"))),
+        "pet_cat_sleek_walk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_sleek_walk.png"))),
+        "pet_dog_corgi_rest.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_corgi_rest.png"))),
+        "pet_dog_corgi_walk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_corgi_walk.png"))),
+        "pet_dog_retriever_rest.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_retriever_rest.png"))),
+        "pet_dog_retriever_walk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_retriever_walk.png"))),
+        "pet_dog_husky_rest.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_husky_rest.png"))),
+        "pet_dog_husky_walk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_husky_walk.png"))),
+        "pet_dog_dachshund_rest.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_dachshund_rest.png"))),
+        "pet_dog_dachshund_walk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_dachshund_walk.png"))),
+        "pet_dog_frenchie_rest.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_frenchie_rest.png"))),
+        "pet_dog_frenchie_walk.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_dog_frenchie_walk.png"))),
+        _ => None,
+    };
+    match entry {
+        Some((mime, data)) => (
+            [
+                (CONTENT_TYPE, mime),
+                (CACHE_CONTROL, "public, max-age=86400"),
+            ],
+            data,
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+#[cfg(target_os = "android")]
+async fn serve_sanctuary_tex(AxumPath(_file): AxumPath<String>) -> Response {
+    StatusCode::NOT_FOUND.into_response()
+}
 async fn serve_system_fonts() -> impl IntoResponse {
     let list = tokio::task::spawn_blocking(crate::fonts::list_all_fonts)
         .await
@@ -736,6 +910,51 @@ async fn serve_cover(
     }
 }
 
+fn sniff_hd_cover_mime(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else if bytes.starts_with(b"GIF8") {
+        "image/gif"
+    } else {
+        "image/jpeg"
+    }
+}
+
+async fn serve_cover_hd(
+    State(st): State<Arc<WebState>>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    let lib = st.library.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        if let Some(book) = lib.get_book(&id) {
+            let p = Path::new(&book.file_path);
+            if p.exists() {
+                if let Some(raw) = formats::extract_original_cover(p, &book.format) {
+                    if raw.len() <= 10 * 1024 * 1024 {
+                        let mime = sniff_hd_cover_mime(&raw);
+                        return Some((Bytes::from(raw), mime.to_string()));
+                    }
+                }
+            }
+        }
+        lib.get_cover_cached(&id).map(|(b, m, _)| (b, m.to_string()))
+    })
+    .await;
+    match res {
+        Ok(Some((bytes, mime))) => Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, mime)
+            .header(CACHE_CONTROL, "public, max-age=3600")
+            .body(Body::from(bytes))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 async fn serve_book_content(
     State(st): State<Arc<WebState>>,
     AxumPath(id): AxumPath<String>,
@@ -937,6 +1156,33 @@ async fn upload_cover_snapshot(
         Ok::<(), String>(())
     })
     .await;
+    match res {
+        Ok(Ok(())) => Json(json!({ "ok": true })).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn serve_book_sketches(AxumPath(id): AxumPath<String>) -> Response {
+    let raw = tokio::task::spawn_blocking(move || storage::load_book_sketches(&id))
+        .await
+        .unwrap_or_else(|_| "{}".to_string());
+    build_resp(
+        StatusCode::OK,
+        &[
+            ("content-type", "application/json; charset=utf-8"),
+            ("cache-control", "no-store"),
+        ],
+        Body::from(raw),
+    )
+}
+
+async fn save_book_sketches_api(AxumPath(id): AxumPath<String>, body: Bytes) -> Response {
+    let res = tokio::task::spawn_blocking(move || storage::save_book_sketches(&id, &body)).await;
     match res {
         Ok(Ok(())) => Json(json!({ "ok": true })).into_response(),
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
