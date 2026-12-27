@@ -348,7 +348,7 @@
         .map(
           (tab) => `<div class="reader-tab ${tab.bookId === this.activeId ? "active" : ""}" data-tab-id="${tab.bookId}">
             <span class="rt-title">${this.esc(tab.content.title || tab.book.title)}</span>
-            <button class="reader-tab-close storm-sq-btn storm-sq-xs storm-sq-close" data-close-id="${tab.bookId}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            <button class="reader-tab-close storm-sq-btn storm-sq-xs storm-sq-close" data-close-id="${tab.bookId}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
           </div>`
         )
         .join("");
@@ -1352,7 +1352,7 @@
 
       if (this.drawerMode === "toc") {
         const toc = tab.content.toc || [];
-        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_toc"))}</h3><button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="toc-list">${
+        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_toc"))}</h3><button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button></div><div class="toc-list">${
           toc.length
             ? toc
                 .map(
@@ -1384,7 +1384,7 @@
           <h3>${this.esc(this.t("reader_bookmarks"))}</h3>
           <div style="display:flex;gap:6px;align-items:center">
             <button class="btn-3d btn-sm btn-primary" id="btnDrawerAddBm" type="button">+</button>
-            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
           </div>
         </div>
         <div class="toc-list">${anns
@@ -1424,7 +1424,7 @@
           });
         });
       } else if (this.drawerMode === "search") {
-        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_search"))}</h3><button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_search"))}</h3><button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button></div>
           <div style="display:flex;gap:6px">
             <input class="storm-input" id="rSearchInp" style="flex:1" value="${this.esc(tab.searchQuery)}" placeholder="${this.esc(this.t("reader_search"))}..."/>
             <button class="btn-3d btn-sm btn-primary" id="rSearchGo" type="button">${this.esc(this.t("go_btn"))}</button>
@@ -1474,7 +1474,7 @@
         ];
         drawer.innerHTML = `<div class="drawer-head-row">
           <h3>${this.esc(this.t("reader_tools_all"))}</h3>
-          <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
         </div>
         <div class="rtools-grid">
           ${tools.map((tl) => `<button class="rtool-tile ${tl.active ? "active" : ""}" data-rtool="${tl.id}" type="button">
@@ -1527,7 +1527,7 @@
         drawer.innerHTML = `<div class="drawer-resize-handle"></div>
           <div class="drawer-head-row">
             <h3>${this.esc(this.t("reader_tts"))}</h3>
-            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
           </div>
           <div class="seg-row">
             <button class="chip ${engine === "neural" ? "active" : ""}" data-tts-eng="neural" type="button">${this.esc(this.t("tts_engine_neural"))}</button>
@@ -1646,10 +1646,10 @@
                 <div class="tts-dict-add">
                   <input class="storm-input" id="ttsDictFrom" style="height:30px;flex:1" placeholder="${this.esc(this.t("tts_dict_from"))}"/>
                   <input class="storm-input" id="ttsDictTo" style="height:30px;flex:1" placeholder="${this.esc(this.t("tts_dict_to"))}"/>
-                  <button class="storm-sq-btn storm-sq-sm storm-sq-add" id="btnTtsDictAdd" type="button" aria-label="${this.esc(this.t("add_btn"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+                  <button class="storm-sq-btn storm-sq-sm storm-sq-add" id="btnTtsDictAdd" type="button" aria-label="${this.esc(this.t("add_btn"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14" fill="var(--ico-emerald)" fill-opacity="0.16"/></svg></button>
                 </div>
                 <div class="tts-dict-list">
-                  ${dict.map((e, idx) => `<div class="tts-dict-row"><span>${this.esc(e.from)} -&gt; <strong>${this.esc(e.to)}</strong></span><button class="storm-sq-btn storm-sq-xs storm-sq-close" data-del-dict="${idx}" type="button" aria-label="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`).join("")}
+                  ${dict.map((e, idx) => `<div class="tts-dict-row"><span>${this.esc(e.from)} -&gt; <strong>${this.esc(e.to)}</strong></span><button class="storm-sq-btn storm-sq-xs storm-sq-close" data-del-dict="${idx}" type="button" aria-label="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button></div>`).join("")}
                 </div>
               </div>
             ` : ""}
@@ -1921,7 +1921,7 @@
         drawer.innerHTML = `<div class="drawer-resize-handle"></div>
           <div class="drawer-head-row">
             <h3>${this.esc(this.t("reader_settings"))}</h3>
-            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
           </div>
           <div class="drawer-tabs">
             ${["appearance", "typography", "comfort"].map((st) => `<button class="modal-tab ${sub === st ? "active" : ""}" data-rsub="${st}" type="button">${this.esc(this.t("rs_tab_" + st))}</button>`).join("")}
@@ -2271,9 +2271,9 @@
         torn.classList.toggle("hidden", !rs.paper_torn_edges);
         if (rs.paper_torn_edges && !torn.dataset.built) {
           torn.dataset.built = "1";
-          torn.innerHTML = `<svg class="torn-frame" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+          torn.innerHTML = `<svg class="torn-frame" viewBox="0 0 1000 1000" preserveAspectRatio="none" stroke="var(--ico-cyan)">
             <path d="M0,0 L1000,0 L1000,1000 L0,1000 Z M18,16 L64,12 L112,18 L170,13 L242,19 L318,11 L389,17 L465,12 L542,18 L619,13 L702,19 L776,12 L845,17 L920,13 L984,18 L987,94 L981,175 L986,258 L980,342 L987,428 L982,516 L986,605 L980,695 L987,780 L981,865 L985,982 L910,987 L832,981 L748,988 L665,982 L584,987 L502,981 L415,988 L330,982 L248,987 L166,981 L88,986 L16,982 L13,892 L19,806 L14,720 L18,634 L12,548 L19,462 L13,376 L18,290 L14,204 L19,118 Z" fill-rule="evenodd" class="torn-edge-fill"/>
-            <path d="M928,0 L1000,0 L1000,72 Q960,52 928,0 Z" class="torn-fold-shadow"/>
+            <path d="M928,0 L1000,0 L1000,72 Q960,52 928,0 Z" class="torn-fold-shadow" stroke="var(--ico-blue)"/>
           </svg>`;
         }
       }
@@ -2456,7 +2456,7 @@
       const presets = ["cozy", "storm", "focus", "night"];
       const renderHtml = () => `<div class="storm-upd-head">
           <div class="storm-upd-icon-box ok">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" stroke="var(--ico-teal)"/></svg>
           </div>
           <div class="storm-upd-title-col">
             <h3>${this.esc(this.t("ss_title"))}</h3>

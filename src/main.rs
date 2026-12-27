@@ -5,6 +5,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -36,8 +37,9 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, BringWindowToTop, ChangeWindowMessageFilterEx, EnumWindows,
     GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+    IsZoomed,
     IsWindow, SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST,
-    MSGFLT_ALLOW, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE, SW_SHOW,
+    MSGFLT_ALLOW, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_MAXIMIZE, SW_RESTORE, SW_SHOW,
 };
 use wry::{DragDropEvent, WebContext, WebViewBuilder};
 
@@ -47,8 +49,51 @@ const WM_COPYDATA_MSG: u32 = 0x004A;
 const WM_DROPFILES_MSG: u32 = 0x0233;
 const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
 
+#[derive(Clone)]
+struct WindowDialogState {
+    owner_hwnd: Arc<AtomicIsize>,
+    maximized: Arc<AtomicBool>,
+    fullscreen: Arc<AtomicBool>,
+    dialog_open: Arc<AtomicBool>,
+}
+
+impl WindowDialogState {
+    fn new() -> Self {
+        Self {
+            owner_hwnd: Arc::new(AtomicIsize::new(0)),
+            maximized: Arc::new(AtomicBool::new(false)),
+            fullscreen: Arc::new(AtomicBool::new(false)),
+            dialog_open: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn begin_dialog(&self) -> (bool, bool) {
+        self.dialog_open.store(true, Ordering::SeqCst);
+        let hwnd = self.owner_hwnd.load(Ordering::SeqCst);
+        let zoomed = if hwnd != 0 {
+            unsafe { IsZoomed(hwnd as HWND) != 0 }
+        } else {
+            false
+        };
+        let was_max = self.maximized.load(Ordering::SeqCst) || zoomed;
+        let was_fs = self.fullscreen.load(Ordering::SeqCst);
+        (was_max, was_fs)
+    }
+
+    fn end_dialog(&self, proxy: &EventLoopProxy<UserEvent>, was_max: bool, was_fs: bool) {
+        self.dialog_open.store(false, Ordering::SeqCst);
+        if was_max || was_fs {
+            let _ = proxy.send_event(UserEvent::RestoreWindowState {
+                maximized: was_max,
+                fullscreen: was_fs,
+            });
+        }
+    }
+}
+
 struct WindowsHostBridge {
     proxy: EventLoopProxy<UserEvent>,
+    win_state: WindowDialogState,
 }
 
 impl HostBridge for WindowsHostBridge {
@@ -62,7 +107,10 @@ impl HostBridge for WindowsHostBridge {
 
     fn pick_books(&self, ctrl: AppController) {
         let rt = Arc::clone(&ctrl.rt);
+        let ws = self.win_state.clone();
+        let proxy = self.proxy.clone();
         rt.spawn(async move {
+            let (was_max, was_fs) = ws.begin_dialog();
             let picked = tokio::task::spawn_blocking(|| {
                 rfd::FileDialog::new()
                     .add_filter(
@@ -77,6 +125,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
+            ws.end_dialog(&proxy, was_max, was_fs);
             if let Some(files) = picked {
                 ctrl.spawn_import_paths(files, false);
             }
@@ -85,11 +134,15 @@ impl HostBridge for WindowsHostBridge {
 
     fn pick_folder(&self, ctrl: AppController, add_watch: bool, recursive: bool) {
         let rt = Arc::clone(&ctrl.rt);
+        let ws = self.win_state.clone();
+        let proxy = self.proxy.clone();
         rt.spawn(async move {
+            let (was_max, was_fs) = ws.begin_dialog();
             let picked = tokio::task::spawn_blocking(|| rfd::FileDialog::new().pick_folder())
                 .await
                 .ok()
                 .flatten();
+            ws.end_dialog(&proxy, was_max, was_fs);
             if let Some(folder) = picked {
                 if add_watch {
                     let fstr = folder.to_string_lossy().to_string();
@@ -116,7 +169,10 @@ impl HostBridge for WindowsHostBridge {
 
     fn pick_book_cover(&self, ctrl: AppController, bid: String) {
         let rt = Arc::clone(&ctrl.rt);
+        let ws = self.win_state.clone();
+        let proxy = self.proxy.clone();
         rt.spawn(async move {
+            let (was_max, was_fs) = ws.begin_dialog();
             let picked = tokio::task::spawn_blocking(|| {
                 rfd::FileDialog::new()
                     .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp"])
@@ -125,6 +181,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
+            ws.end_dialog(&proxy, was_max, was_fs);
             if let Some(img_path) = picked {
                 if let Ok(bytes) = tokio::fs::read(&img_path).await {
                     if storage::save_cover_thumbnail(&bid, &bytes).is_ok() {
@@ -138,7 +195,10 @@ impl HostBridge for WindowsHostBridge {
 
     fn export_catalog(&self, ctrl: AppController, fmt: String) {
         let rt = Arc::clone(&ctrl.rt);
+        let ws = self.win_state.clone();
+        let proxy = self.proxy.clone();
         rt.spawn(async move {
+            let (was_max, was_fs) = ws.begin_dialog();
             let books = ctrl.library.read(|s| s.books.clone());
             let data = if fmt == "json" {
                 storage::export_catalog_json(&books).unwrap_or_default()
@@ -159,6 +219,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
+            ws.end_dialog(&proxy, was_max, was_fs);
             if let Some(p) = saved {
                 ctrl.toast_key("success", "toast_exported", &p.display().to_string());
             }
@@ -167,7 +228,10 @@ impl HostBridge for WindowsHostBridge {
 
     fn save_quote_card(&self, ctrl: AppController, bytes: Vec<u8>) {
         let rt = Arc::clone(&ctrl.rt);
+        let ws = self.win_state.clone();
+        let proxy = self.proxy.clone();
         rt.spawn(async move {
+            let (was_max, was_fs) = ws.begin_dialog();
             let saved = tokio::task::spawn_blocking(move || {
                 let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
                 let dest = rfd::FileDialog::new()
@@ -180,6 +244,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
+            ws.end_dialog(&proxy, was_max, was_fs);
             if let Some(p) = saved {
                 ctrl.toast_key("success", "toast_quote_card_saved", &p.display().to_string());
             }
@@ -188,7 +253,10 @@ impl HostBridge for WindowsHostBridge {
 
     fn export_annotations(&self, ctrl: AppController, book_id: Option<String>) {
         let rt = Arc::clone(&ctrl.rt);
+        let ws = self.win_state.clone();
+        let proxy = self.proxy.clone();
         rt.spawn(async move {
+            let (was_max, was_fs) = ws.begin_dialog();
             let md = ctrl.library.export_annotations_markdown(book_id.as_deref());
             let saved = tokio::task::spawn_blocking(move || {
                 let path = rfd::FileDialog::new()
@@ -201,6 +269,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
+            ws.end_dialog(&proxy, was_max, was_fs);
             if let Some(p) = saved {
                 ctrl.toast_key("success", "toast_exported", &p.display().to_string());
             }
@@ -209,7 +278,10 @@ impl HostBridge for WindowsHostBridge {
 
     fn export_backup(&self, ctrl: AppController) {
         let rt = Arc::clone(&ctrl.rt);
+        let ws = self.win_state.clone();
+        let proxy = self.proxy.clone();
         rt.spawn(async move {
+            let (was_max, was_fs) = ws.begin_dialog();
             let saved = tokio::task::spawn_blocking(|| {
                 let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
                 let dest = rfd::FileDialog::new()
@@ -222,6 +294,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
+            ws.end_dialog(&proxy, was_max, was_fs);
             if let Some(p) = saved {
                 ctrl.toast_key("success", "toast_backup_saved", &p.display().to_string());
             }
@@ -230,7 +303,10 @@ impl HostBridge for WindowsHostBridge {
 
     fn import_backup(&self, ctrl: AppController) {
         let rt = Arc::clone(&ctrl.rt);
+        let ws = self.win_state.clone();
+        let proxy = self.proxy.clone();
         rt.spawn(async move {
+            let (was_max, was_fs) = ws.begin_dialog();
             let restored = tokio::task::spawn_blocking(|| {
                 let src = rfd::FileDialog::new()
                     .add_filter("ZIP Backup", &["zip"])
@@ -240,6 +316,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
+            ws.end_dialog(&proxy, was_max, was_fs);
             if let Some(n) = restored {
                 ctrl.library.reload_from_disk();
                 ctrl.push_state();
@@ -346,7 +423,10 @@ impl HostBridge for WindowsHostBridge {
 
     fn pick_custom_font(&self, ctrl: AppController) {
         let rt = Arc::clone(&ctrl.rt);
+        let ws = self.win_state.clone();
+        let proxy = self.proxy.clone();
         rt.spawn(async move {
+            let (was_max, was_fs) = ws.begin_dialog();
             let picked = tokio::task::spawn_blocking(|| {
                 rfd::FileDialog::new()
                     .add_filter("Fonts", &["ttf", "otf", "woff2"])
@@ -355,6 +435,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
+            ws.end_dialog(&proxy, was_max, was_fs);
             if let Some(fp) = picked {
                 let fname = fp
                     .file_name()
@@ -563,7 +644,7 @@ fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<Logical
     (LogicalSize::new(1680.0, 940.0), None)
 }
 
-fn apply_compact_mode(window: &Window, compact: bool, always_on_top: bool) {
+fn apply_compact_mode(window: &Window, compact: bool, was_compact: bool, always_on_top: bool) {
     window.set_always_on_top(always_on_top || compact);
     if compact {
         let _ = window.set_maximized(false);
@@ -571,17 +652,20 @@ fn apply_compact_mode(window: &Window, compact: bool, always_on_top: bool) {
         window.set_inner_size(LogicalSize::new(480.0, 720.0));
     } else {
         window.set_min_inner_size(Some(LogicalSize::new(1140.0, 680.0)));
-        let (sz, pos) = compute_normal_geometry(window);
-        window.set_inner_size(sz);
-        if let Some(p) = pos {
-            window.set_outer_position(p);
+        // Never shrink or unmaximize an already normal/maximized/fullscreen window
+        if was_compact && !window.is_maximized() && window.fullscreen().is_none() {
+            let (sz, pos) = compute_normal_geometry(window);
+            window.set_inner_size(sz);
+            if let Some(p) = pos {
+                window.set_outer_position(p);
+            }
         }
     }
 }
 
 fn apply_initial_window_geometry(window: &Window, settings: &models::AppSettings) {
     if settings.compact_mode {
-        apply_compact_mode(window, true, settings.always_on_top);
+        apply_compact_mode(window, true, false, settings.always_on_top);
         return;
     }
     window.set_always_on_top(settings.always_on_top);
@@ -918,7 +1002,11 @@ fn main() {
         &eff_lang,
     );
 
-    let host: Arc<dyn HostBridge> = Arc::new(WindowsHostBridge { proxy: proxy.clone() });
+    let win_state = WindowDialogState::new();
+    let host: Arc<dyn HostBridge> = Arc::new(WindowsHostBridge {
+        proxy: proxy.clone(),
+        win_state: win_state.clone(),
+    });
     let ctrl = AppController {
         library: library.clone(),
         selfpub,
@@ -957,6 +1045,9 @@ fn main() {
         let _ = ChangeWindowMessageFilterEx(win_hwnd as HWND, WM_COPYGLOBALDATA_MSG, MSGFLT_ALLOW, ptr::null_mut());
     }
     apply_initial_window_geometry(&window, &settings);
+    win_state.owner_hwnd.store(win_hwnd, Ordering::SeqCst);
+    win_state.maximized.store(window.is_maximized(), Ordering::SeqCst);
+    win_state.fullscreen.store(window.fullscreen().is_some(), Ordering::SeqCst);
 
     let taskbar_ctrl = taskbar::TaskbarController::new();
     taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, clean_title);
@@ -1034,6 +1125,8 @@ fn main() {
     let mut shown_once = false;
     let mut last_geom_save = Instant::now();
     let mut geom_dirty = false;
+    let mut last_compact_mode = settings.compact_mode;
+    let ev_win_state = win_state.clone();
     event_loop.run(move |event, _, control_flow| {
         let _ = &web_context;
         *control_flow = ControlFlow::Wait;
@@ -1043,7 +1136,9 @@ fn main() {
                 event: WindowEvent::Moved(_) | WindowEvent::Resized(_),
                 ..
             } => {
-                if shown_once {
+                if shown_once && !ev_win_state.dialog_open.load(Ordering::SeqCst) {
+                    ev_win_state.maximized.store(window.is_maximized(), Ordering::SeqCst);
+                    ev_win_state.fullscreen.store(window.fullscreen().is_some(), Ordering::SeqCst);
                     let due = last_geom_save.elapsed() >= Duration::from_millis(900);
                     let changed = capture_window_geometry(&window, &ctrl, due);
                     if changed {
@@ -1100,6 +1195,7 @@ fn main() {
                 UserEvent::ToggleMaximizeWindow => {
                     window.set_maximized(!window.is_maximized());
                     let is_max = window.is_maximized();
+                    ev_win_state.maximized.store(is_max, Ordering::SeqCst);
                     if shown_once {
                         capture_window_geometry(&window, &ctrl, true);
                         last_geom_save = Instant::now();
@@ -1111,6 +1207,7 @@ fn main() {
                     ));
                 }
                 UserEvent::SetFullscreen(on) => {
+                    ev_win_state.fullscreen.store(on, Ordering::SeqCst);
                     window.set_fullscreen(if on {
                         Some(tao::window::Fullscreen::Borderless(None))
                     } else {
@@ -1118,12 +1215,14 @@ fn main() {
                     });
                 }
                 UserEvent::ToggleCompact => {
-                    let (compact, top) = ctrl.library.write(|s| {
-                        s.settings.compact_mode = !s.settings.compact_mode;
+                    let (was_compact, compact, top) = ctrl.library.write(|s| {
+                        let prev = s.settings.compact_mode;
+                        s.settings.compact_mode = !prev;
                         let _ = storage::save_settings(&s.settings);
-                        (s.settings.compact_mode, s.settings.always_on_top)
+                        (prev, s.settings.compact_mode, s.settings.always_on_top)
                     });
-                    apply_compact_mode(&window, compact, top);
+                    apply_compact_mode(&window, compact, was_compact, top);
+                    last_compact_mode = compact;
                     ctrl.push_state();
                 }
                 UserEvent::DragWindow => {
@@ -1193,7 +1292,9 @@ fn main() {
                     ));
                 }
                 UserEvent::ApplyWindowMode { compact, always_on_top } => {
-                    apply_compact_mode(&window, compact, always_on_top);
+                    let was_c = last_compact_mode;
+                    apply_compact_mode(&window, compact, was_c, always_on_top);
+                    last_compact_mode = compact;
                 }
                 UserEvent::RequestExit => {
                     let keep_top = ctrl.library.read(|s| s.settings.always_on_top || s.settings.compact_mode);
@@ -1321,6 +1422,25 @@ fn main() {
                 }
                 UserEvent::EvalJs(script) => {
                     let _ = webview.evaluate_script(&script);
+                }
+                UserEvent::RestoreWindowState { maximized, fullscreen } => {
+                    ev_win_state.dialog_open.store(false, Ordering::SeqCst);
+                    if fullscreen {
+                        window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
+                        ev_win_state.fullscreen.store(true, Ordering::SeqCst);
+                    } else if maximized {
+                        unsafe {
+                            let _ = ShowWindow(win_hwnd as HWND, SW_MAXIMIZE);
+                        }
+                        if !window.is_maximized() {
+                            window.set_maximized(true);
+                        }
+                        ev_win_state.maximized.store(true, Ordering::SeqCst);
+                        let _ = webview.evaluate_script(
+                            "window.__stormOnMaxState && window.__stormOnMaxState(true);",
+                        );
+                    }
+                    window.set_focus();
                 }
                 UserEvent::ExitApp => {
                     if shown_once {

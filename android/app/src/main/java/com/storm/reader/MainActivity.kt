@@ -29,6 +29,7 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -170,6 +171,36 @@ class MainActivity : Activity() {
         val originPrefix = "http://127.0.0.1:$serverPort/"
         webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val uri = request?.url ?: return super.shouldInterceptRequest(view, request)
+                val path = uri.path ?: return super.shouldInterceptRequest(view, request)
+                if (path.startsWith("/sanctuary/tex/") || path.startsWith("/sanctuary/")) {
+                    val file = if (path.startsWith("/sanctuary/tex/")) {
+                        path.removePrefix("/sanctuary/tex/")
+                    } else {
+                        path.removePrefix("/sanctuary/")
+                    }
+                    if (file.isNotEmpty() && !file.contains("/") && !file.contains("\\") && !file.contains("..")) {
+                        val stream = runCatching { assets.open("sanctuary/$file") }.getOrNull()
+                        if (stream != null) {
+                            val mime = when {
+                                file.endsWith(".webp", true) -> "image/webp"
+                                file.endsWith(".png", true) -> "image/png"
+                                file.endsWith(".jpg", true) || file.endsWith(".jpeg", true) -> "image/jpeg"
+                                file.endsWith(".json", true) -> "application/json"
+                                else -> "application/octet-stream"
+                            }
+                            val headers = mapOf(
+                                "Cache-Control" to "public, max-age=86400",
+                                "Access-Control-Allow-Origin" to "*"
+                            )
+                            return WebResourceResponse(mime, if (mime == "application/json") "utf-8" else null, 200, "OK", headers, stream)
+                        }
+                    }
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url?.toString() ?: return false
                 if (u.startsWith(originPrefix) || u == "about:blank") return false

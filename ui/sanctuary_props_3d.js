@@ -2490,6 +2490,307 @@ function buildPlantProp(tr, mats, aoTex) {
 }
 
 // ---------------------------------------------------------------------------
+// 22 Distinct Botanical Plant Species & Multi-Plant 3D Builder
+// ---------------------------------------------------------------------------
+
+export const PLANT_SPECIES = [
+  { id: "fern", nameKey: "sanc_plant_fern", form: "fern", potColor: "#b85c38", leafColor: "#2f6b34", accentColor: "#63a34e", potStyle: "terracotta" },
+  { id: "monstera", nameKey: "sanc_plant_monstera", form: "broad", potColor: "#e6dfd3", leafColor: "#1d5c32", accentColor: "#2f7d46", potStyle: "ceramic" },
+  { id: "ficus", nameKey: "sanc_plant_ficus", form: "tree", potColor: "#c8beb0", leafColor: "#286432", accentColor: "#488f46", potStyle: "ceramic" },
+  { id: "succulent", nameKey: "sanc_plant_succulent", form: "rosette", potColor: "#d9c8b4", leafColor: "#588b6e", accentColor: "#8fbda0", potStyle: "bowl" },
+  { id: "cactus", nameKey: "sanc_plant_cactus", form: "cactus", potColor: "#c26b44", leafColor: "#2f7044", accentColor: "#e85d75", potStyle: "terracotta" },
+  { id: "bonsai", nameKey: "sanc_plant_bonsai", form: "bonsai", potColor: "#2e3540", leafColor: "#2b5e2e", accentColor: "#4c8a42", potStyle: "bonsai" },
+  { id: "orchid", nameKey: "sanc_plant_orchid", form: "orchid", potColor: "#f2eee8", leafColor: "#2b6335", accentColor: "#e888b8", potStyle: "ceramic" },
+  { id: "lavender", nameKey: "sanc_plant_lavender", form: "spikes", potColor: "#b89f86", leafColor: "#5d7a64", accentColor: "#8b66c4", potStyle: "terracotta" },
+  { id: "rosemary", nameKey: "sanc_plant_rosemary", form: "herb", potColor: "#b2633f", leafColor: "#3e6b48", accentColor: "#759b78", potStyle: "terracotta" },
+  { id: "spider_plant", nameKey: "sanc_plant_spider_plant", form: "spider", potColor: "#eae5dc", leafColor: "#3a8540", accentColor: "#e8f2c8", potStyle: "ceramic" },
+  { id: "zz_plant", nameKey: "sanc_plant_zz_plant", form: "upright", potColor: "#262a32", leafColor: "#1a4d28", accentColor: "#36783e", potStyle: "ceramic" },
+  { id: "snake_plant", nameKey: "sanc_plant_snake_plant", form: "snake", potColor: "#d6d1c7", leafColor: "#2a643d", accentColor: "#c4d16b", potStyle: "tall" },
+  { id: "calathea", nameKey: "sanc_plant_calathea", form: "broad", potColor: "#4c6660", leafColor: "#1d5438", accentColor: "#9c4868", potStyle: "ceramic" },
+  { id: "aloe", nameKey: "sanc_plant_aloe", form: "aloe", potColor: "#bf6640", leafColor: "#46855c", accentColor: "#7cb88a", potStyle: "terracotta" },
+  { id: "ivy", nameKey: "sanc_plant_ivy", form: "ivy", potColor: "#8c6d52", leafColor: "#265c2c", accentColor: "#468240", potStyle: "bowl" },
+  { id: "begonia", nameKey: "sanc_plant_begonia", form: "flower_bush", potColor: "#e8dfd5", leafColor: "#2a5738", accentColor: "#d94f64", potStyle: "ceramic" },
+  { id: "dracaena", nameKey: "sanc_plant_dracaena", form: "dracaena", potColor: "#3a3836", leafColor: "#2a6134", accentColor: "#b84048", potStyle: "tall" },
+  { id: "peace_lily", nameKey: "sanc_plant_peace_lily", form: "peace_lily", potColor: "#edeae4", leafColor: "#1c542c", accentColor: "#faf8f2", potStyle: "ceramic" },
+  { id: "peperomia", nameKey: "sanc_plant_peperomia", form: "rosette", potColor: "#d49a6a", leafColor: "#2e6e3e", accentColor: "#6fb878", potStyle: "bowl" },
+  { id: "jade_plant", nameKey: "sanc_plant_jade_plant", form: "tree", potColor: "#637a72", leafColor: "#3b7548", accentColor: "#69a66c", potStyle: "bowl" },
+  { id: "olive_tree", nameKey: "sanc_plant_olive_tree", form: "tree", potColor: "#c8b296", leafColor: "#627d58", accentColor: "#92ad82", potStyle: "tall" },
+  { id: "lucky_bamboo", nameKey: "sanc_plant_lucky_bamboo", form: "bamboo", potColor: "#28363d", leafColor: "#4c8a38", accentColor: "#86bf52", potStyle: "bowl" },
+];
+
+const MULTI_PLANT_SLOTS = {
+  desk: [[-3.18, 0.35], [3.18, 0.32], [-2.98, -1.25], [2.98, -1.20], [-3.42, -0.45], [3.42, -0.42]],
+  side_table: [[-2.58, 0.52], [2.58, 0.48], [-2.35, -0.82], [2.35, -0.78], [-2.68, -0.18], [2.68, -0.16]],
+  flank: [[-2.94, 0.72], [2.94, 0.72], [-2.94, -1.18], [2.94, -1.18], [-2.68, 0.12], [2.68, 0.12]],
+};
+
+function buildSpeciesPlantProp(tr, mats, aoTex, speciesId) {
+  const sp = PLANT_SPECIES.find((x) => x.id === speciesId) || PLANT_SPECIES[0];
+  if (sp.id === "fern") {
+    const base = buildPlantProp(tr, mats, aoTex);
+    base.grp.name = "prop_plant_fern";
+    base.speciesId = "fern";
+    return base;
+  }
+
+  const grp = new THREE.Group();
+  grp.name = `prop_plant_${sp.id}`;
+  const rng = makeRng(sp.id.split("").reduce((a, c) => a * 31 + c.charCodeAt(0), 137));
+
+  const potMat = tr.mat(new THREE.MeshStandardMaterial({
+    color: new THREE.Color(sp.potColor),
+    roughness: sp.potStyle === "terracotta" ? 0.84 : (sp.potStyle === "bonsai" ? 0.52 : 0.34),
+    metalness: sp.potStyle === "bonsai" ? 0.12 : 0.04,
+  }));
+  const leafMat = tr.mat(new THREE.MeshStandardMaterial({
+    color: new THREE.Color(sp.leafColor),
+    roughness: 0.46,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  }));
+  const accentMat = tr.mat(new THREE.MeshStandardMaterial({
+    color: new THREE.Color(sp.accentColor),
+    roughness: 0.42,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  }));
+  const trunkMat = tr.mat(new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.88, metalness: 0.02 }));
+
+  // Planter pot tailored to potStyle
+  let potTopY = 0.28;
+  let potR = 0.21;
+  if (sp.potStyle === "bonsai") {
+    potTopY = 0.14; potR = 0.25;
+    const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(0.22, 0), new THREE.Vector2(0.26, 0.12), new THREE.Vector2(0.27, 0.145), new THREE.Vector2(0.23, 0.145), new THREE.Vector2(0.21, 0.11), new THREE.Vector2(0, 0.11)];
+    grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.LatheGeometry(pts, 28)), potMat)));
+  } else if (sp.potStyle === "bowl") {
+    potTopY = 0.20; potR = 0.22;
+    const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(0.14, 0), new THREE.Vector2(0.23, 0.12), new THREE.Vector2(0.22, 0.205), new THREE.Vector2(0.19, 0.205), new THREE.Vector2(0.18, 0.16), new THREE.Vector2(0, 0.16)];
+    grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.LatheGeometry(pts, 28)), potMat)));
+  } else if (sp.potStyle === "tall") {
+    potTopY = 0.34; potR = 0.18;
+    const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(0.13, 0), new THREE.Vector2(0.185, 0.32), new THREE.Vector2(0.195, 0.345), new THREE.Vector2(0.165, 0.345), new THREE.Vector2(0.155, 0.29), new THREE.Vector2(0, 0.29)];
+    grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.LatheGeometry(pts, 28)), potMat)));
+  } else {
+    potTopY = 0.27; potR = 0.20;
+    const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(0.135, 0), new THREE.Vector2(0.205, 0.24), new THREE.Vector2(0.22, 0.275), new THREE.Vector2(0.19, 0.275), new THREE.Vector2(0.175, 0.225), new THREE.Vector2(0, 0.225)];
+    grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.LatheGeometry(pts, 28)), potMat)));
+  }
+
+  const soilGeo = tr.geo(new THREE.SphereGeometry(potR * 0.88, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.45));
+  soilGeo.scale(1, 0.26, 1);
+  const soil = setShadowFlags(new THREE.Mesh(soilGeo, mats.soil));
+  soil.position.y = potTopY - 0.045;
+  grp.add(soil);
+
+  const fernFronds = [];
+  const addSwayLeaf = (mesh, px, py, pz, ry, rz, rx, amp) => {
+    const pv = new THREE.Group();
+    pv.position.set(px, py, pz);
+    pv.rotation.order = "YXZ";
+    pv.rotation.set(rx, ry, rz);
+    pv.add(setShadowFlags(mesh, true, true));
+    grp.add(pv);
+    fernFronds.push({ pivot: pv, baseZ: rz, baseX: rx, phase: rng() * Math.PI * 2, amp });
+  };
+
+  if (sp.form === "cactus") {
+    const body = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.CylinderGeometry(0.105, 0.095, 0.36, 12)), leafMat));
+    body.position.y = potTopY + 0.16;
+    grp.add(body);
+    const cap = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.SphereGeometry(0.105, 12, 8)), leafMat));
+    cap.position.y = potTopY + 0.34;
+    grp.add(cap);
+    for (const sx of [-1, 1]) {
+      const arm = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.CylinderGeometry(0.048, 0.052, 0.18, 10)), leafMat));
+      arm.position.set(sx * 0.125, potTopY + 0.22 + (sx > 0 ? 0.04 : 0), 0);
+      arm.rotation.z = sx * -0.45;
+      grp.add(arm);
+    }
+    const bloom = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.DodecahedronGeometry(0.052, 0)), accentMat));
+    bloom.position.set(0, potTopY + 0.44, 0);
+    grp.add(bloom);
+  } else if (sp.form === "rosette" || sp.form === "aloe") {
+    const isAloe = sp.form === "aloe";
+    const rings = isAloe ? [5, 8] : [5, 8, 11];
+    rings.forEach((cnt, rIdx) => {
+      for (let i = 0; i < cnt; i++) {
+        const ang = (i / cnt) * Math.PI * 2 + rIdx * 0.45;
+        const len = isAloe ? (0.28 + rIdx * 0.08) : (0.10 + rIdx * 0.045);
+        const geo = isAloe
+          ? tr.geo(new THREE.ConeGeometry(0.036, len, 6))
+          : tr.geo(new THREE.SphereGeometry(len * 0.58, 10, 8));
+        if (!isAloe) geo.scale(1.1, 0.42, 0.85);
+        const m = new THREE.Mesh(geo, (rIdx === 0 || i % 3 === 0) ? accentMat : leafMat);
+        m.position.y = isAloe ? len * 0.5 : 0.02;
+        const pitch = isAloe ? (0.28 + rIdx * 0.38) : (0.22 + rIdx * 0.42);
+        addSwayLeaf(m, Math.cos(ang) * (0.02 + rIdx * 0.042), potTopY - 0.01, Math.sin(ang) * (0.02 + rIdx * 0.042), ang, pitch, 0, 0.008);
+      }
+    });
+  } else if (sp.form === "snake" || sp.form === "dracaena") {
+    const cnt = sp.form === "snake" ? 9 : 14;
+    for (let i = 0; i < cnt; i++) {
+      const ang = (i / cnt) * Math.PI * 2 + rng() * 0.3;
+      const h = (sp.form === "snake" ? 0.42 : 0.36) + rng() * 0.22;
+      const w = sp.form === "snake" ? 0.072 : 0.052;
+      const geo = tr.geo(new THREE.ConeGeometry(w, h, 4));
+      geo.scale(1.0, 1.0, 0.22);
+      const m = new THREE.Mesh(geo, i % 3 === 0 ? accentMat : leafMat);
+      m.position.y = h * 0.5;
+      addSwayLeaf(m, Math.cos(ang) * (0.03 + rng() * 0.06), potTopY - 0.02, Math.sin(ang) * (0.03 + rng() * 0.06), ang, (sp.form === "snake" ? 0.06 : 0.32) + rng() * 0.16, 0, 0.014);
+    }
+  } else if (sp.form === "bonsai" || sp.form === "tree") {
+    const isBonsai = sp.form === "bonsai";
+    const trunkH = isBonsai ? 0.34 : 0.40;
+    const trunk = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.CylinderGeometry(0.022, isBonsai ? 0.055 : 0.036, trunkH, 10)), trunkMat));
+    trunk.position.set(isBonsai ? -0.02 : 0, potTopY + trunkH * 0.46, 0);
+    trunk.rotation.z = isBonsai ? -0.22 : 0.04;
+    grp.add(trunk);
+    const pads = isBonsai ? 5 : 8;
+    for (let i = 0; i < pads; i++) {
+      const ang = (i / pads) * Math.PI * 2;
+      const r = isBonsai ? (0.11 + rng() * 0.05) : (0.095 + rng() * 0.045);
+      const g = tr.geo(new THREE.IcosahedronGeometry(r, 1));
+      g.scale(1.25, isBonsai ? 0.55 : 0.85, 1.15);
+      const m = new THREE.Mesh(g, i % 2 === 0 ? leafMat : accentMat);
+      const px = Math.cos(ang) * (isBonsai ? 0.12 : 0.09) + (isBonsai ? 0.03 : 0);
+      const py = potTopY + trunkH * (0.72 + (i % 3) * 0.18);
+      const pz = Math.sin(ang) * (isBonsai ? 0.09 : 0.08);
+      addSwayLeaf(m, px, py, pz, ang, 0, 0, 0.012);
+    }
+  } else if (sp.form === "bamboo") {
+    for (let i = 0; i < 5; i++) {
+      const ang = (i / 5) * Math.PI * 2;
+      const h = 0.38 + (i % 3) * 0.12;
+      const stalk = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.CylinderGeometry(0.022, 0.025, h, 8)), leafMat));
+      stalk.position.set(Math.cos(ang) * 0.055, potTopY + h * 0.46, Math.sin(ang) * 0.055);
+      grp.add(stalk);
+      for (let l = 0; l < 3; l++) {
+        const lg = tr.geo(new THREE.PlaneGeometry(0.16, 0.042));
+        const lm = new THREE.Mesh(lg, accentMat);
+        lm.position.x = 0.08;
+        addSwayLeaf(lm, Math.cos(ang) * 0.055, potTopY + h * 0.86, Math.sin(ang) * 0.055, ang + l * 2.0, 0.42, 0, 0.018);
+      }
+    }
+  } else if (sp.form === "orchid" || sp.form === "spikes" || sp.form === "peace_lily" || sp.form === "flower_bush") {
+    // Lush base leaves + distinct colorful blossoms
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const g = tr.geo(new THREE.SphereGeometry(0.11, 8, 6));
+      g.scale(1.4, 0.18, 0.72);
+      const m = new THREE.Mesh(g, leafMat);
+      m.position.x = 0.10;
+      addSwayLeaf(m, Math.cos(ang) * 0.03, potTopY + 0.02, Math.sin(ang) * 0.03, ang, 0.35 + rng() * 0.25, 0, 0.015);
+    }
+    const stems = sp.form === "spikes" ? 9 : (sp.form === "orchid" ? 3 : 5);
+    for (let s = 0; s < stems; s++) {
+      const ang = (s / stems) * Math.PI * 2 + 0.2;
+      const sh = (sp.form === "orchid" ? 0.48 : 0.34) + rng() * 0.14;
+      const st = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.CylinderGeometry(0.009, 0.012, sh, 6)), leafMat));
+      st.position.y = sh * 0.5;
+      const flGeo = sp.form === "spikes"
+        ? tr.geo(new THREE.ConeGeometry(0.028, 0.14, 7))
+        : (sp.form === "peace_lily" ? tr.geo(new THREE.ConeGeometry(0.052, 0.13, 8)) : tr.geo(new THREE.DodecahedronGeometry(0.048, 0)));
+      const fl = new THREE.Mesh(flGeo, accentMat);
+      fl.position.y = sh;
+      const stemGrp = new THREE.Group();
+      stemGrp.add(st);
+      stemGrp.add(fl);
+      addSwayLeaf(stemGrp, Math.cos(ang) * 0.05, potTopY - 0.01, Math.sin(ang) * 0.05, ang, 0.14 + rng() * 0.22, 0, 0.020);
+    }
+  } else {
+    // Broad / Monstera / Calathea / Spider / Ivy / Herb / ZZ lush foliage
+    const cnt = sp.form === "spider" || sp.form === "ivy" ? 13 : 9;
+    for (let i = 0; i < cnt; i++) {
+      const ang = (i / cnt) * Math.PI * 2 + rng() * 0.25;
+      const len = (sp.form === "broad" ? 0.28 : 0.34) + rng() * 0.12;
+      const wid = sp.form === "broad" ? 0.19 : (sp.form === "spider" ? 0.048 : 0.095);
+      const geo = tr.geo(new THREE.PlaneGeometry(len, wid, 6, 2));
+      const fp = geo.attributes.position;
+      const droop = sp.form === "ivy" ? 1.35 : (sp.form === "spider" ? 1.15 : 0.55);
+      for (let k = 0; k < fp.count; k++) {
+        const lx = Math.max(0, fp.getX(k) + len * 0.5);
+        const lz = fp.getY(k);
+        const u = clamp(lx / len, 0, 1);
+        const archY = Math.sin(u * Math.PI * 0.72) * len * 0.36 - Math.pow(u, 2.0) * len * 0.34 * droop;
+        fp.setXYZ(k, lx, archY + Math.abs(lz) * 0.12, lz);
+      }
+      geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, i % 3 === 0 ? accentMat : leafMat);
+      addSwayLeaf(m, Math.cos(ang) * 0.035, potTopY + 0.01, Math.sin(ang) * 0.035, ang, 0.45 + rng() * 0.35, 0, 0.018);
+    }
+  }
+
+  grp.add(makeContactAODisc(tr, aoTex, potR * 1.15, potR * 1.15, 0.85));
+  getPropGroundingHelper(grp);
+  return { grp, fernFronds, speciesId: sp.id };
+}
+
+export function syncMultiPlants(props3d, plantIds, surfaceId = "desk", customPositions = null, layout = null) {
+  if (!props3d || !props3d.nodes || !props3d._tr) return;
+  const want = Array.isArray(plantIds)
+    ? [...new Set(plantIds.filter((id) => PLANT_SPECIES.some((s) => s.id === id)))].slice(0, 6)
+    : [];
+
+  // Hide legacy single "plant" node whenever multi-plant list is managed
+  const legacyPlant = props3d.nodes.get("plant");
+  if (legacyPlant && legacyPlant.grp) legacyPlant.grp.visible = false;
+
+  // Hide unselected dynamic plant nodes
+  for (const [key, node] of props3d.nodes) {
+    if (!key.startsWith("plant_")) continue;
+    const spId = key.slice(6);
+    if (!want.includes(spId) && node.grp) {
+      node.grp.visible = false;
+    }
+  }
+
+  // Create or reveal every active plant species (up to 6 simultaneously!)
+  const slotBank = surfaceId === "side_table"
+    ? MULTI_PLANT_SLOTS.side_table
+    : ((surfaceId === "on_bed" || surfaceId === "in_hands") ? MULTI_PLANT_SLOTS.flank : MULTI_PLANT_SLOTS.desk);
+
+  want.forEach((spId, idx) => {
+    const key = `plant_${spId}`;
+    let node = props3d.nodes.get(key);
+    const slot = slotBank[idx % slotBank.length];
+    const def = {
+      id: key,
+      nameKey: `sanc_plant_${spId}`,
+      r: 0.27,
+      mass: 1.1,
+      mat: "ceramic",
+      x: slot[0],
+      z: slot[1],
+      defaults: {
+        desk: MULTI_PLANT_SLOTS.desk[idx % MULTI_PLANT_SLOTS.desk.length],
+        side_table: MULTI_PLANT_SLOTS.side_table[idx % MULTI_PLANT_SLOTS.side_table.length],
+        flank: MULTI_PLANT_SLOTS.flank[idx % MULTI_PLANT_SLOTS.flank.length],
+      },
+    };
+    if (!node) {
+      const built = buildSpeciesPlantProp(props3d._tr, props3d._mats, props3d._aoTex, spId);
+      built.grp.position.set(slot[0], 0, slot[1]);
+      built.grp.traverse((obj) => {
+        if (!obj.userData) obj.userData = {};
+        obj.userData.propId = key;
+      });
+      props3d.group.add(built.grp);
+      const phys = makeInitialPhys(slot[0], slot[1], 0, 0);
+      node = { ...built, def, phys };
+      props3d.nodes.set(key, node);
+    } else {
+      node.def = def;
+    }
+    node.grp.visible = true;
+  });
+
+  if (want.length) {
+    resetPropLayout(props3d.nodes, surfaceId, customPositions, layout);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Public API: buildAllDeskProps3D
 // ---------------------------------------------------------------------------
 
@@ -2840,6 +3141,9 @@ export function buildAllDeskProps3D() {
     group,
     nodes,
     lights,
+    _tr: tr,
+    _mats: mats,
+    _aoTex: aoTex,
     dispose() {
       tr.dispose();
     },
@@ -3351,6 +3655,7 @@ export function resetPropLayout(nodes, surfaceId = "desk", customPositions = nul
       for (let j = i + 1; j < entries.length; j++) {
         const B = entries[j];
         if (!B.visible) continue;
+        if (A.isDragged || B.isDragged) continue;
         if (Math.abs(A.p.surfaceY - B.p.surfaceY) >= 0.12) continue;
         const minDist = A.r + B.r;
         const dx = B.p.x - A.p.x;
@@ -3521,7 +3826,8 @@ export function stepPropPhysics(nodes, dt = 0.016, layout = null, dragState = nu
     for (let i = 0; i < entries.length; i++) {
       const E = entries[i];
       const zone = zones[clamp(E.p.zoneIdx, 0, zones.length - 1)];
-      if (bookBox && Math.abs(E.p.surfaceY - (Number.isFinite(bookBox.surfaceY) ? bookBox.surfaceY : 0)) < 0.12) {
+      // Lift dragged props & plants UP and OVER the open book instead of getting stuck against the book edge!
+      if (!E.isDragged && bookBox && Math.abs(E.p.surfaceY - (Number.isFinite(bookBox.surfaceY) ? bookBox.surfaceY : 0)) < 0.12) {
         resolveCircleBox(E.p, E.r, bookBox, true);
       }
       for (let k = 0; k < obstacles.length; k++) {
@@ -3595,7 +3901,11 @@ export function stepPropPhysics(nodes, dt = 0.016, layout = null, dragState = nu
     p.chainZ = clamp(p.chainZ + p.chainVz * safeDt, -0.55, 0.55);
     p.chainX = clamp(p.chainX + p.chainVx * safeDt, -0.55, 0.55);
 
-    E.node.grp.position.set(p.x, p.surfaceY, p.z);
+    const targetLift = E.isDragged ? 0.78 : 0.0;
+    p.liftY = (typeof p.liftY === "number" ? p.liftY : 0.0);
+    p.liftY += (targetLift - p.liftY) * (1.0 - Math.exp(-safeDt * 14.0));
+    if (!E.isDragged && p.liftY < 0.003) p.liftY = 0.0;
+    E.node.grp.position.set(p.x, p.surfaceY + p.liftY, p.z);
     applyNodeMotionFX(E.node, p);
   }
 }
@@ -3732,14 +4042,18 @@ export function updateDeskProps3D(nodes, t = 0, dt = 0.016, state = null) {
       }
     }
     if (node.light) {
+      const ps = (state && state.propStates) || {};
       if (id === "candle") {
+        const lit = ps.candle_lit !== false;
+        if (node.flameGroup) node.flameGroup.visible = lit;
+        if (node.bloom && node.bloom.sprite) node.bloom.sprite.visible = lit;
         const flick =
           Math.sin(time * 7.2) * 0.14 +
           Math.sin(time * 13.7 + 1.1) * 0.08 +
           Math.sin(time * 22.3 + 2.4) * 0.04;
         const airBoost = node.phys ? Math.min(0.28, node.phys.airSpeed * 0.25) : 0;
-        node.light.intensity = (1.55 + flick * 0.58) * fireScale;
-        if (node.bloom) {
+        node.light.intensity = lit ? (1.55 + flick * 0.58) * fireScale : 0.0;
+        if (lit && node.bloom) {
           node.bloom.mat.opacity = clamp((0.26 + flick * 0.07 + airBoost * 0.12) * Math.min(1.3, fireScale), 0.12, 0.42);
           const sc = node.bloom.baseScale * (1.0 + flick * 0.10 + airBoost * 0.14);
           node.bloom.sprite.scale.set(sc, sc, 1);
@@ -3752,14 +4066,17 @@ export function updateDeskProps3D(nodes, t = 0, dt = 0.016, state = null) {
           }
         }
         if (node.waxMat) {
-          node.waxMat.emissiveIntensity = (0.28 + flick * 0.18) * Math.min(1.3, fireScale);
+          node.waxMat.emissiveIntensity = lit ? (0.28 + flick * 0.18) * Math.min(1.3, fireScale) : 0.0;
         }
       } else if (id === "lampada") {
+        const lit = ps.lampada_lit !== false;
+        if (node.flameGroup) node.flameGroup.visible = lit;
+        if (node.bloom && node.bloom.sprite) node.bloom.sprite.visible = lit;
         const flick =
           Math.sin(time * 6.4 + 0.8) * 0.11 +
           Math.sin(time * 12.1 + 2.9) * 0.07;
-        node.light.intensity = (1.45 + flick * 0.65) * fireScale;
-        if (node.bloom) {
+        node.light.intensity = lit ? (1.45 + flick * 0.65) * fireScale : 0.0;
+        if (lit && node.bloom) {
           node.bloom.mat.opacity = clamp((0.24 + flick * 0.06) * Math.min(1.3, fireScale), 0.10, 0.38);
           const sc = node.bloom.baseScale * (1.0 + flick * 0.09);
           node.bloom.sprite.scale.set(sc, sc, 1);
@@ -3777,10 +4094,32 @@ export function updateDeskProps3D(nodes, t = 0, dt = 0.016, state = null) {
       }
     }
 
-    // Rising coffee / tea steam wisps
+    // Rising coffee / tea steam wisps + interactive prop states (steam, glasses, pocket watch, inkwell quill, plant watering!)
+    const psAll = (state && state.propStates) || {};
+    if (node.steamGroup) {
+      const steamOn = id === "coffee" ? (psAll.coffee_steam !== false) : (id === "tea" ? (psAll.tea_steam !== false) : true);
+      node.steamGroup.visible = steamOn;
+    }
     if (node.steamMats) {
       for (let i = 0; i < node.steamMats.length; i++) {
         node.steamMats[i].uniforms.uTime.value = time;
+      }
+    }
+    if (id === "spectacles" && node.grp) {
+      const folded = Boolean(psAll.glasses_folded);
+      const tgtS = folded ? 0.68 : 1.0;
+      const curS = node.grp.scale.z || 1.0;
+      node.grp.scale.z = curS + (tgtS - curS) * (1.0 - Math.exp(-safeDt * 8.0));
+    }
+    if (id === "inkwell" && node.quillPivot) {
+      const dipped = psAll.inkwell_dipped !== false;
+      const tgtAng = dipped ? 0.0 : 0.85;
+      node.quillPivot.rotation.z += (tgtAng - node.quillPivot.rotation.z) * (1.0 - Math.exp(-safeDt * 6.5));
+    }
+    if (id === "pocket_watch" && node.watchHands) {
+      const open = psAll.watch_open !== false;
+      if (node.watchHands.hour && node.watchHands.hour.parent) {
+        node.watchHands.hour.parent.visible = open;
       }
     }
 
@@ -3853,6 +4192,9 @@ export function updateDeskProps3D(nodes, t = 0, dt = 0.016, state = null) {
     if (node.fernFronds) {
       const tx = node.phys ? node.phys.tiltX : 0;
       const tz = node.phys ? node.phys.tiltZ : 0;
+      const waterBoost = (state && typeof state.waterPulse === "number" && state.waterPulse > 0) ? state.waterPulse : 0;
+      const wScale = 1.0 + waterBoost * 0.06 * Math.sin(time * 9.0);
+      node.grp.scale.set(wScale, 1.0 + waterBoost * 0.08, wScale);
       for (let i = 0; i < node.fernFronds.length; i++) {
         const f = node.fernFronds[i];
         const ang = f.pivot.rotation.y;

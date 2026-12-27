@@ -170,6 +170,34 @@ const INTERIORS = [
     tintWood: "#3c3842",
     grade: "#dce6f8",
   },
+  {
+    id: "japanese_zen",
+    nameKey: "sanc_int_zen",
+    roomKey: "scandi",
+    wall: "#e2dccb",
+    wood: "#8f653c",
+    brass: "#b68c4a",
+    light: "#fff2d8",
+    ambient: "#d9cdb8",
+    bgTint: [1.02, 0.96, 0.86],
+    wallTint: [1.04, 0.98, 0.88],
+    woodTint: [0.82, 0.64, 0.44],
+    fireStrength: 0.45,
+  },
+  {
+    id: "cozy_attic",
+    nameKey: "sanc_int_attic",
+    roomKey: "walnut",
+    wall: "#4e3322",
+    wood: "#6a4225",
+    brass: "#d2a252",
+    light: "#ffdba6",
+    ambient: "#9c724c",
+    bgTint: [1.06, 0.90, 0.74],
+    wallTint: [1.08, 0.88, 0.70],
+    woodTint: [1.04, 0.84, 0.64],
+    fireStrength: 1.15,
+  },
 ];
 
 const SERIES_PALETTE = [
@@ -879,13 +907,40 @@ const WINDOW_GLASS_FRAG = `
       sheen = vec3(0.84, 0.92, 1.0);
       alpha = frost;
     } else if (uWeatherMode > 5.5) {
-      // Hail impacts: icy streaking droplets + sharp crystalline hailstone glints on panes
-      float h1 = rainDropLayer(vUv * vec2(1.78, 1.0), uTime * (0.95 + uIntensity * 0.75), 36.0);
-      float h2 = rainDropLayer(vUv * vec2(1.78, 1.0) + 11.4, uTime * (1.25 + uIntensity * 0.85), 58.0);
-      float glint = step(0.985, hash21(floor(vUv * vec2(96.0, 54.0) + floor(uTime * 14.0))));
-      float impacts = clamp(h1 * 0.85 + h2 * 0.75 + glint * 1.1, 0.0, 1.0) * (0.72 + 0.45 * uIntensity);
-      sheen = mix(vec3(0.82, 0.92, 1.0), vec3(1.0), glint * 0.85) * (0.9 + impacts * 0.45);
-      alpha = clamp(impacts * 0.72 + 0.10 * uIntensity, 0.0, 0.88);
+      // Realistic hail: circular glistening ice impacts + expanding concentric glass splash rings + icy sleet streaks (ZERO squares!)
+      vec2 aspUv = vUv * vec2(1.78, 1.0);
+      float h1 = rainDropLayer(aspUv, uTime * (0.95 + uIntensity * 0.75), 34.0);
+      float h2 = rainDropLayer(aspUv + 11.4, uTime * (1.30 + uIntensity * 0.85), 54.0);
+      vec2 hGrid = aspUv * 18.0;
+      vec2 hId = floor(hGrid);
+      vec2 hGv = fract(hGrid) - 0.5;
+      float hSeed = hash21(hId);
+      float cycle = fract(uTime * (1.4 + hSeed * 1.6) + hSeed * 17.0);
+      vec2 hOff = (vec2(hash21(hId + 3.1), hash21(hId + 7.7)) - 0.5) * 0.55;
+      float dist = length(hGv - hOff);
+      float core = smoothstep(0.11, 0.02, dist) * (1.0 - smoothstep(0.0, 0.35, cycle));
+      float ringR = mix(0.04, 0.34, cycle);
+      float ring = smoothstep(0.045, 0.008, abs(dist - ringR)) * (1.0 - cycle) * 0.85;
+      float activeCell = step(0.62 - uIntensity * 0.25, hash21(hId + floor(uTime * (1.4 + hSeed * 1.6) + hSeed * 17.0)));
+      float impact = (core + ring) * activeCell;
+      float total = clamp(h1 * 0.75 + h2 * 0.65 + impact * 1.05, 0.0, 1.0) * (0.68 + 0.48 * uIntensity);
+      sheen = mix(vec3(0.78, 0.90, 1.0), vec3(0.98, 1.0, 1.0), clamp(core + ring * 0.5, 0.0, 1.0)) * (0.88 + total * 0.42);
+      alpha = clamp(total * 0.68 + 0.07 * uIntensity, 0.0, 0.82);
+    } else if (uWeatherMode > 0.5 && uWeatherMode < 1.5) {
+      // Warm sunlit glass glow & diagonal golden light beams
+      float beam = smoothstep(0.04, 0.38, sin(vUv.x * 9.5 + vUv.y * 5.2 + uTime * 0.15) * 0.5 + 0.5);
+      sheen = vec3(1.0, 0.94, 0.76) * (0.14 + beam * 0.18);
+      alpha = 0.08 + beam * 0.09;
+    } else if (uWeatherMode > 4.5 && uWeatherMode < 5.5) {
+      // Crisp moonlit night glass sheen + distant twinkling stars visible through panes
+      vec2 sGrid = vUv * vec2(110.0, 62.0);
+      vec2 sId = floor(sGrid);
+      vec2 sGv = fract(sGrid) - 0.5;
+      float st = step(0.988, hash21(sId)) * smoothstep(0.24, 0.03, length(sGv));
+      float tw = 0.55 + 0.45 * sin(uTime * (2.2 + hash21(sId + 5.0) * 3.0) + hash21(sId) * 30.0);
+      float gl = smoothstep(0.02, 0.16, abs(fract(vUv.x * 2.0 + vUv.y * 0.85) - 0.5));
+      sheen = vec3(0.76, 0.86, 1.0) * ((1.0 - gl) * 0.08 + st * tw * 1.15);
+      alpha = clamp((1.0 - gl) * 0.06 + st * tw * 0.65, 0.0, 0.75);
     } else {
       // Subtle diagonal architectural glass reflection
       float gl = smoothstep(0.02, 0.14, abs(fract(vUv.x * 2.2 + vUv.y * 0.9) - 0.5));
@@ -1059,7 +1114,7 @@ class LivingBookshelfEngine {
 
     const w = Math.max(320, container.clientWidth || window.innerWidth);
     const h = Math.max(240, container.clientHeight || window.innerHeight - 40);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, (this.app && this.app.isAndroid && this.app.isAndroid()) ? 1.5 : 2));
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1638,9 +1693,29 @@ class LivingBookshelfEngine {
       this.floorPerch.position.set(perchX, floorWorldY, -0.40);
       const isParrot = this.settings.pet_enabled !== false && this.settings.pet_species === 'parrot';
       this.floorPerch.visible = isParrot && this.viewMode !== 'window';
+      const barY = floorWorldY + (this.floorPerch.userData.perchBarY || 1.45);
       if (isParrot && typeof this.petRig.setPerchAnchor === 'function') {
-        const barY = floorWorldY + (this.floorPerch.userData.perchBarY || 1.45);
         this.petRig.setPerchAnchor(perchX, barY, -0.36);
+      }
+      if (typeof this.petRig.setPerchPoints === 'function') {
+        const toX = (u) => (u - 0.5) * this.W_room;
+        const toY = (v) => (0.5 - v) * this.H_room;
+        const hr = (meta && meta.hearth) || { x0: 0.72, x1: 0.96, y0: 0.58 };
+        const wr = (meta && meta.window) || { x0: 0.06, x1: 0.28, y1: 0.64 };
+        const lm = (meta && meta.lamp) || { cx: 0.12, cy: 0.61 };
+        const bays = (meta && Array.isArray(meta.bays) && meta.bays.length >= 2) ? meta.bays : [
+          { x0: 0.30, x1: 0.48, yTop: 0.22 },
+          { x0: 0.52, x1: 0.70, yTop: 0.22 },
+        ];
+        const perches = [
+          { id: "mantel_clock", x: toX((hr.x0 + hr.x1) * 0.50), barY: toY(Math.max(0.38, hr.y0 - 0.05)), z: -0.34 },
+          { id: "floor_stand", x: perchX, barY: barY, z: -0.36 },
+          { id: "shelf_left_crown", x: toX((bays[0].x0 + bays[0].x1) * 0.50), barY: toY(Math.max(0.10, bays[0].yTop - 0.03)), z: -0.32 },
+          { id: "shelf_right_crown", x: toX((bays[1].x0 + bays[1].x1) * 0.50), barY: toY(Math.max(0.10, bays[1].yTop - 0.03)), z: -0.32 },
+          { id: "banker_lamp", x: toX(lm.cx + 0.02), barY: toY(Math.max(0.45, lm.cy - 0.04)), z: -0.34 },
+          { id: "window_sill", x: toX((wr.x0 + wr.x1) * 0.55), barY: toY(wr.y1 - 0.01), z: -0.36 },
+        ];
+        this.petRig.setPerchPoints(perches);
       }
     }
   }
@@ -1727,7 +1802,7 @@ class LivingBookshelfEngine {
     if (win === "rain" || win === "storm" || win === "hail") {
       const count = win === "storm" ? 180 : (win === "hail" ? 135 : 110);
       const geo = win === "hail"
-        ? new THREE.SphereGeometry(0.048, 6, 6)
+        ? new THREE.OctahedronGeometry(0.036, 1)
         : new THREE.PlaneGeometry(0.022, win === "storm" ? 0.92 : 0.65);
       const mat = new THREE.ShaderMaterial({
         vertexShader: RAIN_VERT,
@@ -2010,30 +2085,25 @@ class LivingBookshelfEngine {
   }
 
   buildShadowCatchersAndPlaques(intDef) {
-    const shFloorMat = new THREE.ShadowMaterial({ opacity: 0.48 });
-    const shBackMat = new THREE.ShadowMaterial({ opacity: 0.28 });
-    const aoMat = new THREE.MeshBasicMaterial({ map: this.aoStripTex, transparent: true, opacity: 0.78, depthWrite: false });
+    const shFloorMat = new THREE.ShadowMaterial({ opacity: 0.36 });
+    const aoMat = new THREE.MeshBasicMaterial({ map: this.aoStripTex, transparent: true, opacity: 0.24, depthWrite: false });
     const brassDark = new THREE.MeshStandardMaterial({ color: shadeHex(intDef.brass, -0.22), roughness: 0.55, metalness: 0.5, envMapIntensity: 0.35 });
 
     for (const sd of this.shelfDefs) {
-      // Invisible shadow catcher ledge directly on the photographed wooden shelf surface
-      const ledge = new THREE.Mesh(new THREE.PlaneGeometry(sd.rawX1 - sd.rawX0, 0.85), shFloorMat);
-      ledge.rotation.x = -Math.PI * 0.5;
-      ledge.position.set(sd.cx, sd.y + 0.002, sd.zCenter);
-      ledge.receiveShadow = true;
-      this.shadowGroup.add(ledge);
+      const hasBooks = Array.isArray(sd.items) && sd.items.length > 0;
+      // Only place subtle contact shadow catchers on shelves with actual books (ZERO gray boxes on empty bays!)
+      if (hasBooks) {
+        const ledge = new THREE.Mesh(new THREE.PlaneGeometry(sd.rawX1 - sd.rawX0, 0.72), shFloorMat);
+        ledge.rotation.x = -Math.PI * 0.5;
+        ledge.position.set(sd.cx, sd.y + 0.002, sd.zCenter);
+        ledge.receiveShadow = true;
+        this.shadowGroup.add(ledge);
 
-      // Invisible shadow catcher backing inside shelf recess
-      const back = new THREE.Mesh(new THREE.PlaneGeometry(sd.rawX1 - sd.rawX0, sd.h), shBackMat);
-      back.position.set(sd.cx, sd.y + sd.h * 0.5, PLANE_Z + 0.02);
-      back.receiveShadow = true;
-      this.shadowGroup.add(back);
-
-      // Deeper under-shelf overhang shadow so 3D books sit physically INSIDE the wooden niche
-      const aoH = Math.min(0.38, sd.h * 0.34);
-      const ao = new THREE.Mesh(new THREE.PlaneGeometry(sd.rawX1 - sd.rawX0, aoH), aoMat);
-      ao.position.set(sd.cx, sd.yTop - aoH * 0.5, PLANE_Z + 0.03);
-      this.shadowGroup.add(ao);
+        const aoH = Math.min(0.16, sd.h * 0.16);
+        const ao = new THREE.Mesh(new THREE.PlaneGeometry(sd.rawX1 - sd.rawX0, aoH), aoMat);
+        ao.position.set(sd.cx, sd.yTop - aoH * 0.5, PLANE_Z + 0.025);
+        this.shadowGroup.add(ao);
+      }
 
       // Subtle compact engraved bronze plaque centered along bottom shelf lip
       if (sd.label) {
@@ -2918,16 +2988,17 @@ class LivingBookshelfEngine {
       ? this.books.filter((b) => String(b.title || "").toLowerCase().includes(this.searchQuery.trim().toLowerCase()) || (b.authors || []).join(" ").toLowerCase().includes(this.searchQuery.trim().toLowerCase())).slice(0, 8)
       : [];
     const takenBk = this.takenBook ? this.takenBook.userData.book : null;
+    const closeSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>';
 
     this.hudLayer.innerHTML = `
       <div class="sanc-hud-top">
         <div class="sanc-pill">
           <button class="sanc-btn" id="sancBtnBack" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
             <span>${this.esc(this.t("sanc_back_library"))}</span>
           </button>
           <div class="sanc-search-wrap">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8" fill="var(--ico-emerald)" fill-opacity="0.16"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-teal)"/></svg>
             <input type="search" id="sancSearchInp" value="${this.esc(this.searchQuery)}" placeholder="${this.esc(this.t("sanc_search_ph"))}"/>
             ${searchMatches.length ? `<div class="sanc-search-drop">${searchMatches.map((b) => `<button type="button" data-sanc-pick="${b.id}">${this.esc(b.title)}</button>`).join("")}</div>` : ""}
           </div>
@@ -2936,61 +3007,84 @@ class LivingBookshelfEngine {
 
         <div class="sanc-pill">
           <button class="sanc-btn ${this.viewMode === "window" ? "active" : ""}" id="sancBtnWindow" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
             <span>${this.esc(this.t(this.viewMode === "window" ? "sanc_back_shelf" : "sanc_window_view"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "interior" ? "active" : ""}" id="sancBtnInterior" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
             <span>${this.esc(this.t("sanc_interior_btn"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "pet" ? "active" : ""}" id="sancBtnPet" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></svg>
             <span>${this.esc(this.t("sanc_tab_pet"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "light" ? "active" : ""}" id="sancBtnLight" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
             <span>${this.esc(this.t("sanc_light_btn"))}</span>
           </button>
-          <button class="sanc-btn ${soundOn ? "active" : ""}" id="sancBtnSound" type="button" title="${this.esc(this.t(soundOn ? "sanc_sound_on" : "sanc_sound_off"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${soundOn ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>' : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>'}</svg>
+          <button class="sanc-btn sanc-sq-sound ${soundOn ? "" : "muted"}" id="sancBtnSound" type="button" title="${this.esc(this.t(soundOn ? "sanc_sound_on" : "sanc_sound_off"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${soundOn ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-teal)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/>' : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>'}</svg>
           </button>
         </div>
       </div>
 
       ${this.openPopover === "interior" ? `<div class="sanc-popover sanc-pop-right">
-        <div class="sanc-pop-title">${this.esc(this.t("sanc_interior_btn"))}</div>
-        <div class="sanc-interior-grid">
-          ${INTERIORS.map((it) => `<button type="button" class="sanc-interior-card ${it.id === intDef.id ? "active" : ""}" data-sanc-int="${it.id}">
-            <span class="sanc-swatches"><i style="background:${it.wall}"></i><i style="background:${it.wood}"></i><i style="background:${it.brass}"></i></span>
-            <span>${this.esc(this.t(it.nameKey))}</span>
-          </button>`).join("")}
+        <div class="sanc-pop-head">
+          <div class="sanc-pop-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+            <span>${this.esc(this.t("sanc_interior_btn"))}</span>
+          </div>
+          <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sanc-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
         </div>
-        <div class="sanc-color-row">
-          <label>${this.esc(this.t("sanc_wall_color"))} <input type="color" id="sancWallColor" value="${wallVal}"/></label>
-          <label>${this.esc(this.t("sanc_wood_color"))} <input type="color" id="sancWoodColor" value="${woodVal}"/></label>
-          <button type="button" class="sanc-mini-btn" id="sancColorReset">${this.esc(this.t("sanc_color_reset"))}</button>
+        <div class="sanc-section">
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_interior_btn"))}</div>
+          <div class="sanc-interior-grid">
+            ${INTERIORS.map((it) => `<button type="button" class="sanc-interior-card ${it.id === intDef.id ? "active" : ""}" data-sanc-int="${it.id}">
+              <span class="sanc-swatches"><i style="background:${it.wall}"></i><i style="background:${it.wood}"></i><i style="background:${it.brass}"></i></span>
+              <span>${this.esc(this.t(it.nameKey))}</span>
+            </button>`).join("")}
+          </div>
+        </div>
+        <div class="sanc-section">
+          <div class="sanc-color-row">
+            <label>${this.esc(this.t("sanc_wall_color"))} <input type="color" id="sancWallColor" value="${wallVal}"/></label>
+            <label>${this.esc(this.t("sanc_wood_color"))} <input type="color" id="sancWoodColor" value="${woodVal}"/></label>
+            <button type="button" class="sanc-mini-btn" id="sancColorReset">${this.esc(this.t("sanc_color_reset"))}</button>
+          </div>
         </div>
       </div>` : ""}
 
       ${this.openPopover === "light" ? `<div class="sanc-popover sanc-pop-right">
-        <div class="sanc-pop-title">${this.esc(this.t("sanc_light_btn"))}</div>
-        <div class="sanc-toggle-row">
-          <label><input type="checkbox" id="sancChkLamp" ${this.settings.light_lamp !== false ? "checked" : ""}/> ${this.esc(this.t("sanc_lamp_label"))}</label>
-          <label><input type="checkbox" id="sancChkFire" ${this.settings.light_fire !== false ? "checked" : ""}/> ${this.esc(this.t("sanc_fire_label"))}</label>
+        <div class="sanc-pop-head">
+          <div class="sanc-pop-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+            <span>${this.esc(this.t("sanc_light_btn"))}</span>
+          </div>
+          <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sanc-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
         </div>
-        <div class="sanc-pop-sub">${this.esc(this.t("sanc_window_label"))}</div>
-        <div class="sanc-chip-row">
-          ${["warm", "sun", "rain", "storm", "hail", "snow", "night"].map((w) => `<button type="button" class="sanc-chip ${win === w ? "active" : ""}" data-sanc-win="${w}">${this.esc(this.t("sanc_win_" + w))}</button>`).join("")}
+        <div class="sanc-section">
+          <div class="sanc-toggle-row">
+            <label><input type="checkbox" id="sancChkLamp" ${this.settings.light_lamp !== false ? "checked" : ""}/> ${this.esc(this.t("sanc_lamp_label"))}</label>
+            <label><input type="checkbox" id="sancChkFire" ${this.settings.light_fire !== false ? "checked" : ""}/> ${this.esc(this.t("sanc_fire_label"))}</label>
+          </div>
         </div>
-        <div class="sanc-slider-row">
-          <span>${this.esc(this.t("sanc_brightness"))}</span>
-          <input type="range" id="sancLightLevel" min="40" max="145" value="${brightPct}"/>
-          <span class="tabular">${brightPct}%</span>
+        <div class="sanc-section">
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_window_label"))}</div>
+          <div class="sanc-grid-3">
+            ${["warm", "sun", "rain", "storm", "hail", "snow", "night"].map((w) => `<button type="button" class="sanc-chip ${win === w ? "active" : ""}" data-sanc-win="${w}">${this.esc(this.t("sanc_win_" + w))}</button>`).join("")}
+          </div>
         </div>
-        <div class="sanc-slider-row">
-          <span>${this.esc(this.t("sanc_weather_int"))}</span>
-          <input type="range" id="sancWeatherInt" min="10" max="100" value="${weatherPct}"/>
-          <span class="tabular">${weatherPct}%</span>
+        <div class="sanc-section">
+          <div class="sanc-slider-row">
+            <span>${this.esc(this.t("sanc_brightness"))}</span>
+            <input type="range" id="sancLightLevel" min="40" max="145" value="${brightPct}"/>
+            <span class="tabular">${brightPct}%</span>
+          </div>
+          <div class="sanc-slider-row">
+            <span>${this.esc(this.t("sanc_weather_int"))}</span>
+            <input type="range" id="sancWeatherInt" min="10" max="100" value="${weatherPct}"/>
+            <span class="tabular">${weatherPct}%</span>
+          </div>
         </div>
       </div>` : ""}
 
@@ -3000,22 +3094,35 @@ class LivingBookshelfEngine {
         const petSp = this.settings.pet_species === "dog" ? "dog" : (this.settings.pet_species === "parrot" ? "parrot" : "cat");
         const breeds = PET_BREEDS[petSp] || PET_BREEDS.cat;
         return `<div class="sanc-popover sanc-pop-right">
-          <div class="sanc-pop-title">${this.esc(this.t("sanc_tab_pet"))}</div>
-          <div class="sanc-chip-row">
-            <button type="button" class="sanc-chip ${petOn && petSp === "cat" ? "active" : ""}" data-sanc-petsp="cat">${this.esc(this.t("sanc_pet_cat"))}</button>
-            <button type="button" class="sanc-chip ${petOn && petSp === "dog" ? "active" : ""}" data-sanc-petsp="dog">${this.esc(this.t("sanc_pet_dog"))}</button>
-            <button type="button" class="sanc-chip ${petOn && petSp === "parrot" ? "active" : ""}" data-sanc-petsp="parrot">${this.esc(this.t("sanc_pet_parrot"))}</button>
-            <button type="button" class="sanc-chip ${!petOn ? "active" : ""}" data-sanc-petsp="none">${this.esc(this.t("sanc_pet_remove"))}</button>
+          <div class="sanc-pop-head">
+            <div class="sanc-pop-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></svg>
+              <span>${this.esc(this.t("sanc_tab_pet"))}</span>
+            </div>
+            <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sanc-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
           </div>
-          ${petOn ? `<div class="sanc-pop-sub">${this.esc(this.t("sanc_pet_breed"))}</div>
-          <div class="sanc-chip-row">
-            ${breeds.map((b) => `<button type="button" class="sanc-chip ${this.settings.pet_breed === b.id ? "active" : ""}" data-sanc-breed="${b.id}">${this.esc(this.t(b.nameKey))}</button>`).join("")}
+          <div class="sanc-section">
+            <div class="sanc-grid-4">
+              <button type="button" class="sanc-chip ${petOn && petSp === "cat" ? "active" : ""}" data-sanc-petsp="cat">${this.esc(this.t("sanc_pet_cat"))}</button>
+              <button type="button" class="sanc-chip ${petOn && petSp === "dog" ? "active" : ""}" data-sanc-petsp="dog">${this.esc(this.t("sanc_pet_dog"))}</button>
+              <button type="button" class="sanc-chip ${petOn && petSp === "parrot" ? "active" : ""}" data-sanc-petsp="parrot">${this.esc(this.t("sanc_pet_parrot"))}</button>
+              <button type="button" class="sanc-chip ${!petOn ? "active" : ""}" data-sanc-petsp="none">${this.esc(this.t("sanc_pet_remove"))}</button>
+            </div>
           </div>
-          <div class="sanc-color-row">
-            <label>${this.esc(this.t("sanc_pet_color"))} <input type="color" id="sancPetColor" value="${this.settings.pet_color || "#c88a55"}"/></label>
-            <button type="button" class="sanc-mini-btn" id="sancPetColorReset">${this.esc(this.t("sanc_color_reset"))}</button>
+          ${petOn ? `<div class="sanc-section">
+            <div class="sanc-pop-sub"><span>${this.esc(this.t("sanc_pet_breed"))}</span><span class="tabular">${breeds.length}</span></div>
+            <div class="sanc-plant-grid">
+              ${breeds.map((b) => `<button type="button" class="sanc-chip ${this.settings.pet_breed === b.id ? "active" : ""}" data-sanc-breed="${b.id}">${this.esc(this.t(b.nameKey))}</button>`).join("")}
+            </div>
           </div>
-          <div class="sanc-tt-hint">${this.esc(this.t("sanc_pet_hint"))}</div>` : ""}
+          <div class="sanc-section">
+            ${petSp === "parrot" ? `<button type="button" class="sanc-chip active" id="sancBtnParrotFly">${this.esc(this.t("sanc_act_parrot_fly"))}</button>` : ""}
+            <div class="sanc-color-row">
+              <label>${this.esc(this.t("sanc_pet_color"))} <input type="color" id="sancPetColor" value="${this.settings.pet_color || "#c88a55"}"/></label>
+              <button type="button" class="sanc-mini-btn" id="sancPetColorReset">${this.esc(this.t("sanc_color_reset"))}</button>
+            </div>
+            <div class="sanc-tt-hint">${this.esc(this.t("sanc_pet_hint"))}</div>
+          </div>` : ""}
         </div>`;
       })()}
 
@@ -3042,6 +3149,9 @@ class LivingBookshelfEngine {
     const q = (id) => this.hudLayer.querySelector(id);
     const back = q("#sancBtnBack");
     if (back) back.onclick = () => this.app && this.app.closeSanctuary();
+    this.hudLayer.querySelectorAll("[data-sanc-close]").forEach((b) => {
+      b.onclick = () => { this.openPopover = null; this.renderHud(); };
+    });
 
     const winBtn = q("#sancBtnWindow");
     if (winBtn) winBtn.onclick = () => this.setViewMode(this.viewMode === "window" ? "room" : "window");
@@ -3099,6 +3209,12 @@ class LivingBookshelfEngine {
         this.app && this.app.updateSanctuarySettings({ pet_breed: this.settings.pet_breed }, true);
       };
     });
+    const flyBtn = q("#sancBtnParrotFly");
+    if (flyBtn) flyBtn.onclick = () => {
+      if (this.petRig && typeof this.petRig.flyToNextPerch === "function") {
+        this.petRig.flyToNextPerch();
+      }
+    };
     const pcInp = q("#sancPetColor");
     if (pcInp) pcInp.oninput = (e) => {
       this.settings.pet_color = e.target.value;

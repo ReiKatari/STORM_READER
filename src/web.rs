@@ -47,17 +47,11 @@ const UI_APP_JS: &str = include_str!("../ui/app.js");
 const VENDOR_PDF_MJS: &[u8] = include_bytes!("../ui/vendor/pdf.min.mjs");
 const VENDOR_PDF_WORKER_MJS: &[u8] = include_bytes!("../ui/vendor/pdf.worker.min.mjs");
 const VENDOR_DJVU_JS: &[u8] = include_bytes!("../ui/vendor/djvu.js");
-#[cfg(not(target_os = "android"))]
 const VENDOR_THREE_MJS: &[u8] = include_bytes!("../ui/vendor/three.module.min.js");
-#[cfg(not(target_os = "android"))]
 const UI_SANCTUARY_AUDIO_JS: &str = include_str!("../ui/sanctuary_audio.js");
-#[cfg(not(target_os = "android"))]
 const UI_SANCTUARY_SHELF_JS: &str = include_str!("../ui/sanctuary_shelf.js");
-#[cfg(not(target_os = "android"))]
 const UI_SANCTUARY_PETS_JS: &str = include_str!("../ui/sanctuary_pets.js");
-#[cfg(not(target_os = "android"))]
 const UI_SANCTUARY_PROPS_3D_JS: &str = include_str!("../ui/sanctuary_props_3d.js");
-#[cfg(not(target_os = "android"))]
 const UI_SANCTUARY_BOOK_JS: &str = include_str!("../ui/sanctuary_book.js");
 const GUIDE_LIB_PNG: &[u8] = include_bytes!("../assets/guide/library.png");
 const GUIDE_READER_PNG: &[u8] = include_bytes!("../assets/guide/reader.png");
@@ -231,6 +225,15 @@ async fn security_middleware(
                     && has_valid_query_token(req.uri().query(), &st.session_token))
         };
         if !ok {
+            let cl = req
+                .headers()
+                .get(axum::http::header::CONTENT_LENGTH)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(0);
+            if cl > 0 && cl <= 4096 {
+                let _ = axum::body::to_bytes(req.into_body(), 4096).await;
+            }
             return StatusCode::UNAUTHORIZED.into_response();
         }
     }
@@ -592,7 +595,6 @@ async fn serve_tts_worker_js() -> impl IntoResponse {
         UI_TTS_WORKER_JS,
     )
 }
-#[cfg(not(target_os = "android"))]
 async fn serve_three_mjs() -> Response {
     (
         [
@@ -603,11 +605,6 @@ async fn serve_three_mjs() -> Response {
     )
         .into_response()
 }
-#[cfg(target_os = "android")]
-async fn serve_three_mjs() -> Response {
-    StatusCode::NOT_FOUND.into_response()
-}
-#[cfg(not(target_os = "android"))]
 async fn serve_sanctuary_audio_js() -> Response {
     (
         [
@@ -618,11 +615,6 @@ async fn serve_sanctuary_audio_js() -> Response {
     )
         .into_response()
 }
-#[cfg(target_os = "android")]
-async fn serve_sanctuary_audio_js() -> Response {
-    StatusCode::NOT_FOUND.into_response()
-}
-#[cfg(not(target_os = "android"))]
 async fn serve_sanctuary_shelf_js() -> Response {
     (
         [
@@ -633,11 +625,6 @@ async fn serve_sanctuary_shelf_js() -> Response {
     )
         .into_response()
 }
-#[cfg(target_os = "android")]
-async fn serve_sanctuary_shelf_js() -> Response {
-    StatusCode::NOT_FOUND.into_response()
-}
-#[cfg(not(target_os = "android"))]
 async fn serve_sanctuary_pets_js() -> Response {
     (
         [
@@ -648,11 +635,6 @@ async fn serve_sanctuary_pets_js() -> Response {
     )
         .into_response()
 }
-#[cfg(target_os = "android")]
-async fn serve_sanctuary_pets_js() -> Response {
-    StatusCode::NOT_FOUND.into_response()
-}
-#[cfg(not(target_os = "android"))]
 async fn serve_sanctuary_props_3d_js() -> Response {
     (
         [
@@ -663,11 +645,6 @@ async fn serve_sanctuary_props_3d_js() -> Response {
     )
         .into_response()
 }
-#[cfg(target_os = "android")]
-async fn serve_sanctuary_props_3d_js() -> Response {
-    StatusCode::NOT_FOUND.into_response()
-}
-#[cfg(not(target_os = "android"))]
 async fn serve_sanctuary_book_js() -> Response {
     (
         [
@@ -677,10 +654,6 @@ async fn serve_sanctuary_book_js() -> Response {
         UI_SANCTUARY_BOOK_JS,
     )
         .into_response()
-}
-#[cfg(target_os = "android")]
-async fn serve_sanctuary_book_js() -> Response {
-    StatusCode::NOT_FOUND.into_response()
 }
 #[cfg(not(target_os = "android"))]
 async fn serve_sanctuary_tex(AxumPath(file): AxumPath<String>) -> Response {
@@ -775,6 +748,28 @@ async fn serve_sanctuary_tex(AxumPath(file): AxumPath<String>) -> Response {
         "pet_cat_tabby_groom.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_tabby_groom.png"))),
         "pet_cat_fluffy_groom.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_fluffy_groom.png"))),
         "pet_cat_sleek_groom.png" => Some(("image/png", include_bytes!("../assets/sanctuary/pet_cat_sleek_groom.png"))),
+        "pet_cat_mainecoon_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_mainecoon_rest.webp"))),
+        "pet_cat_british_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_british_rest.webp"))),
+        "pet_cat_scottish_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_scottish_rest.webp"))),
+        "pet_cat_ragdoll_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_ragdoll_rest.webp"))),
+        "pet_cat_persian_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_persian_rest.webp"))),
+        "pet_cat_russianblue_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_russianblue_rest.webp"))),
+        "pet_cat_sphynx_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_sphynx_rest.webp"))),
+        "pet_cat_black_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_black_rest.webp"))),
+        "pet_cat_bengal_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_bengal_rest.webp"))),
+        "pet_cat_calico_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_calico_rest.webp"))),
+        "pet_dog_shiba_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_shiba_rest.webp"))),
+        "pet_dog_pomeranian_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_pomeranian_rest.webp"))),
+        "pet_dog_yorkie_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_yorkie_rest.webp"))),
+        "pet_dog_labrador_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_labrador_rest.webp"))),
+        "pet_dog_dalmatian_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_dalmatian_rest.webp"))),
+        "pet_dog_shepherd_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_shepherd_rest.webp"))),
+        "pet_dog_samoyed_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_samoyed_rest.webp"))),
+        "pet_dog_beagle_rest.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_beagle_rest.webp"))),
+        "pet_parrot_cockatoo_perch.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_cockatoo_perch.webp"))),
+        "pet_parrot_lovebird_perch.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_lovebird_perch.webp"))),
+        "pet_parrot_amazon_perch.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_amazon_perch.webp"))),
+        "pet_parrot_lorikeet_perch.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_lorikeet_perch.webp"))),
         _ => None,
     };
     match entry {
@@ -1345,6 +1340,7 @@ mod tests {
         let srv = start_local_server(lib, None).await.unwrap();
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
+            .pool_max_idle_per_host(0)
             .build()
             .unwrap();
 

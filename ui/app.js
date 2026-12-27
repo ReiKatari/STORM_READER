@@ -124,7 +124,7 @@
 
   const APP = {
     state: {
-      version: "1.0.18",
+      version: "1.0.19",
       platform: "windows",
       os_language: "",
       settings: {
@@ -603,7 +603,7 @@
         stTh.textContent = thObj ? thObj.label : String(this.state.settings.theme || "MIDNIGHT").toUpperCase();
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.18").replace(/^[vV]/, "");
+      if (stVer) stVer.textContent = String(this.state.version || "1.0.19").replace(/^[vV]/, "");
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -661,8 +661,8 @@
               <span class="nav-badge">${cnt}</span>
             </button>
             <div class="col-actions">
-              <button class="storm-sq-btn storm-sq-xs" data-edit-col="${c.id}" type="button" title="${this.esc(this.t("edit"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
-              <button class="storm-sq-btn storm-sq-xs storm-sq-close" data-del-col="${c.id}" type="button" title="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+              <button class="storm-sq-btn storm-sq-xs" data-edit-col="${c.id}" type="button" title="${this.esc(this.t("edit"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" stroke="var(--ico-teal)"/></svg></button>
+              <button class="storm-sq-btn storm-sq-xs storm-sq-close" data-del-col="${c.id}" type="button" title="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
             </div>
           </div>`;
         })
@@ -848,10 +848,10 @@
       root.classList.toggle("landscape-library-root", isLandscapeSplit);
 
       const viewToggleHtml = `<div class="view-toggle">
-          <button class="view-btn ${view === "grid" ? "active" : ""}" data-view="grid" title="${this.esc(this.t("view_grid"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></button>
-          <button class="view-btn ${view === "table" ? "active" : ""}" data-view="table" title="${this.esc(this.t("view_table"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="21"/></svg></button>
-          <button class="view-btn ${view === "compact" ? "active" : ""}" data-view="compact" title="${this.esc(this.t("view_compact"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg></button>
-          <button class="view-btn ${view === "shelf" ? "active" : ""}" data-view="shelf" title="${this.esc(this.t("view_shelf"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M5 19V7h3v12M10 19V5h4v14M16 19V8h3v11"/></svg></button>
+          <button class="view-btn ${view === "grid" ? "active" : ""}" data-view="grid" title="${this.esc(this.t("view_grid"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2"><rect x="3" y="3" width="7" height="7" fill="var(--ico-emerald)" fill-opacity="0.16"/><rect x="14" y="3" width="7" height="7" stroke="var(--ico-teal)"/><rect x="3" y="14" width="7" height="7" stroke="var(--ico-teal)"/><rect x="14" y="14" width="7" height="7"/></svg></button>
+          <button class="view-btn ${view === "table" ? "active" : ""}" data-view="table" title="${this.esc(this.t("view_table"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-emerald)" fill-opacity="0.16"/><line x1="3" y1="9" x2="21" y2="9" stroke="var(--ico-teal)"/><line x1="9" y1="9" x2="9" y2="21" stroke="var(--ico-teal)"/></svg></button>
+          <button class="view-btn ${view === "compact" ? "active" : ""}" data-view="compact" title="${this.esc(this.t("view_compact"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12" stroke="var(--ico-teal)"/><line x1="4" y1="18" x2="20" y2="18" stroke="var(--ico-teal)"/></svg></button>
+          <button class="view-btn ${view === "shelf" ? "active" : ""}" data-view="shelf" title="${this.esc(this.t("view_shelf"))}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2"><path d="M4 19h16M5 19V7h3v12M10 19V5h4v14M16 19V8h3v11" fill="var(--ico-orange)" fill-opacity="0.16"/></svg></button>
         </div>`;
 
       const fmtChipsHtml = formatsPresent.length > 0
@@ -987,7 +987,7 @@
         const sFin = sAll.filter((b) => b.status === "finished" || (b.progress || 0) >= 0.99).length;
         headerHtml += `<div class="col-header-pill series-header-pill">
           <button class="btn-3d btn-sm btn-ghost" id="btnBackToSeries" type="button">&larr; ${this.esc(this.t("nav_series"))}</button>
-          <svg class="ico-indigo shp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          <svg class="ico-indigo shp-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-indigo)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" fill="var(--ico-indigo)" fill-opacity="0.16"/><polyline points="2 17 12 22 22 17" stroke="var(--ico-violet)"/><polyline points="2 12 12 17 22 12" stroke="var(--ico-violet)"/></svg>
           <div class="shp-meta">
             <strong class="shp-title">${this.esc(sName)}</strong>
             ${sAuthors ? `<span class="shp-authors">${this.esc(sAuthors)}</span>` : ""}
@@ -1030,7 +1030,7 @@
 
       headerHtml += `<div class="lib-toolbar ${isLandscapeSplit ? "landscape-toolbar" : ""}">
         <div class="search-box">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8" fill="var(--ico-emerald)" fill-opacity="0.16"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-teal)"/></svg>
           <input class="storm-input" id="libSearch" value="${this.esc(this.search)}" placeholder="${this.esc(this.t("search_ph"))}"/>
         </div>
         ${isLandscapeSplit ? fmtChipsHtml : ""}
@@ -1108,14 +1108,14 @@
               </article>`;
             }).join("")}</div>`
           : `<div class="ls-fav-empty">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="var(--ico-amber)" fill-opacity="0.16"/></svg>
               <span>${this.esc(this.t("landscape_fav_empty"))}</span>
             </div>`;
 
         html += `<div class="landscape-split">
           <section class="ls-pane ls-pane-fav">
             <div class="ls-pane-head">
-              <svg class="ico-amber" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <svg class="ico-amber" viewBox="0 0 24 24" fill="currentColor" stroke="var(--ico-amber)" stroke-width="1.4" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
               <span>${this.esc(this.t("nav_favorites"))}</span>
               <span class="ls-count-badge tabular">${favBooks.length}</span>
             </div>
@@ -1124,7 +1124,7 @@
           <div class="ls-divider" aria-hidden="true"></div>
           <section class="ls-pane ls-pane-books">
             <div class="ls-pane-head">
-              <svg class="ico-violet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <svg class="ico-violet" viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" fill="var(--ico-violet)" fill-opacity="0.16"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" stroke="var(--ico-cyan)"/></svg>
               <span>${this.esc(this.t("nav_all"))}</span>
               <span class="ls-count-badge tabular">${allBooks.length}</span>
               <div class="ls-head-right">${viewToggleHtml}</div>
@@ -1412,8 +1412,8 @@
             <span class="col-dot" style="background:${this.esc(c.color)};color:${this.esc(c.color)};width:12px;height:12px"></span>
             <strong class="col-page-name">${this.esc(c.name)}</strong>
             <div class="col-page-actions">
-              <button class="storm-sq-btn storm-sq-sm" data-cp-edit="${this.esc(c.id)}" type="button" title="${this.esc(this.t("edit"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
-              <button class="storm-sq-btn storm-sq-sm storm-sq-close" data-cp-del="${this.esc(c.id)}" type="button" title="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+              <button class="storm-sq-btn storm-sq-sm" data-cp-edit="${this.esc(c.id)}" type="button" title="${this.esc(this.t("edit"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" stroke="var(--ico-teal)"/></svg></button>
+              <button class="storm-sq-btn storm-sq-sm storm-sq-close" data-cp-del="${this.esc(c.id)}" type="button" title="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
             </div>
           </div>
           <div class="col-page-thumbs">
@@ -1473,6 +1473,7 @@
         { nav: "folders", cls: "ico-orange", label: "nav_folders", svg: `<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>` },
         { nav: "quotes", cls: "ico-teal", label: "nav_quotes", cnt: (this.state.annotations || []).length, svg: `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>` },
         { nav: "stats", cls: "ico-lime", label: "nav_stats", svg: `<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>` },
+        { nav: "sanctuary", cls: "ico-orange", label: "nav_sanctuary", svg: `<path d="M4 19.5V5a2 2 0 0 1 2-2h3v16.5"/><path d="M9 6h4v13.5"/><path d="M13 4h4a2 2 0 0 1 2 2v13.5"/><line x1="2" y1="20" x2="22" y2="20"/>` },
         { nav: "guide", cls: "ico-amber", label: "nav_guide", svg: `<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>` },
       ];
       const actTiles = [
@@ -1502,6 +1503,10 @@
       root.querySelectorAll("[data-mm-nav]").forEach((b) => {
         b.onclick = () => {
           this.haptic();
+          if (b.dataset.mmNav === "sanctuary") {
+            this.openSanctuary();
+            return;
+          }
           this.clearSeriesSortOverride();
           this.nav = b.dataset.mmNav;
           this.selectedIds.clear();
@@ -1609,8 +1614,8 @@
         return a.ser.localeCompare(b.ser);
       });
 
-      const stackIcon = `<svg class="ico-indigo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>`;
-      const authorIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+      const stackIcon = `<svg class="ico-indigo" viewBox="0 0 24 24" fill="none" stroke="var(--ico-indigo)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" fill="var(--ico-indigo)" fill-opacity="0.16"/><polyline points="2 17 12 22 22 17" stroke="var(--ico-violet)"/><polyline points="2 12 12 17 22 12" stroke="var(--ico-violet)"/></svg>`;
+      const authorIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" fill="var(--ico-emerald)" fill-opacity="0.16"/><circle cx="12" cy="7" r="4" stroke="var(--ico-teal)"/></svg>`;
 
       root.classList.add("library-pinned-root");
 
@@ -1623,7 +1628,7 @@
         </div>
         ${allGroups.length ? `<div class="series-toolbar">
           <div class="search-box">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8" fill="var(--ico-orange)" fill-opacity="0.16"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-amber)"/></svg>
             <input class="storm-input" id="seriesSearch" value="${this.esc(this.seriesSearch)}" placeholder="${this.esc(this.t("series_search_ph"))}"/>
           </div>
           <select class="storm-select" id="seriesSort">
@@ -2003,7 +2008,7 @@
           return `<div class="card quote-card hl-${this.esc(a.color || "yellow")}">
             <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)">
               <strong>${this.esc(b ? b.title : a.book_id)}</strong>
-              <button class="storm-sq-btn storm-sq-xs storm-sq-close" data-del-q="${a.id}" type="button" aria-label="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+              <button class="storm-sq-btn storm-sq-xs storm-sq-close" data-del-q="${a.id}" type="button" aria-label="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
             </div>
             ${a.quote_text ? `<div class="quote-text">"${this.esc(a.quote_text)}"</div>` : ""}
             ${a.note_text ? `<div class="quote-note">${this.esc(a.note_text)}</div>` : ""}
@@ -2080,7 +2085,7 @@
         <div class="stats-row">
           <div class="card" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px">
             <strong>${this.esc(this.t("stats_goal"))} (${goalMin} ${this.esc(this.t("min_short"))})</strong>
-            <svg width="160" height="160" viewBox="0 0 160 160">
+            <svg width="160" height="160" viewBox="0 0 160 160" stroke="var(--ico-cyan)">
               <circle cx="80" cy="80" r="${r}" fill="none" stroke="rgba(148,163,184,0.2)" stroke-width="12"/>
               <circle cx="80" cy="80" r="${r}" fill="none" stroke="var(--accent)" stroke-width="12" stroke-linecap="round"
                 stroke-dasharray="${dash} ${circ}" transform="rotate(-90 80 80)"/>
@@ -3061,7 +3066,6 @@
     },
 
     async ensureSanctuaryLoaded(withBook = false) {
-      if (this.isAndroid()) return false;
       if (!window.STORM_SANCTUARY_AUDIO) {
         await new Promise((resolve) => {
           const sc = document.createElement("script");
@@ -3095,10 +3099,6 @@
     },
 
     async openSanctuaryBook(bookOrId) {
-      if (this.isAndroid()) {
-        this.openClassicBook(bookOrId);
-        return;
-      }
       const bk = typeof bookOrId === "string" ? (this.state.books || []).find((x) => x.id === bookOrId) : bookOrId;
       if (!bk) return;
       const fmt = String(bk.format || "").toLowerCase();
@@ -3124,7 +3124,6 @@
     },
 
     async openSanctuary() {
-      if (this.isAndroid()) return;
       const bShell = document.getElementById("sanctuaryBookShell");
       if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) window.STORM_SANCTUARY_BOOK.unmount();
       if (bShell) bShell.classList.add("hidden");
@@ -3145,11 +3144,10 @@
       const shell = document.getElementById("sanctuaryShell");
       if (window.STORM_SANCTUARY) window.STORM_SANCTUARY.unmount();
       if (shell) shell.classList.add("hidden");
-      if (!this.isAndroid()) this.updateSanctuarySettings({ active: false }, true);
+      this.updateSanctuarySettings({ active: false }, true);
     },
 
     toggleSanctuary() {
-      if (this.isAndroid()) return;
       const shell = document.getElementById("sanctuaryShell");
       if (shell && !shell.classList.contains("hidden")) this.closeSanctuary();
       else this.openSanctuary();
@@ -3179,24 +3177,24 @@
         <div class="modal-body bm-body">
           <div class="bm-list">
             <button class="bm-item primary" data-act="open" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" fill="var(--ico-orange)" fill-opacity="0.16"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" stroke="var(--ico-amber)"/></svg>
               <span>${this.esc(this.t("open_book"))}</span>
             </button>
             <button class="bm-item" data-act="details" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10" fill="var(--ico-orange)" fill-opacity="0.16"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-amber)"/><line x1="12" y1="8" x2="12.01" y2="8" stroke="var(--ico-amber)"/></svg>
               <span>${this.esc(this.t("book_details"))}</span>
             </button>
             <button class="bm-item" data-act="fav" type="button">
-              <svg viewBox="0 0 24 24" fill="${b.favorite ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <svg viewBox="0 0 24 24" fill="${b.favorite ? "currentColor" : "none"}" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
               <span>${this.esc(this.t("nav_favorites"))}</span>
               <span class="ctx-sq ${b.favorite ? "on" : ""}" style="margin-inline-start:auto"></span>
             </button>
             <button class="bm-item" data-act="publish" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m16 16-4-4-4 4"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" fill="var(--ico-amber)" fill-opacity="0.16"/><path d="M12 12v9" stroke="var(--ico-orange)"/><path d="m16 16-4-4-4 4" stroke="var(--ico-orange)"/></svg>
               <span>${this.esc(this.t("publish_this_book"))}</span>
             </button>
             ${this.state.platform !== "android" ? `<button class="bm-item" data-act="explorer" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="var(--ico-orange)" fill-opacity="0.16"/></svg>
               <span>${this.esc(this.t("show_in_folder"))}</span>
             </button>` : ""}
           </div>
@@ -3228,14 +3226,14 @@
             </div>` : ""}
           <div class="bm-danger-zone">
             ${b.status === "reading" ? `<button class="bm-item warn" data-act="remove_reading" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-rose)" fill-opacity="0.16"/><line x1="8" y1="12" x2="16" y2="12" stroke="var(--ico-orange)"/></svg>
               <span>${this.esc(this.t("bm_remove_from_reading"))}</span>
             </button>` : ""}
             ${b.status === "trash"
               ? `<button class="bm-item" data-act="restore" type="button"><span>${this.esc(this.t("batch_restore"))}</span></button>
                  <button class="bm-item danger" data-act="perm_del" type="button"><span>${this.esc(this.t("batch_perm_delete"))}</span></button>`
               : `<button class="bm-item danger" data-act="trash" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="var(--ico-orange)"/></svg>
                   <span>${this.esc(this.t("batch_delete"))}</span>
                 </button>`}
           </div>
@@ -3401,7 +3399,7 @@
       }
       this.openModal(`<div class="storm-upd-head">
           <div class="storm-upd-icon-box err">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" fill="var(--ico-rose)" fill-opacity="0.16"/><polyline points="16 17 21 12 16 7" stroke="var(--ico-orange)"/><line x1="21" y1="12" x2="9" y2="12" stroke="var(--ico-orange)"/></svg>
           </div>
           <div class="storm-upd-title-col">
             <h3>${this.esc(this.t("exit_confirm_title"))}</h3>
@@ -3669,9 +3667,9 @@
         cpu: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" fill="var(--ico-emerald)" fill-opacity="0.20" stroke="var(--ico-emerald)"/><rect x="9" y="9" width="6" height="6" fill="var(--ico-lime)" fill-opacity="0.32" stroke="var(--ico-lime)"/><line x1="9" y1="1" x2="9" y2="4" stroke="var(--ico-cyan)"/><line x1="15" y1="1" x2="15" y2="4" stroke="var(--ico-cyan)"/><line x1="9" y1="20" x2="9" y2="23" stroke="var(--ico-cyan)"/><line x1="15" y1="20" x2="15" y2="23" stroke="var(--ico-cyan)"/><line x1="20" y1="9" x2="23" y2="9" stroke="var(--ico-cyan)"/><line x1="20" y1="14" x2="23" y2="14" stroke="var(--ico-cyan)"/><line x1="1" y1="9" x2="4" y2="9" stroke="var(--ico-cyan)"/><line x1="1" y1="14" x2="4" y2="14" stroke="var(--ico-cyan)"/></svg>`,
         activity: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" stroke="var(--ico-cyan)"/></svg>`,
         folder: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/></svg>`,
-        downloadBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
-        uploadBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
-        importBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+        downloadBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke="var(--ico-teal)"/></svg>`,
+        uploadBtn: `<svg data-solid-btn-icon="1" viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4.5" stroke="currentColor"/><path d="M12 15V3m0 0-4.5 4.5M12 3l4.5 4.5" stroke="currentColor"/></svg>`,
+        importBtn: `<svg data-solid-btn-icon="1" viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3" stroke="currentColor"/><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5" stroke="currentColor"/></svg>`,
         shield: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="m9 12 2 2 4-4" stroke="var(--ico-cyan)" stroke-width="2.2"/></svg>`,
         layers: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" fill="var(--ico-sky)" fill-opacity="0.28" stroke="var(--ico-sky)"/><polyline points="2 12 12 17 22 12" stroke="var(--ico-violet)"/><polyline points="2 17 12 22 22 17" stroke="var(--ico-pink)"/></svg>`,
         server: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-indigo)"/><rect x="2" y="14" width="20" height="8" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><circle cx="6" cy="6" r="1.1" fill="var(--ico-emerald)" stroke="none"/><circle cx="6" cy="18" r="1.1" fill="var(--ico-amber)" stroke="none"/></svg>`,
@@ -3680,11 +3678,11 @@
         extLink: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke="var(--ico-indigo)"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-sky)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-cyan)"/></svg>`,
         wrench: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/></svg>`,
         target: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-amber)"/><circle cx="12" cy="12" r="5" stroke="var(--ico-orange)"/><circle cx="12" cy="12" r="1.6" fill="var(--ico-rose)" stroke="none"/></svg>`,
-        searchBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
-        trashBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
-        dupsBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
-        linkBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
-        fileBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`,
+        searchBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8" fill="var(--ico-emerald)" fill-opacity="0.16"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-teal)"/></svg>`,
+        trashBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="var(--ico-orange)"/><path d="M10 11v6M14 11v6" stroke="var(--ico-orange)"/></svg>`,
+        dupsBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-teal)"/></svg>`,
+        linkBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" stroke="var(--ico-teal)"/></svg>`,
+        fileBtn: `<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="var(--ico-emerald)" fill-opacity="0.16"/><polyline points="14 2 14 8 20 8" stroke="var(--ico-teal)"/></svg>`,
       };
 
       const curLangVal = (!s.language || s.language === "auto") ? "auto" : s.language;
@@ -4123,7 +4121,7 @@
         const sizeStr = m.size > 0 ? this.fmtSize(m.size) : "";
         return `<div class="storm-upd-head">
             <div class="storm-upd-icon-box">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke="var(--ico-teal)"/></svg>
             </div>
             <div class="storm-upd-title-col">
               <h3>${this.esc(this.t("update_available"))}</h3>
@@ -4137,7 +4135,7 @@
                 <strong class="storm-upd-ver tabular">${this.esc(curVer)}</strong>
               </div>
               <div class="storm-upd-arrow">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19" stroke="var(--ico-teal)"/></svg>
               </div>
               <div class="storm-upd-ver-col right">
                 <span class="storm-upd-kicker">${this.esc(this.t("update_new_label"))}</span>
@@ -4146,9 +4144,9 @@
             </div>
 
             <div class="upd-meta-chips">
-              <span class="storm-upd-chip active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>${this.esc(m.label)}</span>
-              ${sizeStr ? `<span class="storm-upd-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg><span class="tabular">${this.esc(sizeStr)}</span></span>` : ""}
-              ${dateStr ? `<span class="storm-upd-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>${this.esc(dateStr)}</span>` : ""}
+              <span class="storm-upd-chip active"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2"><circle cx="12" cy="12" r="10" fill="var(--ico-emerald)" fill-opacity="0.16"/><line x1="2" y1="12" x2="22" y2="12" stroke="var(--ico-teal)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-teal)"/></svg>${this.esc(m.label)}</span>
+              ${sizeStr ? `<span class="storm-upd-chip"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" stroke="var(--ico-teal)"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" stroke="var(--ico-teal)"/></svg><span class="tabular">${this.esc(sizeStr)}</span></span>` : ""}
+              ${dateStr ? `<span class="storm-upd-chip"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" fill="var(--ico-emerald)" fill-opacity="0.16"/><line x1="16" y1="2" x2="16" y2="6" stroke="var(--ico-teal)"/><line x1="8" y1="2" x2="8" y2="6" stroke="var(--ico-teal)"/><line x1="3" y1="10" x2="21" y2="10"/></svg>${this.esc(dateStr)}</span>` : ""}
             </div>
 
             <div class="storm-upd-kicker" style="margin-top:2px">${this.esc(this.t("update_whats_new"))}</div>
@@ -4176,7 +4174,7 @@
             </div>
 
             <button class="storm-upd-link-btn" id="mOpenRelPage" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" fill="var(--ico-orange)" fill-opacity="0.16"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-amber)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-amber)"/></svg>
               <span>${this.esc(this.t("update_open_page"))}</span>
             </button>
           </div>`;
@@ -4229,8 +4227,8 @@
       this.openModal(`<div class="storm-upd-head">
           <div class="storm-upd-icon-box ${isErr ? "err" : "ok"}">
             ${isErr
-              ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`
-              : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`}
+              ? `<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="10" fill="var(--ico-rose)" fill-opacity="0.16"/><line x1="12" y1="8" x2="12" y2="12" stroke="var(--ico-orange)"/><line x1="12" y1="16" x2="12.01" y2="16" stroke="var(--ico-orange)"/></svg>`
+              : `<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" fill="var(--ico-emerald)" fill-opacity="0.16"/><polyline points="22 4 12 14.01 9 11.01" stroke="var(--ico-teal)"/></svg>`}
           </div>
           <div class="storm-upd-title-col">
             <h3>${this.esc(this.t(isErr ? "update_error_title" : "update_up_to_date_title"))}</h3>
@@ -4616,7 +4614,7 @@
     if (isSearchable) {
       const sWrap = document.createElement("div");
       sWrap.className = "ss-search-wrap";
-      sWrap.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+      sWrap.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8" fill="var(--ico-emerald)" fill-opacity="0.16"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-teal)"/></svg>';
       searchInput = document.createElement("input");
       searchInput.type = "search";
       searchInput.id = "ssSearchInput";
@@ -4832,7 +4830,7 @@
     if (window.STORM_READER && window.STORM_READER.drawerMode === "bookmarks") {
       window.STORM_READER.renderDrawer();
     }
-    if (!APP.isAndroid() && payload && payload.settings && payload.settings.sanctuary) {
+    if (payload && payload.settings && payload.settings.sanctuary) {
       const shell = document.getElementById("sanctuaryShell");
       if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
         window.STORM_SANCTUARY.syncData(payload.books, payload.collections, payload.settings.sanctuary);

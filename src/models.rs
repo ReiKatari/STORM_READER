@@ -179,6 +179,20 @@ pub struct SanctuarySettings {
     pub desk_lighting: String,
     #[serde(default)]
     pub prop_positions: std::collections::BTreeMap<String, std::collections::BTreeMap<String, [f32; 2]>>,
+    #[serde(default)]
+    pub prop_states: std::collections::BTreeMap<String, bool>,
+    #[serde(default = "default_plants")]
+    pub plants: Vec<String>,
+    #[serde(default = "default_camera_view")]
+    pub camera_view: String,
+}
+
+fn default_plants() -> Vec<String> {
+    vec!["fern".to_string()]
+}
+
+fn default_camera_view() -> String {
+    "standard".to_string()
 }
 
 fn default_book_font_size() -> f32 {
@@ -231,6 +245,9 @@ impl Default for SanctuarySettings {
             ambient_volume: 0.55,
             desk_lighting: "warm".to_string(),
             prop_positions: std::collections::BTreeMap::new(),
+            prop_states: std::collections::BTreeMap::new(),
+            plants: vec!["fern".to_string()],
+            camera_view: "standard".to_string(),
         }
     }
 }
@@ -934,6 +951,10 @@ pub enum UserEvent {
         percent: u8,
         error: Option<String>,
     },
+    RestoreWindowState {
+        maximized: bool,
+        fullscreen: bool,
+    },
     ExitApp,
 }
 
@@ -1063,5 +1084,34 @@ pub fn estimate_pages(word_count: usize) -> usize {
         1
     } else {
         (word_count as f64 / 260.0).ceil().max(1.0) as usize
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanctuary_settings_1019_defaults_and_backcompat() {
+        let def = SanctuarySettings::default();
+        assert_eq!(def.camera_view, "standard");
+        assert_eq!(def.plants, vec!["fern".to_string()]);
+        assert!(def.prop_states.is_empty());
+
+        let legacy_json = r#"{"interior":"gothic_castle","pet_species":"dog","pet_breed":"shiba"}"#;
+        let parsed: SanctuarySettings = serde_json::from_str(legacy_json).expect("legacy json");
+        assert_eq!(parsed.interior, "gothic_castle");
+        assert_eq!(parsed.pet_species, "dog");
+        assert_eq!(parsed.pet_breed, "shiba");
+        assert_eq!(parsed.camera_view, "standard");
+        assert_eq!(parsed.plants, vec!["fern".to_string()]);
+        assert!(parsed.prop_states.is_empty());
+
+        let rich_json = r#"{"camera_view":"top","plants":["monstera","orchid","bonsai"],"prop_states":{"candle_lit":false,"lamp_on":false}}"#;
+        let parsed2: SanctuarySettings = serde_json::from_str(rich_json).expect("rich json");
+        assert_eq!(parsed2.camera_view, "top");
+        assert_eq!(parsed2.plants.len(), 3);
+        assert_eq!(parsed2.prop_states.get("candle_lit"), Some(&false));
+        assert_eq!(parsed2.prop_states.get("lamp_on"), Some(&false));
     }
 }

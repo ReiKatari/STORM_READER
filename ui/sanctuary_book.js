@@ -9,7 +9,7 @@
  */
 import * as THREE from "/vendor/three.module.min.js";
 import { SanctuaryPetRig, PET_BREEDS } from "/sanctuary_pets.js";
-import { PROP_DEFS, buildAllDeskProps3D, buildParrotPerch3D, updateDeskProps3D, findSupportZone, resetPropLayout, stepPropPhysics, auditPropOverlaps } from "/sanctuary_props_3d.js";
+import { PROP_DEFS, PLANT_SPECIES, syncMultiPlants, buildAllDeskProps3D, buildParrotPerch3D, updateDeskProps3D, findSupportZone, resetPropLayout, stepPropPhysics, auditPropOverlaps } from "/sanctuary_props_3d.js";
 
 const PAGE_W = 1120;
 const PAGE_H = 1540;
@@ -51,14 +51,25 @@ const INTERIORS = [
   { id: "midnight_observatory", nameKey: "sanc_int_observatory", roomKey: "gothic", wall: "#202e4a", wood: "#282e44", brass: "#cca050", tint: "#c2d0ea" },
   { id: "autumn_manor", nameKey: "sanc_int_autumn", roomKey: "walnut", wall: "#5a3222", wood: "#6c3f24", brass: "#d49a4c", tint: "#f2d2ab" },
   { id: "moonlit_salon", nameKey: "sanc_int_moonlit", roomKey: "victorian", wall: "#2a3346", wood: "#36333a", brass: "#bfc6d4", tint: "#ced9ec" },
+  { id: "japanese_zen", nameKey: "sanc_int_zen", roomKey: "scandi", wall: "#e2dccb", wood: "#8f653c", brass: "#b68c4a", tint: "#f5eedc" },
+  { id: "cozy_attic", nameKey: "sanc_int_attic", roomKey: "walnut", wall: "#4e3322", wood: "#6a4225", brass: "#d2a252", tint: "#f0d4b2" },
 ];
 
 const SEATING_OPTIONS = [
-  { id: "chair", nameKey: "sanc_seat_chair", posOffset: [0.0, 0.50, -0.52], lookOffset: [0.0, 0.04, 0.08], fovDelta: -1.5, rockAmp: 0.0, rockFreq: 0.0, drift: 0.006 },
+  { id: "chair", nameKey: "sanc_seat_chair", posOffset: [0.0, 0.36, -0.34], lookOffset: [0.0, 0.03, 0.05], fovDelta: -1.2, rockAmp: 0.0, rockFreq: 0.0, drift: 0.006 },
   { id: "armchair", nameKey: "sanc_seat_armchair", posOffset: [0.0, 0.0, 0.0], lookOffset: [0.0, 0.0, 0.0], fovDelta: 0.0, rockAmp: 0.0, rockFreq: 0.0, drift: 0.012 },
-  { id: "rocking_chair", nameKey: "sanc_seat_rocking", posOffset: [0.0, -0.14, 0.22], lookOffset: [0.0, 0.02, -0.04], fovDelta: 1.0, rockAmp: 0.032, rockFreq: 1.15, drift: 0.016 },
-  { id: "sofa", nameKey: "sanc_seat_sofa", posOffset: [0.0, -0.26, 0.42], lookOffset: [0.0, 0.04, -0.06], fovDelta: 2.2, rockAmp: 0.0, rockFreq: 0.0, drift: 0.014 },
-  { id: "bed", nameKey: "sanc_seat_bed", posOffset: [0.0, -0.38, 0.50], lookOffset: [0.0, 0.06, -0.08], fovDelta: 2.8, rockAmp: 0.0, rockFreq: 0.0, drift: 0.020 },
+  { id: "rocking_chair", nameKey: "sanc_seat_rocking", posOffset: [0.0, -0.10, 0.16], lookOffset: [0.0, 0.02, -0.03], fovDelta: 0.8, rockAmp: 0.028, rockFreq: 1.15, drift: 0.015 },
+  { id: "sofa", nameKey: "sanc_seat_sofa", posOffset: [0.0, -0.18, 0.28], lookOffset: [0.0, 0.03, -0.04], fovDelta: 1.6, rockAmp: 0.0, rockFreq: 0.0, drift: 0.014 },
+  { id: "bed", nameKey: "sanc_seat_bed", posOffset: [0.0, -0.24, 0.34], lookOffset: [0.0, 0.04, -0.06], fovDelta: 2.0, rockAmp: 0.0, rockFreq: 0.0, drift: 0.018 },
+  { id: "window_seat", nameKey: "sanc_seat_window", posOffset: [-0.26, 0.12, -0.14], lookOffset: [-0.08, 0.02, -0.06], fovDelta: 0.6, rockAmp: 0.0, rockFreq: 0.0, drift: 0.010 },
+  { id: "hearth_rug", nameKey: "sanc_seat_rug", posOffset: [0.22, -0.28, 0.38], lookOffset: [0.05, 0.05, -0.05], fovDelta: 2.2, rockAmp: 0.0, rockFreq: 0.0, drift: 0.016 },
+];
+
+const CAMERA_VIEWS = [
+  { id: "wide", nameKey: "sanc_view_wide", pos: [0.0, 4.45, 5.45], look: [0.0, 0.16, -0.45], fov: 37 },
+  { id: "standard", nameKey: "sanc_view_standard", pos: [0.0, 4.05, 4.55], look: [0.0, 0.08, -0.34], fov: 34 },
+  { id: "closeup", nameKey: "sanc_view_closeup", pos: [0.0, 3.05, 2.75], look: [0.0, 0.06, -0.12], fov: 31 },
+  { id: "top", nameKey: "sanc_view_top", pos: [0.0, 4.75, 1.35], look: [0.0, 0.02, -0.08], fov: 32 },
 ];
 
 const SURFACE_OPTIONS = [
@@ -623,8 +634,11 @@ class BookCanvasPaginator {
 
   paginate() {
     this.pages = [];
+    // Spread 0: Page 1 (Left) = Empty flyleaf, Page 2 (Right) = Book Cover
+    // Spread 1: Page 3 (Left) = Empty verso page, Page 4 (Right) = Annotation / Start of Book
     this.pages.push({ type: "endpaper", chIdx: 0, chTitle: this.book.title || "" });
     this.pages.push({ type: "cover_plate", chIdx: 0, chTitle: this.book.title || "" });
+    this.pages.push({ type: "blank", chIdx: 0, chTitle: "" });
 
     const mode = this.content && this.content.mode;
     if (mode === "pdf" && this.content.raw_url) {
@@ -664,6 +678,16 @@ class BookCanvasPaginator {
       const chTitle = ch.title || `${ci + 1}`;
       const blocks = this._extractBlocks(ch.html);
       if (!blocks.length) continue;
+      // Skip duplicate cover-only first chapter (already displayed on Page 2 cover_plate!)
+      if (ci === 0) {
+        const chT = String(ch.title || "").trim().toLowerCase();
+        const isCoverTitle = /^(обложка|cover|titlepage|титул|chapter\s*1)$/i.test(chT);
+        const imgCount = blocks.filter((b) => b.type === "img").length;
+        const proseLen = blocks.filter((b) => b.type === "p" || b.type === "quote").reduce((a, b) => a + (b.text || "").length, 0);
+        if (imgCount >= 1 && proseLen < 90 && (isCoverTitle || blocks.length <= 3)) {
+          continue;
+        }
+      }
 
       let curItems = [];
       let y = 0;
@@ -811,26 +835,7 @@ class BookCanvasPaginator {
     const leftX = side === "left" ? MARGIN_OUTER : MARGIN_INNER;
 
     if (p.type === "endpaper") {
-      const fx = leftX + Math.round(90 * UI_SCALE);
-      const fy = Math.round(320 * (PAGE_H / 1440));
-      const fw = SAFE_W - Math.round(180 * UI_SCALE);
-      const fh = Math.round(740 * (PAGE_H / 1440));
-      g.strokeStyle = pd.ink;
-      g.globalAlpha = 0.22;
-      g.lineWidth = 3;
-      g.strokeRect(fx, fy, fw, fh);
-      g.lineWidth = 1.2;
-      g.strokeRect(fx + 14, fy + 14, fw - 28, fh - 28);
-      g.globalAlpha = 0.68;
-      g.fillStyle = pd.ink;
-      g.textAlign = "center";
-      g.font = `700 ${Math.round(28 * UI_SCALE)}px Georgia, 'Times New Roman', serif`;
-      g.fillText("STORM READER", leftX + SAFE_W * 0.5, fy + fh * 0.42);
-      g.font = `italic 400 ${Math.round(24 * UI_SCALE)}px Georgia, 'Times New Roman', serif`;
-      g.globalAlpha = 0.48;
-      const auth = (this.book.authors || []).join(", ");
-      if (auth) g.fillText(auth.slice(0, 48), leftX + SAFE_W * 0.5, fy + fh * 0.51);
-      g.globalAlpha = 1;
+      // Strictly empty clean flyleaf / Page 1 as requested (zero box or logo)
       return;
     }
 
@@ -1304,6 +1309,9 @@ class SanctuaryBookEngine {
       book_font_size: 18,
       desk_items: DEFAULT_DESK_ITEMS.slice(),
       prop_positions: {},
+      prop_states: {},
+      plants: ["fern"],
+      camera_view: "standard",
       pet_enabled: true,
       pet_species: "cat",
       pet_breed: "ginger_tabby",
@@ -1312,6 +1320,19 @@ class SanctuaryBookEngine {
 
     if (!Array.isArray(this.settings.desk_items)) {
       this.settings.desk_items = DEFAULT_DESK_ITEMS.slice();
+    }
+    if (!this.settings.prop_states || typeof this.settings.prop_states !== "object" || Array.isArray(this.settings.prop_states)) {
+      this.settings.prop_states = {};
+    } else {
+      this.settings.prop_states = Object.assign({}, this.settings.prop_states);
+    }
+    if (!Array.isArray(this.settings.plants)) {
+      this.settings.plants = this.settings.desk_items.includes("plant") ? ["fern"] : [];
+    } else {
+      this.settings.plants = this.settings.plants.filter((id) => PLANT_SPECIES.some((sp) => sp.id === id)).slice(0, 6);
+    }
+    if (!CAMERA_VIEWS.some((v) => v.id === this.settings.camera_view)) {
+      this.settings.camera_view = "standard";
     }
     if (!this.settings.prop_positions || typeof this.settings.prop_positions !== "object" || Array.isArray(this.settings.prop_positions)) {
       this.settings.prop_positions = {};
@@ -1326,7 +1347,7 @@ class SanctuaryBookEngine {
       this.settings.prop_positions = clonedPos;
     }
 
-    this.zoom = Math.max(0.55, Math.min(2.2, Number(this.settings.book_zoom) || 1.0));
+    this.zoom = Math.max(0.60, Math.min(2.00, Number(this.settings.book_zoom) || 1.0));
     this.panX = 0;
     this.panY = 0;
     this.viewMode = "book";
@@ -1334,6 +1355,9 @@ class SanctuaryBookEngine {
     this.activeTool = "cursor";
     this.magnifierOn = false;
     this.hourglassFlipped = false;
+    this.waterPulse = 0;
+    this.pageJumpOpen = false;
+    this._pinchDist = 0;
 
     container.innerHTML = `<div class="sanc-book-canvas" id="sancBookHost"></div>
       <div class="sanc-mag-lens hidden" id="sancMagLens"><canvas width="210" height="210"></canvas></div>
@@ -1356,7 +1380,7 @@ class SanctuaryBookEngine {
 
     const w = Math.max(320, container.clientWidth || window.innerWidth);
     const h = Math.max(240, container.clientHeight || window.innerHeight - 40);
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(Math.min((app && app.isAndroid && app.isAndroid()) ? 1.5 : 2, window.devicePixelRatio || 1));
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1643,7 +1667,7 @@ class SanctuaryBookEngine {
       roughness: 0.90,
       metalness: 0.01,
     }));
-    const deskTop = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(12.0, 5.2)), walnutMat);
+    const deskTop = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(8.4, 5.2)), walnutMat);
     deskTop.rotation.x = -Math.PI / 2;
     deskTop.position.set(0, 0.0, 0.55);
     deskTop.receiveShadow = true;
@@ -1656,7 +1680,7 @@ class SanctuaryBookEngine {
       roughness: 0.78,
       metalness: 0.03,
     }));
-    const slab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(12.0, 0.14, 5.2)), slabMat);
+    const slab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(8.4, 0.14, 5.2)), slabMat);
     slab.position.set(0, -0.071, 0.55);
     slab.receiveShadow = true;
     deskGroup.add(slab);
@@ -1670,13 +1694,13 @@ class SanctuaryBookEngine {
       roughness: 0.64,
       metalness: 0.05,
     }));
-    const lip = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(12.2, 0.075, 0.12)), lipMat);
+    const lip = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(8.56, 0.075, 0.12)), lipMat);
     lip.position.set(0, 0.025, -2.05);
     lip.castShadow = true;
     lip.receiveShadow = true;
     deskGroup.add(lip);
 
-    const lipBevel = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 12.2, 12)), lipMat);
+    const lipBevel = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 8.56, 12)), lipMat);
     lipBevel.rotation.z = Math.PI / 2;
     lipBevel.position.set(0, 0.048, -1.995);
     lipBevel.castShadow = true;
@@ -1984,7 +2008,7 @@ class SanctuaryBookEngine {
         bookBox: { minX: -1.96, maxX: 1.96, minZ: -1.20, maxZ: 1.44, surfaceY: 0.0 },
         obstacles: isParrot
           ? [{ x: 2.46, z: -1.08, r: 0.30, surfaceY: 0.0 }]
-          : (petOn ? [{ x: 2.56, z: -0.92, r: 0.56, surfaceY: 0.0 }] : []),
+          : [],
       };
     }
     if (id === "on_bed") {
@@ -2012,44 +2036,99 @@ class SanctuaryBookEngine {
       bookBox: { minX: -2.04, maxX: 2.04, minZ: -1.24, maxZ: 1.48, surfaceY: 0.0 },
       obstacles: isParrot
         ? [{ x: PERCH_POS.x, z: PERCH_POS.z, r: 0.30, surfaceY: 0.0 }]
-        : (petOn ? [{ x: PET_REST_POS.x, z: PET_REST_POS.z, r: 0.64, surfaceY: 0.0 }] : []),
+        : [],
     };
   }
 
-  _getPetSurfacePlacement(surfaceId) {
+  _getPetSurfacePlacement(surfaceId, speciesOverride) {
     const id = surfaceId || this.getSurfDef().id;
-    if (id === "side_table") {
-      return {
-        petX: 2.56, petY: 0.0, petZ: -0.92, petScale: 0.90,
-        perchX: 2.46, perchY: 0.0, perchZ: -1.08,
-      };
-    }
+    const sp = speciesOverride || this.settings.pet_species || "cat";
+    // Strict realistic placement rules:
+    // - Dog: NEVER on desk/side_table/hands -> lies on bed (`on_bed`), otherwise on floor beside table/chair!
+    // - Cat: NEVER on desk/side_table -> lies on bed (`on_bed`), or curled warmly on lap/stomach (`in_hands`), otherwise on floor beside chair!
+    // - Parrot: perches EVERYWHERE and flies between multiple perches!
     if (id === "on_bed") {
       return {
-        petX: 1.52, petY: 0.0, petZ: -1.04, petScale: 0.86,
+        petX: 1.62, petY: 0.0, petZ: -1.16, petScale: 0.94,
         perchX: 2.94, perchY: 0.22, perchZ: -0.58,
+        perches: [
+          { id: "nightstand_stand", x: 2.94, barY: 0.84, z: -0.58 },
+          { id: "window_sill", x: -1.35, barY: 0.16, z: -2.02 },
+          { id: "nightstand_left", x: -2.92, barY: 0.34, z: -0.75 },
+          { id: "bed_corner", x: 1.75, barY: 0.12, z: -1.20 },
+        ],
       };
     }
     if (id === "in_hands") {
+      if (sp === "cat") {
+        // Cat curled warmly on reader's lap / stomach right in front-right of the lifted book (zero text occlusion!)
+        return {
+          petX: 1.62, petY: -0.34, petZ: 1.48, petScale: 1.02,
+          perchX: 2.94, perchY: 0.0, perchZ: -0.58,
+          perches: [
+            { id: "hand_table_r", x: 2.94, barY: 0.62, z: -0.58 },
+            { id: "hand_table_l", x: -2.94, barY: 0.32, z: -0.68 },
+            { id: "window_sill", x: -1.35, barY: 0.16, z: -2.02 },
+          ],
+        };
+      }
+      // Dog rests faithfully on the real study floor beside the reader (never clipping into tables!)
       return {
-        petX: 1.56, petY: -0.04, petZ: -1.62, petScale: 0.80,
+        petX: 4.35, petY: -1.60, petZ: -0.65, petScale: 1.28,
         perchX: 2.94, perchY: 0.0, perchZ: -0.58,
+        perches: [
+          { id: "hand_table_r", x: 2.94, barY: 0.62, z: -0.58 },
+          { id: "hand_table_l", x: -2.94, barY: 0.32, z: -0.68 },
+          { id: "window_sill", x: -1.35, barY: 0.16, z: -2.02 },
+        ],
       };
     }
+    if (id === "side_table") {
+      // Real floor outside the round coffee table radius (r=3.6, zero tabletop clipping!)
+      return {
+        petX: 3.85, petY: -1.60, petZ: -1.10, petScale: 1.28,
+        perchX: 2.46, perchY: 0.0, perchZ: -1.08,
+        perches: [
+          { id: "table_perch", x: 2.46, barY: 0.62, z: -1.08 },
+          { id: "window_sill", x: -1.35, barY: 0.16, z: -2.02 },
+          { id: "table_left", x: -2.42, barY: 0.14, z: -0.75 },
+          { id: "book_edge", x: 1.72, barY: 0.22, z: -1.16 },
+        ],
+      };
+    }
+    // Desk: Cats & dogs rest on the real study floor OUTSIDE the desk edge (x > 4.2, y = -1.60, zero tabletop clipping!); parrot perches freely!
     return {
-      petX: PET_REST_POS.x, petY: 0.0, petZ: PET_REST_POS.z, petScale: 0.90,
+      petX: 4.65, petY: -1.60, petZ: -0.55, petScale: 1.32,
       perchX: PERCH_POS.x, perchY: 0.0, perchZ: PERCH_POS.z,
+      perches: [
+        { id: "desk_perch", x: PERCH_POS.x, barY: 0.62, z: PERCH_POS.z },
+        { id: "window_sill", x: -1.35, barY: 0.16, z: -2.02 },
+        { id: "desk_lamp_side", x: -2.65, barY: 0.62, z: -0.86 },
+        { id: "book_edge", x: 1.80, barY: 0.22, z: -1.18 },
+      ],
     };
   }
 
   _syncPropVisibility() {
     if (!this.propNodes) return;
     const enabled = new Set(Array.isArray(this.settings.desk_items) ? this.settings.desk_items : DEFAULT_DESK_ITEMS);
+    const ps = this.settings.prop_states || {};
     this.propNodes.forEach((node, id) => {
+      if (id === "plant" || id.startsWith("plant_")) return;
       const on = enabled.has(id);
       if (node.grp) node.grp.visible = on;
-      if (node.light) node.light.visible = on && (id !== "lamp" || this.settings.light_lamp !== false);
+      if (node.light) {
+        let lit = on;
+        if (id === "candle") lit = on && ps.candle_lit !== false;
+        else if (id === "lampada") lit = on && ps.lampada_lit !== false;
+        else if (id === "lamp") lit = on && this.settings.light_lamp !== false && ps.lamp_on !== false;
+        node.light.visible = lit;
+      }
     });
+    if (this.props3d) {
+      const surfId = this.getSurfDef().id;
+      syncMultiPlants(this.props3d, this.settings.plants || [], surfId, this.settings.prop_positions, this._getSurfaceLayout(surfId));
+    }
   }
 
   _applySurfaceVisibility() {
@@ -2091,29 +2170,41 @@ class SanctuaryBookEngine {
     this.scene.add(this.wallGroup);
 
     const tb = this.texBank || {};
+    const intDef = this.getInteriorDef();
+    const rk = intDef.roomKey || "walnut";
+    const isGothic = rk === "gothic";
+    const isScandi = rk === "scandi";
+    const isVictorian = rk === "victorian";
+    const isZen = intDef.id === "japanese_zen";
+
+    const wallHex = this.settings.wall_color || intDef.wall;
+    const woodHex = this.settings.wood_color || intDef.wood;
 
     this.wallMat = this._trackMat(new THREE.MeshStandardMaterial({
-      color: new THREE.Color(this.getInteriorDef().wall),
+      color: new THREE.Color(wallHex),
       normalMap: tb.wNrm || null,
-      normalScale: new THREE.Vector2(0.35, 0.35),
-      roughness: 0.80,
-      metalness: 0.03,
+      normalScale: new THREE.Vector2(isGothic ? 0.85 : 0.30, isGothic ? 0.85 : 0.30),
+      roughness: isGothic ? 0.90 : (isScandi ? 0.84 : 0.78),
+      metalness: 0.02,
     }));
 
+    const mainWallMat = (isGothic || isScandi || isVictorian) ? this.wallMat : null;
+
     this.woodTrimMat = this._trackMat(new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0x3a2518),
-      map: tb.wAlb || null,
+      color: new THREE.Color(woodHex),
+      map: isGothic ? null : (tb.wAlb || null),
       normalMap: tb.wNrm || null,
       normalScale: new THREE.Vector2(0.55, 0.55),
-      roughness: 0.62,
+      roughness: isGothic ? 0.86 : 0.62,
       metalness: 0.05,
     }));
 
     const darkMuntinMat = this._trackMat(new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0x1f1611),
-      roughness: 0.56,
-      metalness: 0.08,
+      color: new THREE.Color(isScandi ? woodHex : (isGothic ? "#2c2e33" : "#1f1611")),
+      roughness: isGothic ? 0.82 : 0.56,
+      metalness: isVictorian ? 0.22 : 0.08,
     }));
+    const backWallFaceMat = mainWallMat || this.woodTrimMat;
 
     // Window opening: x in [-3.55, +1.30], y in [0.05, 2.85], recessed outdoor glass at z = -2.40
     const wLeft = -3.55;
@@ -2127,7 +2218,7 @@ class SanctuaryBookEngine {
 
     // Right walnut wainscoting wall (x: +1.30..+6.8)
     const rWallW = 5.5;
-    const rWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(rWallW, 4.4, 0.24)), this.woodTrimMat);
+    const rWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(rWallW, 4.4, 0.24)), backWallFaceMat);
     rWall.position.set(wRight + rWallW * 0.5, 2.0, -2.20);
     rWall.receiveShadow = true;
     this.wallGroup.add(rWall);
@@ -2146,13 +2237,13 @@ class SanctuaryBookEngine {
 
     // Left wall flanking window (x: -6.8..-3.55)
     const lWallW = 3.25;
-    const lWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(lWallW, 4.4, 0.24)), this.woodTrimMat);
+    const lWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(lWallW, 4.4, 0.24)), backWallFaceMat);
     lWall.position.set(wLeft - lWallW * 0.5, 2.0, -2.20);
     lWall.receiveShadow = true;
     this.wallGroup.add(lWall);
 
     // Upper header wall above window (y: 2.85..4.2)
-    const hWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.2, 1.4, 0.24)), this.woodTrimMat);
+    const hWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.2, 1.4, 0.24)), backWallFaceMat);
     hWall.position.set(wCx, wTop + 0.7, -2.20);
     this.wallGroup.add(hWall);
 
@@ -2173,6 +2264,47 @@ class SanctuaryBookEngine {
     const topJamb = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.24, 0.14, jambDepth)), darkMuntinMat);
     topJamb.position.set(wCx, wTop + 0.04, jambZ);
     this.wallGroup.add(topJamb);
+
+    // Interior-authentic window architecture (Gothic pointed arches & leaded glass, Japanese Shoji, Victorian brass cornice)
+    if (isGothic) {
+      const stoneArchMat = this._trackMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(wallHex).multiplyScalar(0.85), roughness: 0.92, metalness: 0.04 }));
+      for (let i = 0; i < 3; i++) {
+        const ax = wLeft + (i + 0.5) * (wWidth / 3);
+        const archCol = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.06, 0.075, wHeight, 8)), stoneArchMat);
+        archCol.position.set(ax - (wWidth / 6), wCy, jambZ + 0.04);
+        this.wallGroup.add(archCol);
+        const archRing = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(wWidth / 6, 0.065, 8, 20, Math.PI)), stoneArchMat);
+        archRing.position.set(ax, wTop - 0.52, jambZ + 0.04);
+        this.wallGroup.add(archRing);
+      }
+      const leadMat = this._trackMat(new THREE.MeshStandardMaterial({ color: 0x1a1c22, roughness: 0.45, metalness: 0.35 }));
+      for (let d = -3; d <= 5; d++) {
+        const b1 = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.022, wHeight * 1.45, 0.022)), leadMat);
+        b1.position.set(wCx + d * 0.62, wCy, jambZ - 0.04);
+        b1.rotation.z = 0.58;
+        this.wallGroup.add(b1);
+        const b2 = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.022, wHeight * 1.45, 0.022)), leadMat);
+        b2.position.set(wCx + d * 0.62, wCy, jambZ - 0.04);
+        b2.rotation.z = -0.58;
+        this.wallGroup.add(b2);
+      }
+    } else if (isZen) {
+      for (let sy = wBot + 0.35; sy < wTop; sy += 0.38) {
+        const bar = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth, 0.028, 0.03)), darkMuntinMat);
+        bar.position.set(wCx, sy, jambZ - 0.02);
+        this.wallGroup.add(bar);
+      }
+      for (let sx = wLeft + 0.45; sx < wRight; sx += 0.48) {
+        const vbar = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.028, wHeight, 0.03)), darkMuntinMat);
+        vbar.position.set(sx, wCy, jambZ - 0.02);
+        this.wallGroup.add(vbar);
+      }
+    } else if (isVictorian) {
+      const brassMat = this._trackMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(intDef.brass), roughness: 0.35, metalness: 0.72 }));
+      const cornice = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.45, 0.09, 0.16)), brassMat);
+      cornice.position.set(wCx, wTop + 0.14, jambZ + 0.08);
+      this.wallGroup.add(cornice);
+    }
 
     // Raised timber windowsill at z = -2.16 resting directly behind walnut desk lip
     const sill = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.42, 0.10, 0.44)), this.woodTrimMat);
@@ -2821,7 +2953,15 @@ class SanctuaryBookEngine {
   _applySeatingVisual() {
     if (!this.seatRig) return;
     const seatId = this.getSeatDef().id;
-    this.seatRig.visible = (this.viewMode !== "window");
+    const surfId = this.getSurfDef().id;
+    // Never overlap floating bed pillows onto a desk or round coffee table!
+    const compatible =
+      (seatId === "bed" && surfId === "on_bed") ||
+      (seatId === "sofa" && (surfId === "on_bed" || surfId === "in_hands")) ||
+      (seatId === "rocking_chair" && surfId === "in_hands") ||
+      (seatId === "armchair" && surfId === "in_hands");
+    this.seatRig.visible = (this.viewMode !== "window") && compatible && (this.zoom <= 1.18);
+    this.seatRig.scale.setScalar(0.84);
     Object.keys(this.seatGroups).forEach((k) => {
       if (this.seatGroups[k]) this.seatGroups[k].visible = (k === seatId);
     });
@@ -2939,6 +3079,9 @@ class SanctuaryBookEngine {
       if (this.deskPerch && typeof this.petRig.setPerchAnchor === "function") {
         const localBarY = Number(this.deskPerch.userData && this.deskPerch.userData.perchBarY) || 0.62;
         this.petRig.setPerchAnchor(placement.perchX, placement.perchY + localBarY, placement.perchZ);
+      }
+      if (Array.isArray(placement.perches) && typeof this.petRig.setPerchPoints === "function") {
+        this.petRig.setPerchPoints(placement.perches);
       }
       if (!isParrot && this.petRig.state !== "entering" && this.petRig.state !== "leaving" && this.petRig.state !== "gone") {
         this.petRig.x = placement.petX;
@@ -3059,6 +3202,14 @@ class SanctuaryBookEngine {
     if (this.surfaceMats.desk) {
       this.surfaceMats.desk.color.copy(new THREE.Color(0xffffff)).lerp(tintCol, 0.38);
     }
+    if (this._lastBuiltInteriorKey !== `${intDef.id}:${this.settings.wall_color || ""}:${this.settings.wood_color || ""}`) {
+      this._lastBuiltInteriorKey = `${intDef.id}:${this.settings.wall_color || ""}:${this.settings.wood_color || ""}`;
+      this._buildBackWallAndWindow();
+      if (this.wallGroup) {
+        const sId = this.getSurfDef().id;
+        this.wallGroup.visible = (sId === "desk" || sId === "side_table" || sId === "on_bed" || sId === "in_hands");
+      }
+    }
     if (this.wallMat) {
       this.wallMat.color.set(this.settings.wall_color || intDef.wall);
     }
@@ -3066,12 +3217,13 @@ class SanctuaryBookEngine {
       this.woodTrimMat.color.set(this.settings.wood_color || intDef.wood).multiplyScalar(0.88);
     }
 
-    // Ensure prop lights obey visibility & settings
+    // Ensure prop lights obey visibility & interactive prop_states
     if (this.props3d && this.props3d.lights) {
       const lights = this.props3d.lights;
-      if (lights.candle) lights.candle.visible = enabled.has("candle");
-      if (lights.lampada) lights.lampada.visible = enabled.has("lampada");
-      if (lights.lamp) lights.lamp.visible = enabled.has("lamp") && this.settings.light_lamp !== false;
+      const ps = this.settings.prop_states || {};
+      if (lights.candle) lights.candle.visible = enabled.has("candle") && ps.candle_lit !== false;
+      if (lights.lampada) lights.lampada.visible = enabled.has("lampada") && ps.lampada_lit !== false;
+      if (lights.lamp) lights.lamp.visible = enabled.has("lamp") && this.settings.light_lamp !== false && ps.lamp_on !== false;
     }
 
     if (this.petRig && typeof this.petRig.setLighting === "function") {
@@ -3178,12 +3330,73 @@ class SanctuaryBookEngine {
   }
 
   setZoom(nextZoom) {
-    this.zoom = Math.max(0.55, Math.min(2.2, Number(nextZoom) || 1.0));
+    this.zoom = Math.max(0.60, Math.min(2.00, Number(nextZoom) || 1.0));
     if (this.zoom <= 1.02) { this.panX = 0; this.panY = 0; }
     this.settings.book_zoom = this.zoom;
     this.app && this.app.updateSanctuarySettings({ book_zoom: this.zoom }, true);
+    const pct = `${Math.round(this.zoom * 100)}%`;
     const zp = this.hudLayer && this.hudLayer.querySelector("#sancZoomPct");
-    if (zp) zp.textContent = `${Math.round(this.zoom * 100)}%`;
+    if (zp) zp.textContent = pct;
+    const zp2 = this.hudLayer && this.hudLayer.querySelector("#sbToolZoomPct");
+    if (zp2) zp2.textContent = pct;
+  }
+
+  setCameraView(viewId) {
+    const def = CAMERA_VIEWS.find((v) => v.id === viewId) || CAMERA_VIEWS[1];
+    this.settings.camera_view = def.id;
+    this.viewMode = "book";
+    this.panX = 0;
+    this.panY = 0;
+    this.app && this.app.updateSanctuarySettings({ camera_view: def.id }, true);
+    this.renderHud();
+  }
+
+  cycleCameraView() {
+    const idx = CAMERA_VIEWS.findIndex((v) => v.id === (this.settings.camera_view || "standard"));
+    const next = CAMERA_VIEWS[(idx + 1 + CAMERA_VIEWS.length) % CAMERA_VIEWS.length];
+    this.setCameraView(next.id);
+  }
+
+  setPropState(key, val) {
+    if (!this.settings.prop_states || typeof this.settings.prop_states !== "object") {
+      this.settings.prop_states = {};
+    }
+    this.settings.prop_states[key] = val;
+    const patch = { prop_states: Object.assign({}, this.settings.prop_states) };
+    if (key === "lamp_on") {
+      this.settings.light_lamp = Boolean(val);
+      patch.light_lamp = Boolean(val);
+    }
+    this._syncPropVisibility();
+    this._applyLighting();
+    this._syncAudio(false);
+    this.app && this.app.updateSanctuarySettings(patch, true);
+    this.renderHud();
+  }
+
+  togglePropState(key, defVal = true) {
+    const ps = this.settings.prop_states || {};
+    const cur = (typeof ps[key] === "boolean") ? ps[key] : defVal;
+    this.setPropState(key, !cur);
+  }
+
+  waterPlants() {
+    this.waterPulse = 1.0;
+    if (window.STORM_SANCTUARY_AUDIO && typeof window.STORM_SANCTUARY_AUDIO.playPropPlace === "function") {
+      window.STORM_SANCTUARY_AUDIO.playPropPlace("glass");
+    }
+  }
+
+  clearCurrentSpreadNotes() {
+    const kL = `p_${this.spreadLeftIdx}`;
+    const kR = `p_${this.spreadLeftIdx + 1}`;
+    if ((this.sketches[kL] && this.sketches[kL].length) || (this.sketches[kR] && this.sketches[kR].length)) {
+      this._pushUndo();
+      delete this.sketches[kL];
+      delete this.sketches[kR];
+      this._refreshSpreadTextures();
+      this._scheduleSaveSketches();
+    }
   }
 
   getGroundingAudit() {
@@ -3410,21 +3623,26 @@ class SanctuaryBookEngine {
         },
         envDraft
       );
-      const lampOn = this.settings.light_lamp !== false;
+      if (this.waterPulse > 0) this.waterPulse = Math.max(0, this.waterPulse - dt * 1.35);
+      const psLoop = this.settings.prop_states || {};
+      const lampOn = this.settings.light_lamp !== false && psLoop.lamp_on !== false;
       updateDeskProps3D(this.propNodes, t, dt, {
         fireScale: bright,
         lampOn,
         lampScale: lampOn ? bright : 0.0,
         hourglassFlipped: this.hourglassFlipped,
+        propStates: psLoop,
+        waterPulse: this.waterPulse,
       });
     }
 
     // Update living pet lighting (dynamic candle/window rim + weather tint) & AI
     if (this.petRig) {
       const wp = this._winPresetCur || { wc: "#ffe6ba", wa: 0.36, ambTint: "#f2e6d6" };
-      const candleOn = Array.isArray(this.settings.desk_items)
-        ? (this.settings.desk_items.includes("candle") || this.settings.desk_items.includes("lampada"))
-        : true;
+      const psPet = this.settings.prop_states || {};
+      const itemsPet = Array.isArray(this.settings.desk_items) ? this.settings.desk_items : DEFAULT_DESK_ITEMS;
+      const candleOn = (itemsPet.includes("candle") && psPet.candle_lit !== false) ||
+        (itemsPet.includes("lampada") && psPet.lampada_lit !== false);
       const gTint = surf.id === "on_bed" ? "#d6cec0" : (surf.id === "in_hands" ? "#7a6f62" : "#3a2518");
       const shCol = surf.id === "on_bed" ? "#262c38" : "#120a05";
       this.petRig.setLighting({
@@ -3483,7 +3701,9 @@ class SanctuaryBookEngine {
       this.seatBouncePhase = 0;
     }
 
-    const targetFov = this.viewMode === "window" ? CAM_FOV : (CAM_FOV + (seat.fovDelta || 0));
+    const camViewDef = CAMERA_VIEWS.find((v) => v.id === (this.settings.camera_view || "standard")) || CAMERA_VIEWS[1];
+    const baseFov = camViewDef.fov || CAM_FOV;
+    const targetFov = this.viewMode === "window" ? CAM_FOV : Math.max(24, Math.min(44, baseFov + (seat.fovDelta || 0) * 0.6));
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-dt * 6.5));
       this.camera.updateProjectionMatrix();
@@ -3493,21 +3713,26 @@ class SanctuaryBookEngine {
       this._tmpCamPos.copy(WIN_CAM_POS);
       this._tmpCamLook.copy(WIN_CAM_LOOK);
     } else {
-      this._tmpOffset.subVectors(BASE_CAM_POS, BASE_CAM_LOOK);
-      const effZoom = this.zoom;
-      this._tmpOffset.divideScalar(effZoom);
-      if (this.zoom > 1.3) {
-        this._tmpOffset.y += (this.zoom - 1.3) * 0.22;
-      }
+      const vp = camViewDef.pos;
+      const vl = camViewDef.look;
+      const effZoom = Math.max(0.60, Math.min(2.00, Number(this.zoom) || 1.0));
+      // Smooth continuous distance scaling centered on the open book (zero jumps or skew!)
+      const distFactor = Math.pow(effZoom, -0.82);
+      this._tmpOffset.set(
+        (vp[0] - vl[0]) * distFactor,
+        Math.max(1.35, (vp[1] - vl[1]) * distFactor),
+        Math.max(0.65, (vp[2] - vl[2]) * distFactor)
+      );
+      const seatScale = Math.max(0.15, 1.0 - Math.max(0, effZoom - 1.0) * 0.85);
       this._tmpCamLook.set(
-        BASE_CAM_LOOK.x + this.panX + lookOff[0],
-        BASE_CAM_LOOK.y + lookOff[1] + bounceDipY * 0.28 + rockSway * 1.4,
-        BASE_CAM_LOOK.z + this.panY + lookOff[2]
+        vl[0] + this.panX + lookOff[0] * seatScale,
+        vl[1] + lookOff[1] * seatScale + bounceDipY * 0.22 + rockSway * 1.1,
+        vl[2] + this.panY + lookOff[2] * seatScale
       );
       this._tmpCamPos.copy(this._tmpCamLook).add(this._tmpOffset);
-      this._tmpCamPos.x += posOff[0] + this.mouseNdc.x * 0.06 + rockSway * 0.55;
-      this._tmpCamPos.y += posOff[1] + this.mouseNdc.y * 0.03 + breathY + bounceDipY + Math.abs(rockSway) * 0.42;
-      this._tmpCamPos.z += posOff[2] + rockSway * 1.85;
+      this._tmpCamPos.x += posOff[0] * seatScale + this.mouseNdc.x * 0.045 * seatScale + rockSway * 0.45;
+      this._tmpCamPos.y += posOff[1] * seatScale + this.mouseNdc.y * 0.025 * seatScale + breathY + bounceDipY + Math.abs(rockSway) * 0.35;
+      this._tmpCamPos.z += posOff[2] * seatScale + rockSway * 1.45;
     }
 
     const lerpK = 1 - Math.exp(-dt * 7.5);
@@ -3516,11 +3741,10 @@ class SanctuaryBookEngine {
     this.camera.lookAt(this._tmpLookCur);
 
     if (this.seatRig) {
-      const showSeat = this.viewMode !== "window";
-      this.seatRig.visible = showSeat;
-      if (showSeat) {
-        this.seatRig.rotation.x = rockSway * 0.85;
-        this.seatRig.position.y = bounceDipY * 0.22 + rockSway * 0.24;
+      this._applySeatingVisual();
+      if (this.seatRig.visible) {
+        this.seatRig.rotation.x = rockSway * 0.72;
+        this.seatRig.position.y = -0.10 + bounceDipY * 0.18 + rockSway * 0.18;
       }
     }
 
@@ -3840,8 +4064,30 @@ class SanctuaryBookEngine {
             window.STORM_SANCTUARY_AUDIO.playPropPlace(d.node.def.mat);
           }
           if (this._dom) this._dom.style.cursor = "grab";
-        } else if (d.id === "hourglass") {
-          this.hourglassFlipped = !this.hourglassFlipped;
+        } else {
+          if (d.id === "hourglass") {
+            this.hourglassFlipped = !this.hourglassFlipped;
+            this.renderHud();
+          } else if (d.id === "candle") {
+            this.togglePropState("candle_lit", true);
+          } else if (d.id === "lampada") {
+            this.togglePropState("lampada_lit", true);
+          } else if (d.id === "lamp") {
+            const curLamp = this.settings.light_lamp !== false && (this.settings.prop_states || {}).lamp_on !== false;
+            this.setPropState("lamp_on", !curLamp);
+          } else if (d.id === "coffee") {
+            this.togglePropState("coffee_steam", true);
+          } else if (d.id === "tea") {
+            this.togglePropState("tea_steam", true);
+          } else if (d.id === "spectacles") {
+            this.togglePropState("glasses_folded", false);
+          } else if (d.id === "pocket_watch") {
+            this.togglePropState("watch_open", true);
+          } else if (d.id === "inkwell") {
+            this.togglePropState("inkwell_dipped", true);
+          } else if (d.id.startsWith("plant_")) {
+            this.waterPlants();
+          }
         }
       }
       if (this.drawingState) {
@@ -3897,9 +4143,33 @@ class SanctuaryBookEngine {
     };
     window.addEventListener("pointerdown", this._onFirstInteract, { once: true, passive: true });
     window.addEventListener("keydown", this._onFirstInteract, { once: true, passive: true });
+    this._onTouchStart = (ev) => {
+      if (ev.touches && ev.touches.length === 2) {
+        const dx = ev.touches[0].clientX - ev.touches[1].clientX;
+        const dy = ev.touches[0].clientY - ev.touches[1].clientY;
+        this._pinchDist = Math.hypot(dx, dy);
+      }
+    };
+    this._onTouchMove = (ev) => {
+      if (ev.touches && ev.touches.length === 2 && this._pinchDist > 12) {
+        ev.preventDefault();
+        const dx = ev.touches[0].clientX - ev.touches[1].clientX;
+        const dy = ev.touches[0].clientY - ev.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        const ratio = dist / this._pinchDist;
+        this._pinchDist = dist;
+        if (Math.abs(ratio - 1.0) > 0.008) {
+          this.setZoom(this.zoom * ratio);
+        }
+      }
+    };
+    this._onTouchEnd = () => { this._pinchDist = 0; };
     dom.addEventListener("pointerdown", this._onPointerDown);
     dom.addEventListener("pointermove", this._onPointerMove);
     dom.addEventListener("wheel", this._onWheel, { passive: false });
+    dom.addEventListener("touchstart", this._onTouchStart, { passive: true });
+    dom.addEventListener("touchmove", this._onTouchMove, { passive: false });
+    dom.addEventListener("touchend", this._onTouchEnd, { passive: true });
     window.addEventListener("pointerup", this._onPointerUp);
   }
 
@@ -3918,12 +4188,25 @@ class SanctuaryBookEngine {
 
   renderHud() {
     if (!this.hudLayer) return;
-    const total = this.paginator ? this.paginator.pages.length : 2;
+    const total = this.paginator ? this.paginator.pages.length : 4;
     const dispL = Math.max(0, this.spreadLeftIdx);
     const dispR = Math.min(total - 1, dispL + 1);
-    const totalBody = Math.max(1, total - 2);
-    const pageRangeLabel = dispL === 0 ? this.t("sanc_cover_spread") : `${dispL - 1}-${dispR - 1} / ${totalBody}`;
+    const contentTotal = Math.max(1, total - 3);
+    let pageRangeLabel;
+    if (dispL === 0) {
+      pageRangeLabel = this.t("sanc_cover_spread");
+    } else if (dispL === 2) {
+      pageRangeLabel = `1 / ${contentTotal}`;
+    } else {
+      const pL = Math.max(1, dispL - 2);
+      const pR = Math.min(contentTotal, Math.max(pL, dispR - 2));
+      pageRangeLabel = pL === pR ? `${pL} / ${contentTotal}` : `${pL}-${pR} / ${contentTotal}`;
+    }
+    const curContentPage = dispL === 0 ? 0 : (dispL === 2 ? 1 : Math.max(1, dispL - 2));
+
     const enabledItems = new Set(Array.isArray(this.settings.desk_items) ? this.settings.desk_items : DEFAULT_DESK_ITEMS);
+    const activePlants = Array.isArray(this.settings.plants) ? this.settings.plants : [];
+    const ps = this.settings.prop_states || {};
     const soundOn = this.settings.sound_enabled !== false;
     const win = this.settings.light_window || "warm";
     const brightPct = Math.round(Number(this.settings.light_level ?? 1.0) * 100);
@@ -3934,20 +4217,68 @@ class SanctuaryBookEngine {
       ? "dog"
       : (this.settings.pet_species === "parrot" ? "parrot" : "cat");
     const breeds = PET_BREEDS[petSp] || PET_BREEDS.cat;
+    const intDef = this.getInteriorDef();
+    const wallVal = (this.settings.wall_color || "").trim() || intDef.wall;
+    const woodVal = (this.settings.wood_color || "").trim() || intDef.wood;
+    const camView = CAMERA_VIEWS.find((v) => v.id === (this.settings.camera_view || "standard")) || CAMERA_VIEWS[1];
+    const closeSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>';
+
+    // Build live interactive action controls for EVERY currently active item on table/desk
+    const activeControls = [];
+    if (enabledItems.has("candle")) {
+      const lit = ps.candle_lit !== false;
+      activeControls.push(`<button type="button" class="sanc-chip ${lit ? "active" : ""}" data-sb-act="candle">${this.esc(this.t(lit ? "sanc_act_candle_off" : "sanc_act_candle_on"))}</button>`);
+    }
+    if (enabledItems.has("lamp")) {
+      const on = this.settings.light_lamp !== false && ps.lamp_on !== false;
+      activeControls.push(`<button type="button" class="sanc-chip ${on ? "active" : ""}" data-sb-act="lamp">${this.esc(this.t(on ? "sanc_act_lamp_off" : "sanc_act_lamp_on"))}</button>`);
+    }
+    if (enabledItems.has("lampada")) {
+      const lit = ps.lampada_lit !== false;
+      activeControls.push(`<button type="button" class="sanc-chip ${lit ? "active" : ""}" data-sb-act="lampada">${this.esc(this.t(lit ? "sanc_act_lampada_off" : "sanc_act_lampada_on"))}</button>`);
+    }
+    if (enabledItems.has("coffee")) {
+      const st = ps.coffee_steam !== false;
+      activeControls.push(`<button type="button" class="sanc-chip ${st ? "active" : ""}" data-sb-act="coffee">${this.esc(this.t("sanc_prop_coffee"))}: ${this.esc(this.t(st ? "sanc_act_steam_off" : "sanc_act_steam_on"))}</button>`);
+    }
+    if (enabledItems.has("tea")) {
+      const st = ps.tea_steam !== false;
+      activeControls.push(`<button type="button" class="sanc-chip ${st ? "active" : ""}" data-sb-act="tea">${this.esc(this.t("sanc_prop_tea"))}: ${this.esc(this.t(st ? "sanc_act_steam_off" : "sanc_act_steam_on"))}</button>`);
+    }
+    if (enabledItems.has("spectacles")) {
+      const folded = Boolean(ps.glasses_folded);
+      activeControls.push(`<button type="button" class="sanc-chip ${!folded ? "active" : ""}" data-sb-act="spectacles">${this.esc(this.t(folded ? "sanc_act_glasses_open" : "sanc_act_glasses_fold"))}</button>`);
+    }
+    if (enabledItems.has("hourglass")) {
+      activeControls.push(`<button type="button" class="sanc-chip" data-sb-act="hourglass">${this.esc(this.t("sanc_act_hourglass_flip"))}</button>`);
+    }
+    if (enabledItems.has("pocket_watch")) {
+      const open = ps.watch_open !== false;
+      activeControls.push(`<button type="button" class="sanc-chip ${open ? "active" : ""}" data-sb-act="pocket_watch">${this.esc(this.t(open ? "sanc_act_watch_close" : "sanc_act_watch_open"))}</button>`);
+    }
+    if (enabledItems.has("inkwell")) {
+      const dipped = ps.inkwell_dipped !== false;
+      activeControls.push(`<button type="button" class="sanc-chip ${dipped ? "active" : ""}" data-sb-act="inkwell">${this.esc(this.t(dipped ? "sanc_act_quill_rest" : "sanc_act_quill_dip"))}</button>`);
+    }
+    if (activePlants.length > 0) {
+      activeControls.push(`<button type="button" class="sanc-chip active" data-sb-act="water_plants">${this.esc(this.t("sanc_act_water_plants"))}</button>`);
+    }
+
+    const nonPlantProps = PROP_DEFS.filter((p) => p.id !== "plant");
 
     this.hudLayer.innerHTML = `
       <div class="sanc-hud-top">
         <div class="sanc-pill">
           <button class="sanc-btn" id="sbBackShelf" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2.1" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
             <span>${this.esc(this.t("sanc_back_shelf_short"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "toc" ? "active" : ""}" id="sbBtnToc" type="button" title="${this.esc(this.t("reader_toc"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-blue)" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
           </button>
           <button class="sanc-btn" id="sbBtn2d" type="button" title="${this.esc(this.t("sanc_open_2d"))}"><span>2D</span></button>
           <button class="sanc-btn ${this.viewMode === "window" ? "active" : ""}" id="sbBtnWin" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
             <span>${this.esc(this.t(this.viewMode === "window" ? "sanc_back_book" : "sanc_window_view"))}</span>
           </button>
         </div>
@@ -3955,118 +4286,230 @@ class SanctuaryBookEngine {
         <div class="sanc-pill sanc-title-pill">
           <span class="sanc-book-title">${this.esc(this.book ? this.book.title : "")}</span>
           <span class="sanc-sep"></span>
+          <button class="sanc-btn" id="sbBtnViewTop" type="button" title="${this.esc(this.t("sanc_cam_view_lbl"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>${this.esc(this.t(camView.nameKey))}</span>
+          </button>
+          <span class="sanc-sep"></span>
           <button class="sanc-mini-icon" id="sbZoomOut" type="button" title="-">-</button>
-          <span class="sanc-zoom-lbl tabular" id="sancZoomPct">${Math.round(this.zoom * 100)}%</span>
+          <span class="sanc-zoom-lbl tabular" id="sancZoomPct" title="100%">${Math.round(this.zoom * 100)}%</span>
           <button class="sanc-mini-icon" id="sbZoomIn" type="button" title="+">+</button>
         </div>
 
         <div class="sanc-pill">
-          <button class="sanc-btn ${this.openPopover === "book" ? "active" : ""}" id="sbBtnBook" type="button">${this.esc(this.t("sanc_tab_book"))}</button>
-          <button class="sanc-btn ${this.openPopover === "seat" ? "active" : ""}" id="sbBtnSeat" type="button">${this.esc(this.t("sanc_tab_seat"))}</button>
-          <button class="sanc-btn ${this.openPopover === "props" ? "active" : ""}" id="sbBtnProps" type="button">${this.esc(this.t("sanc_tab_props"))}</button>
-          <button class="sanc-btn ${this.openPopover === "atmo" ? "active" : ""}" id="sbBtnAtmo" type="button">${this.esc(this.t("sanc_light_btn"))}</button>
-          <button class="sanc-btn ${this.openPopover === "pet" ? "active" : ""}" id="sbBtnPet" type="button">${this.esc(this.t("sanc_tab_pet"))}</button>
-          <button class="sanc-btn ${soundOn ? "active" : ""}" id="sbBtnSound" type="button" title="${this.esc(this.t(soundOn ? "sanc_sound_on" : "sanc_sound_off"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${soundOn ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>' : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>'}</svg>
+          <button class="sanc-btn ${this.openPopover === "book" ? "active" : ""}" id="sbBtnBook" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <span>${this.esc(this.t("sanc_tab_book"))}</span>
+          </button>
+          <button class="sanc-btn ${this.openPopover === "seat" ? "active" : ""}" id="sbBtnSeat" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-teal)" stroke-width="2" stroke-linecap="round"><path d="M3 10l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span>${this.esc(this.t("sanc_tab_seat"))}</span>
+          </button>
+          <button class="sanc-btn ${this.openPopover === "props" ? "active" : ""}" id="sbBtnProps" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/></svg>
+            <span>${this.esc(this.t("sanc_tab_props"))}</span>
+          </button>
+          <button class="sanc-btn ${this.openPopover === "atmo" ? "active" : ""}" id="sbBtnAtmo" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+            <span>${this.esc(this.t("sanc_light_btn"))}</span>
+          </button>
+          <button class="sanc-btn ${this.openPopover === "pet" ? "active" : ""}" id="sbBtnPet" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></svg>
+            <span>${this.esc(this.t("sanc_tab_pet"))}</span>
+          </button>
+          <button class="sanc-btn sanc-sq-sound ${soundOn ? "" : "muted"}" id="sbBtnSound" type="button" title="${this.esc(this.t(soundOn ? "sanc_sound_on" : "sanc_sound_off"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${soundOn ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-teal)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/>' : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>'}</svg>
           </button>
         </div>
       </div>
 
       ${this.openPopover === "toc" ? `<div class="sanc-popover sanc-pop-left sanc-toc-pop">
-        <div class="sanc-pop-title">${this.esc(this.t("reader_toc"))}</div>
-        <div class="sanc-toc-list">
-          <button type="button" data-toc-page="0">${this.esc(this.t("sanc_cover_spread"))}</button>
-          ${((this.content && this.content.chapters) || []).map((c, idx) => `<button type="button" data-toc-ch="${idx}">${this.esc(c.title || `${idx + 1}`)}</button>`).join("")}
+        <div class="sanc-pop-head">
+          <div class="sanc-pop-title"><span>${this.esc(this.t("reader_toc"))}</span></div>
+          <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
+        </div>
+        <div class="sanc-section">
+          <div class="sanc-toc-list">
+            <button type="button" data-toc-page="0">${this.esc(this.t("sanc_cover_spread"))}</button>
+            ${((this.content && this.content.chapters) || []).map((c, idx) => `<button type="button" data-toc-ch="${idx}">${this.esc(c.title || `${idx + 1}`)}</button>`).join("")}
+          </div>
         </div>
       </div>` : ""}
 
       ${this.openPopover === "book" ? `<div class="sanc-popover sanc-pop-right">
-        <div class="sanc-pop-title">${this.esc(this.t("sanc_tab_book"))}</div>
-        <div class="sanc-pop-sub">${this.esc(this.t("sanc_binding_lbl"))}</div>
-        <div class="sanc-chip-row">
-          <button type="button" class="sanc-chip ${this.settings.book_binding !== "glued" ? "active" : ""}" data-sb-bind="sewn">${this.esc(this.t("sanc_bind_sewn"))}</button>
-          <button type="button" class="sanc-chip ${this.settings.book_binding === "glued" ? "active" : ""}" data-sb-bind="glued">${this.esc(this.t("sanc_bind_glued"))}</button>
+        <div class="sanc-pop-head">
+          <div class="sanc-pop-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <span>${this.esc(this.t("sanc_tab_book"))}</span>
+          </div>
+          <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
         </div>
-        <div class="sanc-pop-sub">${this.esc(this.t("sanc_cond_lbl"))}</div>
-        <div class="sanc-chip-row">
-          <button type="button" class="sanc-chip ${this.settings.book_condition !== "aged" ? "active" : ""}" data-sb-cond="new">${this.esc(this.t("sanc_cond_new"))}</button>
-          <button type="button" class="sanc-chip ${this.settings.book_condition === "aged" ? "active" : ""}" data-sb-cond="aged">${this.esc(this.t("sanc_cond_aged"))}</button>
+        <div class="sanc-section">
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_binding_lbl"))}</div>
+          <div class="sanc-grid-2">
+            <button type="button" class="sanc-chip ${this.settings.book_binding !== "glued" ? "active" : ""}" data-sb-bind="sewn">${this.esc(this.t("sanc_bind_sewn"))}</button>
+            <button type="button" class="sanc-chip ${this.settings.book_binding === "glued" ? "active" : ""}" data-sb-bind="glued">${this.esc(this.t("sanc_bind_glued"))}</button>
+          </div>
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_cond_lbl"))}</div>
+          <div class="sanc-grid-2">
+            <button type="button" class="sanc-chip ${this.settings.book_condition !== "aged" ? "active" : ""}" data-sb-cond="new">${this.esc(this.t("sanc_cond_new"))}</button>
+            <button type="button" class="sanc-chip ${this.settings.book_condition === "aged" ? "active" : ""}" data-sb-cond="aged">${this.esc(this.t("sanc_cond_aged"))}</button>
+          </div>
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_cover_lbl"))}</div>
+          <div class="sanc-grid-2">
+            <button type="button" class="sanc-chip ${this.settings.book_cover_style !== "regular" ? "active" : ""}" data-sb-cov="dust_jacket">${this.esc(this.t("sanc_cov_jacket"))}</button>
+            <button type="button" class="sanc-chip ${this.settings.book_cover_style === "regular" ? "active" : ""}" data-sb-cov="regular">${this.esc(this.t("sanc_cov_regular"))}</button>
+          </div>
         </div>
-        <div class="sanc-pop-sub">${this.esc(this.t("sanc_cover_lbl"))}</div>
-        <div class="sanc-chip-row">
-          <button type="button" class="sanc-chip ${this.settings.book_cover_style !== "regular" ? "active" : ""}" data-sb-cov="dust_jacket">${this.esc(this.t("sanc_cov_jacket"))}</button>
-          <button type="button" class="sanc-chip ${this.settings.book_cover_style === "regular" ? "active" : ""}" data-sb-cov="regular">${this.esc(this.t("sanc_cov_regular"))}</button>
+        <div class="sanc-section">
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_paper_lbl"))}</div>
+          <div class="sanc-paper-grid">
+            ${PAPER_STYLES.map((psIt) => `<button type="button" class="sanc-chip ${this.settings.paper_style === psIt.id ? "active" : ""}" data-sb-paper="${psIt.id}">${this.esc(this.t(psIt.nameKey))}</button>`).join("")}
+          </div>
         </div>
-        <div class="sanc-pop-sub">${this.esc(this.t("sanc_paper_lbl"))}</div>
-        <div class="sanc-paper-grid">
-          ${PAPER_STYLES.map((ps) => `<button type="button" class="sanc-chip ${this.settings.paper_style === ps.id ? "active" : ""}" data-sb-paper="${ps.id}">${this.esc(this.t(ps.nameKey))}</button>`).join("")}
-        </div>
-        <div class="sanc-slider-row">
-          <span>${this.esc(this.t("sanc_font_sz"))}</span>
-          <input type="range" id="sbFontSz" min="14" max="26" value="${Math.round(this.settings.book_font_size || 18)}"/>
-          <span class="tabular">${Math.round(this.settings.book_font_size || 18)}</span>
+        <div class="sanc-section">
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_cam_view_lbl"))}</div>
+          <div class="sanc-grid-2">
+            ${CAMERA_VIEWS.map((cv) => `<button type="button" class="sanc-chip ${camView.id === cv.id ? "active" : ""}" data-sb-camview="${cv.id}">${this.esc(this.t(cv.nameKey))}</button>`).join("")}
+          </div>
+          <div class="sanc-slider-row">
+            <span>${this.esc(this.t("sanc_font_sz"))}</span>
+            <input type="range" id="sbFontSz" min="14" max="26" value="${Math.round(this.settings.book_font_size || 18)}"/>
+            <span class="tabular">${Math.round(this.settings.book_font_size || 18)}</span>
+          </div>
         </div>
       </div>` : ""}
 
       ${this.openPopover === "seat" ? `<div class="sanc-popover sanc-pop-right">
-        <div class="sanc-pop-title">${this.esc(this.t("sanc_tab_seat"))}</div>
-        <div class="sanc-pop-sub">${this.esc(this.t("sanc_seat_lbl"))}</div>
-        <div class="sanc-chip-row">
-          ${SEATING_OPTIONS.map((s) => `<button type="button" class="sanc-chip ${this.settings.seating === s.id ? "active" : ""}" data-sb-seat="${s.id}">${this.esc(this.t(s.nameKey))}</button>`).join("")}
+        <div class="sanc-pop-head">
+          <div class="sanc-pop-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-teal)" stroke-width="2" stroke-linecap="round"><path d="M3 10l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span>${this.esc(this.t("sanc_tab_seat"))}</span>
+          </div>
+          <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
         </div>
-        <div class="sanc-pop-sub">${this.esc(this.t("sanc_surf_lbl"))}</div>
-        <div class="sanc-chip-row">
-          ${SURFACE_OPTIONS.map((s) => `<button type="button" class="sanc-chip ${this.settings.surface === s.id ? "active" : ""}" data-sb-surf="${s.id}">${this.esc(this.t(s.nameKey))}</button>`).join("")}
+        <div class="sanc-section">
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_seat_lbl"))}</div>
+          <div class="sanc-grid-2">
+            ${SEATING_OPTIONS.map((s) => `<button type="button" class="sanc-chip ${this.settings.seating === s.id ? "active" : ""}" data-sb-seat="${s.id}">${this.esc(this.t(s.nameKey))}</button>`).join("")}
+          </div>
+        </div>
+        <div class="sanc-section">
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_surf_lbl"))}</div>
+          <div class="sanc-grid-2">
+            ${SURFACE_OPTIONS.map((s) => `<button type="button" class="sanc-chip ${this.settings.surface === s.id ? "active" : ""}" data-sb-surf="${s.id}">${this.esc(this.t(s.nameKey))}</button>`).join("")}
+          </div>
+        </div>
+        <div class="sanc-section">
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_interior_btn"))}</div>
+          <div class="sanc-interior-grid">
+            ${INTERIORS.map((it) => `<button type="button" class="sanc-interior-card ${it.id === intDef.id ? "active" : ""}" data-sb-int="${it.id}">
+              <span class="sanc-swatches"><i style="background:${it.wall}"></i><i style="background:${it.wood}"></i></span>
+              <span>${this.esc(this.t(it.nameKey))}</span>
+            </button>`).join("")}
+          </div>
+          <div class="sanc-color-row">
+            <label>${this.esc(this.t("sanc_wall_color"))} <input type="color" id="sbWallColor" value="${wallVal}"/></label>
+            <label>${this.esc(this.t("sanc_wood_color"))} <input type="color" id="sbWoodColor" value="${woodVal}"/></label>
+            <button type="button" class="sanc-mini-btn" id="sbColorReset">${this.esc(this.t("sanc_color_reset"))}</button>
+          </div>
         </div>
       </div>` : ""}
 
       ${this.openPopover === "props" ? `<div class="sanc-popover sanc-pop-right">
-        <div class="sanc-pop-title">${this.esc(this.t("sanc_tab_props"))}</div>
-        <div class="sanc-prop-grid">
-          ${PROP_DEFS.map((p) => `<label class="sanc-prop-item"><input type="checkbox" data-sb-prop="${p.id}" ${enabledItems.has(p.id) ? "checked" : ""}/> <span>${this.esc(this.t(p.nameKey))}</span></label>`).join("")}
+        <div class="sanc-pop-head">
+          <div class="sanc-pop-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/></svg>
+            <span>${this.esc(this.t("sanc_tab_props"))}</span>
+          </div>
+          <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
         </div>
-        <div class="sanc-tt-hint">${this.esc(this.t("sanc_props_drag_hint"))}</div>
-        <button type="button" class="sanc-mini-btn" id="sbResetProps">${this.esc(this.t("sanc_props_reset"))}</button>
+        <div class="sanc-section">
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_tab_props"))}</div>
+          <div class="sanc-prop-grid">
+            ${nonPlantProps.map((p) => `<label class="sanc-prop-item"><input type="checkbox" data-sb-prop="${p.id}" ${enabledItems.has(p.id) ? "checked" : ""}/> <span>${this.esc(this.t(p.nameKey))}</span></label>`).join("")}
+          </div>
+        </div>
+        ${activeControls.length ? `<div class="sanc-section">
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_prop_controls_lbl"))}</div>
+          <div class="sanc-ctrl-grid">${activeControls.join("")}</div>
+        </div>` : ""}
+        <div class="sanc-section">
+          <div class="sanc-pop-sub">
+            <span>${this.esc(this.t("sanc_plants_lbl"))}</span>
+            <span class="tabular">${activePlants.length} / 6</span>
+          </div>
+          <div class="sanc-plant-grid">
+            ${PLANT_SPECIES.map((sp) => {
+              const on = activePlants.includes(sp.id);
+              return `<button type="button" class="sanc-chip ${on ? "active" : ""}" data-sb-plant="${sp.id}">
+                <span class="sanc-swatches"><i style="background:${sp.leafColor}"></i><i style="background:${sp.accentColor}"></i></span>
+                <span>${this.esc(this.t(sp.nameKey))}</span>
+              </button>`;
+            }).join("")}
+          </div>
+          <div class="sanc-tt-hint">${this.esc(this.t("sanc_plants_hint"))}</div>
+          <button type="button" class="sanc-mini-btn" id="sbResetProps">${this.esc(this.t("sanc_props_reset"))}</button>
+        </div>
       </div>` : ""}
 
       ${this.openPopover === "atmo" ? `<div class="sanc-popover sanc-pop-right">
-        <div class="sanc-pop-title">${this.esc(this.t("sanc_light_btn"))}</div>
-        <div class="sanc-interior-grid">
-          ${INTERIORS.slice(0, 6).map((it) => `<button type="button" class="sanc-interior-card ${it.id === this.getInteriorDef().id ? "active" : ""}" data-sb-int="${it.id}">
-            <span class="sanc-swatches"><i style="background:${it.wall}"></i><i style="background:${it.wood}"></i></span>
-            <span>${this.esc(this.t(it.nameKey))}</span>
-          </button>`).join("")}
+        <div class="sanc-pop-head">
+          <div class="sanc-pop-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+            <span>${this.esc(this.t("sanc_light_btn"))}</span>
+          </div>
+          <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
         </div>
-        <div class="sanc-toggle-row">
-          <label><input type="checkbox" id="sbChkLamp" ${this.settings.light_lamp !== false ? "checked" : ""}/> ${this.esc(this.t("sanc_lamp_label"))}</label>
-          <label><input type="checkbox" id="sbChkFire" ${this.settings.light_fire !== false ? "checked" : ""}/> ${this.esc(this.t("sanc_fire_label"))}</label>
+        <div class="sanc-section">
+          <div class="sanc-toggle-row">
+            <label><input type="checkbox" id="sbChkLamp" ${this.settings.light_lamp !== false && ps.lamp_on !== false ? "checked" : ""}/> ${this.esc(this.t("sanc_lamp_label"))}</label>
+            <label><input type="checkbox" id="sbChkFire" ${this.settings.light_fire !== false ? "checked" : ""}/> ${this.esc(this.t("sanc_fire_label"))}</label>
+          </div>
         </div>
-        <div class="sanc-pop-sub">${this.esc(this.t("sanc_window_label"))}</div>
-        <div class="sanc-chip-row">
-          ${["warm", "sun", "rain", "storm", "hail", "snow", "night"].map((w) => `<button type="button" class="sanc-chip ${win === w ? "active" : ""}" data-sb-win="${w}">${this.esc(this.t("sanc_win_" + w))}</button>`).join("")}
+        <div class="sanc-section">
+          <div class="sanc-pop-sub">${this.esc(this.t("sanc_window_label"))}</div>
+          <div class="sanc-grid-3">
+            ${["warm", "sun", "rain", "storm", "hail", "snow", "night"].map((w) => `<button type="button" class="sanc-chip ${win === w ? "active" : ""}" data-sb-win="${w}">${this.esc(this.t("sanc_win_" + w))}</button>`).join("")}
+          </div>
         </div>
-        <div class="sanc-slider-row"><span>${this.esc(this.t("sanc_brightness"))}</span><input type="range" id="sbBright" min="40" max="145" value="${brightPct}"/><span class="tabular">${brightPct}%</span></div>
-        <div class="sanc-slider-row"><span>${this.esc(this.t("sanc_weather_int"))}</span><input type="range" id="sbWInt" min="10" max="100" value="${wiPct}"/><span class="tabular">${wiPct}%</span></div>
-        <div class="sanc-slider-row"><span>${this.esc(this.t("sanc_volume"))}</span><input type="range" id="sbVol" min="0" max="100" value="${volPct}"/><span class="tabular">${volPct}%</span></div>
+        <div class="sanc-section">
+          <div class="sanc-slider-row"><span>${this.esc(this.t("sanc_brightness"))}</span><input type="range" id="sbBright" min="40" max="145" value="${brightPct}"/><span class="tabular">${brightPct}%</span></div>
+          <div class="sanc-slider-row"><span>${this.esc(this.t("sanc_weather_int"))}</span><input type="range" id="sbWInt" min="10" max="100" value="${wiPct}"/><span class="tabular">${wiPct}%</span></div>
+          <div class="sanc-slider-row"><span>${this.esc(this.t("sanc_volume"))}</span><input type="range" id="sbVol" min="0" max="100" value="${volPct}"/><span class="tabular">${volPct}%</span></div>
+        </div>
       </div>` : ""}
 
       ${this.openPopover === "pet" ? `<div class="sanc-popover sanc-pop-right">
-        <div class="sanc-pop-title">${this.esc(this.t("sanc_tab_pet"))}</div>
-        <div class="sanc-chip-row">
-          <button type="button" class="sanc-chip ${petOn && petSp === "cat" ? "active" : ""}" data-sb-petsp="cat">${this.esc(this.t("sanc_pet_cat"))}</button>
-          <button type="button" class="sanc-chip ${petOn && petSp === "dog" ? "active" : ""}" data-sb-petsp="dog">${this.esc(this.t("sanc_pet_dog"))}</button>
-          <button type="button" class="sanc-chip ${petOn && petSp === "parrot" ? "active" : ""}" data-sb-petsp="parrot">${this.esc(this.t("sanc_pet_parrot"))}</button>
-          <button type="button" class="sanc-chip ${!petOn ? "active" : ""}" data-sb-petsp="none">${this.esc(this.t("sanc_pet_remove"))}</button>
+        <div class="sanc-pop-head">
+          <div class="sanc-pop-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></svg>
+            <span>${this.esc(this.t("sanc_tab_pet"))}</span>
+          </div>
+          <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
         </div>
-        ${petOn ? `<div class="sanc-pop-sub">${this.esc(this.t("sanc_pet_breed"))}</div>
-        <div class="sanc-chip-row">
-          ${breeds.map((b) => `<button type="button" class="sanc-chip ${this.settings.pet_breed === b.id ? "active" : ""}" data-sb-breed="${b.id}">${this.esc(this.t(b.nameKey))}</button>`).join("")}
+        <div class="sanc-section">
+          <div class="sanc-grid-4">
+            <button type="button" class="sanc-chip ${petOn && petSp === "cat" ? "active" : ""}" data-sb-petsp="cat">${this.esc(this.t("sanc_pet_cat"))}</button>
+            <button type="button" class="sanc-chip ${petOn && petSp === "dog" ? "active" : ""}" data-sb-petsp="dog">${this.esc(this.t("sanc_pet_dog"))}</button>
+            <button type="button" class="sanc-chip ${petOn && petSp === "parrot" ? "active" : ""}" data-sb-petsp="parrot">${this.esc(this.t("sanc_pet_parrot"))}</button>
+            <button type="button" class="sanc-chip ${!petOn ? "active" : ""}" data-sb-petsp="none">${this.esc(this.t("sanc_pet_remove"))}</button>
+          </div>
         </div>
-        <div class="sanc-color-row">
-          <label>${this.esc(this.t("sanc_pet_color"))} <input type="color" id="sbPetColor" value="${this.settings.pet_color || "#c88a55"}"/></label>
-          <button type="button" class="sanc-mini-btn" id="sbPetColorReset">${this.esc(this.t("sanc_color_reset"))}</button>
+        ${petOn ? `<div class="sanc-section">
+          <div class="sanc-pop-sub"><span>${this.esc(this.t("sanc_pet_breed"))}</span><span class="tabular">${breeds.length}</span></div>
+          <div class="sanc-plant-grid">
+            ${breeds.map((b) => `<button type="button" class="sanc-chip ${this.settings.pet_breed === b.id ? "active" : ""}" data-sb-breed="${b.id}">${this.esc(this.t(b.nameKey))}</button>`).join("")}
+          </div>
         </div>
-        <div class="sanc-tt-hint">${this.esc(this.t("sanc_pet_hint"))}</div>` : ""}
+        <div class="sanc-section">
+          ${petSp === "parrot" ? `<button type="button" class="sanc-chip active" id="sbBtnParrotFly">${this.esc(this.t("sanc_act_parrot_fly"))}</button>` : ""}
+          <div class="sanc-color-row">
+            <label>${this.esc(this.t("sanc_pet_color"))} <input type="color" id="sbPetColor" value="${this.settings.pet_color || "#c88a55"}"/></label>
+            <button type="button" class="sanc-mini-btn" id="sbPetColorReset">${this.esc(this.t("sanc_color_reset"))}</button>
+          </div>
+          <div class="sanc-tt-hint">${this.esc(this.t("sanc_pet_hint"))}</div>
+        </div>` : ""}
       </div>` : ""}
 
       ${this.activeTool !== "cursor" && this.activeTool !== "eraser" ? `<div class="sanc-ink-bar">
@@ -4077,34 +4520,63 @@ class SanctuaryBookEngine {
       </div>` : ""}
 
       <div class="sanc-tool-bar">
-        <button class="sanc-tool-btn" id="sbPrev" type="button" title="<">&lt;</button>
-        <span class="sanc-page-lbl tabular">${this.esc(pageRangeLabel)}</span>
-        <button class="sanc-tool-btn" id="sbNext" type="button" title=">">&gt;</button>
-        <span class="sanc-sep"></span>
-        <button class="sanc-tool-btn ${this.activeTool === "cursor" ? "active" : ""}" data-sb-tool="cursor" type="button" title="${this.esc(this.t("sanc_tool_turn"))}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 3l14 9-7 2-3 7-4-18z"/></svg>
-        </button>
-        <button class="sanc-tool-btn ${this.activeTool === "pen" ? "active" : ""}" data-sb-tool="pen" type="button" title="${this.esc(this.t("sanc_tool_pen"))}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
-        </button>
-        <button class="sanc-tool-btn ${this.activeTool === "pencil" ? "active" : ""}" data-sb-tool="pencil" type="button" title="${this.esc(this.t("sanc_tool_pencil"))}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
-        </button>
-        <button class="sanc-tool-btn ${this.activeTool === "highlighter" ? "active" : ""}" data-sb-tool="highlighter" type="button" title="${this.esc(this.t("sanc_tool_marker"))}" style="color:${this.markerColor}">
-          <svg viewBox="0 0 24 24" fill="currentColor" stroke="rgba(0,0,0,0.45)" stroke-width="1"><rect x="7" y="4" width="10" height="14" rx="2"/><path d="M8 18h8l-1 4H9z"/></svg>
-        </button>
-        <button class="sanc-tool-btn ${this.activeTool === "highlighter2" ? "active" : ""}" data-sb-tool="highlighter2" type="button" title="${this.esc(this.t("sanc_tool_marker2"))}" style="color:${this.marker2Color}">
-          <svg viewBox="0 0 24 24" fill="currentColor" stroke="rgba(0,0,0,0.45)" stroke-width="1"><rect x="7" y="4" width="10" height="14" rx="2"/><path d="M8 18h8l-1 4H9z"/></svg>
-        </button>
-        <button class="sanc-tool-btn ${this.activeTool === "eraser" ? "active" : ""}" data-sb-tool="eraser" type="button" title="${this.esc(this.t("sanc_tool_eraser"))}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l10-10c.6-.6 1.5-.6 2.1 0l5 5c.6.6.6 1.5 0 2.1L11 20"/></svg>
-        </button>
-        <button class="sanc-tool-btn" id="sbUndo" type="button" title="${this.esc(this.t("sanc_tool_undo"))}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
-        </button>
-        <button class="sanc-tool-btn ${this.magnifierOn ? "active" : ""}" id="sbMag" type="button" title="${this.esc(this.t("sanc_tool_magnifier"))}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        </button>
+        <div class="sanc-tool-group">
+          <button class="sanc-tool-btn" id="sbFirst" type="button" title="${this.esc(this.t("sanc_page_first"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.1" stroke-linecap="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7" stroke="var(--ico-teal)"/></svg>
+          </button>
+          <button class="sanc-tool-btn" id="sbPrev" type="button" title="${this.esc(this.t("reader_prev"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          ${this.pageJumpOpen
+            ? `<input type="number" class="sanc-page-jump-inp tabular" id="sbPageJumpInp" min="0" max="${contentTotal}" value="${curContentPage}" title="${this.esc(this.t("sanc_page_jump"))}"/>`
+            : `<button class="sanc-page-lbl tabular" id="sbPageLbl" type="button" title="${this.esc(this.t("sanc_page_jump"))}">${this.esc(pageRangeLabel)}</button>`}
+          <button class="sanc-tool-btn" id="sbNext" type="button" title="${this.esc(this.t("reader_next"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <button class="sanc-tool-btn" id="sbLast" type="button" title="${this.esc(this.t("sanc_page_last"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.1" stroke-linecap="round"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7" stroke="var(--ico-teal)"/></svg>
+          </button>
+        </div>
+
+        <div class="sanc-tool-group">
+          <button class="sanc-tool-btn ${this.activeTool === "cursor" ? "active" : ""}" data-sb-tool="cursor" type="button" title="${this.esc(this.t("sanc_tool_turn"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><path d="M5 3l14 9-7 2-3 7-4-18z" fill="var(--ico-emerald)" fill-opacity="0.16"/></svg>
+          </button>
+          <button class="sanc-tool-btn ${this.activeTool === "pen" ? "active" : ""}" data-sb-tool="pen" type="button" title="${this.esc(this.t("sanc_tool_pen"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round"><path d="M12 19l7-7 3 3-7 7-3-3z" fill="var(--ico-orange)" fill-opacity="0.16"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" stroke="var(--ico-amber)"/></svg>
+          </button>
+          <button class="sanc-tool-btn ${this.activeTool === "pencil" ? "active" : ""}" data-sb-tool="pencil" type="button" title="${this.esc(this.t("sanc_tool_pencil"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" fill="var(--ico-orange)" fill-opacity="0.16"/></svg>
+          </button>
+          <button class="sanc-tool-btn ${this.activeTool === "highlighter" ? "active" : ""}" data-sb-tool="highlighter" type="button" title="${this.esc(this.t("sanc_tool_marker"))}" style="color:${this.markerColor}">
+            <svg viewBox="0 0 24 24" fill="var(--ico-amber)" stroke="rgba(0,0,0,0.45)" stroke-width="1"><rect x="7" y="4" width="10" height="14" rx="2"/><path d="M8 18h8l-1 4H9z" stroke="var(--ico-orange)"/></svg>
+          </button>
+          <button class="sanc-tool-btn ${this.activeTool === "highlighter2" ? "active" : ""}" data-sb-tool="highlighter2" type="button" title="${this.esc(this.t("sanc_tool_marker2"))}" style="color:${this.marker2Color}">
+            <svg viewBox="0 0 24 24" fill="var(--ico-amber)" stroke="rgba(0,0,0,0.45)" stroke-width="1"><rect x="7" y="4" width="10" height="14" rx="2"/><path d="M8 18h8l-1 4H9z" stroke="var(--ico-orange)"/></svg>
+          </button>
+          <button class="sanc-tool-btn ${this.activeTool === "eraser" ? "active" : ""}" data-sb-tool="eraser" type="button" title="${this.esc(this.t("sanc_tool_eraser"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2" stroke-linecap="round"><path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l10-10c.6-.6 1.5-.6 2.1 0l5 5c.6.6.6 1.5 0 2.1L11 20" fill="var(--ico-rose)" fill-opacity="0.16"/></svg>
+          </button>
+          <button class="sanc-tool-btn" id="sbUndo" type="button" title="${this.esc(this.t("sanc_tool_undo"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><path d="M3 7v6h6" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" stroke="var(--ico-teal)"/></svg>
+          </button>
+          <button class="sanc-tool-btn" id="sbClearNotes" type="button" title="${this.esc(this.t("sanc_tool_clear"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+          </button>
+        </div>
+
+        <div class="sanc-tool-group">
+          <button class="sanc-tool-btn ${this.magnifierOn ? "active" : ""}" id="sbMag" type="button" title="${this.esc(this.t("sanc_tool_magnifier"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" fill="var(--ico-amber)" fill-opacity="0.16"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-orange)"/></svg>
+          </button>
+          <button class="sanc-tool-btn wide" id="sbCamCycle" type="button" title="${this.esc(this.t("sanc_cam_view_lbl"))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>${this.esc(this.t(camView.nameKey))}</span>
+          </button>
+          <button class="sanc-tool-btn" id="sbToolZoomOut" type="button" title="-">-</button>
+          <button class="sanc-tool-btn wide tabular" id="sbToolZoomPct" type="button" title="100%">${Math.round(this.zoom * 100)}%</button>
+          <button class="sanc-tool-btn" id="sbToolZoomIn" type="button" title="+">+</button>
+        </div>
       </div>
     `;
 
@@ -4114,6 +4586,10 @@ class SanctuaryBookEngine {
   _bindHudEvents() {
     const q = (id) => this.hudLayer.querySelector(id);
     const togglePop = (p) => { this.openPopover = this.openPopover === p ? null : p; this.renderHud(); };
+
+    this.hudLayer.querySelectorAll("[data-sb-close]").forEach((b) => {
+      b.onclick = () => { this.openPopover = null; this.renderHud(); };
+    });
 
     if (q("#sbBackShelf")) q("#sbBackShelf").onclick = () => {
       this.flushSketchesNow();
@@ -4136,8 +4612,15 @@ class SanctuaryBookEngine {
       this._applySeatingVisual();
       this.renderHud();
     };
+    if (q("#sbBtnViewTop")) q("#sbBtnViewTop").onclick = () => this.cycleCameraView();
     if (q("#sbZoomOut")) q("#sbZoomOut").onclick = () => this.setZoom(this.zoom - 0.16);
     if (q("#sbZoomIn")) q("#sbZoomIn").onclick = () => this.setZoom(this.zoom + 0.16);
+    if (q("#sancZoomPct")) q("#sancZoomPct").onclick = () => this.setZoom(1.0);
+    if (q("#sbToolZoomOut")) q("#sbToolZoomOut").onclick = () => this.setZoom(this.zoom - 0.16);
+    if (q("#sbToolZoomIn")) q("#sbToolZoomIn").onclick = () => this.setZoom(this.zoom + 0.16);
+    if (q("#sbToolZoomPct")) q("#sbToolZoomPct").onclick = () => this.setZoom(1.0);
+    if (q("#sbCamCycle")) q("#sbCamCycle").onclick = () => this.cycleCameraView();
+
     if (q("#sbBtnBook")) q("#sbBtnBook").onclick = () => togglePop("book");
     if (q("#sbBtnSeat")) q("#sbBtnSeat").onclick = () => togglePop("seat");
     if (q("#sbBtnProps")) q("#sbBtnProps").onclick = () => togglePop("props");
@@ -4151,9 +4634,52 @@ class SanctuaryBookEngine {
       this.app && this.app.updateSanctuarySettings({ sound_enabled: next }, true);
     };
 
+    if (q("#sbFirst")) q("#sbFirst").onclick = () => {
+      this.spreadLeftIdx = 0;
+      this._refreshSpreadTextures();
+      this.renderHud();
+    };
+    if (q("#sbLast")) q("#sbLast").onclick = () => {
+      const tot = this.paginator ? this.paginator.pages.length : 2;
+      const lastEven = Math.max(0, tot - 2 - ((tot - 2) % 2));
+      this.spreadLeftIdx = lastEven;
+      this._refreshSpreadTextures();
+      this.renderHud();
+    };
     if (q("#sbPrev")) q("#sbPrev").onclick = () => this.turnPage(-1);
     if (q("#sbNext")) q("#sbNext").onclick = () => this.turnPage(1);
+    if (q("#sbPageLbl")) q("#sbPageLbl").onclick = () => {
+      this.pageJumpOpen = true;
+      this.renderHud();
+      const inp = this.hudLayer.querySelector("#sbPageJumpInp");
+      if (inp) { inp.focus(); inp.select(); }
+    };
+    const jumpInp = q("#sbPageJumpInp");
+    if (jumpInp) {
+      const commitJump = () => {
+        const val = parseInt(jumpInp.value, 10);
+        this.pageJumpOpen = false;
+        if (Number.isFinite(val) && this.paginator) {
+          const tot = this.paginator.pages.length;
+          if (val <= 0) {
+            this.spreadLeftIdx = 0;
+          } else {
+            const rawIdx = Math.min(tot - 1, Math.max(2, val + 2));
+            this.spreadLeftIdx = Math.max(0, Math.min(tot - 2, rawIdx - (rawIdx % 2)));
+          }
+          this._refreshSpreadTextures();
+        }
+        this.renderHud();
+      };
+      jumpInp.onkeydown = (e) => {
+        if (e.key === "Enter") { e.preventDefault(); commitJump(); }
+        else if (e.key === "Escape") { this.pageJumpOpen = false; this.renderHud(); }
+      };
+      jumpInp.onblur = () => commitJump();
+    }
+
     if (q("#sbUndo")) q("#sbUndo").onclick = () => this.undoSketch();
+    if (q("#sbClearNotes")) q("#sbClearNotes").onclick = () => this.clearCurrentSpreadNotes();
     if (q("#sbMag")) q("#sbMag").onclick = () => {
       this.magnifierOn = !this.magnifierOn;
       if (!this.magnifierOn && this.magEl) this.magEl.classList.add("hidden");
@@ -4194,6 +4720,9 @@ class SanctuaryBookEngine {
     });
     this.hudLayer.querySelectorAll("[data-sb-cov]").forEach((b) => {
       b.onclick = () => { this.settings.book_cover_style = b.dataset.sbCov; this._syncBookStyle(); this.renderHud(); this.app && this.app.updateSanctuarySettings({ book_cover_style: this.settings.book_cover_style }, true); };
+    });
+    this.hudLayer.querySelectorAll("[data-sb-camview]").forEach((b) => {
+      b.onclick = () => this.setCameraView(b.dataset.sbCamview);
     });
     this.hudLayer.querySelectorAll("[data-sb-paper]").forEach((b) => {
       b.onclick = async () => {
@@ -4243,6 +4772,7 @@ class SanctuaryBookEngine {
       chk.onchange = () => {
         const id = chk.dataset.sbProp;
         const cur = new Set(Array.isArray(this.settings.desk_items) ? this.settings.desk_items : DEFAULT_DESK_ITEMS);
+        cur.delete("plant");
         if (chk.checked) cur.add(id);
         else cur.delete(id);
         this.settings.desk_items = Array.from(cur);
@@ -4255,9 +4785,47 @@ class SanctuaryBookEngine {
         }
         this._applyLighting();
         this._syncAudio(false);
+        this.renderHud();
         this.app && this.app.updateSanctuarySettings({ desk_items: this.settings.desk_items }, true);
       };
     });
+
+    this.hudLayer.querySelectorAll("[data-sb-act]").forEach((btn) => {
+      btn.onclick = () => {
+        const act = btn.dataset.sbAct;
+        if (act === "candle") this.togglePropState("candle_lit", true);
+        else if (act === "lamp") {
+          const on = this.settings.light_lamp !== false && (this.settings.prop_states || {}).lamp_on !== false;
+          this.setPropState("lamp_on", !on);
+        } else if (act === "lampada") this.togglePropState("lampada_lit", true);
+        else if (act === "coffee") this.togglePropState("coffee_steam", true);
+        else if (act === "tea") this.togglePropState("tea_steam", true);
+        else if (act === "spectacles") this.togglePropState("glasses_folded", false);
+        else if (act === "hourglass") { this.hourglassFlipped = !this.hourglassFlipped; this.renderHud(); }
+        else if (act === "pocket_watch") this.togglePropState("watch_open", true);
+        else if (act === "inkwell") this.togglePropState("inkwell_dipped", true);
+        else if (act === "water_plants") this.waterPlants();
+      };
+    });
+
+    this.hudLayer.querySelectorAll("[data-sb-plant]").forEach((btn) => {
+      btn.onclick = () => {
+        const spId = btn.dataset.sbPlant;
+        const list = Array.isArray(this.settings.plants) ? this.settings.plants.slice() : [];
+        const idx = list.indexOf(spId);
+        if (idx >= 0) {
+          list.splice(idx, 1);
+        } else {
+          if (list.length >= 6) list.shift();
+          list.push(spId);
+        }
+        this.settings.plants = list;
+        this._syncPropVisibility();
+        this.renderHud();
+        this.app && this.app.updateSanctuarySettings({ plants: list }, true);
+      };
+    });
+
     if (q("#sbResetProps")) q("#sbResetProps").onclick = () => {
       const surfId = this.getSurfDef().id;
       if (!this.settings.prop_positions || typeof this.settings.prop_positions !== "object") {
@@ -4272,9 +4840,36 @@ class SanctuaryBookEngine {
     };
 
     this.hudLayer.querySelectorAll("[data-sb-int]").forEach((b) => {
-      b.onclick = () => { this.settings.interior = b.dataset.sbInt; this._applyLighting(); this.renderHud(); this.app && this.app.updateSanctuarySettings({ interior: this.settings.interior }, true); };
+      b.onclick = () => {
+        this.settings.interior = b.dataset.sbInt;
+        this.settings.wall_color = "";
+        this.settings.wood_color = "";
+        this._applyLighting();
+        this.renderHud();
+        this.app && this.app.updateSanctuarySettings({ interior: this.settings.interior, wall_color: "", wood_color: "" }, true);
+      };
     });
-    if (q("#sbChkLamp")) q("#sbChkLamp").onchange = (e) => { this.settings.light_lamp = e.target.checked; this._applyLighting(); this.app && this.app.updateSanctuarySettings({ light_lamp: e.target.checked }, true); };
+    if (q("#sbWallColor")) q("#sbWallColor").oninput = (e) => {
+      this.settings.wall_color = e.target.value;
+      this._applyLighting();
+      this.app && this.app.updateSanctuarySettings({ wall_color: e.target.value }, true);
+    };
+    if (q("#sbWoodColor")) q("#sbWoodColor").oninput = (e) => {
+      this.settings.wood_color = e.target.value;
+      this._applyLighting();
+      this.app && this.app.updateSanctuarySettings({ wood_color: e.target.value }, true);
+    };
+    if (q("#sbColorReset")) q("#sbColorReset").onclick = () => {
+      this.settings.wall_color = "";
+      this.settings.wood_color = "";
+      this._applyLighting();
+      this.renderHud();
+      this.app && this.app.updateSanctuarySettings({ wall_color: "", wood_color: "" }, true);
+    };
+
+    if (q("#sbChkLamp")) q("#sbChkLamp").onchange = (e) => {
+      this.setPropState("lamp_on", e.target.checked);
+    };
     if (q("#sbChkFire")) q("#sbChkFire").onchange = (e) => { this.settings.light_fire = e.target.checked; this._applyLighting(); this._syncAudio(true); this.app && this.app.updateSanctuarySettings({ light_fire: e.target.checked }, true); };
     this.hudLayer.querySelectorAll("[data-sb-win]").forEach((b) => {
       b.onclick = async () => {
@@ -4350,6 +4945,11 @@ class SanctuaryBookEngine {
         this.app && this.app.updateSanctuarySettings({ pet_breed: this.settings.pet_breed }, true);
       };
     });
+    if (q("#sbBtnParrotFly")) q("#sbBtnParrotFly").onclick = () => {
+      if (this.petRig && typeof this.petRig.flyToNextPerch === "function") {
+        this.petRig.flyToNextPerch();
+      }
+    };
     if (q("#sbPetColor")) q("#sbPetColor").oninput = (e) => {
       this.settings.pet_color = e.target.value;
       if (this.petRig) this.petRig.configure({ enabled: true, species: this.settings.pet_species, breed: this.settings.pet_breed, color: e.target.value });
@@ -4362,7 +4962,6 @@ class SanctuaryBookEngine {
       this.app && this.app.updateSanctuarySettings({ pet_color: "" }, true);
     };
   }
-
   unmount() {
     this.active = false;
     if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
@@ -4382,6 +4981,9 @@ class SanctuaryBookEngine {
       if (this._onPointerDown) this._dom.removeEventListener("pointerdown", this._onPointerDown);
       if (this._onPointerMove) this._dom.removeEventListener("pointermove", this._onPointerMove);
       if (this._onWheel) this._dom.removeEventListener("wheel", this._onWheel);
+      if (this._onTouchStart) this._dom.removeEventListener("touchstart", this._onTouchStart);
+      if (this._onTouchMove) this._dom.removeEventListener("touchmove", this._onTouchMove);
+      if (this._onTouchEnd) this._dom.removeEventListener("touchend", this._onTouchEnd);
     }
     this._dom = null;
 
