@@ -120,6 +120,14 @@ async function phonemizeText(text, espeakVoice) {
         return {};
       };
     }
+    const timer = setTimeout(() => {
+      if (!resolved) {
+        resolved = true;
+        reject(new Error("Phonemizer timeout"));
+      }
+    }, 15000);
+    const doneResolve = (v) => { if (!resolved) { resolved = true; clearTimeout(timer); resolve(v); } };
+    const doneReject = (e) => { if (!resolved) { resolved = true; clearTimeout(timer); reject(e); } };
     self.createPiperPhonemize(opts).then((mod) => {
       try {
         mod.callMain([
@@ -130,17 +138,13 @@ async function phonemizeText(text, espeakVoice) {
           "--espeak_data",
           "/espeak-ng-data",
         ]);
+        // If callMain exited synchronously without emitting phoneme_ids, resolve empty instead of hanging forever
+        setTimeout(() => { if (!resolved) doneResolve([]); }, 80);
       } catch (err) {
-        if (!resolved) {
-          resolved = true;
-          reject(err);
-        }
+        doneReject(err);
       }
     }).catch((err) => {
-      if (!resolved) {
-        resolved = true;
-        reject(err);
-      }
+      doneReject(err);
     });
   });
 }
@@ -184,7 +188,11 @@ self.onmessage = async (ev) => {
 
       const out = await session.run(feeds);
       const rawData = out.output && out.output.data ? out.output.data : new Float32Array(0);
-      const pcm = rawData instanceof Float32Array ? rawData : new Float32Array(rawData);
+      const pcm = rawData instanceof Float32Array ? rawData.slice() : new Float32Array(rawData);
+      try {
+        Object.values(feeds).forEach((t) => t && typeof t.dispose === "function" && t.dispose());
+        Object.values(out).forEach((t) => t && typeof t.dispose === "function" && t.dispose());
+      } catch {}
       const sampleRate = (config.audio && config.audio.sample_rate) || 22050;
       self.postMessage({ id, ok: true, pcm, sampleRate }, [pcm.buffer]);
     } catch (e) {

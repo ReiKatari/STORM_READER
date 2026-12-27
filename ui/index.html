@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>STORM READER</title>
   <link rel="stylesheet" href="/fonts.css"/>
+  <link rel="stylesheet" href="/storm_hyper_velvet.css"/>
   <link rel="stylesheet" href="/styles.css"/>
 </head>
 <body class="theme-midnight">
@@ -181,14 +182,19 @@
         </div>
 
         <div class="sidebar-footer">
-          <button class="btn-3d btn-primary full-width" id="btnAddBooks" type="button">
+          <button class="btn-3d btn-primary full-width" id="btnAddBooks" type="button" data-i18n-title="add_books">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            <span data-i18n="add_books">Добавить книги</span>
+            <span class="sb-btn-text" data-i18n="add_books">Добавить книги</span>
           </button>
-          <button class="btn-3d btn-ghost btn-sm full-width" id="btnScanFolder" type="button">
+          <button class="btn-3d btn-ghost btn-sm full-width" id="btnScanFolder" type="button" data-i18n-title="scan_folder">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6M9 14h6"/></svg>
-            <span data-i18n="scan_folder">Сканировать папку</span>
+            <span class="sb-btn-text" data-i18n="scan_folder">Сканировать папку</span>
           </button>
+          <div class="sidebar-status-card hv-facet-field" id="sidebarStatusCard">
+            <div class="sidebar-status-row"><span class="hv-field-label" data-i18n="status_stack">Стек</span><span class="tabular" id="sbStatStack">Rust</span></div>
+            <div class="sidebar-status-row"><span class="hv-field-label" data-i18n="status_design">Дизайн</span><span class="tabular" id="sbStatDesign">HYPER VELVET</span></div>
+            <div class="sidebar-status-row"><span class="hv-field-label" data-i18n="status_books">Книги</span><span class="tabular" id="sbStatBooks">0</span></div>
+          </div>
         </div>
       </aside>
 
@@ -350,6 +356,27 @@
         </div>
       </section>
     </div>
+
+    <!-- Canonical 28px 3-Zone STORM HYPER VELVET Statusbar -->
+    <footer class="statusbar desktop-only" id="appStatusbar" role="status" aria-live="polite">
+      <div class="sb-zone sb-left">
+        <span class="sb-dot"></span>
+        <span class="hv-field-label" data-i18n="status_books">Книги</span>
+        <span class="tabular" id="stBarBooks">0</span>
+        <span class="sb-sep">|</span>
+        <span id="stBarSync" class="sb-sync-pill" data-i18n="status_sync_on">Профиль STORM</span>
+      </div>
+      <div class="sb-zone sb-center">
+        <span id="stBarContext">STORM READER</span>
+      </div>
+      <div class="sb-zone sb-right">
+        <span id="stBarTheme" class="tabular">MIDNIGHT</span>
+        <span class="sb-sep">|</span>
+        <span class="tabular" id="stBarDesign">HYPER VELVET 2.0</span>
+        <span class="sb-sep">|</span>
+        <span class="tabular mono" id="stBarVersion">1.0.18</span>
+      </div>
+    </footer>
   </div>
 
   <!-- Selection Highlight Popover -->
@@ -405,6 +432,7 @@
   <div class="toast-stack" id="toastStack"></div>
 
   <script src="/vendor/djvu.js"></script>
+  <script src="/storm_uniform_icon_grid.js"></script>
   <script src="/i18n.js"></script>
   <script src="/guide.js"></script>
   <script src="/soundscape.js"></script>

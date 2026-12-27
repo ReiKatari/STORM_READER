@@ -33,6 +33,8 @@ use crate::storage;
 
 const ICON_PNG_BYTES: &[u8] = include_bytes!("../assets/icon_128.png");
 const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
+const UI_HYPER_VELVET_CSS: &str = include_str!("../ui/storm_hyper_velvet.css");
+const UI_UNIFORM_ICON_GRID_JS: &str = include_str!("../ui/storm_uniform_icon_grid.js");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
 const UI_GUIDE_JS: &str = include_str!("../ui/guide.js");
@@ -280,6 +282,8 @@ pub async fn start_local_server(
         .route("/index.html", get(serve_index))
         .route("/fonts.css", get(serve_fonts_css))
         .route("/fonts/{file}", get(serve_embedded_font))
+        .route("/storm_hyper_velvet.css", get(serve_hyper_velvet_css))
+        .route("/storm_uniform_icon_grid.js", get(serve_uniform_icon_grid_js))
         .route("/styles.css", get(serve_css))
         .route("/i18n.js", get(serve_i18n))
         .route("/guide.js", get(serve_guide_js))
@@ -533,6 +537,18 @@ async fn serve_embedded_font(AxumPath(file): AxumPath<String>) -> Response {
             .into_response();
     }
     StatusCode::NOT_FOUND.into_response()
+}
+async fn serve_hyper_velvet_css() -> impl IntoResponse {
+    (
+        [(CONTENT_TYPE, "text/css; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
+        UI_HYPER_VELVET_CSS,
+    )
+}
+async fn serve_uniform_icon_grid_js() -> impl IntoResponse {
+    (
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
+        UI_UNIFORM_ICON_GRID_JS,
+    )
 }
 async fn serve_css() -> impl IntoResponse {
     (

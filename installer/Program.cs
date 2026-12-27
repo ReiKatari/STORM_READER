@@ -62,19 +62,14 @@ namespace StormReader.Installer
             Color borderCol;
             if (IsPrimary)
             {
-                c1 = PrimaryColor;
-                c2 = Color.FromArgb(
-                    Math.Max(0, (int)(PrimaryColor.R * 0.78)),
-                    Math.Max(0, (int)(PrimaryColor.G * 0.78)),
-                    Math.Max(0, (int)(PrimaryColor.B * 0.85)));
-                double lum = 0.299 * PrimaryColor.R + 0.587 * PrimaryColor.G + 0.114 * PrimaryColor.B;
-                textFg = lum > 175 ? Color.FromArgb(15, 23, 42) : Color.White;
-                borderCol = Color.FromArgb(_hover ? 175 : 105, 255, 255, 255);
+                (c1, c2) = ResolveHarmonizedJewelGradient(PrimaryColor);
+                textFg = Color.White; // STORM HYPER VELVET 2.0.0: unified #ffffff WCAG AA >= 4.5:1
+                borderCol = Color.FromArgb(_hover ? 185 : 110, 255, 255, 255);
             }
             else if (IsDayTheme)
             {
-                c1 = _hover ? Color.FromArgb(241, 245, 249) : Color.White;
-                c2 = _hover ? Color.FromArgb(226, 232, 240) : Color.FromArgb(238, 242, 249);
+                c1 = _hover ? Color.FromArgb(244, 246, 251) : Color.White;
+                c2 = _hover ? Color.FromArgb(233, 238, 247) : Color.FromArgb(245, 248, 253);
                 textFg = Color.FromArgb(15, 23, 42);
                 borderCol = _hover ? PrimaryColor : Color.FromArgb(148, 163, 184);
             }
@@ -98,6 +93,31 @@ namespace StormReader.Installer
             var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
             if (RightToLeft == RightToLeft.Yes) flags |= TextFormatFlags.RightToLeft;
             TextRenderer.DrawText(g, Text, Font, rect, Enabled ? textFg : Color.FromArgb(148, 163, 184), flags);
+        }
+
+        private static (Color Top, Color Bot) ResolveHarmonizedJewelGradient(Color accent)
+        {
+            string hx = $"#{accent.R:x2}{accent.G:x2}{accent.B:x2}";
+            return hx switch
+            {
+                "#8b5cf6" => (Color.FromArgb(0x7c, 0x3a, 0xed), Color.FromArgb(0x6d, 0x28, 0xd9)),
+                "#06b6d4" => (Color.FromArgb(0x0e, 0x74, 0x90), Color.FromArgb(0x15, 0x5e, 0x75)),
+                "#3b82f6" => (Color.FromArgb(0x25, 0x63, 0xeb), Color.FromArgb(0x1d, 0x4e, 0xd8)),
+                "#6366f1" => (Color.FromArgb(0x4f, 0x46, 0xe5), Color.FromArgb(0x43, 0x38, 0xca)),
+                "#14b8a6" => (Color.FromArgb(0x0f, 0x76, 0x6e), Color.FromArgb(0x11, 0x5e, 0x59)),
+                "#10b981" => (Color.FromArgb(0x04, 0x78, 0x57), Color.FromArgb(0x06, 0x5f, 0x46)),
+                "#84cc16" => (Color.FromArgb(0x4d, 0x7c, 0x0f), Color.FromArgb(0x3f, 0x62, 0x12)),
+                "#f59e0b" => (Color.FromArgb(0xb4, 0x53, 0x09), Color.FromArgb(0x92, 0x40, 0x0e)),
+                "#f97316" => (Color.FromArgb(0xc2, 0x41, 0x0c), Color.FromArgb(0x9a, 0x34, 0x12)),
+                "#ef4444" => (Color.FromArgb(0xdc, 0x26, 0x26), Color.FromArgb(0xb9, 0x1c, 0x1c)),
+                "#f43f5e" => (Color.FromArgb(0xe1, 0x1d, 0x48), Color.FromArgb(0xbe, 0x12, 0x3c)),
+                "#ec4899" => (Color.FromArgb(0xdb, 0x27, 0x77), Color.FromArgb(0xbe, 0x18, 0x5d)),
+                "#e2e8f0" => (Color.FromArgb(0x47, 0x55, 0x69), Color.FromArgb(0x33, 0x41, 0x55)),
+                _ => (
+                    Color.FromArgb((int)(accent.R * 0.72), (int)(accent.G * 0.72), (int)(accent.B * 0.72)),
+                    Color.FromArgb((int)(accent.R * 0.56), (int)(accent.G * 0.56), (int)(accent.B * 0.56))
+                )
+            };
         }
     }
 
@@ -1444,7 +1464,7 @@ namespace StormReader.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM READER";
-        private const string AppVersion = "1.0.17";
+        private const string AppVersion = "1.0.18";
         private const string AppFolderName = "STORM READER";
         private const string ExeName = "STORM READER.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -2565,7 +2585,7 @@ namespace StormReader.Installer
             {
                 "NIGHT" => (Color.FromArgb(4, 5, 8), Color.FromArgb(10, 13, 20), Color.White, Color.FromArgb(16, 20, 30)),
                 "DARK" => (Color.FromArgb(17, 19, 24), Color.FromArgb(24, 28, 36), Color.White, Color.FromArgb(30, 35, 45)),
-                "DAY" => (Color.FromArgb(241, 245, 249), Color.FromArgb(226, 232, 240), Color.FromArgb(15, 23, 42), Color.White),
+                "DAY" => (Color.FromArgb(244, 246, 251), Color.FromArgb(233, 238, 247), Color.FromArgb(15, 23, 42), Color.White),
                 "FANTASY" => (Color.FromArgb(14, 19, 36), Color.FromArgb(22, 30, 56), Color.FromArgb(254, 249, 195), Color.FromArgb(22, 30, 56)),
                 "CYBERPUNK" => (Color.FromArgb(11, 10, 16), Color.FromArgb(22, 16, 34), Color.FromArgb(252, 238, 9), Color.FromArgb(24, 18, 38)),
                 "WARHAMMER 40K" => (Color.FromArgb(12, 10, 8), Color.FromArgb(26, 19, 15), Color.FromArgb(254, 240, 138), Color.FromArgb(26, 19, 15)),

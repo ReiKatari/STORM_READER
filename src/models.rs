@@ -123,8 +123,21 @@ pub struct AppSettings {
     pub settings_modal_h: Option<u32>,
     pub font_default_v2_migrated: bool,
     pub skipped_update_version: Option<String>,
+    pub sync_ecosystem_profile: bool,
     pub sanctuary: SanctuarySettings,
     pub reader: ReaderSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct EcosystemProfile {
+    pub theme: String,
+    pub accent: String,
+    pub font: String,
+    pub language: String,
+    pub ui_scale: f64,
+    pub updated_at: String,
+    pub source_app: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -253,6 +266,7 @@ impl Default for AppSettings {
             settings_modal_h: Some(748),
             font_default_v2_migrated: true,
             skipped_update_version: None,
+            sync_ecosystem_profile: true,
             sanctuary: SanctuarySettings::default(),
             reader: ReaderSettings::default(),
         }

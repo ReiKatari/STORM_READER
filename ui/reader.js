@@ -1361,6 +1361,10 @@
                 .join("")
             : `<div style="opacity:0.7;font-size:12px">-</div>`
         }</div>`;
+        if (window.StormUniformIconGrid) {
+          const rGrid = drawer.querySelector(".rtools-grid");
+          if (rGrid) window.StormUniformIconGrid.observe(rGrid, { tileSelector: ".rtool-tile", labelSelector: ".rtool-label", maxLines: 3 });
+        }
         const closeBtn = document.getElementById("btnCloseDrawer");
         if (closeBtn) closeBtn.onclick = () => this.toggleDrawer(null);
         drawer.querySelectorAll(".toc-item").forEach((b) => {
@@ -2418,6 +2422,10 @@
           </div>
         </div>
         <div class="modal-foot"><button class="btn-3d btn-ghost" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button></div>`, "modal-sm rtools-modal");
+      if (window.StormUniformIconGrid) {
+        const mGrid = document.querySelector(".rtools-modal .rtools-grid");
+        if (mGrid) window.StormUniformIconGrid.observe(mGrid, { tileSelector: ".rtool-tile", labelSelector: ".rtool-label", maxLines: 3 });
+      }
       document.getElementById("mCloseFoot").onclick = () => app.closeModal();
       document.querySelectorAll("[data-m-rtool]").forEach((b) => {
         b.onclick = () => {
@@ -2529,10 +2537,10 @@
       let totalWords = 0;
       const chStats = chs.map((ch, idx) => {
         const plain = String(ch.html || "").replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/gi, " ");
-        const words = plain.match(/[A-Za-zА-Яа-яЁё]{2,}/g) || [];
+        const words = plain.match(/\p{L}{2,}/gu) || [];
         totalWords += words.length;
         // Split sentences coarsely to avoid counting plain sentence-initial words as names
-        const tokens = plain.match(/[.!?\u2026\n]+|[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё-]{2,}/g) || [];
+        const tokens = plain.match(/[.!?\u2026\n]+|\p{L}[\p{L}-]{2,}/gu) || [];
         let atStart = true;
         for (const tok of tokens) {
           if (/^[.!?\u2026\n]+$/.test(tok)) { atStart = true; continue; }

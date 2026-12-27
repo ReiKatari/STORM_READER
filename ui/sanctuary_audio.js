@@ -1026,6 +1026,13 @@
         ambientNodes.windGain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
       } catch {}
     }
+    if (ctx && ctx.state === "running") {
+      setTimeout(() => {
+        if (!activeMode && ctx && ctx.state === "running") {
+          try { ctx.suspend(); } catch {}
+        }
+      }, 260);
+    }
   }
 
   let lastSlideAt = 0;

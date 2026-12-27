@@ -57,4 +57,4 @@ Apache-2.0, or BSD/ISC-compatible open-source licenses.
 
 - ReadEra, Calibre, Foliate, and KOReader for e-reader UX inspiration.
 - SelfPub (LitRes Authors) for book publication API interoperability.
-- STORM AURORA FLUID design system by STORM TEAM.
+- STORM HYPER VELVET 2.0.0 design system by STORM TEAM.

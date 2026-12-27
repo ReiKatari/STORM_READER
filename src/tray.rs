@@ -618,7 +618,7 @@ unsafe fn paint_menu(hwnd: HWND, ctx: &ThreadCtx) {
     DeleteObject(pen);
 
     let dpi = ctx.current_dpi.max(96);
-    let font_h = -scale_px(13, dpi);
+    let font_h = -scale_px(12, dpi);
     let row_pad_x = scale_px(5, dpi);
     let text_pad_start = scale_px(14, dpi);
     let text_pad_end = scale_px(12, dpi);

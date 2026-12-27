@@ -184,7 +184,7 @@
       if (root) {
         const nodes = root.querySelectorAll("h1, h2, h3, h4, p, blockquote, li");
         nodes.forEach((el) => {
-          if (el.closest("blockquote") && el.tagName === "P") return;
+          if ((el.closest("blockquote") || el.closest("li")) && el.tagName === "P") return;
           const txt = (el.innerText || el.textContent || "").trim();
           if (!txt) return;
           blocks.push({
@@ -325,8 +325,12 @@
         "pt-BR": "O antigo farol brilhava sobre as ondas. Ouça como esta voz soa natural.",
         uk: "Старовинний замок стояв на скелі. Чуєш, як живо звучить цей голос?",
         vi: "Ngọn hải đăng cổ kính đứng trước cơn bão. Hãy lắng nghe giọng đọc tự nhiên này.",
+        be: "Старажытны замак стаяў на скале. Чуеш, як жыва гучыць гэты голас?",
+        ur: "پرانا قلعہ چٹان پر کھڑا تھا۔ سنو یہ آواز کتنی قدرتی اور زندہ ہے۔",
         ar: "كان القصر القديم يقف فوق الصخرة. استمع إلى هذا الصوت الحي والطبيعي.",
         hi: "पुराना किला समुद्र के किनारे खड़ा था। सुनिए यह आवाज़ कितनी जीवंत है।",
+        bn: "পুরনো বাতিঘরটি ঝড়ের মুখে দাঁড়িয়ে ছিল। শুনুন এই কণ্ঠটি কত স্বাভাবিক।",
+        ja: "古い灯台が夕暮れの海を見守っていた。自然な声の響きを聴いてみてください。",
         zh: "古老的灯塔矗立在海岸边。听一听这个自然生动的声音。",
       };
       const text = samples[lang] || samples[lang.split("-")[0]] || samples.en;
@@ -409,6 +413,7 @@
 
     async playStep() {
       if (!this.playing || this.paused) return;
+      const mySeq = (this._playSeq = (this._playSeq || 0) + 1);
       if (this.sleepEndsAt > 0 && Date.now() >= this.sleepEndsAt) {
         this.clearSleepTimer();
         this.stop();
@@ -428,7 +433,12 @@
             tab.chapterIdx += 1;
             tab.pageIdx = 0;
             await window.STORM_READER.renderActive();
-            setTimeout(() => this.startReading(), 160);
+            if (mySeq !== this._playSeq || !this.playing || this.paused) return;
+            if (this.chapterAdvanceTimer) clearTimeout(this.chapterAdvanceTimer);
+            this.chapterAdvanceTimer = setTimeout(() => {
+              this.chapterAdvanceTimer = 0;
+              if (mySeq === this._playSeq && this.playing && !this.paused) this.startReading();
+            }, 160);
             return;
           }
         }
@@ -444,9 +454,10 @@
       const engine = rs.tts_engine || "neural";
 
       const advance = () => {
-        if (!this.playing || this.paused) return;
+        if (mySeq !== this._playSeq || !this.playing || this.paused) return;
         const delay = (item.prosody && item.prosody.pauseMs) || 320;
         this.pauseTimer = setTimeout(() => {
+          if (mySeq !== this._playSeq || !this.playing || this.paused) return;
           this.currentIdx += 1;
           this.playStep();
         }, delay);
@@ -456,7 +467,7 @@
         this.prefetchFrom(this.currentIdx);
         try {
           const res = await this.prefetchCache.get(this.currentIdx);
-          if (!this.playing || this.paused) return;
+          if (mySeq !== this._playSeq || !this.playing || this.paused) return;
           this.playPcmBuffer(res.pcm, res.sampleRate, item.prosody ? item.prosody.gainMul : 1.0, advance);
         } catch (err) {
           // Graceful fallback to enhanced system TTS if ONNX synthesis fails
@@ -481,7 +492,9 @@
     pause() {
       if (!this.playing) return;
       this.paused = true;
+      this._playSeq = (this._playSeq || 0) + 1;
       if (this.pauseTimer) { clearTimeout(this.pauseTimer); this.pauseTimer = 0; }
+      if (this.chapterAdvanceTimer) { clearTimeout(this.chapterAdvanceTimer); this.chapterAdvanceTimer = 0; }
       if (this.activeSource) {
         try { this.activeSource.onended = null; this.activeSource.stop(); } catch {}
         this.activeSource = null;
@@ -574,7 +587,10 @@
     stop(keepQueue) {
       this.playing = false;
       this.paused = false;
+      this._playSeq = (this._playSeq || 0) + 1;
       if (this.pauseTimer) { clearTimeout(this.pauseTimer); this.pauseTimer = 0; }
+      if (this.chapterAdvanceTimer) { clearTimeout(this.chapterAdvanceTimer); this.chapterAdvanceTimer = 0; }
+      if (!keepQueue) this.clearSleepTimer();
       if (this.activeSource) {
         try { this.activeSource.onended = null; this.activeSource.stop(); } catch {}
         this.activeSource = null;

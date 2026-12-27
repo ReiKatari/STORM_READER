@@ -702,11 +702,125 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
     }
 
     let def = AppSettings::default();
-    if !existed_corrupt {
-        let _ = save_json(&path, &def);
-        let _ = save_json(&bak, &def);
-    }
+    let _ = save_json(&path, &def);
+    let _ = save_json(&bak, &def);
     def
+}
+
+const VALID_ECOSYSTEM_THEMES: [&str; 9] = [
+    "midnight",
+    "night",
+    "dark",
+    "day",
+    "fantasy",
+    "cyberpunk",
+    "warhammer",
+    "elemental",
+    "storm",
+];
+
+pub fn ecosystem_profile_path() -> PathBuf {
+    // Keep unit tests and --self-test strictly isolated when DATA_DIR_OVERRIDE is active
+    if DATA_DIR_OVERRIDE
+        .get()
+        .and_then(|l| l.read().ok())
+        .and_then(|g| g.clone())
+        .is_some()
+    {
+        return data_dir().join("ecosystem_profile.json");
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            let p = PathBuf::from(appdata).join("STORM");
+            if fs::create_dir_all(&p).is_ok() {
+                return p.join("ecosystem_profile.json");
+            }
+        }
+        return data_dir().join("ecosystem_profile.json");
+    }
+    #[cfg(target_os = "android")]
+    {
+        let shared = PathBuf::from("/storage/emulated/0/STORM");
+        if shared.is_dir() || fs::create_dir_all(&shared).is_ok() {
+            return shared.join("ecosystem_profile.json");
+        }
+        return data_dir().join("ecosystem_profile.json");
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "android")))]
+    {
+        data_dir().join("ecosystem_profile.json")
+    }
+}
+
+pub fn apply_ecosystem_profile_to_settings(s: &mut AppSettings) -> bool {
+    if !s.sync_ecosystem_profile {
+        return false;
+    }
+    let path = ecosystem_profile_path();
+    let Ok(bytes) = fs::read(&path) else {
+        let _ = write_ecosystem_profile_from_settings(s);
+        return false;
+    };
+    let Ok(prof) = serde_json::from_slice::<crate::models::EcosystemProfile>(&bytes) else {
+        return false;
+    };
+    let mut changed = false;
+    let th = prof.theme.trim().to_ascii_lowercase();
+    if VALID_ECOSYSTEM_THEMES.contains(&th.as_str()) && s.theme != th {
+        s.theme = th;
+        changed = true;
+    }
+    let acc = prof.accent.trim();
+    if acc.len() == 7 && acc.starts_with('#') && acc[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+        let acc_lo = acc.to_ascii_lowercase();
+        if s.accent.to_ascii_lowercase() != acc_lo {
+            s.accent = acc_lo;
+            changed = true;
+        }
+    }
+    if !prof.font.trim().is_empty() {
+        let norm_f = normalize_font_name(&prof.font);
+        if s.font != norm_f {
+            s.font = norm_f;
+            changed = true;
+        }
+    }
+    if !prof.language.trim().is_empty() {
+        let norm_l = normalize_language_code(&prof.language);
+        if s.language != norm_l {
+            s.language = norm_l;
+            changed = true;
+        }
+    }
+    if prof.ui_scale == 0.0 || (0.70..=2.10).contains(&prof.ui_scale) {
+        if (s.ui_scale - prof.ui_scale).abs() > 0.005 {
+            s.ui_scale = prof.ui_scale;
+            changed = true;
+        }
+    }
+    changed
+}
+
+pub fn write_ecosystem_profile_from_settings(s: &AppSettings) -> Result<(), String> {
+    if !s.sync_ecosystem_profile {
+        return Ok(());
+    }
+    let path = ecosystem_profile_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let prof = crate::models::EcosystemProfile {
+        theme: s.theme.clone(),
+        accent: s.accent.to_ascii_lowercase(),
+        font: normalize_font_name(&s.font),
+        language: normalize_language_code(&s.language),
+        ui_scale: s.ui_scale,
+        updated_at: chrono::Utc::now().to_rfc3339(),
+        source_app: "STORM_READER".to_string(),
+    };
+    let bytes = serde_json::to_vec_pretty(&prof).map_err(|e| e.to_string())?;
+    write_atomic_bytes(&path, &bytes)
 }
 
 fn save_settings_in_dir(dir: &Path, s: &AppSettings) -> Result<(), String> {
@@ -726,11 +840,20 @@ fn save_settings_in_dir(dir: &Path, s: &AppSettings) -> Result<(), String> {
 }
 
 pub fn load_settings() -> AppSettings {
-    load_settings_in_dir(&data_dir())
+    let dir = data_dir();
+    let mut s = load_settings_in_dir(&dir);
+    if apply_ecosystem_profile_to_settings(&mut s) {
+        let _ = save_settings_in_dir(&dir, &s);
+    }
+    s
 }
 
 pub fn save_settings(s: &AppSettings) -> Result<(), String> {
-    save_settings_in_dir(&data_dir(), s)
+    save_settings_in_dir(&data_dir(), s)?;
+    if s.sync_ecosystem_profile {
+        let _ = write_ecosystem_profile_from_settings(s);
+    }
+    Ok(())
 }
 
 pub fn load_json_with_backup<T: DeserializeOwned + Serialize + Default>(path: &Path, stem: &str) -> T {
@@ -1260,6 +1383,50 @@ mod tests {
             .filter_map(|e| e.ok())
             .any(|e| e.file_name().to_string_lossy().contains("collections.corrupt."));
         assert!(has_quarantine, "Corrupt file must be quarantined");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn ecosystem_profile_sync_roundtrip_and_isolation() {
+        let tmp = std::env::temp_dir().join(format!("storm_eco_prof_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let prev_override = DATA_DIR_OVERRIDE
+            .get()
+            .and_then(|l| l.read().ok())
+            .and_then(|g| g.clone());
+        set_data_dir_override(tmp.clone());
+
+        let ep = ecosystem_profile_path();
+        assert_eq!(ep, tmp.join("ecosystem_profile.json"));
+
+        let mut s = AppSettings::default();
+        s.theme = "storm".to_string();
+        s.accent = "#06b6d4".to_string();
+        s.font = "Geist Sans".to_string();
+        s.language = "en".to_string();
+        s.ui_scale = 1.15;
+        save_settings(&s).unwrap();
+        assert!(ep.exists());
+
+        // Overwrite local settings.json with midnight, verify ecosystem_profile merges back on load
+        let mut stale = AppSettings::default();
+        stale.theme = "midnight".to_string();
+        stale.sync_ecosystem_profile = true;
+        save_settings_in_dir(&tmp, &stale).unwrap();
+
+        let loaded = load_settings();
+        assert_eq!(loaded.theme, "storm");
+        assert_eq!(loaded.accent, "#06b6d4");
+        assert_eq!(loaded.font, "Geist");
+        assert_eq!(loaded.language, "en");
+        assert!((loaded.ui_scale - 1.15).abs() < 0.01);
+
+        if let Some(lock) = DATA_DIR_OVERRIDE.get() {
+            if let Ok(mut g) = lock.write() {
+                *g = prev_override;
+            }
+        }
         let _ = fs::remove_dir_all(&tmp);
     }
 

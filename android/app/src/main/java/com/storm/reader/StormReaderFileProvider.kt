@@ -80,11 +80,7 @@ class StormReaderFileProvider : ContentProvider() {
                             return subCand
                         }
                     }
-                    val flat = File(root, leaf)
-                    val fc = flat.canonicalPath
-                    if (fc.startsWith(rc + File.separator) && flat.exists() && flat.isFile) {
-                        return flat
-                    }
+                    // Flat unscoped fallback intentionally omitted to prevent cross-subdir collisions
                 } catch (_: Exception) {}
             }
             return null

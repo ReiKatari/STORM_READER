@@ -284,18 +284,20 @@ fn migrate_if_empty(old_dir: &PathBuf, new_dir: &PathBuf) {
                 let _ = std::fs::copy(&src, &dst);
             }
         }
-        let old_covers = old_dir.join("covers");
-        let new_covers = new_dir.join("covers");
-        if old_covers.is_dir() {
-            let _ = std::fs::create_dir_all(&new_covers);
-            if let Ok(rd) = std::fs::read_dir(&old_covers) {
-                for ent in rd.flatten() {
-                    let src = ent.path();
-                    if src.is_file() {
-                        if let Some(name) = src.file_name() {
-                            let dst = new_covers.join(name);
-                            if !dst.exists() {
-                                let _ = std::fs::copy(&src, &dst);
+        for sub in ["covers", "sketches", "fonts"] {
+            let old_sub = old_dir.join(sub);
+            let new_sub = new_dir.join(sub);
+            if old_sub.is_dir() {
+                let _ = std::fs::create_dir_all(&new_sub);
+                if let Ok(rd) = std::fs::read_dir(&old_sub) {
+                    for ent in rd.flatten() {
+                        let src = ent.path();
+                        if src.is_file() {
+                            if let Some(name) = src.file_name() {
+                                let dst = new_sub.join(name);
+                                if !dst.exists() {
+                                    let _ = std::fs::copy(&src, &dst);
+                                }
                             }
                         }
                     }
@@ -331,10 +333,11 @@ pub extern "system" fn Java_com_storm_reader_RustCore_startServer(
             storage::set_os_language_override(lang_s);
         }
 
+        let workers = if cfg!(target_pointer_width = "32") { 2 } else { 3 };
         let rt = Arc::new(
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
-                .worker_threads(3)
+                .worker_threads(workers)
                 .build()
                 .expect("Failed to start Tokio runtime"),
         );

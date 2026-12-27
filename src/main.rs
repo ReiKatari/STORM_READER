@@ -249,11 +249,19 @@ impl HostBridge for WindowsHostBridge {
     }
 
     fn show_in_explorer(&self, path: String) {
+        if path.is_empty() || path.chars().any(|c| c.is_control()) {
+            return;
+        }
+        let raw_p = std::path::Path::new(&path);
+        let Ok(canon) = std::fs::canonicalize(raw_p) else {
+            return;
+        };
+        let clean = canon.to_string_lossy().trim_start_matches(r"\\?\").to_string();
         let mut cmd = std::process::Command::new("explorer.exe");
-        if std::path::Path::new(&path).is_dir() {
-            cmd.arg(&path);
+        if canon.is_dir() {
+            cmd.arg(&clean);
         } else {
-            cmd.arg(format!("/select,{path}"));
+            cmd.arg(format!("/select,{clean}"));
         }
         let _ = cmd.spawn();
     }
@@ -538,10 +546,12 @@ fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<Logical
         let phys = m.size();
         let lw = phys.width as f64 / scale;
         let lh = phys.height as f64 / scale;
-        let max_w = (lw - 48.0).max(1140.0);
-        let max_h = (lh - 72.0).max(680.0);
-        let w = (lw * 0.92).clamp(1140.0, 1720.0).min(max_w);
-        let h = (lh * 0.90).clamp(680.0, 980.0).min(max_h);
+        let min_w = (lw - 48.0).clamp(1024.0, 1280.0);
+        let min_h = (lh - 72.0).clamp(680.0, 800.0);
+        let max_w = (lw - 48.0).max(min_w);
+        let max_h = (lh - 72.0).max(min_h);
+        let w = (lw * 0.92).clamp(min_w, 1720.0).min(max_w);
+        let h = (lh * 0.90).clamp(min_h, 980.0).min(max_h);
         let pos = m.position();
         let x = (pos.x as f64 / scale) + (lw - w) / 2.0;
         let y = (pos.y as f64 / scale) + (lh - h) / 2.0;
@@ -789,6 +799,8 @@ fn run_self_test_inner() -> Result<(), String> {
         }
         for route in [
             "/",
+            "/storm_hyper_velvet.css",
+            "/storm_uniform_icon_grid.js",
             "/styles.css",
             "/i18n.js",
             "/guide.js",

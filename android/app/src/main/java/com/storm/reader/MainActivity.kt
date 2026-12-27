@@ -3,6 +3,7 @@ package com.storm.reader
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.GameManager
 import android.app.GameState
 import android.content.ClipData
@@ -234,6 +235,23 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW && ::webView.isInitialized) {
+            runOnUiThread { runCatching { webView.clearCache(false) } }
+        }
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backCallback?.let { cb ->
+                runCatching { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb) }
+            }
+            backCallback = null
+        }
+        super.onDestroy()
+    }
+
     private fun isKeyboardVisible(insets: WindowInsets? = null): Boolean {
         val wi = (insets ?: if (::webView.isInitialized) webView.rootWindowInsets else null) ?: return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -325,8 +343,13 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun isLowRamDevice(): Boolean {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        return am?.isLowRamDevice == true
+    }
+
     private fun enablePhoneGameBoosterIntegration() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !isLowRamDevice()) {
             runCatching {
                 display?.supportedModes?.maxByOrNull { it.refreshRate }?.let { maxMode ->
                     window.attributes = window.attributes.apply {

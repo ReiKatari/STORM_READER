@@ -118,26 +118,46 @@ impl AppController {
     }
 
     pub fn save_settings_async(&self, s: AppSettings) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SETTINGS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SETTINGS_SAVE_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
         self.rt.spawn_blocking(move || {
-            let _ = storage::save_settings(&s);
+            if SETTINGS_SAVE_SEQ.load(Ordering::Acquire) == seq {
+                let _ = storage::save_settings(&s);
+            }
         });
     }
 
     pub fn save_books_async(&self, books: Vec<crate::models::BookRecord>) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static BOOKS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = BOOKS_SAVE_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
         self.rt.spawn_blocking(move || {
-            let _ = storage::save_books(&books);
+            if BOOKS_SAVE_SEQ.load(Ordering::Acquire) == seq {
+                let _ = storage::save_books(&books);
+            }
         });
     }
 
     pub fn save_collections_async(&self, cols: Vec<crate::models::CollectionRecord>) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COLS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = COLS_SAVE_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
         self.rt.spawn_blocking(move || {
-            let _ = storage::save_collections(&cols);
+            if COLS_SAVE_SEQ.load(Ordering::Acquire) == seq {
+                let _ = storage::save_collections(&cols);
+            }
         });
     }
 
     pub fn save_annotations_async(&self, anns: Vec<AnnotationRecord>) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static ANNS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = ANNS_SAVE_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
         self.rt.spawn_blocking(move || {
-            let _ = storage::save_annotations(&anns);
+            if ANNS_SAVE_SEQ.load(Ordering::Acquire) == seq {
+                let _ = storage::save_annotations(&anns);
+            }
         });
     }
 
@@ -1454,6 +1474,16 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         }
         "pick_custom_font" => {
             ctrl.host.pick_custom_font(ctrl.clone());
+        }
+        "sync_ecosystem_profile_now" => {
+            let s_snap = ctrl.library.write(|st| {
+                if st.settings.sync_ecosystem_profile {
+                    storage::apply_ecosystem_profile_to_settings(&mut st.settings);
+                }
+                st.settings.clone()
+            });
+            ctrl.save_settings_async(s_snap);
+            ctrl.push_state();
         }
         _ => {}
     }
