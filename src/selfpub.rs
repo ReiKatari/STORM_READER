@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::error::Error as StdError;
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -12,10 +13,12 @@ use image::imageops::FilterType;
 use image::GenericImageView;
 use rand::Rng;
 use regex::Regex;
-use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, CONTENT_TYPE, COOKIE, ORIGIN, REFERER, SET_COOKIE, USER_AGENT};
+use reqwest::header::{
+    HeaderMap, HeaderValue, ACCEPT, CONNECTION, CONTENT_TYPE, COOKIE, ORIGIN, REFERER, SET_COOKIE,
+    USER_AGENT,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::sync::Semaphore;
 
 use crate::formats;
 use crate::models::{
@@ -58,6 +61,13 @@ pub struct SelfPubTarget {
     pub chapter_id: Option<u64>,
     pub editor_url: String,
     pub master_url: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DraftChapterInfo {
+    pub id: u64,
+    pub name: String,
+    pub is_published: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -245,6 +255,14 @@ impl SelfPubClient {
         Ok(self.csrf_token())
     }
 
+    async fn refresh_csrf(&self) -> Result<String, String> {
+        {
+            let mut s = self.session.lock().unwrap_or_else(|e| e.into_inner());
+            s.cookies.remove("csrftoken");
+        }
+        self.ensure_csrf().await
+    }
+
     pub async fn fetch_my_info(&self) -> Result<SelfPubStatus, String> {
         let resp = self
             .http
@@ -355,8 +373,11 @@ impl SelfPubClient {
         match self.fetch_my_info().await {
             Ok(st) => Ok(st),
             Err(e) => {
-                let mut s = self.session.lock().unwrap_or_else(|e| e.into_inner());
-                s.cookies.clear();
+                {
+                    let mut s = self.session.lock().unwrap_or_else(|e| e.into_inner());
+                    *s = StoredSelfPubSession::default();
+                }
+                storage::delete_selfpub_session();
                 Err(format!("Cookie rejected by SelfPub: {e}"))
             }
         }
@@ -565,12 +586,23 @@ impl SelfPubClient {
             .timeout(Duration::from_secs(15))
             .send()
             .await
-            .map_err(|e| format!("get_book_meta failed: {e}"))?;
+            .map_err(|e| format!("get_book_meta failed: {}", format_error_chain(&e)))?;
         self.absorb_cookies(resp.headers());
-        if !resp.status().is_success() {
-            return Err(format!("get_book_meta HTTP {}", resp.status()));
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        if matches!(
+            status,
+            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+        ) {
+            return Err("ERR:err_sp_not_auth".to_string());
         }
-        let json: Value = resp.json().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(extract_api_errors(&text).unwrap_or_else(|| format!("get_book_meta HTTP {status}")));
+        }
+        if let Some(err) = extract_api_errors(&text) {
+            return Err(err);
+        }
+        let json: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         Ok(json.get("result").cloned().unwrap_or(json))
     }
 
@@ -646,12 +678,15 @@ impl SelfPubClient {
             .timeout(Duration::from_secs(30))
             .send()
             .await
-            .map_err(|e| format!("GET editor blocks failed: {e}"))?;
+            .map_err(|e| format!("GET editor blocks failed: {}", format_error_chain(&e)))?;
         self.absorb_cookies(resp.headers());
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if !status.is_success() {
             return Err(extract_api_errors(&text).unwrap_or_else(|| format!("GET editor HTTP {status}")));
+        }
+        if let Some(err) = extract_api_errors(&text) {
+            return Err(err);
         }
         let json: Value = serde_json::from_str(&text).map_err(|e| format!("Editor JSON error: {e}"))?;
         Ok(json
@@ -661,36 +696,297 @@ impl SelfPubClient {
             .unwrap_or_default())
     }
 
-    async fn upload_image(&self, target: &SelfPubTarget, filename: &str, mime: &str, bytes: &[u8]) -> Result<String, String> {
-        let boundary = format!("----StormImg{}", gen_block_id());
-        let body = build_multipart_image(&boundary, filename, mime, bytes);
-        let mut h = self.build_headers(&target.editor_url, false, true);
-        if let Ok(ct) = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")) {
-            h.insert(CONTENT_TYPE, ct);
-        }
-        let url = format!("{SELFPUB_ORIGIN}/api/books_content/images/{}/create_editor_image/", target.book_id);
+    pub async fn list_draft_chapters(&self, book_id: u64) -> Result<Vec<DraftChapterInfo>, String> {
+        let url = format!("{SELFPUB_ORIGIN}/api/books/{book_id}/chapters/");
+        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?");
         let resp = self
             .http
-            .post(&url)
-            .headers(h)
-            .body(body)
-            .timeout(Duration::from_secs(60))
+            .get(&url)
+            .headers(self.build_headers(&referer, false, false))
+            .timeout(Duration::from_secs(20))
             .send()
             .await
-            .map_err(|e| format!("Image upload failed: {e}"))?;
+            .map_err(|e| format!("list_draft_chapters failed: {}", format_error_chain(&e)))?;
         self.absorb_cookies(resp.headers());
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if !status.is_success() {
-            return Err(extract_api_errors(&text).unwrap_or_else(|| format!("Image upload HTTP {status}")));
+            return Err(extract_api_errors(&text).unwrap_or_else(|| format!("list_draft_chapters HTTP {status}")));
         }
-        let json: Value = serde_json::from_str(&text).map_err(|e| format!("Image response JSON error: {e}"))?;
-        json.pointer("/file/url")
-            .or_else(|| json.pointer("/result/file/url"))
-            .or_else(|| json.get("url"))
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .ok_or_else(|| "Image upload response missing file.url".to_string())
+        if let Some(err) = extract_api_errors(&text) {
+            return Err(err);
+        }
+        let json: Value = serde_json::from_str(&text).map_err(|e| format!("Chapters JSON error: {e}"))?;
+        let arr = json
+            .get("result")
+            .and_then(|v| v.as_array())
+            .or_else(|| json.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut out = Vec::with_capacity(arr.len());
+        for item in arr {
+            let Some(id) = item.get("id").and_then(|v| v.as_u64()) else {
+                continue;
+            };
+            let name = item
+                .get("name")
+                .or_else(|| item.get("title"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let is_published = item
+                .get("is_published")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            out.push(DraftChapterInfo {
+                id,
+                name,
+                is_published,
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn create_draft_chapter(&self, book_id: u64) -> Result<u64, String> {
+        const BACKOFF_MS: [u64; 2] = [600, 1500];
+        let url = format!("{SELFPUB_ORIGIN}/api/books/{book_id}/chapters/");
+        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?");
+        self.ensure_csrf().await?;
+        let mut last_err = String::new();
+
+        for attempt in 0..3usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+                let _ = self.ensure_csrf().await;
+            }
+            let boundary = format!("----StormChap{}", gen_block_id());
+            let mut body = Vec::with_capacity(EMPTY_FB2_XML.len() + 256);
+            append_multipart_file(
+                &mut body,
+                &boundary,
+                "file",
+                "newChapter.fb2",
+                "text/xml",
+                EMPTY_FB2_XML.as_bytes(),
+            );
+            body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+            let mut h = self.build_headers(&referer, false, true);
+            if let Ok(ct) = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")) {
+                h.insert(CONTENT_TYPE, ct);
+            }
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .post(&url)
+                .headers(h)
+                .body(body)
+                .timeout(Duration::from_secs(30))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let text = resp.text().await.unwrap_or_default();
+                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 2 {
+                        let _ = self.refresh_csrf().await;
+                        last_err = extract_api_errors(&text)
+                            .unwrap_or_else(|| format!("create_draft_chapter HTTP {status}"));
+                        continue;
+                    }
+                    if is_transient_http_status(status) && attempt < 2 {
+                        last_err = extract_api_errors(&text)
+                            .unwrap_or_else(|| format!("create_draft_chapter HTTP {status}"));
+                        continue;
+                    }
+                    if !status.is_success() {
+                        return Err(extract_api_errors(&text)
+                            .unwrap_or_else(|| format!("create_draft_chapter HTTP {status}")));
+                    }
+                    if let Some(err) = extract_api_errors(&text) {
+                        return Err(err);
+                    }
+                    let json: Value = serde_json::from_str(&text)
+                        .map_err(|e| format!("create_draft_chapter JSON error: {e}"))?;
+                    if let Some(cid) = json
+                        .pointer("/result/id")
+                        .or_else(|| json.get("id"))
+                        .and_then(|v| v.as_u64())
+                    {
+                        return Ok(cid);
+                    }
+                    return Err("create_draft_chapter response missing id".to_string());
+                }
+                Err(e) => {
+                    last_err = format!("create_draft_chapter failed: {}", format_error_chain(&e));
+                    eprintln!("[SelfPub] create_draft_chapter attempt {}/3 failed: {last_err}", attempt + 1);
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    pub async fn save_draft_chapter_name(
+        &self,
+        book_id: u64,
+        chapter_id: u64,
+        name: &str,
+    ) -> Result<(), String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Ok(());
+        }
+        self.ensure_csrf().await?;
+        let url = format!("{SELFPUB_ORIGIN}/api/books/{book_id}/chapters/{chapter_id}/");
+        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?chapterId={chapter_id}");
+
+        let boundary = format!("----StormChapName{}", gen_block_id());
+        let mut body = Vec::with_capacity(trimmed.len() + 192);
+        append_multipart_field(&mut body, &boundary, "name", trimmed);
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        let mut h = self.build_headers(&referer, false, true);
+        if let Ok(ct) = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")) {
+            h.insert(CONTENT_TYPE, ct);
+        }
+        let resp = self
+            .http
+            .patch(&url)
+            .headers(h)
+            .body(body)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|e| format!("save_draft_chapter_name failed: {}", format_error_chain(&e)))?;
+        self.absorb_cookies(resp.headers());
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        if status.is_success() {
+            if let Some(err) = extract_api_errors(&text) {
+                return Err(err);
+            }
+            return Ok(());
+        }
+
+        // JSON fallback if multipart is rejected
+        let json_resp = self
+            .http
+            .patch(&url)
+            .headers(self.build_headers(&referer, true, true))
+            .body(json!({ "name": trimmed }).to_string())
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|e| format!("save_draft_chapter_name JSON failed: {}", format_error_chain(&e)))?;
+        self.absorb_cookies(json_resp.headers());
+        let jstatus = json_resp.status();
+        let jtext = json_resp.text().await.unwrap_or_default();
+        if !jstatus.is_success() {
+            return Err(extract_api_errors(&jtext)
+                .unwrap_or_else(|| format!("save_draft_chapter_name HTTP {jstatus}")));
+        }
+        if let Some(err) = extract_api_errors(&jtext) {
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    pub async fn delete_draft_chapter(&self, book_id: u64, chapter_id: u64) -> Result<(), String> {
+        self.ensure_csrf().await?;
+        let url = format!("{SELFPUB_ORIGIN}/api/books/{book_id}/chapters/{chapter_id}/");
+        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?");
+        let resp = self
+            .http
+            .delete(&url)
+            .headers(self.build_headers(&referer, false, true))
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|e| format!("delete_draft_chapter failed: {}", format_error_chain(&e)))?;
+        self.absorb_cookies(resp.headers());
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(extract_api_errors(&text)
+                .unwrap_or_else(|| format!("delete_draft_chapter HTTP {status}")));
+        }
+        if let Some(err) = extract_api_errors(&text) {
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    async fn upload_image(&self, target: &SelfPubTarget, filename: &str, mime: &str, bytes: &[u8]) -> Result<String, String> {
+        const BACKOFF_MS: [u64; 3] = [600, 1500, 3000];
+        let url = format!("{SELFPUB_ORIGIN}/api/books_content/images/{}/create_editor_image/", target.book_id);
+        let mut last_err = String::new();
+
+        for attempt in 0..4usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+                let _ = self.ensure_csrf().await;
+            }
+            let boundary = format!("----StormImg{}", gen_block_id());
+            let body = build_multipart_image(&boundary, filename, mime, bytes);
+            let mut h = self.build_headers(&target.editor_url, false, true);
+            if let Ok(ct) = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")) {
+                h.insert(CONTENT_TYPE, ct);
+            }
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .post(&url)
+                .headers(h)
+                .body(body)
+                .timeout(Duration::from_secs(60))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let text = resp.text().await.unwrap_or_default();
+                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 3 {
+                        let _ = self.refresh_csrf().await;
+                        last_err = extract_api_errors(&text)
+                            .unwrap_or_else(|| format!("Image upload HTTP {status}"));
+                        eprintln!("[SelfPub] upload_image attempt {}/4 got 403, refreshed CSRF: {last_err}", attempt + 1);
+                        continue;
+                    }
+                    if is_transient_http_status(status) && attempt < 3 {
+                        last_err = extract_api_errors(&text)
+                            .unwrap_or_else(|| format!("Image upload HTTP {status}"));
+                        eprintln!("[SelfPub] upload_image attempt {}/4 transient HTTP: {last_err}", attempt + 1);
+                        continue;
+                    }
+                    if !status.is_success() {
+                        return Err(extract_api_errors(&text)
+                            .unwrap_or_else(|| format!("Image upload HTTP {status}")));
+                    }
+                    if let Some(err) = extract_api_errors(&text) {
+                        return Err(err);
+                    }
+                    let json: Value = serde_json::from_str(&text)
+                        .map_err(|e| format!("Image response JSON error: {e}"))?;
+                    return json
+                        .pointer("/file/url")
+                        .or_else(|| json.pointer("/result/file/url"))
+                        .or_else(|| json.get("url"))
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string())
+                        .ok_or_else(|| "Image upload response missing file.url".to_string());
+                }
+                Err(e) => {
+                    last_err = format!("Image upload failed: {}", format_error_chain(&e));
+                    eprintln!("[SelfPub] upload_image attempt {}/4 failed: {last_err}", attempt + 1);
+                }
+            }
+        }
+        eprintln!("[SelfPub] upload_image exhausted 4 attempts: {last_err}");
+        Err(last_err)
     }
 
     pub async fn get_book_cover(&self, book_id: u64) -> Result<Value, String> {
@@ -1190,6 +1486,7 @@ impl SelfPubClient {
                     || actual_plain.starts_with(&exp_plain.chars().take(60).collect::<String>()));
             items.push(SelfPubVerifyItem {
                 field: "annotation".to_string(),
+                label: None,
                 ok,
                 expected: format!("{} chars", exp_plain.chars().count()),
                 actual: format!("{} chars", actual_plain.chars().count()),
@@ -1213,6 +1510,7 @@ impl SelfPubClient {
                     && expected_gids.iter().all(|id| remote_genres.contains(id));
                 items.push(SelfPubVerifyItem {
                     field: "genres".to_string(),
+                    label: None,
                     ok: g_ok,
                     expected: format!("{}/3", expected_gids.len()),
                     actual: format!("{}/3", remote_genres.len()),
@@ -1235,6 +1533,7 @@ impl SelfPubClient {
                     && expected_tids.iter().all(|id| remote_tags.contains(id));
                 items.push(SelfPubVerifyItem {
                     field: "tags".to_string(),
+                    label: None,
                     ok: t_ok,
                     expected: format!("{}/5", expected_tids.len()),
                     actual: format!("{}/5", remote_tags.len()),
@@ -1262,18 +1561,21 @@ impl SelfPubClient {
             };
             items.push(SelfPubVerifyItem {
                 field: "obscene_language".to_string(),
+                label: None,
                 ok: actual_obs == meta.obscene_language,
                 expected: meta.obscene_language.to_string(),
                 actual: actual_obs.to_string(),
             });
             items.push(SelfPubVerifyItem {
                 field: "lgbt_mark".to_string(),
+                label: None,
                 ok: actual_lgbt == meta.lgbt_mark,
                 expected: meta.lgbt_mark.to_string(),
                 actual: actual_lgbt.to_string(),
             });
             items.push(SelfPubVerifyItem {
                 field: "age".to_string(),
+                label: None,
                 ok: actual_age == expected_age && (!actual_obs && !actual_lgbt || actual_age == 18),
                 expected: format!("{expected_age}+"),
                 actual: format!("{actual_age}+"),
@@ -1291,6 +1593,7 @@ impl SelfPubClient {
             .unwrap_or(true);
         items.push(SelfPubVerifyItem {
             field: "audiobook".to_string(),
+            label: None,
             ok: actual_ab == AUDIOBOOK_NONE && !actual_cab,
             expected: format!("{AUDIOBOOK_NONE} / false"),
             actual: format!("{actual_ab} / {actual_cab}"),
@@ -1306,6 +1609,7 @@ impl SelfPubClient {
                 if uploaded_cover {
                     items.push(SelfPubVerifyItem {
                         field: "cover".to_string(),
+                        label: None,
                         ok: cover_exists,
                         expected: "true".to_string(),
                         actual: cover_exists.to_string(),
@@ -1313,6 +1617,7 @@ impl SelfPubClient {
                 } else {
                     items.push(SelfPubVerifyItem {
                         field: "cover".to_string(),
+                        label: None,
                         ok: false,
                         expected: "true".to_string(),
                         actual: "missing_local_cover".to_string(),
@@ -1324,6 +1629,7 @@ impl SelfPubClient {
                     .unwrap_or("");
                 items.push(SelfPubVerifyItem {
                     field: "proof_choice".to_string(),
+                    label: None,
                     ok: actual_proof == PROOF_CHOICE_OWNER_ARCHIVE,
                     expected: PROOF_CHOICE_OWNER_ARCHIVE.to_string(),
                     actual: actual_proof.to_string(),
@@ -1500,20 +1806,20 @@ impl SelfPubClient {
         Ok((auto_meta, verify))
     }
 
-    async fn assemble_and_patch_blocks(
+    async fn patch_editor_blocks(
         &self,
         target: &SelfPubTarget,
         title_l1_block: Option<Value>,
-        plan: &EditorJsPlan,
+        blocks: &[PlannedBlock],
         uploaded_urls: &BTreeMap<String, String>,
     ) -> Result<(usize, usize, usize), String> {
-        let mut final_blocks: Vec<Value> = Vec::with_capacity(plan.blocks.len() + 1);
+        let mut final_blocks: Vec<Value> = Vec::with_capacity(blocks.len() + 1);
         if let Some(l1) = title_l1_block {
             final_blocks.push(l1);
         }
         let mut paragraphs_count = 0usize;
         let mut chapters_count = 0usize;
-        for blk in &plan.blocks {
+        for blk in blocks {
             match blk {
                 PlannedBlock::Header { id, level, text } => {
                     if *level == 2 {
@@ -1568,36 +1874,206 @@ impl SelfPubClient {
             None => format!("{SELFPUB_ORIGIN}/api/editor/{}/", target.book_id),
         };
         let body = json!({ "blocks": final_blocks }).to_string();
-        let resp = self
-            .http
-            .patch(&patch_url)
-            .headers(self.build_headers(&target.editor_url, true, true))
-            .body(body)
-            .timeout(Duration::from_secs(120))
-            .send()
-            .await
-            .map_err(|e| format!("PATCH editor failed: {e}"))?;
-        self.absorb_cookies(resp.headers());
-        let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        if !status.is_success() {
-            if let Some(api_err) = extract_api_errors(&text) {
-                return Err(api_err);
+        const BACKOFF_MS: [u64; 2] = [600, 1500];
+        let mut last_err = String::new();
+
+        for attempt in 0..3usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+                let _ = self.ensure_csrf().await;
             }
-            if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR {
-                if let Ok(st) = self.get_book_edit_status(target.book_id).await {
-                    if !st.can_edit {
-                        return Err(book_status_error_code(&st));
+            let mut h = self.build_headers(&target.editor_url, true, true);
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .patch(&patch_url)
+                .headers(h)
+                .body(body.clone())
+                .timeout(Duration::from_secs(120))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let text = resp.text().await.unwrap_or_default();
+                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 2 {
+                        let _ = self.refresh_csrf().await;
+                        last_err = extract_api_errors(&text)
+                            .unwrap_or_else(|| format!("PATCH editor HTTP {status}"));
+                        continue;
                     }
+                    if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR {
+                        if let Ok(st) = self.get_book_edit_status(target.book_id).await {
+                            if !st.can_edit {
+                                return Err(book_status_error_code(&st));
+                            }
+                        }
+                        if attempt < 2 {
+                            last_err = extract_api_errors(&text)
+                                .unwrap_or_else(|| "ERR:err_sp_patch_500".to_string());
+                            continue;
+                        }
+                        return Err(extract_api_errors(&text)
+                            .unwrap_or_else(|| "ERR:err_sp_patch_500".to_string()));
+                    }
+                    if is_transient_http_status(status) && attempt < 2 {
+                        last_err = extract_api_errors(&text)
+                            .unwrap_or_else(|| format!("PATCH editor HTTP {status}"));
+                        continue;
+                    }
+                    if !status.is_success() {
+                        return Err(extract_api_errors(&text)
+                            .unwrap_or_else(|| format!("PATCH editor HTTP {status}")));
+                    }
+                    if let Some(err) = extract_api_errors(&text) {
+                        return Err(err);
+                    }
+                    return Ok((chapters_count, paragraphs_count, final_blocks.len()));
                 }
-                return Err("ERR:err_sp_patch_500".to_string());
+                Err(e) => {
+                    last_err = format!("PATCH editor failed: {}", format_error_chain(&e));
+                    eprintln!("[SelfPub] patch_editor_blocks attempt {}/3 failed: {last_err}", attempt + 1);
+                }
             }
-            return Err(format!("PATCH editor HTTP {status}"));
         }
-        if let Some(err) = extract_api_errors(&text) {
-            return Err(err);
+        Err(last_err)
+    }
+
+    async fn push_chapter_drafts_and_verify(
+        &self,
+        book_id: u64,
+        content: &BookContent,
+        plan: &EditorJsPlan,
+        uploaded_urls: &BTreeMap<String, String>,
+        existing_chapters: Vec<DraftChapterInfo>,
+        opts: &SelfPubPushOptions,
+        warnings: &mut Vec<String>,
+        progress_cb: &Arc<impl Fn(String, usize, usize, String) + Send + Sync + 'static>,
+    ) -> Result<(Option<u64>, String, usize, usize, usize, usize, usize, usize, bool), String> {
+        let groups = split_blocks_into_chapters(&plan.blocks);
+        if groups.is_empty() {
+            return Ok((
+                existing_chapters.first().map(|c| c.id),
+                format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?"),
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                true,
+            ));
         }
-        Ok((chapters_count, paragraphs_count, final_blocks.len()))
+
+        let mut cids: Vec<u64> = Vec::with_capacity(groups.len());
+        for ch in existing_chapters.iter().take(groups.len()) {
+            cids.push(ch.id);
+        }
+        for _ in existing_chapters.len()..groups.len() {
+            let cid = self.create_draft_chapter(book_id).await?;
+            cids.push(cid);
+        }
+
+        let mut total_chapters = 0usize;
+        let mut total_paragraphs = 0usize;
+        let mut total_blocks = 0usize;
+
+        for (idx, ((chap_title, chap_blocks), &cid)) in groups.iter().zip(cids.iter()).enumerate() {
+            progress_cb("patch".to_string(), idx + 1, groups.len(), format!("{}/{}", idx + 1, groups.len()));
+            let chap_target = SelfPubTarget {
+                book_id,
+                chapter_id: Some(cid),
+                editor_url: format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?chapterId={cid}"),
+                master_url: format!("{SELFPUB_ORIGIN}/books/{book_id}"),
+            };
+            let existing_chap_blocks = self.get_editor_blocks(&chap_target).await.unwrap_or_default();
+            let title_l1_block = Some(extract_l1_title_block(
+                &existing_chap_blocks,
+                &content.title,
+                opts.update_title_block,
+            ));
+
+            let (ch_cnt, p_cnt, b_cnt) = self
+                .patch_editor_blocks(&chap_target, title_l1_block, chap_blocks, uploaded_urls)
+                .await?;
+            total_chapters += ch_cnt.max(1);
+            total_paragraphs += p_cnt;
+            total_blocks += b_cnt;
+
+            if let Err(e) = self.save_draft_chapter_name(book_id, cid, chap_title).await {
+                warnings.push(format!("ERR:warn_sp_chap_name|{e}"));
+            }
+        }
+
+        for ex in existing_chapters.iter().skip(groups.len()) {
+            if ex.is_published {
+                warnings.push(format!(
+                    "Глава '{}' (id {}) уже опубликована и не удалена",
+                    ex.name, ex.id
+                ));
+            } else if let Err(e) = self.delete_draft_chapter(book_id, ex.id).await {
+                warnings.push(format!("ERR:warn_sp_chap_del|{e}"));
+            }
+        }
+
+        // Readback verification of chapter-draft manuscript
+        let verified_list = self.list_draft_chapters(book_id).await.unwrap_or_default();
+        let verified_chapters = verified_list.len();
+
+        let sample_all = cids.len() <= 8;
+        let sample_indices: Vec<usize> = if sample_all {
+            (0..cids.len()).collect()
+        } else {
+            let mut idxs = vec![0usize, cids.len() - 1];
+            for (i, (_, cb)) in groups.iter().enumerate() {
+                if i != 0
+                    && i != cids.len() - 1
+                    && cb.iter().any(|b| matches!(b, PlannedBlock::Image { .. }))
+                    && idxs.len() < 8
+                {
+                    idxs.push(i);
+                }
+            }
+            idxs
+        };
+
+        let mut verified_paragraphs = 0usize;
+        let mut verified_images = 0usize;
+        for &i in &sample_indices {
+            let cid = cids[i];
+            let chap_target = SelfPubTarget {
+                book_id,
+                chapter_id: Some(cid),
+                editor_url: format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?chapterId={cid}"),
+                master_url: format!("{SELFPUB_ORIGIN}/books/{book_id}"),
+            };
+            if let Ok(rb) = self.get_editor_blocks(&chap_target).await {
+                let (_, vp, vi) = count_verified_editor_blocks(&rb);
+                verified_paragraphs += vp;
+                verified_images += vi;
+            }
+        }
+
+        if total_paragraphs > 0 && verified_paragraphs == 0 {
+            return Err("ERR:err_sp_editor_verify_empty".to_string());
+        }
+
+        let first_cid = cids[0];
+        let editor_url = format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?chapterId={first_cid}");
+        Ok((
+            Some(first_cid),
+            editor_url,
+            total_chapters,
+            total_paragraphs,
+            total_blocks,
+            verified_chapters,
+            verified_paragraphs,
+            verified_images,
+            sample_all,
+        ))
     }
 
     pub async fn push_book_to_editor<F>(
@@ -1620,47 +2096,32 @@ impl SelfPubClient {
         }
         let target = parse_editor_url(editor_url_input)?;
         self.ensure_csrf().await?;
-        if let Ok(st) = self.get_book_edit_status(target.book_id).await {
-            if !st.can_edit {
-                return Err(book_status_error_code(&st));
-            }
+
+        let meta = self.get_book_meta(target.book_id).await?;
+        let st = parse_book_edit_status(target.book_id, &meta);
+        if !st.can_edit {
+            return Err(book_status_error_code(&st));
         }
+
+        let meta_is_chapter_draft = meta
+            .get("is_chapter_draft")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+            || meta
+                .get("is_draft_book")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+
+        let existing_chapters = if target.chapter_id.is_none() {
+            self.list_draft_chapters(target.book_id).await.unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let use_chapter_draft =
+            target.chapter_id.is_none() && (meta_is_chapter_draft || !existing_chapters.is_empty());
 
         let progress_cb = Arc::new(on_progress);
         progress_cb("prepare".to_string(), 0, 1, String::new());
-        let mut existing_blocks = match self.get_editor_blocks(&target).await {
-            Ok(b) => b,
-            Err(_) if target.chapter_id.is_none() => {
-                let _ = self.init_empty_book_file(target.book_id, false).await;
-                self.get_editor_blocks(&target).await?
-            }
-            Err(e) => return Err(e),
-        };
-
-        let title_l1_block = if target.chapter_id.is_none() {
-            if let Some(first) = existing_blocks.first() {
-                let is_l1 = first.get("type").and_then(|v| v.as_str()) == Some("header")
-                    && first.pointer("/data/level").and_then(|v| v.as_u64()) == Some(1);
-                if is_l1 && !opts.update_title_block {
-                    Some(first.clone())
-                } else {
-                    Some(json!({
-                        "id": gen_block_id(),
-                        "type": "header",
-                        "data": { "text": content.title.trim(), "level": 1 }
-                    }))
-                }
-            } else {
-                Some(json!({
-                    "id": gen_block_id(),
-                    "type": "header",
-                    "data": { "text": content.title.trim(), "level": 1 }
-                }))
-            }
-        } else {
-            None
-        };
-        existing_blocks.clear();
 
         let plan = build_editorjs_plan(content, opts);
         let mut warnings = plan.warnings.clone();
@@ -1681,54 +2142,147 @@ impl SelfPubClient {
         let mut images_uploaded = 0usize;
         let total_imgs = image_refs.len();
         if total_imgs > 0 {
-            let sem = Arc::new(Semaphore::new(3));
-            let done_counter = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            let mut tasks = Vec::new();
-            for src_ref in image_refs {
-                let client = self.clone();
-                let tgt = target.clone();
-                let bp = book_path.to_path_buf();
-                let fmt = book_format.to_string();
-                let sem_c = Arc::clone(&sem);
-                let cb = Arc::clone(&progress_cb);
-                let dc = Arc::clone(&done_counter);
-                tasks.push(tokio::spawn(async move {
-                    let _permit = sem_c.acquire().await.ok()?;
-                    let raw = resolve_image_bytes(&bp, &fmt, &src_ref);
-                    let result = match raw {
-                        Ok(Some((raw_bytes, _mime))) => match prepare_selfpub_image(&raw_bytes) {
-                            Ok(Some((fname, out_mime, out_bytes))) => {
-                                client.upload_image(&tgt, &fname, &out_mime, &out_bytes).await
-                            }
-                            Ok(None) => Err("skip_tiny".to_string()),
-                            Err(e) => Err(e),
-                        },
-                        Ok(None) => Err(format!("Image not found: {src_ref}")),
-                        Err(e) => Err(e),
-                    };
-                    let d = dc.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-                    cb("upload_images".to_string(), d, total_imgs, format!("{d}/{total_imgs}"));
-                    Some((src_ref, result))
-                }));
-            }
-            for t in tasks {
-                if let Ok(Some((src_ref, res))) = t.await {
-                    match res {
-                        Ok(url) => {
-                            uploaded_urls.insert(src_ref, url);
-                            images_uploaded += 1;
-                        }
-                        Err(e) if e == "skip_tiny" => {}
-                        Err(e) => warnings.push(format!("ERR:warn_sp_skip_img|{e}")),
-                    }
+            for (idx, src_ref) in image_refs.into_iter().enumerate() {
+                if idx > 0 {
+                    tokio::time::sleep(Duration::from_millis(180)).await;
                 }
+                let raw = resolve_image_bytes(book_path, book_format, &src_ref);
+                let res = match raw {
+                    Ok(Some((raw_bytes, _mime))) => match prepare_selfpub_image(&raw_bytes) {
+                        Ok(Some((fname, out_mime, out_bytes))) => {
+                            self.upload_image(&target, &fname, &out_mime, &out_bytes).await
+                        }
+                        Ok(None) => Err("skip_tiny".to_string()),
+                        Err(e) => Err(e),
+                    },
+                    Ok(None) => Err(format!("Image not found: {src_ref}")),
+                    Err(e) => Err(e),
+                };
+                match res {
+                    Ok(url) => {
+                        uploaded_urls.insert(src_ref, url);
+                        images_uploaded += 1;
+                    }
+                    Err(e) if e == "skip_tiny" => {}
+                    Err(e) => warnings.push(format!("ERR:warn_sp_skip_img|{e}")),
+                }
+                progress_cb(
+                    "upload_images".to_string(),
+                    idx + 1,
+                    total_imgs,
+                    format!("{}/{total_imgs}", idx + 1),
+                );
             }
         }
 
-        progress_cb("patch".to_string(), 1, 1, String::new());
-        let (chapters_count, paragraphs_count, total_blocks) = self
-            .assemble_and_patch_blocks(&target, title_l1_block, &plan, &uploaded_urls)
-            .await?;
+        let (
+            result_chapter_id,
+            result_editor_url,
+            chapters_count,
+            paragraphs_count,
+            total_blocks,
+            verified_chapters,
+            verified_paragraphs,
+            verified_images,
+            verified_all_chapters,
+        ) = if use_chapter_draft {
+            self.push_chapter_drafts_and_verify(
+                target.book_id,
+                content,
+                &plan,
+                &uploaded_urls,
+                existing_chapters,
+                opts,
+                &mut warnings,
+                &progress_cb,
+            )
+            .await?
+        } else {
+            let existing_blocks = match self.get_editor_blocks(&target).await {
+                Ok(b) => b,
+                Err(_) if target.chapter_id.is_none() => {
+                    let _ = self.init_empty_book_file(target.book_id, false).await;
+                    self.get_editor_blocks(&target).await?
+                }
+                Err(e) => return Err(e),
+            };
+            let title_l1_block = Some(extract_l1_title_block(
+                &existing_blocks,
+                &content.title,
+                opts.update_title_block,
+            ));
+
+            progress_cb("patch".to_string(), 1, 1, String::new());
+            let (ch_cnt, p_cnt, b_cnt) = self
+                .patch_editor_blocks(&target, title_l1_block, &plan.blocks, &uploaded_urls)
+                .await?;
+
+            // Mandatory GET readback verification for single-doc mode
+            let readback = self.get_editor_blocks(&target).await.unwrap_or_default();
+            if target.chapter_id.is_none() && readback.len() <= 1 && p_cnt > 0 {
+                let probe_chapters = self.list_draft_chapters(target.book_id).await.unwrap_or_default();
+                if !probe_chapters.is_empty() {
+                    self.push_chapter_drafts_and_verify(
+                        target.book_id,
+                        content,
+                        &plan,
+                        &uploaded_urls,
+                        probe_chapters,
+                        opts,
+                        &mut warnings,
+                        &progress_cb,
+                    )
+                    .await?
+                } else {
+                    return Err("ERR:err_sp_editor_verify_empty".to_string());
+                }
+            } else {
+                let (vh2, vp, vi) = count_verified_editor_blocks(&readback);
+                if p_cnt > 0 && vp == 0 {
+                    return Err("ERR:err_sp_editor_verify_empty".to_string());
+                }
+                let vch = if vh2 > 0 {
+                    vh2
+                } else if vp > 0 {
+                    1
+                } else {
+                    0
+                };
+                (
+                    target.chapter_id,
+                    target.editor_url.clone(),
+                    ch_cnt,
+                    p_cnt,
+                    b_cnt,
+                    vch,
+                    vp,
+                    vi,
+                    true,
+                )
+            }
+        };
+
+        let mut editor_verify_items = vec![SelfPubVerifyItem {
+            field: "editor_content".to_string(),
+            label: Some("Текст и главы".to_string()),
+            ok: (chapters_count == 0 || verified_chapters >= chapters_count)
+                && (paragraphs_count == 0 || verified_paragraphs >= 1),
+            expected: format!("{chapters_count} гл., {paragraphs_count} абз."),
+            actual: format!("{verified_chapters} гл., {verified_paragraphs} абз."),
+        }];
+        if images_uploaded > 0 {
+            editor_verify_items.push(SelfPubVerifyItem {
+                field: "editor_images".to_string(),
+                label: Some("Иллюстрации".to_string()),
+                ok: if verified_all_chapters {
+                    verified_images >= images_uploaded
+                } else {
+                    verified_images >= 1
+                },
+                expected: format!("{images_uploaded}"),
+                actual: format!("{verified_images}"),
+            });
+        }
 
         // Sync master card (cover, annotation, up to 3 genres, up to 5 tags, age, obscene, lgbt, OWNER_ARCHIVE, without_audiobook) + 100% GET verify
         let mut meta_summary = None;
@@ -1749,7 +2303,9 @@ impl SelfPubClient {
                 )
                 .await
             {
-                Ok((m, v)) => {
+                Ok((m, mut v)) => {
+                    v.items.extend(editor_verify_items.clone());
+                    v.all_verified = v.items.iter().all(|it| it.ok);
                     if !v.all_verified {
                         warnings.push("ERR:err_sp_verify_mismatch".to_string());
                     }
@@ -1761,13 +2317,23 @@ impl SelfPubClient {
                 }
             }
         }
+        if verification.is_none() {
+            let all_ok = editor_verify_items.iter().all(|it| it.ok);
+            if !all_ok {
+                warnings.push("ERR:err_sp_verify_mismatch".to_string());
+            }
+            verification = Some(SelfPubVerifyReport {
+                all_verified: all_ok,
+                items: editor_verify_items,
+            });
+        }
 
         progress_cb("done".to_string(), 1, 1, String::new());
         Ok(SelfPubPushResult {
             book_id: target.book_id,
-            chapter_id: target.chapter_id,
+            chapter_id: result_chapter_id,
             title: content.title.clone(),
-            editor_url: target.editor_url,
+            editor_url: result_editor_url,
             master_url: target.master_url,
             chapters_count,
             paragraphs_count,
@@ -1885,37 +2451,231 @@ pub fn gen_block_id() -> String {
         .collect()
 }
 
-fn extract_api_errors(body: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(body).ok()?;
-    let errs = v.get("errors")?.as_array()?;
-    if errs.is_empty() {
-        return None;
+fn format_error_chain(err: &dyn StdError) -> String {
+    let mut parts = vec![err.to_string()];
+    let mut cur = err.source();
+    while let Some(src) = cur {
+        let s = src.to_string();
+        if !s.is_empty() && parts.last().map(|p| p != &s).unwrap_or(true) {
+            parts.push(s);
+        }
+        cur = src.source();
     }
-    let mut parts = Vec::new();
-    for e in errs {
-        if let Some(s) = e.as_str() {
-            parts.push(s.to_string());
-        } else if let Some(msgs) = e.get("messages").and_then(|m| m.as_array()) {
-            let field = e.get("field").and_then(|f| f.as_str()).unwrap_or("");
-            let joined = msgs
-                .iter()
-                .filter_map(|m| m.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            if !joined.is_empty() {
-                if field.is_empty() {
-                    parts.push(joined);
+    parts.join(" -> ")
+}
+
+fn is_transient_http_status(status: reqwest::StatusCode) -> bool {
+    matches!(
+        status,
+        reqwest::StatusCode::REQUEST_TIMEOUT
+            | reqwest::StatusCode::TOO_MANY_REQUESTS
+            | reqwest::StatusCode::INTERNAL_SERVER_ERROR
+            | reqwest::StatusCode::BAD_GATEWAY
+            | reqwest::StatusCode::SERVICE_UNAVAILABLE
+            | reqwest::StatusCode::GATEWAY_TIMEOUT
+    )
+}
+
+fn extract_l1_title_block(existing_blocks: &[Value], book_title: &str, update_title_block: bool) -> Value {
+    if let Some(first) = existing_blocks.first() {
+        let is_l1 = first.get("type").and_then(|v| v.as_str()) == Some("header")
+            && first.pointer("/data/level").and_then(|v| v.as_u64()) == Some(1);
+        if is_l1 && !update_title_block {
+            return first.clone();
+        }
+    }
+    json!({
+        "id": gen_block_id(),
+        "type": "header",
+        "data": { "text": book_title.trim(), "level": 1 }
+    })
+}
+
+fn count_verified_editor_blocks(blocks: &[Value]) -> (usize, usize, usize) {
+    let mut chapters = 0usize;
+    let mut paras = 0usize;
+    let mut imgs = 0usize;
+    for b in blocks {
+        let btype = b.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        match btype {
+            "header" => {
+                if b.pointer("/data/level").and_then(|v| v.as_u64()) == Some(2) {
+                    chapters += 1;
+                }
+            }
+            "paragraph" => {
+                let txt = b.pointer("/data/text").and_then(|v| v.as_str()).unwrap_or("");
+                if !txt.trim().is_empty() {
+                    paras += 1;
+                }
+            }
+            "epigraph" | "poem" | "quote" => {
+                let txt = b.pointer("/data/mainText").and_then(|v| v.as_str()).unwrap_or("");
+                if !txt.trim().is_empty() {
+                    paras += 1;
+                }
+            }
+            "image" => {
+                let url = b.pointer("/data/file/url").and_then(|v| v.as_str()).unwrap_or("");
+                if !url.trim().is_empty() {
+                    imgs += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    (chapters, paras, imgs)
+}
+
+pub fn split_blocks_into_chapters(blocks: &[PlannedBlock]) -> Vec<(String, Vec<PlannedBlock>)> {
+    let mut groups: Vec<(String, Vec<PlannedBlock>)> = Vec::new();
+    let mut leading_epigraphs: Vec<PlannedBlock> = Vec::new();
+    let mut leading_other: Vec<PlannedBlock> = Vec::new();
+
+    for blk in blocks {
+        match blk {
+            PlannedBlock::TrialEnd { .. } => {}
+            PlannedBlock::Header { level: 2, text, .. } => {
+                let title = if text.trim().is_empty() {
+                    format!("Глава {}", groups.len() + 1)
                 } else {
-                    parts.push(format!("{field}: {joined}"));
+                    text.trim().to_string()
+                };
+                if groups.is_empty() {
+                    let mut chap_blocks = Vec::new();
+                    chap_blocks.append(&mut leading_epigraphs);
+                    chap_blocks.push(blk.clone());
+                    chap_blocks.append(&mut leading_other);
+                    groups.push((title, chap_blocks));
+                } else {
+                    groups.push((title, vec![blk.clone()]));
+                }
+            }
+            _ => {
+                if let Some(last) = groups.last_mut() {
+                    last.1.push(blk.clone());
+                } else if matches!(blk, PlannedBlock::Epigraph { .. }) {
+                    leading_epigraphs.push(blk.clone());
+                } else {
+                    leading_other.push(blk.clone());
                 }
             }
         }
     }
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join("; "))
+
+    if groups.is_empty() && (!leading_epigraphs.is_empty() || !leading_other.is_empty()) {
+        let mut chap_blocks = Vec::new();
+        chap_blocks.append(&mut leading_epigraphs);
+        chap_blocks.push(PlannedBlock::Header {
+            id: gen_block_id(),
+            level: 2,
+            text: "Глава 1".to_string(),
+        });
+        chap_blocks.append(&mut leading_other);
+        groups.push(("Глава 1".to_string(), chap_blocks));
     }
+
+    groups
+}
+
+fn normalize_title_for_compare(s: &str) -> String {
+    static RE_EDITION: OnceLock<Regex> = OnceLock::new();
+    let re_ed = RE_EDITION.get_or_init(|| {
+        Regex::new(
+            r"(?i)(?:\s*[\(\[]\s*(?:\d+-?е\s+изд(?:ание)?|изд(?:ание)?\.?\s*\d*|черновик|draft|edition\s*\d*|ред(?:акция)?\.?[^)\]]*|полная\s+версия|испр\.?[^)\]]*)\s*[\)\]]\s*|\s*-\s*(?:\d+-?е\s+изд(?:ание)?|черновик|draft)\s*)$",
+        )
+        .expect("valid edition regex")
+    });
+    let mut work = s
+        .replace('\u{2012}', "-")
+        .replace('\u{2013}', "-")
+        .replace('\u{2014}', "-")
+        .replace('\u{2015}', "-")
+        .trim()
+        .to_string();
+    loop {
+        let trimmed = re_ed.replace(&work, "").trim().to_string();
+        if trimmed == work {
+            break;
+        }
+        work = trimmed;
+    }
+    let mut cleaned = String::with_capacity(work.len());
+    for ch in work.chars() {
+        let low = match ch {
+            'Ё' | 'ё' => 'е',
+            c => c,
+        };
+        if low.is_alphanumeric() {
+            for lc in low.to_lowercase() {
+                cleaned.push(lc);
+            }
+        } else {
+            cleaned.push(' ');
+        }
+    }
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn titles_differ(local_title: &str, remote_title: &str) -> bool {
+    normalize_title_for_compare(local_title) != normalize_title_for_compare(remote_title)
+}
+
+fn extract_api_errors(body: &str) -> Option<String> {
+    let trimmed = body.trim_start();
+    let lower_prefix: String = trimmed
+        .chars()
+        .take(32)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if lower_prefix.starts_with("<!doctype") || lower_prefix.starts_with("<html") {
+        return Some("ERR:err_sp_not_auth".to_string());
+    }
+    let v: Value = serde_json::from_str(trimmed).ok()?;
+    if let Some(errs) = v.get("errors").and_then(|e| e.as_array()) {
+        if !errs.is_empty() {
+            let mut parts = Vec::new();
+            for e in errs {
+                if let Some(s) = e.as_str() {
+                    parts.push(s.to_string());
+                } else if let Some(msgs) = e.get("messages").and_then(|m| m.as_array()) {
+                    let field = e.get("field").and_then(|f| f.as_str()).unwrap_or("");
+                    let joined = msgs
+                        .iter()
+                        .filter_map(|m| m.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if !joined.is_empty() {
+                        if field.is_empty() {
+                            parts.push(joined);
+                        } else {
+                            parts.push(format!("{field}: {joined}"));
+                        }
+                    }
+                }
+            }
+            if !parts.is_empty() {
+                return Some(parts.join("; "));
+            }
+        }
+    }
+    if v.get("status").and_then(|s| s.as_str()) == Some("error") {
+        let msg = v
+            .get("message")
+            .or_else(|| v.get("error"))
+            .or_else(|| v.get("detail"))
+            .and_then(|m| m.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("SelfPub API returned status=error");
+        return Some(msg.to_string());
+    }
+    if let Some(detail) = v.get("detail").and_then(|d| d.as_str()) {
+        let dt = detail.trim();
+        if !dt.is_empty() {
+            return Some(dt.to_string());
+        }
+    }
+    None
 }
 
 fn append_multipart_field(buf: &mut Vec<u8>, boundary: &str, name: &str, value: &str) {
@@ -2032,19 +2792,24 @@ pub fn prepare_selfpub_image(raw_bytes: &[u8]) -> Result<Option<(String, String,
     let ox = ((TARGET_IMG_W.saturating_sub(sw)) / 2) as i64;
     let oy = ((TARGET_IMG_H.saturating_sub(sh)) / 2) as i64;
 
-    let mut rgba_canvas = image::RgbaImage::from_pixel(TARGET_IMG_W, TARGET_IMG_H, image::Rgba([0, 0, 0, 0]));
-    image::imageops::overlay(&mut rgba_canvas, &scaled.to_rgba8(), ox, oy);
-    let mut png_bytes = Vec::new();
-    image::DynamicImage::ImageRgba8(rgba_canvas)
-        .write_to(&mut Cursor::new(&mut png_bytes), image::ImageFormat::Png)
-        .map_err(|e| format!("PNG encode failed: {e}"))?;
-    if png_bytes.len() <= MAX_IMAGE_BYTES {
-        return Ok(Some(("illustration.png".to_string(), "image/png".to_string(), png_bytes)));
+    let scaled_rgba = scaled.to_rgba8();
+    let has_transparency = img.color().has_alpha() && scaled_rgba.pixels().any(|p| p[3] < 250);
+
+    if has_transparency {
+        let mut rgba_canvas = image::RgbaImage::from_pixel(TARGET_IMG_W, TARGET_IMG_H, image::Rgba([0, 0, 0, 0]));
+        image::imageops::overlay(&mut rgba_canvas, &scaled_rgba, ox, oy);
+        let mut png_bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(rgba_canvas)
+            .write_to(&mut Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+            .map_err(|e| format!("PNG encode failed: {e}"))?;
+        if png_bytes.len() <= MAX_IMAGE_BYTES {
+            return Ok(Some(("illustration.png".to_string(), "image/png".to_string(), png_bytes)));
+        }
     }
 
-    // Fallback when PNG exceeds 4.8 MB: composite onto clean white 1280x720 RGB JPEG
+    // Opaque non-16:9 (or PNG overflow fallback): composite onto clean white 1280x720 RGB JPEG
     let mut white_canvas = image::RgbaImage::from_pixel(TARGET_IMG_W, TARGET_IMG_H, image::Rgba([255, 255, 255, 255]));
-    image::imageops::overlay(&mut white_canvas, &scaled.to_rgba8(), ox, oy);
+    image::imageops::overlay(&mut white_canvas, &scaled_rgba, ox, oy);
     let rgb = image::DynamicImage::ImageRgba8(white_canvas).to_rgb8();
     for quality in [86u8, 78, 70, 58] {
         let mut out = Vec::new();
@@ -2092,6 +2857,15 @@ fn normalize_text(s: &str, normalize_hyphens: bool) -> String {
     out
 }
 
+fn escape_tooltip_attr(raw: &str, normalize_hyphens: bool) -> String {
+    normalize_text(raw, normalize_hyphens)
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
 fn sanitize_selfpub_inline(
     html: &str,
     footnotes: &BTreeMap<String, String>,
@@ -2109,20 +2883,18 @@ fn sanitize_selfpub_inline(
         .replace_all(&s, |c: &regex::Captures| {
             let fid = c[1].trim();
             let inner = formats::strip_html_tags(&c[2]).trim().to_string();
+            let inner_esc = formats::html_escape(&inner);
             if include_footnotes {
                 if let Some(note) = footnotes.get(fid) {
-                    let clean_note = normalize_text(note, normalize_hyphens)
-                        .replace('"', "&quot;")
-                        .replace('<', "&lt;")
-                        .replace('>', "&gt;");
-                    let label = if inner.is_empty() { "*" } else { &inner };
+                    let clean_note = escape_tooltip_attr(note, normalize_hyphens);
+                    let label = if inner_esc.is_empty() { "*" } else { &inner_esc };
                     return format!(r#"<span class="cdx-tooltip" data-tooltip="{clean_note}">{label}</span>"#);
                 }
             }
-            if inner.is_empty() {
+            if inner_esc.is_empty() {
                 String::new()
             } else {
-                inner
+                inner_esc
             }
         })
         .into_owned();
@@ -2149,7 +2921,9 @@ fn sanitize_selfpub_inline(
 
     // Strip disallowed HTML tags while keeping b, i, s, sub, sup, br, a, span.cdx-tooltip
     static RE_TAG: OnceLock<Regex> = OnceLock::new();
-    let re_tag = RE_TAG.get_or_init(|| Regex::new(r#"(?is)<(/?)([a-z0-9]+)(\s[^>]*)?>"#).expect("r"));
+    let re_tag = RE_TAG.get_or_init(|| {
+        Regex::new(r#"(?is)<(/?)([a-z0-9]+)((?:[\s/]+(?:[^>"']|"[^"]*"|'[^']*')*)?)>"#).expect("r")
+    });
     s = re_tag
         .replace_all(&s, |c: &regex::Captures| {
             let closing = &c[1];
@@ -2174,11 +2948,30 @@ fn sanitize_selfpub_inline(
                 }
                 "span" => {
                     if !closing.is_empty() {
-                        if attrs.is_empty() { "</span>".to_string() } else { String::new() }
-                    } else if attrs.contains("cdx-tooltip") {
-                        format!("<span{attrs}>")
+                        if attrs.trim().is_empty() { "</span>".to_string() } else { String::new() }
                     } else {
-                        String::new()
+                        static RE_CLS: OnceLock<Regex> = OnceLock::new();
+                        let re_cls = RE_CLS.get_or_init(|| {
+                            Regex::new(r#"(?is)\bclass\s*=\s*(?:"[^"]*\bcdx-tooltip\b[^"]*"|'[^']*\bcdx-tooltip\b[^']*')"#)
+                                .expect("valid class regex")
+                        });
+                        if re_cls.is_match(attrs) {
+                            static RE_TOOLTIP: OnceLock<Regex> = OnceLock::new();
+                            let re_tt = RE_TOOLTIP.get_or_init(|| {
+                                Regex::new(r#"(?is)\bdata-tooltip\s*=\s*(?:"([^"]*)"|'([^']*)')"#)
+                                    .expect("valid tooltip regex")
+                            });
+                            if let Some(tc) = re_tt.captures(attrs) {
+                                let raw_val = tc.get(1).or_else(|| tc.get(2)).map(|m| m.as_str()).unwrap_or("");
+                                let decoded = formats::html_unescape(raw_val);
+                                let safe = escape_tooltip_attr(&decoded, normalize_hyphens);
+                                format!(r#"<span class="cdx-tooltip" data-tooltip="{safe}">"#)
+                            } else {
+                                String::new()
+                            }
+                        } else {
+                            String::new()
+                        }
                     }
                 }
                 _ => String::new(),
@@ -3445,5 +4238,184 @@ mod tests {
         assert!(!p_off.contains_key("genres"));
         assert!(!p_off.contains_key("tags"));
         assert!(!p_off.contains_key("age"));
+    }
+
+    #[test]
+    fn split_blocks_into_chapters_handles_multichapter_epigraph_fallback_and_strips_trial_end() {
+        let blocks = vec![
+            PlannedBlock::Epigraph {
+                id: "e1".to_string(),
+                main_text: "Opening epigraph".to_string(),
+                secondary_text: String::new(),
+            },
+            PlannedBlock::Header {
+                id: "h1".to_string(),
+                level: 2,
+                text: "Глава 1".to_string(),
+            },
+            PlannedBlock::Paragraph {
+                id: "p1".to_string(),
+                text: "First paragraph".to_string(),
+            },
+            PlannedBlock::TrialEnd {
+                id: "t1".to_string(),
+            },
+            PlannedBlock::Header {
+                id: "h2".to_string(),
+                level: 2,
+                text: "Глава 2".to_string(),
+            },
+            PlannedBlock::Paragraph {
+                id: "p2".to_string(),
+                text: "Second paragraph".to_string(),
+            },
+        ];
+        let groups = split_blocks_into_chapters(&blocks);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].0, "Глава 1");
+        assert_eq!(groups[1].0, "Глава 2");
+        assert!(matches!(groups[0].1[0], PlannedBlock::Epigraph { .. }));
+        assert!(matches!(groups[0].1[1], PlannedBlock::Header { level: 2, .. }));
+        assert!(!groups
+            .iter()
+            .flat_map(|(_, b)| b.iter())
+            .any(|b| matches!(b, PlannedBlock::TrialEnd { .. })));
+
+        // 0-H2 fallback creates single chapter titled "Глава 1" and strips trialFragmentEnd
+        let no_h2 = vec![
+            PlannedBlock::Paragraph {
+                id: "p0".to_string(),
+                text: "Orphan paragraph".to_string(),
+            },
+            PlannedBlock::TrialEnd {
+                id: "t0".to_string(),
+            },
+        ];
+        let fb = split_blocks_into_chapters(&no_h2);
+        assert_eq!(fb.len(), 1);
+        assert_eq!(fb[0].0, "Глава 1");
+        assert!(matches!(fb[0].1[0], PlannedBlock::Header { level: 2, ref text, .. } if text == "Глава 1"));
+        assert!(matches!(fb[0].1[1], PlannedBlock::Paragraph { .. }));
+        assert_eq!(fb[0].1.len(), 2);
+    }
+
+    #[test]
+    fn titles_differ_normalizes_whitespace_case_quotes_punctuation_and_edition() {
+        assert!(!titles_differ("Белый зазор", "  белый   зазор "));
+        assert!(!titles_differ("«Старый маяк»", "\"Старый маяк!\""));
+        assert!(!titles_differ("Обратная пирамида", "Обратная пирамида (2-е издание)"));
+        assert!(!titles_differ("Обратная пирамида", "Обратная пирамида (черновик)"));
+        assert!(!titles_differ("Тайна - ключ", "Тайна\u{2014}ключ"));
+        assert!(titles_differ("Белый зазор", "Черный обелиск"));
+        assert!(titles_differ("Книга 1", "Книга 2"));
+    }
+
+    #[test]
+    fn sanitize_selfpub_inline_escapes_notes_and_strips_xss_span_attrs() {
+        let mut footnotes = BTreeMap::new();
+        footnotes.insert("n1".to_string(), "A & <B> \"q\" 's'".to_string());
+        let input = r#"Text <a data-footnote-id="n1">[1]</a> and <span class="cdx-tooltip" onclick="alert(1)" data-tooltip="Tip & <xss> 'q'">[2]</span>"#;
+        let out = sanitize_selfpub_inline(input, &footnotes, true, true);
+        assert!(out.contains(r#"<span class="cdx-tooltip" data-tooltip="A &amp; &lt;B&gt; &quot;q&quot; &#39;s&#39;">[1]</span>"#));
+        assert!(out.contains(r#"<span class="cdx-tooltip" data-tooltip="Tip &amp; &lt;xss&gt; &#39;q&#39;">[2]</span>"#));
+        assert!(!out.contains("onclick"));
+        assert!(!out.contains("alert(1)"));
+    }
+
+    #[test]
+    fn extract_api_errors_detects_html_login_redirect_status_error_and_detail() {
+        assert_eq!(
+            extract_api_errors("<!DOCTYPE html><html><body>Login</body></html>").as_deref(),
+            Some("ERR:err_sp_not_auth")
+        );
+        assert_eq!(
+            extract_api_errors("  <html><head></head></html>").as_deref(),
+            Some("ERR:err_sp_not_auth")
+        );
+        assert_eq!(
+            extract_api_errors(r#"{"errors":[{"field":"title","messages":["Too short"]}]}"#).as_deref(),
+            Some("title: Too short")
+        );
+        assert_eq!(
+            extract_api_errors(r#"{"status":"error","message":"Bad request"}"#).as_deref(),
+            Some("Bad request")
+        );
+        assert_eq!(
+            extract_api_errors(r#"{"detail":"Authentication credentials were not provided."}"#).as_deref(),
+            Some("Authentication credentials were not provided.")
+        );
+        assert_eq!(extract_api_errors(r#"{"result":[]}"#), None);
+    }
+
+    #[test]
+    fn prepare_selfpub_image_encodes_opaque_non_16_9_as_compact_jpeg_and_keeps_transparent_png() {
+        let opaque = image::RgbImage::from_fn(600, 900, |x, y| {
+            image::Rgb([((x * 3) % 255) as u8, ((y * 5) % 255) as u8, 120])
+        });
+        let mut opaque_png = Vec::new();
+        image::DynamicImage::ImageRgb8(opaque)
+            .write_to(&mut Cursor::new(&mut opaque_png), image::ImageFormat::Png)
+            .unwrap();
+        let (fname, mime, bytes) = prepare_selfpub_image(&opaque_png).unwrap().unwrap();
+        assert_eq!(fname, "illustration.jpg");
+        assert_eq!(mime, "image/jpeg");
+        assert!(bytes.len() < 500_000, "Opaque JPEG should be compact, got {} bytes", bytes.len());
+        let decoded = image::load_from_memory(&bytes).unwrap();
+        assert_eq!(decoded.dimensions(), (TARGET_IMG_W, TARGET_IMG_H));
+
+        let mut transp = image::RgbaImage::from_pixel(400, 400, image::Rgba([0, 0, 0, 0]));
+        transp.put_pixel(100, 100, image::Rgba([255, 80, 40, 255]));
+        let mut transp_png = Vec::new();
+        image::DynamicImage::ImageRgba8(transp)
+            .write_to(&mut Cursor::new(&mut transp_png), image::ImageFormat::Png)
+            .unwrap();
+        let (tf, tm, tb) = prepare_selfpub_image(&transp_png).unwrap().unwrap();
+        assert_eq!(tf, "illustration.png");
+        assert_eq!(tm, "image/png");
+        let tdec = image::load_from_memory(&tb).unwrap();
+        assert_eq!(tdec.dimensions(), (TARGET_IMG_W, TARGET_IMG_H));
+    }
+
+    #[test]
+    fn sanitize_selfpub_inline_blocks_slash_tags_and_escapes_footnote_inner() {
+        let mut fns = BTreeMap::new();
+        fns.insert("n1".to_string(), "Safe note".to_string());
+
+        let svg_xss = sanitize_selfpub_inline(
+            r#"Hello <svg/onload=alert(1)> world <img/src=x/onerror=alert(2)>"#,
+            &fns,
+            true,
+            false,
+        );
+        assert!(!svg_xss.contains("svg"));
+        assert!(!svg_xss.contains("onload"));
+        assert!(!svg_xss.contains("onerror"));
+        assert_eq!(svg_xss, "Hello world");
+
+        let span_xss = sanitize_selfpub_inline(
+            r#"<span/class="cdx-tooltip"/onclick="alert(1)"/data-tooltip="Tip">ref</span>"#,
+            &fns,
+            true,
+            false,
+        );
+        assert!(!span_xss.contains("onclick"));
+        assert_eq!(span_xss, r#"<span class="cdx-tooltip" data-tooltip="Tip">ref</span>"#);
+
+        let fn_xss = sanitize_selfpub_inline(
+            r#"<a data-footnote-id="n1">1 &lt; 2 &amp; "q"</a>"#,
+            &fns,
+            true,
+            false,
+        );
+        assert!(fn_xss.starts_with(r#"<span class="cdx-tooltip" data-tooltip="Safe note">"#));
+        assert!(!fn_xss.contains("1 < 2"));
+
+        let fn_raw_lt = sanitize_selfpub_inline(
+            r#"<a data-footnote-id="missing">a<b</a>"#,
+            &fns,
+            false,
+            false,
+        );
+        assert!(!fn_raw_lt.contains('<'));
     }
 }

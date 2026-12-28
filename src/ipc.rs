@@ -1,19 +1,53 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::formats;
 use crate::library::LibraryEngine;
 use crate::models::{
-    AnnotationRecord, AppSettings, AppStatePayload, SelfPubPushOptions, UpdateInfo, UserEvent,
+    AnnotationRecord, AppSettings, AppStatePayload, ReadingStats, SelfPubPushOptions, UpdateInfo,
+    UserEvent,
 };
 use crate::selfpub::SelfPubClient;
 use crate::selfpub_meta;
 use crate::storage;
 use crate::updater;
+
+static SETTINGS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+static BOOKS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+static COLS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+static ANNS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+static STATS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+struct ScanFlightGuard(Arc<AtomicBool>);
+
+impl ScanFlightGuard {
+    fn try_acquire(flag: &Arc<AtomicBool>) -> Option<Self> {
+        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Self(Arc::clone(flag)))
+    }
+}
+
+impl Drop for ScanFlightGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SyncFoldersResult {
+    pub added: usize,
+    pub updated: usize,
+    pub skipped_duplicates: usize,
+    pub failed: usize,
+    pub missing_dirs: Vec<String>,
+    pub errors: Vec<String>,
+}
 
 #[derive(Debug, Deserialize)]
 pub struct IpcMessage {
@@ -118,46 +152,46 @@ impl AppController {
     }
 
     pub fn save_settings_async(&self, s: AppSettings) {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static SETTINGS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+        self.save_settings_with_eco_async(s, false);
+    }
+
+    pub fn save_settings_with_eco_async(&self, s: AppSettings, explicit_appearance: bool) {
         let seq = SETTINGS_SAVE_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
         self.rt.spawn_blocking(move || {
-            if SETTINGS_SAVE_SEQ.load(Ordering::Acquire) == seq {
-                let _ = storage::save_settings(&s);
+            if let Ok(true) = storage::save_settings_if_latest(&s, &SETTINGS_SAVE_SEQ, seq) {
+                if explicit_appearance {
+                    let _ = storage::save_ecosystem_profile_from_user_action(&s);
+                }
             }
         });
     }
 
     pub fn save_books_async(&self, books: Vec<crate::models::BookRecord>) {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static BOOKS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
         let seq = BOOKS_SAVE_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
         self.rt.spawn_blocking(move || {
-            if BOOKS_SAVE_SEQ.load(Ordering::Acquire) == seq {
-                let _ = storage::save_books(&books);
-            }
+            let _ = storage::save_books_if_latest(&books, &BOOKS_SAVE_SEQ, seq);
         });
     }
 
     pub fn save_collections_async(&self, cols: Vec<crate::models::CollectionRecord>) {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static COLS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
         let seq = COLS_SAVE_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
         self.rt.spawn_blocking(move || {
-            if COLS_SAVE_SEQ.load(Ordering::Acquire) == seq {
-                let _ = storage::save_collections(&cols);
-            }
+            let _ = storage::save_collections_if_latest(&cols, &COLS_SAVE_SEQ, seq);
         });
     }
 
     pub fn save_annotations_async(&self, anns: Vec<AnnotationRecord>) {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static ANNS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
         let seq = ANNS_SAVE_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
         self.rt.spawn_blocking(move || {
-            if ANNS_SAVE_SEQ.load(Ordering::Acquire) == seq {
-                let _ = storage::save_annotations(&anns);
-            }
+            let _ = storage::save_annotations_if_latest(&anns, &ANNS_SAVE_SEQ, seq);
+        });
+    }
+
+    #[allow(dead_code)]
+    pub fn save_stats_async(&self, stats: ReadingStats) {
+        let seq = STATS_SAVE_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
+        self.rt.spawn_blocking(move || {
+            let _ = storage::save_stats_if_latest(&stats, &STATS_SAVE_SEQ, seq);
         });
     }
 
@@ -179,8 +213,13 @@ impl AppController {
         if specs.is_empty() {
             return;
         }
+        let Some(guard) = ScanFlightGuard::try_acquire(&self.library.scan_in_flight) else {
+            self.toast_key("info", "toast_scanning", "");
+            return;
+        };
         let ctrl = self.clone();
         self.rt.spawn(async move {
+            let _guard = guard;
             ctrl.host.emit_event(UserEvent::ImportProgress {
                 done: 0,
                 total: specs.len(),
@@ -202,6 +241,7 @@ impl AppController {
             .await
             .unwrap_or(crate::models::ImportSummary {
                 added: 0,
+                updated: 0,
                 skipped_duplicates: 0,
                 failed: 1,
                 added_ids: Vec::new(),
@@ -221,6 +261,15 @@ impl AppController {
                 );
                 let summary_v = serde_json::to_value(&summary).unwrap_or_else(|_| json!({}));
                 ctrl.call_ui("__stormOnImportDone", vec![summary_v, json!(open_first)]);
+            } else if summary.updated > 0 {
+                ctrl.toast_key(
+                    "success",
+                    "toast_sync_summary",
+                    &format!(
+                        "+{} / ~{} / ={}",
+                        summary.added, summary.updated, summary.skipped_duplicates
+                    ),
+                );
             } else if summary.skipped_duplicates > 0 {
                 ctrl.toast_key(
                     "info",
@@ -242,6 +291,129 @@ impl AppController {
                 ctrl.toast("error", &summary.errors.join("; "));
             }
         });
+    }
+
+    pub async fn sync_watch_folders(&self, only_path: Option<String>) -> Result<SyncFoldersResult, String> {
+        let Some(guard) = ScanFlightGuard::try_acquire(&self.library.scan_in_flight) else {
+            self.toast_key("info", "toast_scanning", "");
+            return Err("Sync already in progress".to_string());
+        };
+        let _guard = guard;
+
+        let lib_miss = self.library.clone();
+        let _ = tokio::task::spawn_blocking(move || lib_miss.scan_missing_files()).await;
+
+        let targets: Vec<(PathBuf, bool)> = self.library.read(|s| {
+            if let Some(ref single) = only_path {
+                let rec = s
+                    .settings
+                    .watch_folders
+                    .iter()
+                    .find(|w| w.path == *single)
+                    .map(|w| w.recursive)
+                    .unwrap_or(s.settings.scan_recursive_default);
+                vec![(PathBuf::from(single), rec)]
+            } else {
+                s.settings
+                    .watch_folders
+                    .iter()
+                    .map(|w| (PathBuf::from(&w.path), w.recursive))
+                    .collect()
+            }
+        });
+
+        let mut existing_specs = Vec::new();
+        let mut missing_dirs = Vec::new();
+        for (p, rec) in targets {
+            if p.is_dir() {
+                existing_specs.push((p, rec));
+            } else {
+                missing_dirs.push(p.to_string_lossy().to_string());
+            }
+        }
+
+        if !missing_dirs.is_empty() {
+            self.toast_key("error", "toast_sync_missing_dir", &missing_dirs.join(", "));
+        }
+
+        let summary = if !existing_specs.is_empty() {
+            self.host.emit_event(UserEvent::ImportProgress {
+                done: 0,
+                total: existing_specs.len(),
+                label: "__scanning__".to_string(),
+            });
+            let lib = self.library.clone();
+            let specs_c = existing_specs.clone();
+            let host_cb = Arc::clone(&self.host);
+            let res = tokio::task::spawn_blocking(move || {
+                let cb = |done: usize, total: usize, label: &str| {
+                    host_cb.emit_event(UserEvent::ImportProgress {
+                        done,
+                        total,
+                        label: label.to_string(),
+                    });
+                };
+                lib.import_paths_with_options(&specs_c, true, Some(&cb))
+            })
+            .await
+            .unwrap_or(crate::models::ImportSummary {
+                added: 0,
+                updated: 0,
+                skipped_duplicates: 0,
+                failed: 1,
+                added_ids: Vec::new(),
+                errors: vec!["Sync worker panic".to_string()],
+            });
+            self.host.emit_event(UserEvent::ImportProgress {
+                done: existing_specs.len(),
+                total: existing_specs.len(),
+                label: String::new(),
+            });
+            res
+        } else {
+            crate::models::ImportSummary {
+                added: 0,
+                updated: 0,
+                skipped_duplicates: 0,
+                failed: 0,
+                added_ids: Vec::new(),
+                errors: Vec::new(),
+            }
+        };
+
+        self.push_state();
+
+        if summary.added > 0 || summary.updated > 0 {
+            self.toast_key(
+                "success",
+                "toast_sync_summary",
+                &format!(
+                    "+{} / ~{} / ={}",
+                    summary.added, summary.updated, summary.skipped_duplicates
+                ),
+            );
+            if summary.added > 0 {
+                let summary_v = serde_json::to_value(&summary).unwrap_or_else(|_| json!({}));
+                self.call_ui("__stormOnImportDone", vec![summary_v, json!(false)]);
+            }
+        } else if summary.failed > 0 {
+            self.toast("error", &summary.errors.join("; "));
+        } else if missing_dirs.is_empty() {
+            self.toast_key(
+                "info",
+                "toast_sync_uptodate",
+                &summary.skipped_duplicates.to_string(),
+            );
+        }
+
+        Ok(SyncFoldersResult {
+            added: summary.added,
+            updated: summary.updated,
+            skipped_duplicates: summary.skipped_duplicates,
+            failed: summary.failed,
+            missing_dirs,
+            errors: summary.errors,
+        })
     }
 
     pub fn spawn_check_updates(&self, manual: bool) {
@@ -290,15 +462,64 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             ctrl.host.emit_event(UserEvent::SetFullscreen(on));
         }
         "win_compact" => ctrl.host.emit_event(UserEvent::ToggleCompact),
+        "update_snap_max_rect" | "set_max_btn_rect" => {
+            let visible = msg
+                .payload
+                .get("visible")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let x = msg
+                .payload
+                .get("x")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                .clamp(-32768, 32767) as i32;
+            let y = msg
+                .payload
+                .get("y")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                .clamp(-32768, 32767) as i32;
+            let w = msg
+                .payload
+                .get("w")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                .clamp(0, 4096) as i32;
+            let h = msg
+                .payload
+                .get("h")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                .clamp(0, 4096) as i32;
+            ctrl.host
+                .emit_event(UserEvent::UpdateSnapMaxRect { x, y, w, h, visible });
+        }
         "get_state" => ctrl.push_state(),
         "update_settings" => {
+            let explicit_flag = msg
+                .payload
+                .get("explicit_appearance")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             if let Ok(mut new_s) = serde_json::from_value::<AppSettings>(msg.payload) {
                 new_s.language = storage::normalize_language_code(&new_s.language);
                 new_s.font = storage::normalize_font_name(&new_s.font);
                 new_s.font_default_v2_migrated = true;
                 let compact = new_s.compact_mode;
                 let always_on_top = new_s.always_on_top;
-                ctrl.library.write(|s| {
+                let appearance_changed = ctrl.library.write(|s| {
+                    let prev = &s.settings;
+                    let app_diff = prev.theme != new_s.theme
+                        || !prev.accent.eq_ignore_ascii_case(&new_s.accent)
+                        || prev.font != new_s.font
+                        || prev.language != new_s.language
+                        || (prev.ui_scale - new_s.ui_scale).abs() > 0.005
+                        || prev.nav_structure != new_s.nav_structure
+                        || prev.icon_pack != new_s.icon_pack
+                        || prev.layout_view != new_s.layout_view
+                        || prev.icon_only_nav != new_s.icon_only_nav
+                        || prev.reduced_motion != new_s.reduced_motion;
                     if new_s.device_watch_folders.is_empty()
                         && !s.settings.device_watch_folders.is_empty()
                     {
@@ -309,8 +530,9 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         new_s.watch_folders.clone(),
                     );
                     s.settings = new_s.clone();
+                    app_diff
                 });
-                ctrl.save_settings_async(new_s);
+                ctrl.save_settings_with_eco_async(new_s, explicit_flag || appearance_changed);
                 ctrl.host.emit_event(UserEvent::ApplyWindowMode { compact, always_on_top });
                 ctrl.push_state();
             }
@@ -436,44 +658,18 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         }
         "scan_single_watch_folder" => {
             if let Some(folder) = msg.payload.get("path").and_then(|v| v.as_str()) {
-                let path = PathBuf::from(folder);
-                if path.is_dir() {
-                    let rec = ctrl.library.read(|s| {
-                        s.settings
-                            .watch_folders
-                            .iter()
-                            .find(|x| x.path == folder)
-                            .map(|x| x.recursive)
-                            .unwrap_or(s.settings.scan_recursive_default)
-                    });
-                    ctrl.spawn_import_specs(vec![(path, rec)], false);
-                }
+                let only = folder.to_string();
+                let ctrl_c = ctrl.clone();
+                ctrl.rt.spawn(async move {
+                    let _ = ctrl_c.sync_watch_folders(Some(only)).await;
+                });
             }
         }
         "rescan_watch_folders" => {
-            let lib = ctrl.library.clone();
             let ctrl_c = ctrl.clone();
-            ctrl.rt.spawn_blocking(move || {
-                let _ = lib.scan_missing_files();
-                ctrl_c.push_state();
+            ctrl.rt.spawn(async move {
+                let _ = ctrl_c.sync_watch_folders(None).await;
             });
-            let specs: Vec<(PathBuf, bool)> = ctrl.library.read(|s| {
-                s.settings
-                    .watch_folders
-                    .iter()
-                    .filter_map(|w| {
-                        let p = PathBuf::from(&w.path);
-                        if p.is_dir() {
-                            Some((p, w.recursive))
-                        } else {
-                            None
-                        }
-                    })
-                    .collect()
-            });
-            if !specs.is_empty() {
-                ctrl.spawn_import_specs(specs, false);
-            }
         }
         "save_progress" => {
             let bid = msg
@@ -650,10 +846,8 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             let (books_snap, anns_snap) = ctrl
                 .library
                 .read(|s| (s.books.clone(), s.annotations.clone()));
-            ctrl.rt.spawn_blocking(move || {
-                let _ = storage::save_books(&books_snap);
-                let _ = storage::save_annotations(&anns_snap);
-            });
+            ctrl.save_books_async(books_snap);
+            ctrl.save_annotations_async(anns_snap);
             ctrl.push_state();
         }
         "empty_trash" => {
@@ -666,10 +860,8 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             let (books_snap, anns_snap) = ctrl
                 .library
                 .read(|s| (s.books.clone(), s.annotations.clone()));
-            ctrl.rt.spawn_blocking(move || {
-                let _ = storage::save_books(&books_snap);
-                let _ = storage::save_annotations(&anns_snap);
-            });
+            ctrl.save_books_async(books_snap);
+            ctrl.save_annotations_async(anns_snap);
             ctrl.push_state();
             ctrl.toast_key("success", "toast_trash_emptied", &count.to_string());
         }
@@ -795,10 +987,8 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             let (books_snap, anns_snap) = ctrl
                 .library
                 .read(|s| (s.books.clone(), s.annotations.clone()));
-            ctrl.rt.spawn_blocking(move || {
-                let _ = storage::save_books(&books_snap);
-                let _ = storage::save_annotations(&anns_snap);
-            });
+            ctrl.save_books_async(books_snap);
+            ctrl.save_annotations_async(anns_snap);
             ctrl.push_state();
             ctrl.toast_key("success", "toast_missing_removed", &removed.to_string());
         }
@@ -1518,10 +1708,14 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
     }
 }
 
-#[allow(dead_code)]
 pub fn default_http_client() -> reqwest::Client {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
+        .http1_only()
+        .connect_timeout(Duration::from_secs(20))
+        .pool_max_idle_per_host(2)
+        .pool_idle_timeout(Duration::from_secs(15))
+        .tcp_keepalive(Duration::from_secs(30))
+        .timeout(Duration::from_secs(120))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())
 }

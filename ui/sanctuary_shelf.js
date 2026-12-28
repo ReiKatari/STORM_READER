@@ -1013,12 +1013,16 @@ const LIGHTNING_FRAG = `
 class LivingBookshelfEngine {
   constructor() {
     this.container = null;
+    this.host = null;
     this.app = null;
     this.active = false;
+    this._paused = false;
     this.renderer = null;
     this.scene = null;
     this.camera = null;
     this.rafId = 0;
+    this._resizeObs = null;
+    this._hudResizeObs = null;
     this.clock = new THREE.Clock();
 
     this.books = [];
@@ -1110,6 +1114,7 @@ class LivingBookshelfEngine {
     this.container.innerHTML = "";
     const canvasHost = document.createElement("div");
     canvasHost.className = "sanctuary-canvas-host";
+    this.host = canvasHost;
     this.container.appendChild(canvasHost);
 
     this.hudLayer = document.createElement("div");
@@ -1128,10 +1133,11 @@ class LivingBookshelfEngine {
       return;
     }
 
-    const w = Math.max(320, container.clientWidth || window.innerWidth);
-    const h = Math.max(240, container.clientHeight || window.innerHeight - 40);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, (this.app && this.app.isAndroid && this.app.isAndroid()) ? 1.5 : 2));
-    this.renderer.setSize(w, h);
+    const isMobile = Boolean((this.app && this.app.isAndroid && this.app.isAndroid()) || window.innerWidth <= 820);
+    const w = Math.max(320, canvasHost.clientWidth || container.clientWidth || window.innerWidth);
+    const h = Math.max(240, canvasHost.clientHeight || container.clientHeight || window.innerHeight - 40);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
+    this.renderer.setSize(w, h, false);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1209,15 +1215,24 @@ class LivingBookshelfEngine {
       this.rebuildScene();
     });
 
+    this._paused = Boolean(document.hidden);
     this.clock.start();
     this._onVisChange = () => {
-      if (!document.hidden && this.active) {
-        this.clock.getDelta();
-      }
+      if (!this.active) return;
+      if (document.hidden) this.pause();
+      else this.resume();
     };
     document.addEventListener("visibilitychange", this._onVisChange);
+    if (!this._paused) this._startLoop();
+  }
+
+  _startLoop() {
+    if (!this.active || this._paused || this.rafId) return;
     const tick = () => {
-      if (!this.active) return;
+      if (!this.active || this._paused) {
+        this.rafId = 0;
+        return;
+      }
       this.rafId = requestAnimationFrame(tick);
       if (document.hidden || this._contextLost) return;
       this.animate();
@@ -1225,17 +1240,61 @@ class LivingBookshelfEngine {
     tick();
   }
 
+  pause() {
+    this._paused = true;
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+    if (window.STORM_SANCTUARY_AUDIO) {
+      window.STORM_SANCTUARY_AUDIO.stopAmbient();
+    }
+  }
+
+  resume() {
+    if (!this.active) return;
+    this._paused = false;
+    this.clock.getDelta();
+    this._startLoop();
+    if (this.settings && this.settings.sound_enabled !== false) {
+      this.syncAudio(false);
+    }
+  }
+
+  onTrimMemory() {
+    for (const [bookId, entry] of this.coverCache.entries()) {
+      const isTaken = this.takenBook && this.takenBook.userData && this.takenBook.userData.bookId === bookId;
+      if (entry && entry.hdTex && !isTaken) {
+        entry.hdTex.dispose();
+        entry.hdTex = null;
+      }
+    }
+    if (!this.active) {
+      for (const entry of this.coverCache.values()) {
+        if (entry.thumbTex) entry.thumbTex.dispose();
+        if (entry.hdTex) entry.hdTex.dispose();
+      }
+      this.coverCache.clear();
+      for (const tex of this.texCache.values()) tex.dispose();
+      this.texCache.clear();
+    }
+    if (this.renderer && this.renderer.renderLists) {
+      this.renderer.renderLists.dispose();
+    }
+  }
+
   computeCameraFit(w, h) {
-    const vpAspect = Math.max(0.5, w / Math.max(1, h));
+    const vpAspect = Math.max(0.45, w / Math.max(1, h));
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(CAM_FOV * 0.5));
-    // Fixed room world size at PLANE_Z = -1.10; solve exact baseCamZ so room fills viewport with zero black bars!
     const dRef = 15.1;
     this.H_room = 2 * dRef * tanHalf;
     this.W_room = this.H_room * ROOM_ASPECT;
     const dH = (this.H_room * 0.5) / tanHalf;
-    const dW = (this.W_room * 0.5) / (tanHalf * vpAspect);
-    // Use Math.min so viewport never exposes outer void around the 16:9 room photo (tiny gentle crop on non-16:9)!
-    this.baseCamZ = PLANE_Z + Math.min(dH, dW) * 0.99;
+    // Contain/safe-fit clamp: never crop top/bottom on ultrawide and keep shelf/pet/hearth framed on portrait/narrow
+    const safeW = this.W_room * 0.84;
+    const dSafeW = (safeW * 0.5) / (tanHalf * vpAspect);
+    const fitDist = Math.max(dH * 0.99, Math.min(dSafeW, dH * 1.95));
+    this.baseCamZ = PLANE_Z + fitDist;
   }
 
   _loadTex(name, isColor = true) {
@@ -1313,6 +1372,7 @@ class LivingBookshelfEngine {
 
   unmount() {
     this.active = false;
+    this._paused = false;
     if (this.rafId) cancelAnimationFrame(this.rafId);
     this.rafId = 0;
     this.unbindEvents();
@@ -1370,6 +1430,7 @@ class LivingBookshelfEngine {
     }
     this.scene = null;
     this.camera = null;
+    this.host = null;
     if (this.container) this.container.innerHTML = "";
   }
 
@@ -2770,16 +2831,35 @@ class LivingBookshelfEngine {
 
   bindEvents(dom) {
     this._onResize = () => {
-      if (!this.container || !this.renderer || !this.camera) return;
-      const w = Math.max(320, this.container.clientWidth || window.innerWidth);
-      const h = Math.max(240, this.container.clientHeight || window.innerHeight - 40);
+      if (!this.active || !this.renderer || !this.camera) return;
+      const host = this.host || this.container;
+      if (!host) return;
+      const w = Math.max(320, host.clientWidth || window.innerWidth);
+      const h = Math.max(240, host.clientHeight || window.innerHeight - 40);
+      const isMobile = Boolean((this.app && this.app.isAndroid && this.app.isAndroid()) || window.innerWidth <= 820);
+      const pr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+      this.renderer.setPixelRatio(pr);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.computeCameraFit(w, h);
-      this.renderer.setSize(w, h);
-      this.rebuildScene();
+      this.renderer.setSize(w, h, false);
+      if (this.viewMode === "room") {
+        this.camera.position.z = this.baseCamZ;
+      }
+      if (this.hearthSparks && this.hearthSparks.material && this.hearthSparks.material.uniforms && this.hearthSparks.material.uniforms.uPixelRatio) {
+        this.hearthSparks.material.uniforms.uPixelRatio.value = pr;
+      }
+      if (this.dustMotes && this.dustMotes.material && this.dustMotes.material.uniforms && this.dustMotes.material.uniforms.uPixelRatio) {
+        this.dustMotes.material.uniforms.uPixelRatio.value = pr;
+      }
+      this._positionPopovers();
     };
     window.addEventListener("resize", this._onResize);
+    if (typeof ResizeObserver === "function" && (this.host || this.container)) {
+      if (this._resizeObs) this._resizeObs.disconnect();
+      this._resizeObs = new ResizeObserver(() => this._onResize());
+      this._resizeObs.observe(this.host || this.container);
+    }
 
     const updateNdc = (ev) => {
       const rect = dom.getBoundingClientRect();
@@ -2929,6 +3009,13 @@ class LivingBookshelfEngine {
       }
     };
 
+    this._onPointerCancel = () => {
+      this.inspectDrag = null;
+      this.dragState = null;
+      if (this.dropMarker) this.dropMarker.visible = false;
+      dom.style.cursor = "default";
+    };
+
     this._domRef = dom;
     this._onFirstInteract = () => {
       if (this.settings.sound_enabled !== false && window.STORM_SANCTUARY_AUDIO) {
@@ -2946,12 +3033,23 @@ class LivingBookshelfEngine {
     dom.addEventListener("pointermove", this._onPointerMove);
     dom.addEventListener("pointerdown", this._onPointerDown);
     dom.addEventListener("dblclick", this._onDblClick);
+    dom.addEventListener("pointercancel", this._onPointerCancel);
     window.addEventListener("pointerup", this._onPointerUp);
+    window.addEventListener("pointercancel", this._onPointerCancel);
   }
 
   unbindEvents() {
+    if (this._resizeObs) {
+      this._resizeObs.disconnect();
+      this._resizeObs = null;
+    }
+    if (this._hudResizeObs) {
+      this._hudResizeObs.disconnect();
+      this._hudResizeObs = null;
+    }
     if (this._onResize) window.removeEventListener("resize", this._onResize);
     if (this._onPointerUp) window.removeEventListener("pointerup", this._onPointerUp);
+    if (this._onPointerCancel) window.removeEventListener("pointercancel", this._onPointerCancel);
     if (this._onFirstInteract) {
       window.removeEventListener("pointerdown", this._onFirstInteract);
       window.removeEventListener("keydown", this._onFirstInteract);
@@ -2961,6 +3059,7 @@ class LivingBookshelfEngine {
       if (this._onPointerMove) this._domRef.removeEventListener("pointermove", this._onPointerMove);
       if (this._onPointerDown) this._domRef.removeEventListener("pointerdown", this._onPointerDown);
       if (this._onDblClick) this._domRef.removeEventListener("dblclick", this._onDblClick);
+      if (this._onPointerCancel) this._domRef.removeEventListener("pointercancel", this._onPointerCancel);
     }
     this._domRef = null;
   }
@@ -3254,6 +3353,66 @@ class LivingBookshelfEngine {
     `;
 
     this.bindHudEvents();
+    this._positionPopovers();
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => this._positionPopovers());
+    }
+    if (this._hudResizeObs) {
+      this._hudResizeObs.disconnect();
+      this._hudResizeObs = null;
+    }
+    const hudTopEl = this.hudLayer.querySelector(".sanc-hud-top");
+    if (typeof ResizeObserver === "function" && hudTopEl) {
+      this._hudResizeObs = new ResizeObserver(() => this._positionPopovers());
+      this._hudResizeObs.observe(hudTopEl);
+    }
+  }
+
+  _positionPopovers() {
+    if (!this.hudLayer) return;
+    const hudTop = this.hudLayer.querySelector(".sanc-hud-top");
+    const pop = this.hudLayer.querySelector(".sanc-popover");
+    if (!hudTop || !pop) return;
+    const hudRect = this.hudLayer.getBoundingClientRect();
+    const topRect = hudTop.getBoundingClientRect();
+    if (topRect.height > 0) {
+      const topPx = Math.max(44, Math.round(topRect.bottom - hudRect.top + 8));
+      pop.style.top = `${topPx}px`;
+      const availH = (hudRect.height || window.innerHeight) - topPx - 78;
+      if (availH >= 140) pop.style.maxHeight = `${Math.round(availH)}px`;
+    }
+  }
+
+  handleEscape() {
+    if (!this.active) return false;
+    const hasDrop = Boolean(
+      (this.searchQuery && this.searchQuery.trim().length > 0)
+      || (this.hudLayer && this.hudLayer.querySelector(".sanc-search-drop"))
+    );
+    if (hasDrop) {
+      this.searchQuery = "";
+      this.renderHud();
+      return true;
+    }
+    if (this.openPopover) {
+      this.openPopover = null;
+      this.renderHud();
+      return true;
+    }
+    if (this.takenBook) {
+      this.putBackBook();
+      return true;
+    }
+    if (this.viewMode === "window") {
+      this.setViewMode("room");
+      return true;
+    }
+    if (this.app && typeof this.app.closeSanctuary === "function") {
+      this.app.closeSanctuary();
+    } else {
+      this.unmount();
+    }
+    return true;
   }
 
   bindHudEvents() {
@@ -3274,6 +3433,14 @@ class LivingBookshelfEngine {
         this.renderHud();
         const ni = this.hudLayer.querySelector("#sancSearchInp");
         if (ni) { ni.focus(); ni.setSelectionRange(ni.value.length, ni.value.length); }
+      };
+      sInp.onkeydown = (e) => {
+        if (e.key === "Escape" && (this.searchQuery || (this.hudLayer && this.hudLayer.querySelector(".sanc-search-drop")))) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.searchQuery = "";
+          this.renderHud();
+        }
       };
     }
     this.hudLayer.querySelectorAll("[data-sanc-pick]").forEach((btn) => {
@@ -3445,3 +3612,26 @@ class LivingBookshelfEngine {
 }
 
 window.STORM_SANCTUARY = new LivingBookshelfEngine();
+(function registerShelfLifecycle() {
+  const prevPause = window.__stormOnAppPause;
+  window.__stormOnAppPause = function () {
+    if (typeof prevPause === "function") prevPause();
+    if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
+      window.STORM_SANCTUARY.pause();
+    }
+  };
+  const prevResume = window.__stormOnAppResume;
+  window.__stormOnAppResume = function () {
+    if (typeof prevResume === "function") prevResume();
+    if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
+      window.STORM_SANCTUARY.resume();
+    }
+  };
+  const prevTrim = window.__stormOnTrimMemory;
+  window.__stormOnTrimMemory = function () {
+    if (typeof prevTrim === "function") prevTrim();
+    if (window.STORM_SANCTUARY) {
+      window.STORM_SANCTUARY.onTrimMemory();
+    }
+  };
+})();

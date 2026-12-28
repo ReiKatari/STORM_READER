@@ -641,7 +641,7 @@
   function splitIntoSentences(text) {
     const clean = String(text || "").replace(/\s+/g, " ").trim();
     if (!clean) return [];
-    const parts = clean.match(/[^.!?…\n]+(?:[.!?…]+["»”)]*\s*|$)/g) || [clean];
+    const parts = clean.match(/[^.!?\u2026\n]+(?:[.!?\u2026]+["»”)]*\s*|$)/g) || [clean];
     const out = [];
     for (const raw of parts) {
       const t = raw.trim();

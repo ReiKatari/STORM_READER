@@ -47,6 +47,8 @@ pub struct SelfPubAutoMeta {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SelfPubVerifyItem {
     pub field: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub ok: bool,
     pub expected: String,
     pub actual: String,

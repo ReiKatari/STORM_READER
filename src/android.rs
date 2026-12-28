@@ -342,7 +342,12 @@ pub extern "system" fn Java_com_storm_reader_RustCore_startServer(
                 .expect("Failed to start Tokio runtime"),
         );
         let http = reqwest::Client::builder()
+            .http1_only()
+            .connect_timeout(Duration::from_secs(20))
             .timeout(Duration::from_secs(30))
+            .pool_max_idle_per_host(2)
+            .pool_idle_timeout(Duration::from_secs(15))
+            .tcp_keepalive(Duration::from_secs(30))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         let library = LibraryEngine::load();

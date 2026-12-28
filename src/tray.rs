@@ -63,7 +63,19 @@ const DWMWCP_DONOTROUND: u32 = 1;
 struct TraySharedState {
     colors: TrayThemeColors,
     language: String,
+    font: String,
     tooltip: String,
+}
+
+fn normalize_tray_font(raw: &str) -> String {
+    let t = raw.trim();
+    if t.is_empty() || t.eq_ignore_ascii_case("system") || t.eq_ignore_ascii_case("default") {
+        "Century Gothic".to_string()
+    } else if t.eq_ignore_ascii_case("century_gothic") {
+        "Century Gothic".to_string()
+    } else {
+        t.to_string()
+    }
 }
 
 pub struct TrayHandle {
@@ -73,10 +85,11 @@ pub struct TrayHandle {
 }
 
 impl TrayHandle {
-    pub fn update_theme(&self, theme: &str, accent: &str, language: &str) {
+    pub fn update_theme(&self, theme: &str, accent: &str, language: &str, font: &str) {
         let mut s = self.shared.lock().unwrap_or_else(|e| e.into_inner());
         s.colors = theme_tray_colors(theme, accent);
         s.language = language.to_string();
+        s.font = normalize_tray_font(font);
     }
 
     pub fn update_tooltip(&self, tooltip: &str) {
@@ -203,10 +216,12 @@ pub fn spawn_tray(
     theme: &str,
     accent: &str,
     language: &str,
+    font: &str,
 ) -> TrayHandle {
     let shared = Arc::new(Mutex::new(TraySharedState {
         colors: theme_tray_colors(theme, accent),
         language: language.to_string(),
+        font: normalize_tray_font(font),
         tooltip: "STORM READER".to_string(),
     }));
     let shared_clone = Arc::clone(&shared);
@@ -558,8 +573,9 @@ unsafe extern "system" fn menu_wnd_proc(
     }
 }
 
-unsafe fn make_font(height: i32, bold: bool) -> HFONT {
-    let face = to_wide("Segoe UI");
+unsafe fn make_font(height: i32, bold: bool, face_name: &str) -> HFONT {
+    let resolved = normalize_tray_font(face_name);
+    let face = to_wide(&resolved);
     CreateFontW(
         height,
         0,
@@ -595,9 +611,9 @@ unsafe fn paint_menu(hwnd: HWND, ctx: &ThreadCtx) {
     let bmp = CreateCompatibleBitmap(hdc, w, h);
     let old_bmp = SelectObject(mem_dc, bmp);
 
-    let (colors, lang) = {
+    let (colors, lang, font_face) = {
         let s = ctx.shared.lock().unwrap_or_else(|e| e.into_inner());
-        (s.colors.clone(), s.language.clone())
+        (s.colors.clone(), s.language.clone(), s.font.clone())
     };
     let labels = menu_labels(&lang);
 
@@ -631,8 +647,8 @@ unsafe fn paint_menu(hwnd: HWND, ctx: &ThreadCtx) {
     };
 
     SetBkMode(mem_dc, TRANSPARENT as i32);
-    let font_regular = make_font(font_h, false);
-    let font_bold = make_font(font_h, true);
+    let font_regular = make_font(font_h, false, &font_face);
+    let font_bold = make_font(font_h, true, &font_face);
     let old_font = SelectObject(mem_dc, font_regular);
 
     let rows = menu_rows(dpi);

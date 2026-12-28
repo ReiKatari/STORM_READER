@@ -17,8 +17,15 @@ static PRIVATE_DIR_OVERRIDE: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new()
 static OS_LANG_OVERRIDE: OnceLock<RwLock<Option<String>>> = OnceLock::new();
 static STORAGE_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
-fn io_lock() -> &'static Mutex<()> {
+pub fn io_lock() -> &'static Mutex<()> {
     STORAGE_IO_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+pub fn file_mtime_millis(path: &Path) -> Option<i64> {
+    let meta = fs::metadata(path).ok()?;
+    let mod_t = meta.modified().ok()?;
+    let dur = mod_t.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(dur.as_millis() as i64)
 }
 
 fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -851,17 +858,32 @@ pub fn apply_ecosystem_profile_to_settings(s: &mut AppSettings) -> bool {
     }
     let path = ecosystem_profile_path();
     let Ok(bytes) = fs::read(&path) else {
-        let _ = write_ecosystem_profile_from_settings(s);
+        // Strictly read-only (DEF-013): never auto-create ecosystem_profile.json on load.
         return false;
     };
     let Ok(prof) = serde_json::from_slice::<crate::models::EcosystemProfile>(&bytes) else {
         return false;
     };
+    let cs = prof.change_source.trim();
+    let is_explicit_user = cs.eq_ignore_ascii_case("user_appearance");
+    let is_valid_legacy = cs.is_empty()
+        && prof
+            .source_app
+            .trim()
+            .to_ascii_uppercase()
+            .starts_with("STORM");
+    if !is_explicit_user && !is_valid_legacy {
+        return false;
+    }
+
     let mut changed = false;
-    let th = prof.theme.trim().to_ascii_lowercase();
-    if VALID_ECOSYSTEM_THEMES.contains(&th.as_str()) && s.theme != th {
-        s.theme = th;
-        changed = true;
+    let th_raw = prof.theme.trim().to_ascii_lowercase();
+    if VALID_ECOSYSTEM_THEMES.contains(&th_raw.as_str()) {
+        let th = crate::models::normalize_theme_name(&th_raw);
+        if s.theme != th {
+            s.theme = th;
+            changed = true;
+        }
     }
     let acc = prof.accent.trim();
     if acc.len() == 7 && acc.starts_with('#') && acc[1..].chars().all(|c| c.is_ascii_hexdigit()) {
@@ -885,38 +907,113 @@ pub fn apply_ecosystem_profile_to_settings(s: &mut AppSettings) -> bool {
             changed = true;
         }
     }
-    if prof.ui_scale == 0.0 || (0.70..=2.10).contains(&prof.ui_scale) {
-        if (s.ui_scale - prof.ui_scale).abs() > 0.005 {
-            s.ui_scale = prof.ui_scale;
+    let resolved_scale = if prof.ui_scale == 0.0 || (0.70..=2.10).contains(&prof.ui_scale) {
+        if prof.ui_scale > 0.0 {
+            Some(prof.ui_scale)
+        } else if prof.scale.trim().eq_ignore_ascii_case("auto") {
+            Some(0.0)
+        } else if let Ok(v) = prof.scale.trim().trim_end_matches('%').parse::<f64>() {
+            let scaled = if v > 10.0 { v / 100.0 } else { v };
+            if (0.70..=2.10).contains(&scaled) {
+                Some(scaled)
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some(sc) = resolved_scale {
+        if (s.ui_scale - sc).abs() > 0.005 {
+            s.ui_scale = sc;
+            changed = true;
+        }
+    }
+    if is_explicit_user {
+        if s.reduced_motion != prof.reduced_motion {
+            s.reduced_motion = prof.reduced_motion;
+            changed = true;
+        }
+        let ns = prof.nav_structure.trim().to_ascii_lowercase();
+        if matches!(ns.as_str(), "s1" | "s2" | "s3" | "s4" | "s5") && s.nav_structure != ns {
+            s.nav_structure = ns;
+            changed = true;
+        }
+        let ip = prof.icon_pack.trim();
+        if !ip.is_empty() && s.icon_pack != ip {
+            s.icon_pack = ip.to_string();
+            changed = true;
+        }
+        let lv = prof.layout_view.trim().to_ascii_lowercase();
+        if !lv.is_empty() && s.layout_view != lv {
+            s.layout_view = lv;
+            changed = true;
+        }
+        if s.icon_only_nav != prof.icon_only_nav {
+            s.icon_only_nav = prof.icon_only_nav;
             changed = true;
         }
     }
     changed
 }
 
-pub fn write_ecosystem_profile_from_settings(s: &AppSettings) -> Result<(), String> {
+pub fn save_ecosystem_profile_from_user_action(s: &AppSettings) -> Result<(), String> {
     if !s.sync_ecosystem_profile {
         return Ok(());
     }
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
     let path = ecosystem_profile_path();
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let prof = crate::models::EcosystemProfile {
-        theme: s.theme.clone(),
-        accent: s.accent.to_ascii_lowercase(),
-        font: normalize_font_name(&s.font),
-        language: normalize_language_code(&s.language),
-        ui_scale: s.ui_scale,
-        updated_at: chrono::Utc::now().to_rfc3339(),
-        source_app: "STORM_READER".to_string(),
+    let mut obj = fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    let prev_rev = obj
+        .get("appearance_rev")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let now_iso = chrono::Utc::now().to_rfc3339();
+    let scale_str = if s.ui_scale <= 0.01 {
+        "auto".to_string()
+    } else {
+        format!("{}", (s.ui_scale * 100.0).round() as i64)
     };
-    let bytes = serde_json::to_vec_pretty(&prof).map_err(|e| e.to_string())?;
+    obj.insert(
+        "theme".to_string(),
+        serde_json::json!(crate::models::normalize_theme_name(&s.theme)),
+    );
+    obj.insert("accent".to_string(), serde_json::json!(s.accent.to_ascii_lowercase()));
+    obj.insert("font".to_string(), serde_json::json!(normalize_font_name(&s.font)));
+    obj.insert(
+        "language".to_string(),
+        serde_json::json!(normalize_language_code(&s.language)),
+    );
+    obj.insert("scale".to_string(), serde_json::json!(scale_str));
+    obj.insert("ui_scale".to_string(), serde_json::json!(s.ui_scale));
+    obj.insert("reduced_motion".to_string(), serde_json::json!(s.reduced_motion));
+    obj.insert("nav_structure".to_string(), serde_json::json!(s.nav_structure));
+    obj.insert("icon_pack".to_string(), serde_json::json!(s.icon_pack));
+    obj.insert("layout_view".to_string(), serde_json::json!(s.layout_view));
+    obj.insert("icon_only_nav".to_string(), serde_json::json!(s.icon_only_nav));
+    obj.insert("change_source".to_string(), serde_json::json!("user_appearance"));
+    obj.insert(
+        "appearance_rev".to_string(),
+        serde_json::json!(prev_rev.saturating_add(1)),
+    );
+    obj.insert("appearance_changed_at".to_string(), serde_json::json!(now_iso));
+    obj.insert("source_app".to_string(), serde_json::json!("STORM READER"));
+    obj.insert("updated_by".to_string(), serde_json::json!("STORM READER"));
+    obj.insert("updated_at".to_string(), serde_json::json!(now_iso));
+    let bytes = serde_json::to_vec_pretty(&serde_json::Value::Object(obj)).map_err(|e| e.to_string())?;
     write_atomic_bytes(&path, &bytes)
 }
 
-fn save_settings_in_dir(dir: &Path, s: &AppSettings) -> Result<(), String> {
-    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+fn save_settings_in_dir_locked(dir: &Path, s: &AppSettings) -> Result<(), String> {
     let path = dir.join("settings.json");
     let bak = append_suffix(&path, ".bak");
     if let Ok(existing_bytes) = fs::read(&path) {
@@ -935,6 +1032,11 @@ fn save_settings_in_dir(dir: &Path, s: &AppSettings) -> Result<(), String> {
     Ok(())
 }
 
+fn save_settings_in_dir(dir: &Path, s: &AppSettings) -> Result<(), String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    save_settings_in_dir_locked(dir, s)
+}
+
 pub fn load_settings() -> AppSettings {
     let dir = data_dir();
     let mut s = load_settings_in_dir(&dir);
@@ -945,11 +1047,21 @@ pub fn load_settings() -> AppSettings {
 }
 
 pub fn save_settings(s: &AppSettings) -> Result<(), String> {
-    save_settings_in_dir(&data_dir(), s)?;
-    if s.sync_ecosystem_profile {
-        let _ = write_ecosystem_profile_from_settings(s);
+    // DEF-013: save_settings NEVER touches ecosystem_profile.json
+    save_settings_in_dir(&data_dir(), s)
+}
+
+pub fn save_settings_if_latest(
+    s: &AppSettings,
+    seq_counter: &AtomicU64,
+    expected_seq: u64,
+) -> Result<bool, String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    if seq_counter.load(Ordering::Acquire) != expected_seq {
+        return Ok(false);
     }
-    Ok(())
+    save_settings_in_dir_locked(&data_dir(), s)?;
+    Ok(true)
 }
 
 pub fn load_json_with_backup<T: DeserializeOwned + Serialize + Default>(path: &Path, stem: &str) -> T {
@@ -975,8 +1087,10 @@ pub fn load_json_with_backup<T: DeserializeOwned + Serialize + Default>(path: &P
     T::default()
 }
 
-pub fn save_json_with_backup<T: Serialize + DeserializeOwned>(path: &Path, value: &T) -> Result<(), String> {
-    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+fn save_json_with_backup_locked<T: Serialize + DeserializeOwned>(
+    path: &Path,
+    value: &T,
+) -> Result<(), String> {
     let bak = append_suffix(path, ".bak");
     if let Ok(existing) = fs::read(path) {
         if serde_json::from_slice::<T>(&existing).is_ok() {
@@ -990,12 +1104,44 @@ pub fn save_json_with_backup<T: Serialize + DeserializeOwned>(path: &Path, value
     Ok(())
 }
 
+pub fn save_json_with_backup<T: Serialize + DeserializeOwned>(path: &Path, value: &T) -> Result<(), String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    save_json_with_backup_locked(path, value)
+}
+
+pub fn save_json_with_backup_if_latest<T: Serialize + DeserializeOwned>(
+    path: &Path,
+    value: &T,
+    seq_counter: &AtomicU64,
+    expected_seq: u64,
+) -> Result<bool, String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    if seq_counter.load(Ordering::Acquire) != expected_seq {
+        return Ok(false);
+    }
+    save_json_with_backup_locked(path, value)?;
+    Ok(true)
+}
+
 pub fn load_books() -> Vec<BookRecord> {
     load_json_with_backup(&library_path(), "library")
 }
 
 pub fn save_books(books: &[BookRecord]) -> Result<(), String> {
     save_json_with_backup::<Vec<BookRecord>>(&library_path(), &books.to_vec())
+}
+
+pub fn save_books_if_latest(
+    books: &[BookRecord],
+    seq_counter: &AtomicU64,
+    expected_seq: u64,
+) -> Result<bool, String> {
+    save_json_with_backup_if_latest::<Vec<BookRecord>>(
+        &library_path(),
+        &books.to_vec(),
+        seq_counter,
+        expected_seq,
+    )
 }
 
 pub fn load_collections() -> Vec<CollectionRecord> {
@@ -1006,6 +1152,19 @@ pub fn save_collections(cols: &[CollectionRecord]) -> Result<(), String> {
     save_json_with_backup::<Vec<CollectionRecord>>(&collections_path(), &cols.to_vec())
 }
 
+pub fn save_collections_if_latest(
+    cols: &[CollectionRecord],
+    seq_counter: &AtomicU64,
+    expected_seq: u64,
+) -> Result<bool, String> {
+    save_json_with_backup_if_latest::<Vec<CollectionRecord>>(
+        &collections_path(),
+        &cols.to_vec(),
+        seq_counter,
+        expected_seq,
+    )
+}
+
 pub fn load_annotations() -> Vec<AnnotationRecord> {
     load_json_with_backup(&annotations_path(), "annotations")
 }
@@ -1014,12 +1173,33 @@ pub fn save_annotations(ann: &[AnnotationRecord]) -> Result<(), String> {
     save_json_with_backup::<Vec<AnnotationRecord>>(&annotations_path(), &ann.to_vec())
 }
 
+pub fn save_annotations_if_latest(
+    ann: &[AnnotationRecord],
+    seq_counter: &AtomicU64,
+    expected_seq: u64,
+) -> Result<bool, String> {
+    save_json_with_backup_if_latest::<Vec<AnnotationRecord>>(
+        &annotations_path(),
+        &ann.to_vec(),
+        seq_counter,
+        expected_seq,
+    )
+}
+
 pub fn load_stats() -> ReadingStats {
     load_json_with_backup(&stats_path(), "stats")
 }
 
 pub fn save_stats(stats: &ReadingStats) -> Result<(), String> {
     save_json_with_backup(&stats_path(), stats)
+}
+
+pub fn save_stats_if_latest(
+    stats: &ReadingStats,
+    seq_counter: &AtomicU64,
+    expected_seq: u64,
+) -> Result<bool, String> {
+    save_json_with_backup_if_latest(&stats_path(), stats, seq_counter, expected_seq)
 }
 
 pub fn cover_path_for(book_id: &str) -> PathBuf {
@@ -1553,27 +1733,70 @@ mod tests {
         let ep = ecosystem_profile_path();
         assert_eq!(ep, tmp.join("ecosystem_profile.json"));
 
+        // DEF-013: save_settings MUST NOT create or touch ecosystem_profile.json
         let mut s = AppSettings::default();
-        s.theme = "storm".to_string();
+        s.theme = "energy".to_string();
         s.accent = "#06b6d4".to_string();
         s.font = "Geist Sans".to_string();
         s.language = "en".to_string();
         s.ui_scale = 1.15;
         save_settings(&s).unwrap();
-        assert!(ep.exists());
+        assert!(!ep.exists(), "save_settings must NOT create ecosystem_profile.json");
 
-        // Overwrite local settings.json with midnight, verify ecosystem_profile merges back on load
+        // load_settings MUST NOT auto-create ecosystem_profile.json either
+        let _ = load_settings();
+        assert!(!ep.exists(), "load_settings must NOT create ecosystem_profile.json");
+
+        // Explicit user appearance save stamps change_source == user_appearance and increments rev
+        save_ecosystem_profile_from_user_action(&s).unwrap();
+        assert!(ep.exists());
+        let raw1: serde_json::Value = serde_json::from_str(&fs::read_to_string(&ep).unwrap()).unwrap();
+        assert_eq!(raw1["change_source"], "user_appearance");
+        assert_eq!(raw1["appearance_rev"], 1);
+        assert_eq!(raw1["updated_by"], "STORM READER");
+
+        save_ecosystem_profile_from_user_action(&s).unwrap();
+        let raw2: serde_json::Value = serde_json::from_str(&fs::read_to_string(&ep).unwrap()).unwrap();
+        assert_eq!(raw2["appearance_rev"], 2);
+
+        // Overwrite local settings.json with midnight, verify explicit user_appearance profile merges back on load
         let mut stale = AppSettings::default();
         stale.theme = "midnight".to_string();
         stale.sync_ecosystem_profile = true;
         save_settings_in_dir(&tmp, &stale).unwrap();
 
         let loaded = load_settings();
-        assert_eq!(loaded.theme, "storm");
+        assert_eq!(loaded.theme, "energy");
         assert_eq!(loaded.accent, "#06b6d4");
         assert_eq!(loaded.font, "Geist");
         assert_eq!(loaded.language, "en");
         assert!((loaded.ui_scale - 1.15).abs() < 0.01);
+
+        // Non-user change_source (e.g. startup) MUST be ignored
+        fs::write(
+            &ep,
+            r#"{"theme":"gothic","change_source":"startup","source_app":"STORM OTHER","appearance_rev":3}"#,
+        )
+        .unwrap();
+        let loaded_ignored = load_settings();
+        assert_eq!(loaded_ignored.theme, "energy");
+
+        // Cross-app legacy integer appearance_changed_at MUST still deserialize cleanly
+        fs::write(
+            &ep,
+            r##"{"theme":"blade","accent":"#f59e0b","font":"Century Gothic","language":"ru","change_source":"user_appearance","source_app":"STORM READER Installer","appearance_rev":4,"appearance_changed_at":1735000000,"updated_at":1735000000}"##,
+        )
+        .unwrap();
+        let loaded_int_ts = load_settings();
+        assert_eq!(loaded_int_ts.theme, "blade");
+        assert_eq!(loaded_int_ts.accent, "#f59e0b");
+
+        // Sequence-serialized save skips stale sequence numbers inside io_lock
+        let seq = AtomicU64::new(2);
+        let mut s_stale = s.clone();
+        s_stale.theme = "gothic".to_string();
+        assert!(!save_settings_if_latest(&s_stale, &seq, 1).unwrap());
+        assert!(save_settings_if_latest(&s, &seq, 2).unwrap());
 
         if let Some(lock) = DATA_DIR_OVERRIDE.get() {
             if let Ok(mut g) = lock.write() {

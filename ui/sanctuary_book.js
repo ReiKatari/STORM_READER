@@ -906,28 +906,93 @@ class BookCanvasPaginator {
     }
   }
 
+  _t(key, fallback) {
+    if (window.STORM_APP && typeof window.STORM_APP.t === "function") {
+      const v = window.STORM_APP.t(key);
+      if (v && v !== key) return v;
+    }
+    return fallback;
+  }
+
+  clearPdfCache() {
+    if (this._pdfCache) {
+      for (const rec of this._pdfCache.values()) {
+        if (rec && rec.cv) { rec.cv.width = 0; rec.cv.height = 0; }
+      }
+      this._pdfCache.clear();
+    }
+  }
+
+  destroy() {
+    this._pdfDestroyed = true;
+    this._pdfLoading = false;
+    this.clearPdfCache();
+    if (this._pdfDoc) {
+      try {
+        if (typeof this._pdfDoc.destroy === "function") this._pdfDoc.destroy();
+      } catch (_e) {}
+      this._pdfDoc = null;
+    }
+    if (this.imgCache) this.imgCache.clear();
+  }
+
   _initPdf(url) {
-    if (this._pdfLoading) return;
+    if (this._pdfLoading || this._pdfDoc) return;
     this._pdfLoading = true;
+    this._pdfError = false;
+    this._pdfDestroyed = false;
     this._pdfDoc = null;
     this._pdfCache = new Map();
     import("/vendor/pdf.min.mjs").then(async (pdfjs) => {
       try {
+        if (this._pdfDestroyed) return;
         if (pdfjs.GlobalWorkerOptions) pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdf.worker.min.mjs";
-        this._pdfDoc = await pdfjs.getDocument({ url }).promise;
+        const doc = await pdfjs.getDocument({ url }).promise;
+        if (this._pdfDestroyed) {
+          if (doc && typeof doc.destroy === "function") doc.destroy().catch(() => {});
+          return;
+        }
+        this._pdfDoc = doc;
+        this._pdfLoading = false;
         if (this.onAsyncAsset) this.onAsyncAsset(-1);
-      } catch (_e) {}
-    }).catch(() => {});
+      } catch (err) {
+        this._pdfLoading = false;
+        this._pdfError = true;
+        console.warn("SanctuaryBook PDF init failed:", err);
+        if (this.onAsyncAsset) this.onAsyncAsset(-1);
+      }
+    }).catch((err) => {
+      this._pdfLoading = false;
+      this._pdfError = true;
+      console.warn("SanctuaryBook PDF module load failed:", err);
+      if (this.onAsyncAsset) this.onAsyncAsset(-1);
+    });
   }
 
   _getPdfPage(n) {
-    if (!this._pdfDoc) return null;
+    if (this._pdfError || this._pdfDestroyed || !this._pdfDoc) return null;
     if (!this._pdfCache) this._pdfCache = new Map();
-    if (this._pdfCache.has(n)) return this._pdfCache.get(n);
-    const rec = { cv: document.createElement("canvas"), loaded: false };
+    if (this._pdfCache.has(n)) {
+      const existing = this._pdfCache.get(n);
+      this._pdfCache.delete(n);
+      this._pdfCache.set(n, existing);
+      return existing;
+    }
+    while (this._pdfCache.size >= 12) {
+      const oldKey = this._pdfCache.keys().next().value;
+      if (oldKey === undefined) break;
+      const oldRec = this._pdfCache.get(oldKey);
+      this._pdfCache.delete(oldKey);
+      if (oldRec && oldRec.cv) {
+        oldRec.cv.width = 0;
+        oldRec.cv.height = 0;
+      }
+    }
+    const rec = { cv: document.createElement("canvas"), loaded: false, failed: false };
     this._pdfCache.set(n, rec);
     this._pdfDoc.getPage(n).then(async (pg) => {
       try {
+        if (this._pdfDestroyed) return;
         const vp0 = pg.getViewport({ scale: 1.0 });
         const sc = Math.min((PAGE_W - 78) / vp0.width, (PAGE_H - 128) / vp0.height);
         const vp = pg.getViewport({ scale: sc });
@@ -936,8 +1001,16 @@ class BookCanvasPaginator {
         await pg.render({ canvasContext: rec.cv.getContext("2d"), viewport: vp }).promise;
         rec.loaded = true;
         if (this.onAsyncAsset) this.onAsyncAsset(-1);
-      } catch (_e) {}
-    }).catch(() => {});
+      } catch (err) {
+        rec.failed = true;
+        console.warn("SanctuaryBook PDF page render failed:", n, err);
+        if (this.onAsyncAsset) this.onAsyncAsset(-1);
+      }
+    }).catch((err) => {
+      rec.failed = true;
+      console.warn("SanctuaryBook PDF getPage failed:", n, err);
+      if (this.onAsyncAsset) this.onAsyncAsset(-1);
+    });
     return rec;
   }
 
@@ -1020,8 +1093,41 @@ class BookCanvasPaginator {
 
     if (p.type === "pdf") {
       const rec = this._getPdfPage(p.pdfPage);
-      if (rec && rec.loaded) {
+      if (this._pdfError || (rec && rec.failed)) {
+        const boxW = Math.round(PAGE_W * 0.72);
+        const boxH = Math.round(180 * UI_SCALE);
+        const boxX = (PAGE_W - boxW) * 0.5;
+        const boxY = (PAGE_H - boxH) * 0.5;
+        g.save();
+        g.strokeStyle = pd.ink;
+        g.globalAlpha = 0.35;
+        g.lineWidth = 2;
+        g.strokeRect(boxX, boxY, boxW, boxH);
+        g.globalAlpha = 0.88;
+        g.fillStyle = pd.ink;
+        g.textAlign = "center";
+        g.font = `700 ${Math.round(30 * UI_SCALE)}px Georgia, 'Times New Roman', serif`;
+        const errMsg = this._t("err_load_book", "Failed to load PDF");
+        const errLines = this._wrapLines(g, errMsg, boxW - 48, 0).slice(0, 3);
+        let ey = boxY + Math.round(78 * UI_SCALE);
+        for (const ln of errLines) {
+          g.fillText(ln.words.join(" "), PAGE_W * 0.5, ey);
+          ey += Math.round(38 * UI_SCALE);
+        }
+        g.globalAlpha = 0.56;
+        g.font = `italic 400 ${Math.round(22 * UI_SCALE)}px Georgia, 'Times New Roman', serif`;
+        g.fillText("PDF", PAGE_W * 0.5, boxY + boxH - Math.round(28 * UI_SCALE));
+        g.restore();
+      } else if (rec && rec.loaded) {
         g.drawImage(rec.cv, (PAGE_W - rec.cv.width) * 0.5, (PAGE_H - rec.cv.height) * 0.5);
+      } else {
+        g.save();
+        g.fillStyle = pd.ink;
+        g.globalAlpha = 0.45;
+        g.textAlign = "center";
+        g.font = `italic 400 ${Math.round(26 * UI_SCALE)}px Georgia, 'Times New Roman', serif`;
+        g.fillText(this._t("loading_pdf", "Loading PDF..."), PAGE_W * 0.5, PAGE_H * 0.5);
+        g.restore();
       }
       this._drawRunningFooter(g, pageIdx);
       return;
@@ -1192,7 +1298,9 @@ class BookCanvasPaginator {
 class SanctuaryBookEngine {
   constructor() {
     this.active = false;
+    this._paused = false;
     this.container = null;
+    this.host = null;
     this.app = null;
     this.book = null;
     this.content = null;
@@ -1203,6 +1311,8 @@ class SanctuaryBookEngine {
     this.camera = null;
     this.renderer = null;
     this.rafId = 0;
+    this._resizeObs = null;
+    this._hudResizeObs = null;
     this.clock = new THREE.Clock();
     this.elapsed = 0;
 
@@ -1473,10 +1583,11 @@ class SanctuaryBookEngine {
     this.pageJumpOpen = false;
     this._pinchDist = 0;
 
-    container.innerHTML = `<div class="sanc-book-canvas" id="sancBookHost"></div>
+    container.innerHTML = `<div class="sanc-book-canvas" id="sancBookHost" style="touch-action:none"></div>
       <div class="sanc-mag-lens hidden" id="sancMagLens"><canvas width="210" height="210"></canvas></div>
       <div class="sanctuary-hud-layer" id="sancBookHud"></div>`;
     this.host = container.querySelector("#sancBookHost");
+    if (this.host) this.host.style.touchAction = "none";
     this.hudLayer = container.querySelector("#sancBookHud");
     this.magEl = container.querySelector("#sancMagLens");
     this.magCanvas = this.magEl ? this.magEl.querySelector("canvas") : null;
@@ -1492,10 +1603,12 @@ class SanctuaryBookEngine {
       return;
     }
 
-    const w = Math.max(320, container.clientWidth || window.innerWidth);
-    const h = Math.max(240, container.clientHeight || window.innerHeight - 40);
-    this.renderer.setPixelRatio(Math.min((app && app.isAndroid && app.isAndroid()) ? 1.5 : 2, window.devicePixelRatio || 1));
-    this.renderer.setSize(w, h);
+    const isMobile = Boolean((app && app.isAndroid && app.isAndroid()) || window.innerWidth <= 820);
+    const w = Math.max(320, (this.host && this.host.clientWidth) || container.clientWidth || window.innerWidth);
+    const h = Math.max(240, (this.host && this.host.clientHeight) || container.clientHeight || window.innerHeight - 40);
+    this.renderer.setPixelRatio(Math.min(isMobile ? 1.5 : 2, window.devicePixelRatio || 1));
+    this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.touchAction = "none";
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1508,7 +1621,12 @@ class SanctuaryBookEngine {
     this._onCtxRestored = () => { this._contextLost = false; if (this.active) this._refreshSpreadTextures(); };
     this.renderer.domElement.addEventListener("webglcontextlost", this._onCtxLost, false);
     this.renderer.domElement.addEventListener("webglcontextrestored", this._onCtxRestored, false);
-    this._onVisChange = () => { if (!document.hidden && this.active) this.clock.getDelta(); };
+    this._paused = Boolean(document.hidden);
+    this._onVisChange = () => {
+      if (!this.active) return;
+      if (document.hidden) this.pause();
+      else this.resume();
+    };
     document.addEventListener("visibilitychange", this._onVisChange);
 
     this.scene = new THREE.Scene();
@@ -1534,7 +1652,51 @@ class SanctuaryBookEngine {
     this.readyPromise = this._bootAsync(book, opts).catch((err) => {
       console.error("SanctuaryBook boot error:", err);
     });
+    if (!this._paused) this._startLoop();
+  }
+
+  _startLoop() {
+    if (!this.active || this._paused || this.rafId) return;
     this._loop();
+  }
+
+  pause() {
+    this._paused = true;
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+    if (window.STORM_SANCTUARY_AUDIO) {
+      window.STORM_SANCTUARY_AUDIO.stopAmbient();
+    }
+    this.flushSketchesNow();
+  }
+
+  resume() {
+    if (!this.active) return;
+    this._paused = false;
+    this.clock.getDelta();
+    this._startLoop();
+    if (this.settings && this.settings.sound_enabled !== false) {
+      this._syncAudio(false);
+    }
+  }
+
+  onTrimMemory() {
+    if (this.paginator && typeof this.paginator.clearPdfCache === "function") {
+      this.paginator.clearPdfCache();
+      this._cachedPageL = -1;
+      this._cachedPageR = -1;
+      if (this.active && !this._paused) {
+        this._refreshSpreadTextures();
+      }
+    }
+    if (!this.active && this.paginator && typeof this.paginator.destroy === "function") {
+      this.paginator.destroy();
+    }
+    if (this.renderer && this.renderer.renderLists) {
+      this.renderer.renderLists.dispose();
+    }
   }
 
   _setupLightingRig() {
@@ -4665,7 +4827,10 @@ class SanctuaryBookEngine {
   }
 
   _loop() {
-    if (!this.active) return;
+    if (!this.active || this._paused) {
+      this.rafId = 0;
+      return;
+    }
     this.rafId = requestAnimationFrame(() => this._loop());
     if (document.hidden || this._contextLost) return;
     const dt = Math.min(0.05, this.clock.getDelta());
@@ -4828,7 +4993,11 @@ class SanctuaryBookEngine {
 
     const camViewDef = CAMERA_VIEWS.find((v) => v.id === (this.settings.camera_view || "standard")) || CAMERA_VIEWS[1];
     const baseFov = camViewDef.fov || CAM_FOV;
-    const targetFov = this.viewMode === "window" ? CAM_FOV : Math.max(24, Math.min(44, baseFov + (seat.fovDelta || 0) * 0.6));
+    const aspect = (this.camera && this.camera.aspect) ? this.camera.aspect : 1.6;
+    const narrowScale = aspect < 1.35 ? Math.min(2.15, 1.35 / Math.max(0.45, aspect)) : 1.0;
+    const narrowFovBoost = narrowScale > 1.0 ? Math.min(16, (narrowScale - 1.0) * 14) : 0.0;
+    const narrowDistScale = narrowScale > 1.0 ? Math.pow(narrowScale, 0.58) : 1.0;
+    const targetFov = this.viewMode === "window" ? CAM_FOV : Math.max(24, Math.min(54, baseFov + (seat.fovDelta || 0) * 0.6 + narrowFovBoost));
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-dt * 6.5));
       this.camera.updateProjectionMatrix();
@@ -4841,8 +5010,8 @@ class SanctuaryBookEngine {
       const vp = camViewDef.pos;
       const vl = camViewDef.look;
       const effZoom = Math.max(0.60, Math.min(2.00, Number(this.zoom) || 1.0));
-      // Smooth continuous distance scaling centered on the open book (zero jumps or skew!)
-      const distFactor = Math.pow(effZoom, -0.82);
+      // Smooth continuous distance scaling centered on the open book + portrait/narrow edge protection
+      const distFactor = Math.pow(effZoom, -0.82) * narrowDistScale;
       this._tmpOffset.set(
         (vp[0] - vl[0]) * distFactor,
         Math.max(1.35, (vp[1] - vl[1]) * distFactor),
@@ -4966,14 +5135,24 @@ class SanctuaryBookEngine {
   bindEvents(dom) {
     this._dom = dom;
     this._onResize = () => {
-      if (!this.container || !this.renderer || !this.camera) return;
-      const w = Math.max(320, this.container.clientWidth || window.innerWidth);
-      const h = Math.max(240, this.container.clientHeight || window.innerHeight - 40);
+      if (!this.active || !this.renderer || !this.camera) return;
+      const host = this.host || this.container;
+      if (!host) return;
+      const w = Math.max(320, host.clientWidth || window.innerWidth);
+      const h = Math.max(240, host.clientHeight || window.innerHeight - 40);
+      const isMobile = Boolean((this.app && this.app.isAndroid && this.app.isAndroid()) || window.innerWidth <= 820);
+      this.renderer.setPixelRatio(Math.min(isMobile ? 1.5 : 2, window.devicePixelRatio || 1));
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(w, h);
+      this.renderer.setSize(w, h, false);
+      this._positionPopovers();
     };
     window.addEventListener("resize", this._onResize);
+    if (typeof ResizeObserver === "function" && (this.host || this.container)) {
+      if (this._resizeObs) this._resizeObs.disconnect();
+      this._resizeObs = new ResizeObserver(() => this._onResize());
+      this._resizeObs.observe(this.host || this.container);
+    }
 
     const updNdc = (ev) => {
       const r = dom.getBoundingClientRect();
@@ -5399,13 +5578,32 @@ class SanctuaryBookEngine {
       }
     };
     this._onTouchEnd = () => { this._pinchDist = 0; };
+    this._onPointerCancel = () => {
+      this._pinchDist = 0;
+      this.panDrag = null;
+      this.propDrag = null;
+      if (this.drawingState) {
+        const finTex = this.drawingState.side === "left" ? this.texL : this.texR;
+        if (finTex) {
+          finTex.generateMipmaps = true;
+          finTex.minFilter = THREE.LinearMipmapLinearFilter;
+          finTex.needsUpdate = true;
+        }
+        this.drawingState = null;
+        this._scheduleSaveSketches();
+      }
+      if (this._dom) this._dom.style.cursor = "default";
+    };
     dom.addEventListener("pointerdown", this._onPointerDown);
     dom.addEventListener("pointermove", this._onPointerMove);
+    dom.addEventListener("pointercancel", this._onPointerCancel);
     dom.addEventListener("wheel", this._onWheel, { passive: false });
     dom.addEventListener("touchstart", this._onTouchStart, { passive: true });
     dom.addEventListener("touchmove", this._onTouchMove, { passive: false });
     dom.addEventListener("touchend", this._onTouchEnd, { passive: true });
+    dom.addEventListener("touchcancel", this._onTouchEnd, { passive: true });
     window.addEventListener("pointerup", this._onPointerUp);
+    window.addEventListener("pointercancel", this._onPointerCancel);
   }
 
   _eraseAt(pageIdx, u, v, side = null) {
@@ -5521,15 +5719,6 @@ class SanctuaryBookEngine {
 
         <div class="sanc-pill sanc-title-pill">
           <span class="sanc-book-title">${this.esc(this.book ? this.book.title : "")}</span>
-          <span class="sanc-sep"></span>
-          <button class="sanc-btn" id="sbBtnViewTop" type="button" title="${this.esc(this.t("sanc_cam_view_lbl"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="var(--ico-cyan)" fill-opacity="0.20" stroke="var(--ico-cyan)"/><circle cx="12" cy="12" r="3" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-indigo)"/></svg>
-            <span>${this.esc(this.t(camView.nameKey))}</span>
-          </button>
-          <span class="sanc-sep"></span>
-          <button class="sanc-mini-icon" id="sbZoomOut" type="button" title="-">-</button>
-          <span class="sanc-zoom-lbl tabular" id="sancZoomPct" title="100%">${Math.round(this.zoom * 100)}%</span>
-          <button class="sanc-mini-icon" id="sbZoomIn" type="button" title="+">+</button>
         </div>
 
         <div class="sanc-pill">
@@ -5699,7 +5888,6 @@ class SanctuaryBookEngine {
         </div>
         <div class="sanc-section">
           <div class="sanc-toggle-row">
-            <label><input type="checkbox" id="sbChkLamp" ${this.settings.light_lamp !== false && ps.lamp_on !== false ? "checked" : ""}/> ${this.esc(this.t("sanc_lamp_label"))}</label>
             <label><input type="checkbox" id="sbChkFire" ${this.settings.light_fire !== false ? "checked" : ""}/> ${this.esc(this.t("sanc_fire_label"))}</label>
           </div>
         </div>
@@ -5817,6 +6005,67 @@ class SanctuaryBookEngine {
     `;
 
     this._bindHudEvents();
+    this._positionPopovers();
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => this._positionPopovers());
+    }
+    if (this._hudResizeObs) {
+      this._hudResizeObs.disconnect();
+      this._hudResizeObs = null;
+    }
+    const hudTopEl = this.hudLayer.querySelector(".sanc-hud-top");
+    if (typeof ResizeObserver === "function" && hudTopEl) {
+      this._hudResizeObs = new ResizeObserver(() => this._positionPopovers());
+      this._hudResizeObs.observe(hudTopEl);
+    }
+  }
+
+  _positionPopovers() {
+    if (!this.hudLayer) return;
+    const hudTop = this.hudLayer.querySelector(".sanc-hud-top");
+    const pop = this.hudLayer.querySelector(".sanc-popover");
+    if (!hudTop || !pop) return;
+    const hudRect = this.hudLayer.getBoundingClientRect();
+    const topRect = hudTop.getBoundingClientRect();
+    if (topRect.height > 0) {
+      const topPx = Math.max(44, Math.round(topRect.bottom - hudRect.top + 8));
+      pop.style.top = `${topPx}px`;
+      const availH = (hudRect.height || window.innerHeight) - topPx - 78;
+      if (availH >= 140) pop.style.maxHeight = `${Math.round(availH)}px`;
+    }
+  }
+
+  handleEscape() {
+    if (!this.active) return false;
+    if (this.pageJumpOpen) {
+      this.pageJumpOpen = false;
+      this.renderHud();
+      return true;
+    }
+    if (this.openPopover) {
+      this.openPopover = null;
+      this.renderHud();
+      return true;
+    }
+    if (this.viewMode === "window") {
+      this.viewMode = "book";
+      this._applySeatingVisual();
+      this.renderHud();
+      return true;
+    }
+    if (this.magnifierOn) {
+      this.magnifierOn = false;
+      if (this.magEl) this.magEl.classList.add("hidden");
+      this.renderHud();
+      return true;
+    }
+    this.flushSketchesNow();
+    if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playBookClose();
+    const cb = this.onBackToShelf;
+    this.unmount();
+    if (cb) cb();
+    else if (this.app) this.app.openSanctuary();
+    return true;
   }
 
   _bindHudEvents() {
@@ -5909,7 +6158,12 @@ class SanctuaryBookEngine {
       };
       jumpInp.onkeydown = (e) => {
         if (e.key === "Enter") { e.preventDefault(); commitJump(); }
-        else if (e.key === "Escape") { this.pageJumpOpen = false; this.renderHud(); }
+        else if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          this.pageJumpOpen = false;
+          this.renderHud();
+        }
       };
       jumpInp.onblur = () => commitJump();
     }
@@ -6200,12 +6454,16 @@ class SanctuaryBookEngine {
   }
   unmount() {
     this.active = false;
+    this._paused = false;
     if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
     this.flushSketchesNow();
     if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.stopAmbient();
+    if (this._resizeObs) { this._resizeObs.disconnect(); this._resizeObs = null; }
+    if (this._hudResizeObs) { this._hudResizeObs.disconnect(); this._hudResizeObs = null; }
     if (this._onResize) window.removeEventListener("resize", this._onResize);
     if (this._onKeyDown) window.removeEventListener("keydown", this._onKeyDown);
     if (this._onPointerUp) window.removeEventListener("pointerup", this._onPointerUp);
+    if (this._onPointerCancel) window.removeEventListener("pointercancel", this._onPointerCancel);
     if (this._onFirstInteract) {
       window.removeEventListener("pointerdown", this._onFirstInteract);
       window.removeEventListener("keydown", this._onFirstInteract);
@@ -6216,10 +6474,26 @@ class SanctuaryBookEngine {
     if (this._dom) {
       if (this._onPointerDown) this._dom.removeEventListener("pointerdown", this._onPointerDown);
       if (this._onPointerMove) this._dom.removeEventListener("pointermove", this._onPointerMove);
+      if (this._onPointerCancel) this._dom.removeEventListener("pointercancel", this._onPointerCancel);
       if (this._onWheel) this._dom.removeEventListener("wheel", this._onWheel);
       if (this._onTouchStart) this._dom.removeEventListener("touchstart", this._onTouchStart);
       if (this._onTouchMove) this._dom.removeEventListener("touchmove", this._onTouchMove);
-      if (this._onTouchEnd) this._dom.removeEventListener("touchend", this._onTouchEnd);
+      if (this._onTouchEnd) {
+        this._dom.removeEventListener("touchend", this._onTouchEnd);
+        this._dom.removeEventListener("touchcancel", this._onTouchEnd);
+      }
+    }
+    if (this._pdfDoc && typeof this._pdfDoc.destroy === "function") {
+      try { this._pdfDoc.destroy(); } catch (_e) {}
+      this._pdfDoc = null;
+    }
+    if (this.paginator) {
+      if (this.paginator._pdfDoc && typeof this.paginator._pdfDoc.destroy === "function") {
+        try { this.paginator._pdfDoc.destroy(); } catch (_e) {}
+        this.paginator._pdfDoc = null;
+      }
+      if (typeof this.paginator.destroy === "function") this.paginator.destroy();
+      this.paginator = null;
     }
     this._dom = null;
 
@@ -6292,6 +6566,7 @@ class SanctuaryBookEngine {
       this.renderer.dispose();
       this.renderer = null;
     }
+    this.host = null;
     if (this.container) {
       this.container.innerHTML = "";
       this.container.classList.add("hidden");
@@ -6300,3 +6575,26 @@ class SanctuaryBookEngine {
 }
 
 window.STORM_SANCTUARY_BOOK = new SanctuaryBookEngine();
+(function registerBookLifecycle() {
+  const prevPause = window.__stormOnAppPause;
+  window.__stormOnAppPause = function () {
+    if (typeof prevPause === "function") prevPause();
+    if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) {
+      window.STORM_SANCTUARY_BOOK.pause();
+    }
+  };
+  const prevResume = window.__stormOnAppResume;
+  window.__stormOnAppResume = function () {
+    if (typeof prevResume === "function") prevResume();
+    if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) {
+      window.STORM_SANCTUARY_BOOK.resume();
+    }
+  };
+  const prevTrim = window.__stormOnTrimMemory;
+  window.__stormOnTrimMemory = function () {
+    if (typeof prevTrim === "function") prevTrim();
+    if (window.STORM_SANCTUARY_BOOK) {
+      window.STORM_SANCTUARY_BOOK.onTrimMemory();
+    }
+  };
+})();

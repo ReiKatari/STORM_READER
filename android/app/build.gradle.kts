@@ -28,8 +28,8 @@ android {
         applicationId = "com.storm.reader"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10020
-        versionName = "1.0.20"
+        versionCode = 10021
+        versionName = "1.0.21"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
@@ -57,7 +57,10 @@ android {
             signingConfig = signingConfigs.getByName("stormUnifiedRelease")
         }
         debug {
-            signingConfig = signingConfigs.getByName("stormUnifiedRelease")
+            val relSigning = signingConfigs.getByName("stormUnifiedRelease")
+            if (relSigning.storeFile?.exists() == true) {
+                signingConfig = relSigning
+            }
         }
     }
 

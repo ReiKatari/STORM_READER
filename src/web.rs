@@ -298,6 +298,7 @@ pub async fn start_local_server(
         .route("/reader.js", get(serve_reader))
         .route("/app.js", get(serve_app))
         .route("/icon.png", get(serve_icon))
+        .route("/favicon.ico", get(serve_icon))
         .route("/guide/library.png", get(serve_guide_lib))
         .route("/guide/reader.png", get(serve_guide_reader))
         .route("/guide/publish.png", get(serve_guide_publish))
@@ -322,6 +323,7 @@ pub async fn start_local_server(
         .route("/sanctuary_book.js", get(serve_sanctuary_book_js))
         .route("/sanctuary/tex/{file}", get(serve_sanctuary_tex))
         .route("/api/ipc", post(handle_api_ipc))
+        .route("/api/folders/sync", post(handle_folders_sync))
         .route("/api/events", get(handle_api_events))
         .route("/api/system-fonts", get(serve_system_fonts))
         .route("/api/fonts/{file}", get(serve_custom_font))
@@ -1361,6 +1363,58 @@ fn is_unc_path(p: &str) -> bool {
     t.starts_with(r"\\") || t.starts_with("//") || t.to_ascii_lowercase().starts_with(r"\\?\unc\")
 }
 
+async fn handle_folders_sync(
+    State(st): State<Arc<WebState>>,
+    body: Bytes,
+) -> Response {
+    let only_path = if body.is_empty() {
+        None
+    } else {
+        serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| {
+                v.get("path")
+                    .and_then(|p| p.as_str())
+                    .map(|s| s.trim().to_string())
+            })
+            .filter(|s| !s.is_empty())
+    };
+    if let Some(ref p) = only_path {
+        if is_unc_path(p) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": "UNC paths blocked" })),
+            )
+                .into_response();
+        }
+    }
+    let maybe_ctrl = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(ctrl) = maybe_ctrl else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "Controller not ready" })),
+        )
+            .into_response();
+    };
+    match ctrl.sync_watch_folders(only_path).await {
+        Ok(res) => Json(json!({
+            "ok": true,
+            "added": res.added,
+            "updated": res.updated,
+            "skipped_duplicates": res.skipped_duplicates,
+            "failed": res.failed,
+            "missing_dirs": res.missing_dirs,
+            "errors": res.errors,
+        }))
+        .into_response(),
+        Err(e) => (
+            StatusCode::CONFLICT,
+            Json(json!({ "ok": false, "error": e })),
+        )
+            .into_response(),
+    }
+}
+
 async fn handle_open_arg(
     State(st): State<Arc<WebState>>,
     Json(body): Json<OpenArgBody>,
@@ -1462,6 +1516,34 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(fonts_get.status(), StatusCode::OK);
+
+        // 8. POST /api/folders/sync with cookie-only or missing token -> 401 UNAUTHORIZED
+        let sync_cookie_only = client
+            .post(format!("http://127.0.0.1:{}/api/folders/sync", srv.port))
+            .header(COOKIE, format!("storm_sid={}", srv.token))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(sync_cookie_only.status(), StatusCode::UNAUTHORIZED);
+
+        let sync_no_auth = client
+            .post(format!("http://127.0.0.1:{}/api/folders/sync", srv.port))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(sync_no_auth.status(), StatusCode::UNAUTHORIZED);
+
+        // 9. POST /api/folders/sync with X-Storm-Token + UNC path -> 400 BAD_REQUEST
+        let sync_unc = client
+            .post(format!("http://127.0.0.1:{}/api/folders/sync", srv.port))
+            .header("X-Storm-Token", &srv.token)
+            .json(&json!({ "path": r"\\evil-host\share\books" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(sync_unc.status(), StatusCode::BAD_REQUEST);
 
         srv.join.abort();
     }

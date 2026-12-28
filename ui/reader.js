@@ -16,6 +16,8 @@
     _customFontStyles: new Set(),
     _patchIpcTimer: 0,
     _recalcTimer: 0,
+    _vpResizeObs: null,
+    _vpResizeTimer: 0,
     autoScrollActive: false,
     autoScrollPaused: false,
     _autoScrollPrevLayout: null,
@@ -221,8 +223,10 @@
       const shell = document.getElementById("readerShell");
       shell.classList.add("hidden");
       shell.classList.remove("reader-chrome-hidden");
-      document.getElementById("selPopover").classList.add("hidden");
-      document.getElementById("footnotePopover").classList.add("hidden");
+      if (this._vpResizeTimer) {
+        clearTimeout(this._vpResizeTimer);
+        this._vpResizeTimer = 0;
+      }
       if (this.sessionTimer) {
         clearInterval(this.sessionTimer);
         this.sessionTimer = 0;
@@ -1126,7 +1130,7 @@
         }
         const cur = words[this._rsvpIdx + chunk - 1] || "";
         let delay = (60000 / Math.max(150, this._rsvpWpm || 320)) * chunk;
-        if (/[.!?…]$/.test(cur)) delay *= 1.8;
+        if (/[.!?\u2026]$/.test(cur)) delay *= 1.8;
         else if (/[,;:]$/.test(cur)) delay *= 1.35;
         else if (cur.length > 10) delay *= 1.18;
         this._rsvpIdx += chunk;
@@ -1303,7 +1307,7 @@
           || (m === "tts" && this.drawerMode === "tts")
           || (m === "rsvp" && rsvpOpen)
           || (m === "autoscroll" && asActive)
-          || (m === "tools" && ["tools", "bookmarks", "search", "settings"].includes(this.drawerMode || ""));
+          || (m === "tools" && ["bookmarks", "search", "settings"].includes(this.drawerMode || ""));
         b.classList.toggle("active", on);
       });
     },
@@ -1486,53 +1490,6 @@
             this.renderActive();
           });
         });
-      } else if (this.drawerMode === "tools") {
-        const timerPill = document.getElementById("readerTimerPill");
-        const timerBadge = timerPill && !timerPill.classList.contains("hidden") ? timerPill.textContent.trim() : "";
-        const tools = [
-          { id: "toc", label: "reader_toc", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6" stroke="var(--ico-sky)"/><line x1="8" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/><line x1="8" y1="18" x2="21" y2="18" stroke="var(--ico-sky)"/><circle cx="4" cy="6" r="1.2" fill="var(--ico-violet)" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="var(--ico-violet)" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="var(--ico-violet)" stroke="none"/></svg>` },
-          { id: "bookmarks", label: "reader_bookmarks", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="12" cy="9.5" r="1.5" fill="var(--ico-orange)" stroke="none"/></svg>` },
-          { id: "search", label: "reader_search", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5" fill="var(--ico-cyan)" fill-opacity="0.24" stroke="var(--ico-cyan)"/><line x1="20.5" y1="20.5" x2="16.5" y2="16.5" stroke="var(--ico-indigo)" stroke-width="2.2"/></svg>` },
-          { id: "rsvp", label: "reader_rsvp", active: !document.getElementById("rsvpOverlay").classList.contains("hidden"), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="var(--ico-rose)" fill-opacity="0.28" stroke="var(--ico-rose)"/><line x1="18" y1="4" x2="21" y2="4" stroke="var(--ico-amber)"/><line x1="3" y1="20" x2="6" y2="20" stroke="var(--ico-amber)"/></svg>` },
-          { id: "timer", label: "reader_timer", badge: timerBadge, active: Boolean(timerBadge), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><path d="M12 9v4l2.5 2" stroke="var(--ico-amber)"/><path d="M9 2h6" stroke="var(--ico-cyan)"/></svg>` },
-          { id: "tts", label: "reader_tts", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-cyan)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/></svg>` },
-          { id: "autoscroll", label: "reader_autoscroll", active: Boolean(this.autoScrollRaf), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="18" rx="4" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="M12 7v9m0 0-3-3m3 3 3-3" stroke="var(--ico-lime)"/></svg>` },
-          { id: "settings", label: "reader_settings", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3" stroke="var(--ico-rose)"/><rect x="10.2" y="4" width="3.6" height="16" rx="1" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="8" y1="20" x2="16" y2="20" stroke="var(--ico-rose)"/></svg>` },
-          { id: "zen", label: "reader_fullscreen", active: Boolean(this.zenMode), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9" stroke="var(--ico-teal)"/><line x1="21" y1="3" x2="14" y2="10" stroke="var(--ico-teal)"/><polyline points="9 21 3 21 3 15" stroke="var(--ico-indigo)"/><line x1="3" y1="21" x2="10" y2="14" stroke="var(--ico-indigo)"/></svg>` },
-        ];
-        drawer.innerHTML = `<div class="drawer-head-row">
-          <h3>${this.esc(this.t("reader_tools_all"))}</h3>
-          <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg></button>
-        </div>
-        <div class="rtools-grid">
-          ${tools.map((tl) => `<button class="rtool-tile ${tl.active ? "active" : ""}" data-rtool="${tl.id}" type="button">
-            <span class="rtool-ico">${tl.svg}</span>
-            <span class="rtool-label">${this.esc(this.t(tl.label))}</span>
-            ${tl.badge ? `<span class="rtool-badge tabular">${this.esc(tl.badge)}</span>` : ""}
-          </button>`).join("")}
-        </div>`;
-        const closeBtn = document.getElementById("btnCloseDrawer");
-        if (closeBtn) closeBtn.onclick = () => this.toggleDrawer(null);
-        drawer.querySelectorAll("[data-rtool]").forEach((b) => {
-          b.onclick = () => {
-            const id = b.dataset.rtool;
-            if (["toc", "bookmarks", "search", "tts", "settings"].includes(id)) {
-              this.toggleDrawer(id);
-            } else if (id === "rsvp") {
-              this.toggleDrawer(null);
-              this.openRsvp();
-            } else if (id === "timer") {
-              this.toggleDrawer(null);
-              this.openTimerModal();
-            } else if (id === "autoscroll") {
-              this.toggleDrawer(null);
-              this.toggleAutoScroll();
-            } else if (id === "zen") {
-              this.toggleDrawer(null);
-              this.setZen(!this.zenMode);
-            }
-          };
-        });
       } else if (this.drawerMode === "tts") {
         const eng = window.STORM_TTS;
         const engine = rs.tts_engine || "neural";
@@ -1657,10 +1614,10 @@
           </div>
 
           <div class="r-check-grid">
-            <label class="pub-check"><input type="checkbox" id="ttsYo" ${rs.tts_restore_yo !== false ? "checked" : ""}/> ${this.esc(this.t("tts_opt_yo"))}</label>
-            <label class="pub-check"><input type="checkbox" id="ttsStress" ${rs.tts_auto_stress !== false ? "checked" : ""}/> ${this.esc(this.t("tts_opt_stress"))}</label>
-            <label class="pub-check"><input type="checkbox" id="ttsFollow" ${rs.tts_auto_follow !== false ? "checked" : ""}/> ${this.esc(this.t("tts_opt_follow"))}</label>
-            <label class="pub-check"><input type="checkbox" id="ttsAutoCh" ${rs.tts_auto_next_chapter !== false ? "checked" : ""}/> ${this.esc(this.t("tts_opt_autoch"))}</label>
+            <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="ttsYo" ${rs.tts_restore_yo !== false ? "checked" : ""}/> ${this.esc(this.t("tts_opt_yo"))}</label></div>
+            <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="ttsStress" ${rs.tts_auto_stress !== false ? "checked" : ""}/> ${this.esc(this.t("tts_opt_stress"))}</label></div>
+            <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="ttsFollow" ${rs.tts_auto_follow !== false ? "checked" : ""}/> ${this.esc(this.t("tts_opt_follow"))}</label></div>
+            <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="ttsAutoCh" ${rs.tts_auto_next_chapter !== false ? "checked" : ""}/> ${this.esc(this.t("tts_opt_autoch"))}</label></div>
           </div>
 
           <div class="tts-dict-box">
@@ -1807,8 +1764,8 @@
             </div>
             <div class="setting-row"><label>${this.esc(this.t("rs_paper_effects"))}</label>
               <div class="r-grid-2">
-                <label class="pub-check"><input type="checkbox" id="rsTornEdges" ${rs.paper_torn_edges ? "checked" : ""}/> ${this.esc(this.t("rs_torn_edges"))}</label>
-                <label class="pub-check"><input type="checkbox" id="rsMarginNotes" ${rs.paper_margin_notes ? "checked" : ""}/> ${this.esc(this.t("rs_margin_notes"))}</label>
+                <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="rsTornEdges" ${rs.paper_torn_edges ? "checked" : ""}/> ${this.esc(this.t("rs_torn_edges"))}</label></div>
+                <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="rsMarginNotes" ${rs.paper_margin_notes ? "checked" : ""}/> ${this.esc(this.t("rs_margin_notes"))}</label></div>
               </div>
             </div>
             <div class="setting-row"><label>${this.esc(this.t("reader_layout"))}</label>
@@ -1837,7 +1794,7 @@
                 <div class="setting-row"><label>${this.esc(this.t("reader_zoom"))}: <span id="lblRsPdfZoom">${Math.round((rs.pdf_zoom || 1) * 100)}%</span></label>
                   <input type="range" id="rsPdfZoom" min="0.6" max="2.4" step="0.1" value="${rs.pdf_zoom || 1}"/>
                 </div>
-                <label class="pub-check" style="align-self:end"><input type="checkbox" id="rsAutoCrop" ${rs.pdf_auto_crop ? "checked" : ""}/> ${this.esc(this.t("reader_autocrop"))}</label>
+                <div class="hv-switch-card" style="align-self:end"><label class="pub-check"><input type="checkbox" id="rsAutoCrop" ${rs.pdf_auto_crop ? "checked" : ""}/> ${this.esc(this.t("reader_autocrop"))}</label></div>
               </div>
             ` : ""}
             ${tab.content.mode === "comic" ? `
@@ -1922,16 +1879,16 @@
         } else {
           tabHtml = `
             <div class="r-check-grid">
-              <label class="pub-check"><input type="checkbox" id="rsHyphens" ${rs.hyphens !== false ? "checked" : ""}/> ${this.esc(this.t("reader_hyphens"))}</label>
-              <label class="pub-check"><input type="checkbox" id="rsDropCaps" ${rs.drop_caps ? "checked" : ""}/> ${this.esc(this.t("rs_drop_caps"))}</label>
-              <label class="pub-check"><input type="checkbox" id="rsBionic" ${rs.bionic_reading ? "checked" : ""}/> ${this.esc(this.t("reader_bionic"))}</label>
-              <label class="pub-check"><input type="checkbox" id="rsRuler" ${rs.reading_ruler ? "checked" : ""}/> ${this.esc(this.t("reader_ruler"))}</label>
-              <label class="pub-check"><input type="checkbox" id="rsFocusDim" ${rs.focus_dim ? "checked" : ""}/> ${this.esc(this.t("rs_focus_dim"))}</label>
-              <label class="pub-check"><input type="checkbox" id="rsHeaderFooter" ${rs.show_header_footer !== false ? "checked" : ""}/> ${this.esc(this.t("rs_show_bar"))}</label>
-              <label class="pub-check"><input type="checkbox" id="rsShowClock" ${rs.show_clock !== false ? "checked" : ""}/> ${this.esc(this.t("rs_show_clock"))}</label>
-              <label class="pub-check"><input type="checkbox" id="rsPageAnim" ${rs.page_anim !== false ? "checked" : ""}/> ${this.esc(this.t("rs_page_anim"))}</label>
-              <label class="pub-check"><input type="checkbox" id="rsKeepScreen" ${rs.keep_screen_on !== false ? "checked" : ""}/> ${this.esc(this.t("mobile_keep_screen_on"))}</label>
-              <label class="pub-check"><input type="checkbox" id="rsVolKeys" ${rs.volume_keys_turn !== false ? "checked" : ""}/> ${this.esc(this.t("mobile_volume_keys"))}</label>
+              <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="rsHyphens" ${rs.hyphens !== false ? "checked" : ""}/> ${this.esc(this.t("reader_hyphens"))}</label></div>
+              <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="rsDropCaps" ${rs.drop_caps ? "checked" : ""}/> ${this.esc(this.t("rs_drop_caps"))}</label></div>
+              <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="rsBionic" ${rs.bionic_reading ? "checked" : ""}/> ${this.esc(this.t("reader_bionic"))}</label></div>
+              <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="rsRuler" ${rs.reading_ruler ? "checked" : ""}/> ${this.esc(this.t("reader_ruler"))}</label></div>
+              <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="rsFocusDim" ${rs.focus_dim ? "checked" : ""}/> ${this.esc(this.t("rs_focus_dim"))}</label></div>
+              <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="rsHeaderFooter" ${rs.show_header_footer !== false ? "checked" : ""}/> ${this.esc(this.t("rs_show_bar"))}</label></div>
+              <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="rsShowClock" ${rs.show_clock !== false ? "checked" : ""}/> ${this.esc(this.t("rs_show_clock"))}</label></div>
+              <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="rsPageAnim" ${rs.page_anim !== false ? "checked" : ""}/> ${this.esc(this.t("rs_page_anim"))}</label></div>
+              <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="rsKeepScreen" ${rs.keep_screen_on !== false ? "checked" : ""}/> ${this.esc(this.t("mobile_keep_screen_on"))}</label></div>
+              <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="rsVolKeys" ${rs.volume_keys_turn !== false ? "checked" : ""}/> ${this.esc(this.t("mobile_volume_keys"))}</label></div>
             </div>
             <div class="r-grid-2">
               <div class="setting-row"><label>${this.esc(this.t("rs_ruler_height"))}: <span id="lblRsRulerH">${rs.ruler_height || 42}px</span></label>
@@ -2506,7 +2463,7 @@
               <input type="range" data-ss-layer="${l.id}" min="0" max="1" step="0.02" value="${ss.state.layers[l.id] || 0}"/>
             </div>`).join("")}
           </div>
-          <label class="pub-check"><input type="checkbox" id="ssDuckTts" ${ss.state.duckTts ? "checked" : ""}/> ${this.esc(this.t("ss_duck_tts"))}</label>
+          <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="ssDuckTts" ${ss.state.duckTts ? "checked" : ""}/> ${this.esc(this.t("ss_duck_tts"))}</label></div>
         </div>
         <div class="modal-foot">
           <button class="btn-3d btn-primary" id="btnSsToggle" type="button">${this.esc(this.t(ss.playing ? "ss_stop" : "ss_play"))}</button>
@@ -2760,7 +2717,7 @@
           this.toggleMobileChrome();
         };
       }
-      document.getElementById("btnCloseFootnote").onclick = () => document.getElementById("footnotePopover").classList.add("hidden");
+
       const dbd = document.getElementById("readerDrawerBackdrop");
       if (dbd) {
         let downDbd = false;
@@ -2811,82 +2768,6 @@
       };
       vp.addEventListener("pointerup", triggerSelectionCheck);
 
-      document.querySelectorAll("#selPopover .hl-dot").forEach((dot) => {
-        dot.addEventListener("click", () => {
-          const tab = this.getActive();
-          const quote = document.getElementById("selPopover").dataset.quote || "";
-          if (!tab || !quote) return;
-          const ch = (tab.content.chapters || [])[tab.chapterIdx];
-          this.ipc("add_annotation", {
-            id: "",
-            book_id: tab.bookId,
-            kind: "highlight",
-            color: dot.dataset.c,
-            chapter_index: tab.chapterIdx,
-            page_number: tab.pageIdx + 1,
-            offset_ratio: this.computeProgress(tab),
-            quote_text: quote,
-            note_text: "",
-            chapter_title: ch ? ch.title : "",
-            created_at: new Date().toISOString(),
-          });
-          document.getElementById("selPopover").classList.add("hidden");
-          window.getSelection().removeAllRanges();
-          setTimeout(() => this.renderActive(), 80);
-        });
-      });
-
-      document.getElementById("btnSelNote").onclick = () => {
-        const tab = this.getActive();
-        const quote = document.getElementById("selPopover").dataset.quote || "";
-        if (!tab || !quote) return;
-        document.getElementById("selPopover").classList.add("hidden");
-        const ch = (tab.content.chapters || [])[tab.chapterIdx];
-        const saveNote = (note) => {
-          this.ipc("add_annotation", {
-            id: "",
-            book_id: tab.bookId,
-            kind: "highlight",
-            color: "violet",
-            chapter_index: tab.chapterIdx,
-            page_number: tab.pageIdx + 1,
-            offset_ratio: this.computeProgress(tab),
-            quote_text: quote,
-            note_text: note || "",
-            chapter_title: ch ? ch.title : "",
-            created_at: new Date().toISOString(),
-          });
-          setTimeout(() => this.renderActive(), 80);
-        };
-        if (window.STORM_APP && window.STORM_APP.stormPrompt) {
-          window.STORM_APP.stormPrompt(this.t("hl_note"), "", saveNote);
-        } else {
-          saveNote("");
-        }
-      };
-      document.getElementById("btnSelCopy").onclick = () => {
-        const quote = document.getElementById("selPopover").dataset.quote || "";
-        this.ipc("copy_text", { text: quote });
-        document.getElementById("selPopover").classList.add("hidden");
-      };
-      const cardBtn = document.getElementById("btnSelCard");
-      if (cardBtn) {
-        cardBtn.onclick = () => {
-          const tab = this.getActive();
-          const quote = document.getElementById("selPopover").dataset.quote || "";
-          document.getElementById("selPopover").classList.add("hidden");
-          if (tab && quote && window.STORM_APP && window.STORM_APP.generateQuoteCard) {
-            const title = (tab.content && tab.content.title) || (tab.book && tab.book.title) || "";
-            const author = (tab.book && tab.book.authors || []).join(", ");
-            window.STORM_APP.generateQuoteCard(quote, title, author);
-          }
-        };
-      }
-      document.getElementById("btnSelSpeak").onclick = () => {
-        this.speakText(document.getElementById("selPopover").dataset.quote || "");
-        document.getElementById("selPopover").classList.add("hidden");
-      };
-
       // Reading Ruler follows pointer inside reader viewport
       vp.addEventListener("mousemove", (e) => {
         const ruler = document.getElementById("readingRuler");
@@ -2908,15 +2789,25 @@
         document.getElementById("readerShell").classList.toggle("chrome-peek", peek);
       });
 
-      window.addEventListener("resize", () => {
-        const tab = this.getActive();
-        if (tab && !document.getElementById("readerShell").classList.contains("hidden")) {
-          const rs = this.getSettings();
-          if (tab.content.mode === "reflow" && rs.layout_mode !== "scroll") {
-            this.recalcColumns(tab, rs.layout_mode === "spread" ? 2 : 1);
+      this.scheduleRecalcColumns = () => {
+        if (this._vpResizeTimer) clearTimeout(this._vpResizeTimer);
+        this._vpResizeTimer = setTimeout(() => {
+          this._vpResizeTimer = 0;
+          const tab = this.getActive();
+          const shell = document.getElementById("readerShell");
+          if (tab && shell && !shell.classList.contains("hidden")) {
+            const rs = this.getSettings();
+            if (tab.content && tab.content.mode === "reflow" && !this._autoScrollTempScroll && rs.layout_mode !== "scroll") {
+              this.recalcColumns(tab, rs.layout_mode === "spread" ? 2 : 1);
+            }
           }
-        }
-      });
+        }, 60);
+      };
+      if (typeof ResizeObserver === "function" && vp && !this._vpResizeObs) {
+        this._vpResizeObs = new ResizeObserver(() => this.scheduleRecalcColumns());
+        this._vpResizeObs.observe(vp);
+      }
+      window.addEventListener("resize", () => this.scheduleRecalcColumns());
 
       vp.addEventListener("wheel", (e) => {
         const tab = this.getActive();

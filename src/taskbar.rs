@@ -3,9 +3,10 @@ use std::os::windows::ffi::OsStrExt;
 use std::ptr;
 
 use windows_sys::core::{GUID, HRESULT, PCWSTR};
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{HWND, S_FALSE, S_OK};
 use windows_sys::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED,
 };
 
 // {56FDF344-FD6D-11d0-958A-006097C9A090}
@@ -34,12 +35,14 @@ struct ComObject {
 
 pub struct TaskbarController {
     ptr: *mut ComObject,
+    com_initialized: bool,
 }
 
 impl TaskbarController {
     pub fn new() -> Self {
         unsafe {
-            let _ = CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
+            let hr_com = CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
+            let com_initialized = hr_com == S_OK || hr_com == S_FALSE;
             let mut raw: *mut c_void = ptr::null_mut();
             let hr = CoCreateInstance(
                 &CLSID_TASKBAR_LIST,
@@ -53,7 +56,10 @@ impl TaskbarController {
                 let hr_init: unsafe extern "system" fn(*mut c_void) -> HRESULT =
                     std::mem::transmute(*(*obj).vtbl.add(3));
                 if hr_init(raw) >= 0 {
-                    return Self { ptr: obj };
+                    return Self {
+                        ptr: obj,
+                        com_initialized,
+                    };
                 }
                 let release: unsafe extern "system" fn(*mut c_void) -> u32 =
                     std::mem::transmute(*(*obj).vtbl.add(2));
@@ -61,6 +67,7 @@ impl TaskbarController {
             }
             Self {
                 ptr: ptr::null_mut(),
+                com_initialized,
             }
         }
     }
@@ -108,6 +115,12 @@ impl Drop for TaskbarController {
                 release(self.ptr as *mut c_void);
             }
             self.ptr = ptr::null_mut();
+        }
+        if self.com_initialized {
+            unsafe {
+                CoUninitialize();
+            }
+            self.com_initialized = false;
         }
     }
 }

@@ -36,6 +36,8 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -54,6 +56,9 @@ class MainActivity : Activity() {
         private const val REQ_PICK_COVER = 2003
         private const val REQ_PICK_BACKUP = 2004
         private const val REQ_PICK_FONT = 2005
+        private const val PREF_SAF_FOLDERS = "storm_saf_folders"
+        private const val KEY_SAF_LIST = "folders"
+        private const val DEFAULT_DAY_BG_HEX = "#F8FAFD"
 
         private val BOOK_EXTENSIONS = setOf(
             "epub", "fb2", "zip", "pdf", "djvu", "djv",
@@ -62,9 +67,15 @@ class MainActivity : Activity() {
         )
     }
 
+    private data class SafFolderEntry(
+        val uri: String,
+        val label: String,
+        val recursive: Boolean
+    )
+
     private lateinit var webView: WebView
-    private var serverPort: Int = 0
-    private var sessionToken: String = ""
+    @Volatile private var serverPort: Int = 0
+    @Volatile private var sessionToken: String = ""
     private var pendingWatch: Boolean = false
     private var pendingRecursive: Boolean = true
     private var pendingCoverBookId: String = ""
@@ -72,6 +83,12 @@ class MainActivity : Activity() {
     private var lastBackMs: Long = 0L
     private var requestedPermsOnce: Boolean = false
     private var backCallback: OnBackInvokedCallback? = null
+    @Volatile private var uiReady: Boolean = false
+    private val pendingIntentUris = mutableListOf<Uri>()
+    private var lastNonImeBotPx: Int = 0
+    private var systemBarColor: Int = Color.TRANSPARENT
+    private var systemBarIsLight: Boolean = true
+    private var hasCustomSystemBarTheme: Boolean = false
 
     private val stormRoot: File
         get() = File(Environment.getExternalStorageDirectory(), "STORM READER")
@@ -137,18 +154,12 @@ class MainActivity : Activity() {
         enablePhoneGameBoosterIntegration()
 
         storagePromoted = hasAllFilesAccess()
-        val dataDir = activeDataDir()
-        val endpoint = RustCore.startServer(
-            dataDir.absolutePath,
-            filesDir.absolutePath,
-            detectOsLanguage()
-        )
-        val parts = endpoint.split(":", limit = 2)
-        serverPort = parts.getOrNull(0)?.toIntOrNull() ?: 0
-        sessionToken = parts.getOrNull(1) ?: ""
+        val dataDirSnapshot = activeDataDir()
+        val filesDirPath = filesDir.absolutePath
+        val langCode = detectOsLanguage()
 
         webView = WebView(this)
-        webView.setBackgroundColor(Color.parseColor("#0D0B18"))
+        webView.setBackgroundColor(Color.parseColor(DEFAULT_DAY_BG_HEX))
         val ws = webView.settings
         ws.javaScriptEnabled = true
         ws.domStorageEnabled = true
@@ -168,7 +179,6 @@ class MainActivity : Activity() {
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(webView, false)
 
-        val originPrefix = "http://127.0.0.1:$serverPort/"
         webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
@@ -203,7 +213,8 @@ class MainActivity : Activity() {
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url?.toString() ?: return false
-                if (u.startsWith(originPrefix) || u == "about:blank") return false
+                val port = serverPort
+                if (u == "about:blank" || (port > 0 && u.startsWith("http://127.0.0.1:$port/"))) return false
                 if (u.startsWith("https://") || u.startsWith("http://")) {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) }
                 }
@@ -213,26 +224,45 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 pushSafeInsets()
+                scheduleUiReadyCheck()
             }
         }
         webView.addJavascriptInterface(AndroidBridge(), "StormAndroid")
         setContentView(webView)
         applyImmersiveFullscreen()
-        window.decorView.post { if (!isFinishing && !isDestroyed) applyImmersiveFullscreen() }
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) {
+                applyImmersiveFullscreen()
+                if (!requestedPermsOnce) {
+                    requestedPermsOnce = true
+                    ensurePermissionsOnStart()
+                }
+            }
+        }
 
         webView.setOnApplyWindowInsetsListener { _, insets ->
             pushSafeInsets(insets)
             insets
         }
 
-        if (serverPort > 0) {
-            webView.loadUrl("http://127.0.0.1:$serverPort/?token=$sessionToken")
+        thread(name = "storm-server-boot") {
+            val endpoint = RustCore.startServer(
+                dataDirSnapshot.absolutePath,
+                filesDirPath,
+                langCode
+            )
+            val parts = endpoint.split(":", limit = 2)
+            val port = parts.getOrNull(0)?.toIntOrNull() ?: 0
+            val token = parts.getOrNull(1) ?: ""
+            runOnUiThread {
+                serverPort = port
+                sessionToken = token
+                if (!isFinishing && !isDestroyed && port > 0) {
+                    webView.loadUrl("http://127.0.0.1:$port/?token=$token")
+                }
+            }
         }
 
-        if (!requestedPermsOnce) {
-            requestedPermsOnce = true
-            ensurePermissionsOnStart()
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val cb = OnBackInvokedCallback { dispatchBackToWebView() }
             backCallback = cb
@@ -249,13 +279,33 @@ class MainActivity : Activity() {
         if (intent != null) handleIncomingIntent(intent)
     }
 
+    override fun onPause() {
+        if (::webView.isInitialized) {
+            runCatching {
+                webView.evaluateJavascript("window.__stormOnAppPause && window.__stormOnAppPause();", null)
+                webView.onPause()
+                webView.pauseTimers()
+            }
+        }
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        if (::webView.isInitialized) {
+            runCatching {
+                webView.onResume()
+                webView.resumeTimers()
+                webView.evaluateJavascript("window.__stormOnAppResume && window.__stormOnAppResume();", null)
+            }
+        }
         window.decorView.post { if (!isFinishing && !isDestroyed && !isKeyboardVisible()) applyImmersiveFullscreen() }
-        if (!storagePromoted && hasAllFilesAccess()) {
+        if (!storagePromoted && serverPort > 0 && hasAllFilesAccess()) {
             storagePromoted = true
-            ensureSubdirs(stormRoot)
-            RustCore.onStorageReady(stormRoot.absolutePath)
+            thread(name = "storm-storage-promote") {
+                ensureSubdirs(stormRoot)
+                RustCore.onStorageReady(stormRoot.absolutePath)
+            }
         }
     }
 
@@ -266,10 +316,23 @@ class MainActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_RUNNING_LOW && ::webView.isInitialized) {
-            runOnUiThread { runCatching { webView.clearCache(false) } }
+        if (::webView.isInitialized) {
+            if (level >= TRIM_MEMORY_RUNNING_MODERATE) {
+                runOnUiThread {
+                    runCatching {
+                        webView.evaluateJavascript(
+                            "window.__stormOnTrimMemory && window.__stormOnTrimMemory($level);",
+                            null
+                        )
+                    }
+                }
+            }
+            if (level >= TRIM_MEMORY_RUNNING_LOW) {
+                runOnUiThread { runCatching { webView.clearCache(false) } }
+            }
         }
     }
 
@@ -293,17 +356,50 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun applyImmersiveFullscreen() {
+    private fun applySystemBarAppearance() {
         val decor = window.peekDecorView() ?: return
         @Suppress("DEPRECATION")
         run {
-            window.statusBarColor = Color.TRANSPARENT
-            window.navigationBarColor = Color.TRANSPARENT
+            window.statusBarColor = if (hasCustomSystemBarTheme) systemBarColor else Color.TRANSPARENT
+            window.navigationBarColor = if (hasCustomSystemBarTheme) systemBarColor else Color.TRANSPARENT
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val ctrl = decor.windowInsetsController ?: window.insetsController
+                val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                val appearance = if (systemBarIsLight) mask else 0
+                ctrl?.setSystemBarsAppearance(appearance, mask)
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            run {
+                var flags = decor.systemUiVisibility
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    flags = if (systemBarIsLight) {
+                        flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                    } else {
+                        flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    flags = if (systemBarIsLight) {
+                        flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                    } else {
+                        flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                    }
+                }
+                decor.systemUiVisibility = flags
+            }
+        }
+    }
+
+    private fun applyImmersiveFullscreen() {
+        val decor = window.peekDecorView() ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -332,45 +428,53 @@ class MainActivity : Activity() {
                     View.SYSTEM_UI_FLAG_FULLSCREEN
             )
         }
+        applySystemBarAppearance()
     }
 
     private fun pushSafeInsets(insets: WindowInsets? = null) {
         if (!::webView.isInitialized) return
         val density = resources.displayMetrics.density.coerceAtLeast(1f)
         val wi = insets ?: webView.rootWindowInsets ?: return
-        var topPx = 0
-        var botPx = 0
-        var leftPx = 0
-        var rightPx = 0
+        val topPx: Int
+        val botPx: Int
+        val leftPx: Int
+        val rightPx: Int
+        val imePx: Int
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val cutout = wi.getInsets(WindowInsets.Type.displayCutout())
-            val sbVis = wi.isVisible(WindowInsets.Type.statusBars())
-            val navVis = wi.isVisible(WindowInsets.Type.navigationBars())
-            val imeVis = wi.isVisible(WindowInsets.Type.ime())
-            val sbTop = if (sbVis) wi.getInsets(WindowInsets.Type.statusBars()).top else 0
-            val navBot = if (navVis) wi.getInsets(WindowInsets.Type.navigationBars()).bottom else 0
-            val imeBot = if (imeVis) wi.getInsets(WindowInsets.Type.ime()).bottom else 0
-            topPx = maxOf(cutout.top, sbTop)
-            botPx = maxOf(cutout.bottom, if (imeVis) imeBot else navBot)
-            leftPx = maxOf(cutout.left, if (navVis) wi.getInsets(WindowInsets.Type.navigationBars()).left else 0)
-            rightPx = maxOf(cutout.right, if (navVis) wi.getInsets(WindowInsets.Type.navigationBars()).right else 0)
+            val sysBars = wi.getInsets(WindowInsets.Type.systemBars())
+            imePx = if (wi.isVisible(WindowInsets.Type.ime())) wi.getInsets(WindowInsets.Type.ime()).bottom else 0
+            topPx = maxOf(cutout.top, sysBars.top)
+            botPx = maxOf(cutout.bottom, sysBars.bottom)
+            leftPx = maxOf(cutout.left, sysBars.left)
+            rightPx = maxOf(cutout.right, sysBars.right)
         } else {
             val cutoutTop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) wi.displayCutout?.safeInsetTop ?: 0 else 0
+            val cutoutBot = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) wi.displayCutout?.safeInsetBottom ?: 0 else 0
             val cutoutLeft = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) wi.displayCutout?.safeInsetLeft ?: 0 else 0
             val cutoutRight = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) wi.displayCutout?.safeInsetRight ?: 0 else 0
             val kb = isKeyboardVisible(wi)
-            topPx = cutoutTop
             @Suppress("DEPRECATION")
-            botPx = if (kb) wi.systemWindowInsetBottom else 0
+            val sysBot = wi.systemWindowInsetBottom
+            if (!kb) {
+                lastNonImeBotPx = maxOf(cutoutBot, sysBot)
+            }
+            topPx = cutoutTop
+            botPx = if (kb) maxOf(cutoutBot, lastNonImeBotPx) else maxOf(cutoutBot, sysBot)
             leftPx = cutoutLeft
             rightPx = cutoutRight
+            imePx = if (kb) sysBot else 0
         }
         val t = (topPx / density).toInt()
         val b = (botPx / density).toInt()
         val l = (leftPx / density).toInt()
         val r = (rightPx / density).toInt()
+        val imeDp = (imePx / density).toInt()
         webView.post {
-            webView.evaluateJavascript("window.__stormSafeInsets && window.__stormSafeInsets($t,$b,$l,$r);", null)
+            webView.evaluateJavascript(
+                "document.documentElement.style.setProperty('--ime-height','${imeDp}px');window.__stormSafeInsets && window.__stormSafeInsets($t,$b,$l,$r);",
+                null
+            )
         }
     }
 
@@ -413,11 +517,6 @@ class MainActivity : Activity() {
                 )
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
-            }
-        }
     }
 
     private fun openAllFilesSettings() {
@@ -434,15 +533,109 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun handleIncomingIntent(intent: Intent) {
-        if (intent.action != Intent.ACTION_VIEW) return
-        val uri = intent.data ?: return
-        thread {
-            val local = copyUriToBooksDir(uri)
-            if (local != null) {
-                RustCore.importFile(local.absolutePath, true)
+    private fun extractUrisFromIntent(intent: Intent?): List<Uri> {
+        if (intent == null) return emptyList()
+        val uris = mutableListOf<Uri>()
+        when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                intent.data?.let { uris.add(it) }
+            }
+            Intent.ACTION_SEND -> {
+                val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                if (streamUri != null) {
+                    uris.add(streamUri)
+                } else {
+                    intent.data?.let { uris.add(it) }
+                }
+                if (uris.isEmpty()) {
+                    intent.clipData?.let { cd ->
+                        for (i in 0 until cd.itemCount) {
+                            cd.getItemAt(i)?.uri?.let { uris.add(it) }
+                        }
+                    }
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                if (list != null) uris.addAll(list)
+                if (uris.isEmpty()) {
+                    intent.clipData?.let { cd ->
+                        for (i in 0 until cd.itemCount) {
+                            cd.getItemAt(i)?.uri?.let { uris.add(it) }
+                        }
+                    }
+                }
             }
         }
+        return uris
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        val uris = extractUrisFromIntent(intent)
+        if (uris.isEmpty()) return
+        synchronized(pendingIntentUris) {
+            if (!uiReady) {
+                pendingIntentUris.addAll(uris)
+                return
+            }
+        }
+        dispatchImportUris(uris)
+    }
+
+    private fun markUiReadyAndFlush() {
+        uiReady = true
+        val toProcess: List<Uri>
+        synchronized(pendingIntentUris) {
+            if (pendingIntentUris.isEmpty()) return
+            toProcess = pendingIntentUris.toList()
+            pendingIntentUris.clear()
+        }
+        dispatchImportUris(toProcess)
+    }
+
+    private fun scheduleUiReadyCheck() {
+        if (uiReady || !::webView.isInitialized) return
+        val delays = longArrayOf(150L, 500L, 1200L, 3500L)
+        for ((idx, delay) in delays.withIndex()) {
+            webView.postDelayed({
+                if (uiReady || isFinishing || isDestroyed) return@postDelayed
+                if (idx == delays.lastIndex) {
+                    if (serverPort > 0) markUiReadyAndFlush()
+                    return@postDelayed
+                }
+                webView.evaluateJavascript("Boolean(window.__stormAndroidReady)") { res ->
+                    if (res == "true" && serverPort > 0) {
+                        markUiReadyAndFlush()
+                    }
+                }
+            }, delay)
+        }
+    }
+
+    private fun dispatchImportUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        thread(name = "storm-intent-import") {
+            for ((idx, uri) in uris.withIndex()) {
+                val local = copyUriToBooksDir(uri)
+                if (local != null) {
+                    RustCore.importFile(local.absolutePath, idx == 0)
+                }
+            }
+        }
+    }
+
+    private fun sanitizeFileName(raw: String): String {
+        return raw.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1f]"), "_").trim().ifBlank { "book.epub" }
     }
 
     private fun queryDisplayName(uri: Uri): String {
@@ -458,7 +651,94 @@ class MainActivity : Activity() {
         if (name.isBlank()) {
             name = uri.lastPathSegment?.substringAfterLast('/') ?: "book.epub"
         }
-        return name.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1f]"), "_").trim().ifBlank { "book.epub" }
+        return sanitizeFileName(name)
+    }
+
+    private fun loadSafFolders(): MutableList<SafFolderEntry> {
+        val prefs = getSharedPreferences(PREF_SAF_FOLDERS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SAF_LIST, "[]") ?: "[]"
+        val out = mutableListOf<SafFolderEntry>()
+        runCatching {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val u = obj.optString("uri", "").trim()
+                if (u.isEmpty()) continue
+                val lbl = obj.optString("label", "").ifBlank { u }
+                val rec = obj.optBoolean("recursive", true)
+                out.add(SafFolderEntry(u, lbl, rec))
+            }
+        }
+        return out
+    }
+
+    private fun saveSafFolders(list: List<SafFolderEntry>) {
+        val arr = JSONArray()
+        for (item in list) {
+            val obj = JSONObject()
+            obj.put("uri", item.uri)
+            obj.put("label", item.label)
+            obj.put("recursive", item.recursive)
+            arr.put(obj)
+        }
+        getSharedPreferences(PREF_SAF_FOLDERS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SAF_LIST, arr.toString())
+            .apply()
+    }
+
+    private fun deriveTreeLabel(treeUri: Uri): String {
+        val real = resolveTreePath(treeUri)
+        if (!real.isNullOrBlank()) {
+            val f = File(real)
+            if (f.name.isNotBlank()) return f.name
+            return real
+        }
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull().orEmpty()
+        runCatching {
+            if (docId.isNotEmpty()) {
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                contentResolver.query(
+                    docUri,
+                    arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                    null,
+                    null,
+                    null
+                )?.use { c ->
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                        if (idx >= 0) {
+                            val dn = c.getString(idx)
+                            if (!dn.isNullOrBlank()) return dn
+                        }
+                    }
+                }
+            }
+        }
+        val afterColon = docId.substringAfterLast(':', docId).trim('/')
+        return afterColon.ifBlank { treeUri.lastPathSegment ?: "SAF Folder" }
+    }
+
+    private fun upsertSafFolder(treeUri: Uri, recursive: Boolean) {
+        val uriStr = treeUri.toString()
+        val label = deriveTreeLabel(treeUri)
+        val list = loadSafFolders()
+        val idx = list.indexOfFirst { it.uri == uriStr }
+        val entry = SafFolderEntry(uriStr, label, recursive)
+        if (idx >= 0) list[idx] = entry else list.add(entry)
+        saveSafFolders(list)
+    }
+
+    private fun syncTreeUri(treeUri: Uri, recursive: Boolean, addWatch: Boolean) {
+        val realPath = resolveTreePath(treeUri)
+        if (realPath != null && hasAllFilesAccess()) {
+            RustCore.importFolder(realPath, recursive, addWatch)
+        } else {
+            thread(name = "storm-saf-sync") {
+                importSafTree(treeUri, recursive)
+                RustCore.pushStateNow()
+            }
+        }
     }
 
     private fun copyUriToBooksDir(uri: Uri): File? {
@@ -515,6 +795,7 @@ class MainActivity : Activity() {
 
     private fun importSafTree(treeUri: Uri, recursive: Boolean) {
         val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return
+        val booksDir = File(activeDataDir(), "books").also { it.mkdirs() }
         val queue = ArrayDeque<String>()
         queue.add(rootDocId)
         val visited = HashSet<String>()
@@ -522,7 +803,8 @@ class MainActivity : Activity() {
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE
         )
         while (queue.isNotEmpty() && importedCount < 2000) {
             val docId = queue.removeFirst()
@@ -533,15 +815,21 @@ class MainActivity : Activity() {
                     val idIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                     val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                     val mimeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    val sizeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
                     while (c.moveToNext()) {
                         val childId = if (idIdx >= 0) c.getString(idIdx) else continue
                         val name = if (nameIdx >= 0) (c.getString(nameIdx) ?: "") else ""
                         val mime = if (mimeIdx >= 0) (c.getString(mimeIdx) ?: "") else ""
+                        val docSize = if (sizeIdx >= 0 && !c.isNull(sizeIdx)) c.getLong(sizeIdx) else -1L
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                             if (recursive) queue.add(childId)
                         } else {
                             val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
                             if (ext in BOOK_EXTENSIONS) {
+                                val existing = File(booksDir, sanitizeFileName(name))
+                                if (existing.exists() && docSize > 0L && existing.length() == docSize) {
+                                    continue
+                                }
                                 val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
                                 val copied = copyUriToBooksDir(docUri)
                                 if (copied != null) {
@@ -583,23 +871,16 @@ class MainActivity : Activity() {
             }
             REQ_PICK_FOLDER -> {
                 val treeUri = data.data ?: return
-                val realPath = resolveTreePath(treeUri)
-                if (realPath != null && hasAllFilesAccess()) {
-                    RustCore.importFolder(realPath, pendingRecursive, pendingWatch)
-                } else if (!pendingWatch || hasAllFilesAccess()) {
-                    val rec = pendingRecursive
-                    thread { importSafTree(treeUri, rec) }
-                } else {
-                    openAllFilesSettings()
-                    if (::webView.isInitialized) {
-                        webView.post {
-                            webView.evaluateJavascript(
-                                "window.__stormToastKey && window.__stormToastKey('info', 'mobile_storage_missing', '');",
-                                null
-                            )
-                        }
-                    }
+                runCatching {
+                    contentResolver.takePersistableUriPermission(
+                        treeUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
                 }
+                if (pendingWatch) {
+                    upsertSafFolder(treeUri, pendingRecursive)
+                }
+                syncTreeUri(treeUri, pendingRecursive, pendingWatch)
             }
             REQ_PICK_COVER -> {
                 val uri = data.data ?: return
@@ -695,6 +976,22 @@ class MainActivity : Activity() {
         dispatchBackToWebView()
     }
 
+    private fun safeStartActivityForResult(intent: Intent, reqCode: Int) {
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, reqCode)
+        } catch (_e: Exception) {
+            // Law 67: No-SAF device fallback without unhandled ActivityNotFoundException crash
+            runCatching {
+                android.widget.Toast.makeText(
+                    this,
+                    "File picker is not available on this device",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
     inner class AndroidBridge {
         @JavascriptInterface
         fun pickBooks() {
@@ -704,7 +1001,7 @@ class MainActivity : Activity() {
                     type = "*/*"
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 }
-                startActivityForResult(i, REQ_PICK_BOOKS)
+                safeStartActivityForResult(i, REQ_PICK_BOOKS)
             }
         }
 
@@ -713,8 +1010,89 @@ class MainActivity : Activity() {
             pendingWatch = watch
             pendingRecursive = recursive
             runOnUiThread {
-                val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                startActivityForResult(i, REQ_PICK_FOLDER)
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                    )
+                }
+                safeStartActivityForResult(i, REQ_PICK_FOLDER)
+            }
+        }
+
+        @JavascriptInterface
+        fun markUiReady() {
+            markUiReadyAndFlush()
+        }
+
+        @JavascriptInterface
+        fun getSafFoldersJson(): String {
+            val list = loadSafFolders()
+            val arr = JSONArray()
+            for (item in list) {
+                val obj = JSONObject()
+                obj.put("uri", item.uri)
+                obj.put("label", item.label)
+                obj.put("recursive", item.recursive)
+                arr.put(obj)
+            }
+            return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun syncSafFolder(uri: String) {
+            if (uri.isBlank()) return
+            val entry = loadSafFolders().firstOrNull { it.uri == uri }
+            val rec = entry?.recursive ?: true
+            val treeUri = runCatching { Uri.parse(uri) }.getOrNull() ?: return
+            syncTreeUri(treeUri, rec, false)
+        }
+
+        @JavascriptInterface
+        fun syncAllSafFolders() {
+            val list = loadSafFolders()
+            if (list.isEmpty()) return
+            thread(name = "storm-saf-sync-all") {
+                for (entry in list) {
+                    val treeUri = runCatching { Uri.parse(entry.uri) }.getOrNull() ?: continue
+                    val realPath = resolveTreePath(treeUri)
+                    if (realPath != null && hasAllFilesAccess()) {
+                        RustCore.importFolder(realPath, entry.recursive, false)
+                    } else {
+                        importSafTree(treeUri, entry.recursive)
+                    }
+                }
+                RustCore.pushStateNow()
+            }
+        }
+
+        @JavascriptInterface
+        fun removeSafFolder(uri: String) {
+            if (uri.isBlank()) return
+            runCatching {
+                contentResolver.releasePersistableUriPermission(
+                    Uri.parse(uri),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val list = loadSafFolders().filterNot { it.uri == uri }
+            saveSafFolders(list)
+        }
+
+        @JavascriptInterface
+        fun setSystemBarTheme(bgHex: String, isLight: Boolean) {
+            val parsed = runCatching { Color.parseColor(bgHex.trim()) }.getOrElse {
+                if (isLight) Color.parseColor(DEFAULT_DAY_BG_HEX) else Color.parseColor("#0D0B18")
+            }
+            runOnUiThread {
+                systemBarColor = parsed
+                systemBarIsLight = isLight
+                hasCustomSystemBarTheme = true
+                if (::webView.isInitialized) {
+                    webView.setBackgroundColor(parsed)
+                }
+                applySystemBarAppearance()
             }
         }
 
@@ -726,7 +1104,7 @@ class MainActivity : Activity() {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "image/*"
                 }
-                startActivityForResult(i, REQ_PICK_COVER)
+                safeStartActivityForResult(i, REQ_PICK_COVER)
             }
         }
 
@@ -737,7 +1115,7 @@ class MainActivity : Activity() {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "application/zip"
                 }
-                startActivityForResult(i, REQ_PICK_BACKUP)
+                safeStartActivityForResult(i, REQ_PICK_BACKUP)
             }
         }
 
@@ -761,7 +1139,7 @@ class MainActivity : Activity() {
                         )
                     )
                 }
-                startActivityForResult(i, REQ_PICK_FONT)
+                safeStartActivityForResult(i, REQ_PICK_FONT)
             }
         }
 

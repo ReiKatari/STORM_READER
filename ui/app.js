@@ -21,18 +21,41 @@
   }
 
   function normalizeThemeId(rawId) {
-    const raw = String(rawId || "midnight").trim().toLowerCase().replace(/-/g, "_");
+    const raw0 = String(rawId || "day").trim().toLowerCase();
+    const raw = raw0
+      .replace(/^storm[\s_-]+/, "")
+      .replace(/^theme-/, "")
+      .replace(/[\s-]+/g, "_");
     const legacy = {
       dark: "blade",
       cyberpunk: "cyberpunk_2077",
       warhammer: "warhammer_40k",
+      warhammer40k: "warhammer_40k",
       elemental: "elements",
       storm: "energy",
     };
     const mapped = legacy[raw] || raw;
     const list = window.STORM_THEMES || [];
     if (!list.length || list.some((t) => t.id === mapped)) return mapped;
-    return "midnight";
+    return "day";
+  }
+
+  function normalizeBookTitle(raw) {
+    let work = String(raw || "")
+      .replace(/[\u2012\u2013\u2014\u2015]/g, "-")
+      .trim();
+    const reEd = /(?:\s*[\(\[]\s*(?:\d+-?е\s+изд(?:ание)?|изд(?:ание)?\.?\s*\d*|черновик|draft|edition\s*\d*|ред(?:акция)?\.?[^)\]]*|полная\s+версия|испр\.?[^)\]]*)\s*[\)\]]\s*|\s*-\s*(?:\d+-?е\s+изд(?:ание)?|черновик|draft)\s*)$/i;
+    for (let i = 0; i < 3; i++) {
+      const stripped = work.replace(reEd, "").trim();
+      if (stripped === work || !stripped) break;
+      work = stripped;
+    }
+    return work
+      .toLowerCase()
+      .replace(/\u0451/g, "\u0435")
+      .replace(/[«»"'`()\[\]{}:;.,!?\-_/\\]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
   }
 
   function resolveUiFont(rawId) {
@@ -139,15 +162,21 @@
 
   const APP = {
     state: {
-      version: "1.0.20",
+      version: "1.0.21",
       platform: "windows",
       os_language: "",
       settings: {
-        theme: "midnight",
+        theme: "day",
         accent: "#8b5cf6",
         font: "Century Gothic",
         language: "auto",
         ui_scale: 1.0,
+        nav_structure: "s1",
+        icon_pack: "vivid",
+        layout_view: "flagship",
+        icon_only_nav: false,
+        sidebar_width: 268,
+        reduced_motion: false,
         library_view: "grid",
         sort_by: "last_opened_at",
         sort_dir: "desc",
@@ -333,6 +362,7 @@
         "__stormToast",
         "__stormToastKey",
         "__stormDragOverlay",
+        "__stormSnapMaxState",
         "__stormOnMaxState",
         "__stormOpenBook",
         "__stormOnImportDone",
@@ -498,7 +528,7 @@
     },
 
     esc(s) {
-      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     },
 
     fmtSize(bytes) {
@@ -514,16 +544,36 @@
     },
 
     applyTheme() {
-      const s = this.state.settings;
+      const s = this.state.settings || {};
       const lang = this.lang();
       const isRtl = lang === "ar" || lang === "ur";
       document.documentElement.lang = lang;
       document.documentElement.dir = isRtl ? "rtl" : "ltr";
 
       const normThemeId = normalizeThemeId(s.theme);
-      const activeThemeObj = (window.STORM_THEMES || []).find((x) => x.id === normThemeId);
+      const activeThemeObj = (window.STORM_THEMES || []).find((x) => x.id === normThemeId) || (window.STORM_THEMES || [])[0];
       const themeCls = (activeThemeObj && activeThemeObj.cssClass) ? activeThemeObj.cssClass : ("theme-" + normThemeId.replace(/_/g, "-"));
-      document.body.className = themeCls + (this.isAndroid() ? " is-android" : "") + (this.isMobileLandscape() ? " is-mobile-landscape" : "");
+      for (const cls of Array.from(document.body.classList)) {
+        if (cls.startsWith("theme-")) document.body.classList.remove(cls);
+      }
+      document.body.classList.add(themeCls);
+      document.body.classList.toggle("is-android", this.isAndroid());
+      document.body.classList.toggle("is-mobile-landscape", this.isMobileLandscape());
+      document.body.classList.toggle("icon-only-nav", Boolean(s.icon_only_nav));
+      document.body.classList.toggle("sidebar-collapsed", Boolean(s.sidebar_collapsed));
+      document.body.classList.toggle("reduced-motion", Boolean(s.reduced_motion));
+      document.body.dataset.struct = s.nav_structure || "s1";
+      document.body.dataset.iconPack = s.icon_pack || "vivid";
+      document.body.dataset.layoutView = s.layout_view || "flagship";
+      const stThNow = document.getElementById("stBarTheme");
+      if (stThNow) stThNow.textContent = activeThemeObj ? activeThemeObj.label : "STORM DAY";
+      const stDes = document.getElementById("stBarDesign");
+      if (stDes) stDes.textContent = "HYPERION 2026";
+      if (window.StormAndroid && window.StormAndroid.setSystemBarTheme && activeThemeObj) {
+        try {
+          window.StormAndroid.setSystemBarTheme(activeThemeObj.bg || "#f8fafd", Boolean(activeThemeObj.isLight));
+        } catch {}
+      }
       const accList = window.STORM_ACCENTS || [];
       const acc = accList.find((a) => a.hex.toLowerCase() === (s.accent || "").toLowerCase()) || accList[0] || { hex: "#8b5cf6", rgb: "139, 92, 246" };
       document.documentElement.style.setProperty("--accent", acc.hex);
@@ -585,10 +635,81 @@
       }
 
       const sb = document.getElementById("sidebar");
-      if (sb) sb.classList.toggle("collapsed", Boolean(s.sidebar_collapsed));
+      if (sb) {
+        sb.classList.toggle("collapsed", Boolean(s.sidebar_collapsed));
+        if (s.sidebar_width && Number(s.sidebar_width) >= 224) {
+          sb.style.setProperty("--sidebar-width", Math.max(224, Math.min(420, Number(s.sidebar_width))) + "px");
+        }
+      }
+      document.querySelectorAll(".sidebar .nav-pill").forEach((pill) => {
+        const lbl = pill.querySelector(".nav-label");
+        if (lbl) pill.setAttribute("data-tip", lbl.textContent.trim());
+      });
+      this.syncHorizNav();
       this.syncMobileDock();
+      if (typeof this.syncSnapMaxRect === "function") this.syncSnapMaxRect();
 
       if (window.STORM_READER) window.STORM_READER.applyVisualSettings();
+    },
+
+    syncHorizNav() {
+      const listEl = document.getElementById("hypHorizList");
+      if (!listEl) return;
+      const srcPills = document.querySelectorAll(".sidebar .nav-pill[data-nav]");
+      const html = [];
+      srcPills.forEach((p) => {
+        const navId = p.dataset.nav;
+        const ico = p.querySelector("svg");
+        const lbl = p.querySelector(".nav-label");
+        const badge = p.querySelector(".nav-badge");
+        const txt = lbl ? lbl.textContent.trim() : navId;
+        const isActive = navId === this.nav || (navId === "series" && this.nav.startsWith("ser:"));
+        html.push(`<button class="nav-pill ${isActive ? "active" : ""}" data-hnav="${this.esc(navId)}" data-tip="${this.esc(txt)}" title="${this.esc(txt)}" type="button">${ico ? ico.outerHTML : ""}<span class="nav-label">${this.esc(txt)}</span>${badge ? `<span class="nav-badge">${this.esc(badge.textContent)}</span>` : ""}</button>`);
+      });
+      listEl.innerHTML = html.join("");
+      listEl.querySelectorAll("[data-hnav]").forEach((btn) => {
+        btn.onclick = () => {
+          this.haptic();
+          const tgt = btn.dataset.hnav;
+          if (tgt === "sanctuary") { this.openSanctuary(); return; }
+          this.clearSeriesSortOverride();
+          this.nav = tgt;
+          this.selectedIds.clear();
+          this._renderLimit = INITIAL_CHUNK;
+          this.render();
+        };
+      });
+    },
+
+    syncSnapMaxRect() {
+      if (this.isAndroid() || !window.ipc) return;
+      const btn = document.getElementById("btnWinMax");
+      if (!btn) return;
+      const mb = document.getElementById("modalBackdrop");
+      const cm = document.getElementById("ctxMenu");
+      const dr = document.getElementById("dragOverlay");
+      const sp = document.getElementById("stormSelectPortal");
+      const modalOpen = Boolean(mb && !mb.classList.contains("hidden"));
+      const ctxOpen = Boolean(cm && !cm.classList.contains("hidden"));
+      const dragOpen = Boolean(dr && !dr.classList.contains("hidden"));
+      const selOpen = Boolean(sp);
+      const zenOpen = Boolean(window.STORM_READER && window.STORM_READER.zenMode);
+      const rect = btn.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const effScale = this.effectiveUiScale();
+      const mult = dpr * (effScale && effScale !== 1 ? effScale : 1);
+      const visible = !modalOpen && !ctxOpen && !dragOpen && !selOpen && !zenOpen && rect.width > 4 && rect.height > 4;
+      const payload = {
+        x: Math.round(rect.left * mult),
+        y: Math.round(rect.top * mult),
+        w: Math.round(rect.width * mult),
+        h: Math.round(rect.height * mult),
+        visible,
+      };
+      const sig = `${payload.x},${payload.y},${payload.w},${payload.h},${payload.visible ? 1 : 0}`;
+      if (this._lastSnapSig === sig) return;
+      this._lastSnapSig = sig;
+      this.ipc("update_snap_max_rect", payload);
     },
 
     pluralBooksLabel(n) {
@@ -611,7 +732,8 @@
     updateSidebar() {
       const books = this.state.books || [];
       const alive = books.filter((b) => b.status !== "trash");
-      document.getElementById("headerBookCount").textContent = String(alive.length);
+      const hCnt = document.getElementById("headerBookCount");
+      if (hCnt) hCnt.textContent = String(alive.length);
       const hLbl = document.getElementById("headerBookLabel");
       if (hLbl) hLbl.textContent = this.pluralBooksLabel(alive.length);
       const sbB = document.getElementById("sbStatBooks");
@@ -622,10 +744,10 @@
       if (stTh) {
         const thId = normalizeThemeId(this.state.settings.theme);
         const thObj = (window.STORM_THEMES || []).find((x) => x.id === thId);
-        stTh.textContent = thObj ? thObj.label : String(thId || "MIDNIGHT").toUpperCase();
+        stTh.textContent = thObj ? thObj.label : "STORM DAY";
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.20").replace(/^[vV]/, "");
+      if (stVer) stVer.textContent = String(this.state.version || "1.0.21").replace(/^[vV]/, "");
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -634,8 +756,24 @@
       }
       const stCtx = document.getElementById("stBarContext");
       if (stCtx) {
-        const activeNav = document.querySelector(".sidebar .nav-pill.active .nav-label");
-        stCtx.textContent = activeNav ? activeNav.textContent.trim() : "STORM READER";
+        const navKeyMap = {
+          reading: "nav_reading", all: "nav_all", favorites: "nav_favorites",
+          to_read: "nav_toread", postponed: "nav_postponed", finished: "nav_finished",
+          dropped: "nav_dropped", trash: "nav_trash", authors: "nav_authors",
+          series: "nav_series", folders: "nav_folders", quotes: "nav_quotes",
+          stats: "nav_stats", publish: "nav_publish", guide: "nav_guide",
+          collections: "mobile_nav_collections", menu: "mobile_nav_menu",
+        };
+        let ctxTxt = "STORM READER";
+        if (this.nav.startsWith("col:")) {
+          const cObj = (this.state.collections || []).find((c) => c.id === this.nav.slice(4));
+          ctxTxt = cObj ? cObj.name : this.t("section_collections");
+        } else if (this.nav.startsWith("ser:")) {
+          ctxTxt = this.nav.slice(4);
+        } else if (navKeyMap[this.nav]) {
+          ctxTxt = this.t(navKeyMap[this.nav]);
+        }
+        stCtx.textContent = ctxTxt;
       }
       document.getElementById("badgeAll").textContent = String(alive.length);
       document.getElementById("badgeReading").textContent = String(alive.filter((b) => b.status === "reading").length);
@@ -670,6 +808,7 @@
         const isActive = btn.dataset.nav === this.nav || (btn.dataset.nav === "series" && this.nav.startsWith("ser:"));
         btn.classList.toggle("active", isActive);
       });
+      this.syncHorizNav();
 
       const colWrap = document.getElementById("sidebarCollections");
       colWrap.innerHTML = (this.state.collections || [])
@@ -918,16 +1057,16 @@
                   ? ` <span class="missing-badge" title="${this.esc(this.t("err_book_file_missing"))}">! ${this.esc(this.t("missing_file_badge"))}</span>`
                   : "";
                 return `<tr class="${this.selectedIds.has(b.id) ? "selected" : ""}" data-open-id="${b.id}">
-                  <td><input type="checkbox" class="row-sel" data-sel-id="${b.id}" ${this.selectedIds.has(b.id) ? "checked" : ""}/></td>
-                  <td>${b.has_cover ? `<img class="tbl-cover" src="/api/cover/${encodeURIComponent(b.id)}" loading="lazy"/>` : `<div class="tbl-cover" style="background:${this.esc(b.cover_color)}"></div>`}</td>
-                  <td><strong>${this.esc(b.title)}</strong>${missBadge}</td>
-                  <td>${this.esc((b.authors || []).join(", "))}</td>
-                  <td>${this.esc(b.series ? b.series + (b.series_index ? " #" + b.series_index : "") : "-")}</td>
-                  <td>${b.format.toUpperCase()}</td>
-                  <td class="tabular book-pct-cell">${pct}%</td>
-                  <td>${"*".repeat(b.rating || 0) || "-"}</td>
-                  <td class="tabular">${this.fmtSize(b.file_size)}</td>
-                  <td><button class="btn-3d btn-sm btn-ghost" data-menu-id="${b.id}" type="button" aria-label="${this.esc(this.t("col_actions"))}" title="${this.esc(this.t("col_actions"))}">...</button></td>
+                  <td data-label="${this.esc(this.t("select_all"))}"><input type="checkbox" class="row-sel" data-sel-id="${b.id}" ${this.selectedIds.has(b.id) ? "checked" : ""}/></td>
+                  <td data-label="${this.esc(this.t("col_cover"))}">${b.has_cover ? `<img class="tbl-cover" src="/api/cover/${encodeURIComponent(b.id)}" loading="lazy"/>` : `<div class="tbl-cover" style="background:${this.esc(b.cover_color)}"></div>`}</td>
+                  <td data-label="${this.esc(this.t("col_title"))}"><strong>${this.esc(b.title)}</strong>${missBadge}</td>
+                  <td data-label="${this.esc(this.t("col_author"))}">${this.esc((b.authors || []).join(", "))}</td>
+                  <td data-label="${this.esc(this.t("col_series"))}">${this.esc(b.series ? b.series + (b.series_index ? " #" + b.series_index : "") : "-")}</td>
+                  <td data-label="${this.esc(this.t("col_format"))}">${b.format.toUpperCase()}</td>
+                  <td data-label="${this.esc(this.t("col_progress"))}" class="tabular book-pct-cell">${pct}%</td>
+                  <td data-label="${this.esc(this.t("col_rating"))}">${"*".repeat(b.rating || 0) || "-"}</td>
+                  <td data-label="${this.esc(this.t("col_size"))}" class="tabular">${this.fmtSize(b.file_size)}</td>
+                  <td data-label="${this.esc(this.t("col_actions"))}"><button class="btn-3d btn-sm btn-ghost" data-menu-id="${b.id}" type="button" aria-label="${this.esc(this.t("col_actions"))}" title="${this.esc(this.t("col_actions"))}">...</button></td>
                 </tr>`;
               })
               .join("")}</tbody>
@@ -1568,6 +1707,7 @@
       ];
       const mmSettingsSvg = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.34" stroke="var(--ico-cyan)"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="var(--ico-violet)" fill-opacity="0.18" stroke="var(--ico-violet)"/></svg>`;
       const actTiles = [
+        { act: "sync_folders", label: "sync_folders_btn", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" stroke="var(--ico-cyan)"/><path d="M3 3v5h5" stroke="var(--ico-sky)"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" stroke="var(--ico-emerald)"/><path d="M16 16h5v5" stroke="var(--ico-teal)"/></svg>` },
         { act: "scan", label: "scan_folder", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4.5l2 2.5H18a2 2 0 0 1 2 2z" fill="var(--ico-orange)" fill-opacity="0.22" stroke="var(--ico-orange)"/><path d="M11 11v6M8 14h6" stroke="var(--ico-amber)"/></svg>` },
         { act: "settings", label: "settings_title", svg: mmSettingsSvg },
       ];
@@ -1611,6 +1751,7 @@
           const a = b.dataset.mmAct;
           if (a === "add") this.ipc("pick_books");
           else if (a === "scan") this.openScanFolderModal(false);
+          else if (a === "sync_folders") this.syncAllWatchFolders();
           else if (a === "settings") this.openSettingsModal("appearance");
         };
       });
@@ -1867,43 +2008,116 @@
       });
     },
 
+    getAndroidSafFolders() {
+      if (!this.isAndroid() || !window.StormAndroid || !window.StormAndroid.getSafFoldersJson) return [];
+      try {
+        const parsed = JSON.parse(window.StormAndroid.getSafFoldersJson() || "[]");
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    },
+
+    syncAllWatchFolders() {
+      const wf = (this.state.settings.watch_folders || []).map((x) => (typeof x === "string" ? { path: x, recursive: true } : x));
+      const saf = this.getAndroidSafFolders();
+      if (!wf.length && !saf.length) {
+        window.__stormToast && window.__stormToast("info", this.t("toast_sync_no_folders"));
+        this.openScanFolderModal(true);
+        return;
+      }
+      window.__stormToast && window.__stormToast("info", this.t("toast_sync_folders_started"));
+      if (wf.length) this.ipc("rescan_watch_folders");
+      if (saf.length && window.StormAndroid && window.StormAndroid.syncAllSafFolders) {
+        try { window.StormAndroid.syncAllSafFolders(); } catch {}
+      }
+    },
+
     renderFolders(root) {
       const wf = (this.state.settings.watch_folders || []).map((x) => (typeof x === "string" ? { path: x, recursive: true } : x));
+      const saf = this.getAndroidSafFolders();
+      const hasAny = wf.length > 0 || saf.length > 0;
       root.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
         <h2 style="font-size:20px">${this.esc(this.t("watch_folders_title"))}</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           ${this.isAndroid() ? `<button class="btn-3d btn-emerald" id="btnScanDeviceQuick" type="button">${this.esc(this.t("mobile_scan_device"))}</button>` : ""}
+          <button class="btn-3d btn-emerald" id="btnRescanWatch" type="button" ${hasAny ? "" : "disabled"}>${this.esc(this.t("sync_all_btn"))}</button>
           <button class="btn-3d btn-primary" id="btnAddWatch" type="button">${this.esc(this.t("add_watch_folder"))}</button>
-          <button class="btn-3d btn-ghost" id="btnRescanWatch" type="button">${this.esc(this.t("rescan_all"))}</button>
         </div>
       </div>
-      <div class="books-compact">${wf.length ? wf.map((f) => `<div class="compact-row" style="cursor:default;flex-wrap:wrap">
-        <span style="flex:1;min-width:180px;font-family:var(--mono-family);font-size:12px">${this.esc(f.path)}</span>
-        <button class="chip ${f.recursive ? "active" : ""}" data-tog-wf="${this.esc(f.path)}" type="button">${this.esc(this.t(f.recursive ? "watch_recursive_badge" : "watch_flat_badge"))}</button>
-        <button class="btn-3d btn-sm btn-ghost" data-scan-wf="${this.esc(f.path)}" type="button">${this.esc(this.t("watch_scan_now"))}</button>
-        <button class="btn-3d btn-sm btn-danger" data-rm-wf="${this.esc(f.path)}" type="button">${this.esc(this.t("delete"))}</button>
-      </div>`).join("") : `<div class="empty-state"><p>${this.esc(this.t("empty_desc"))}</p></div>`}</div>`;
+      <div class="books-compact">${hasAny ? [
+        ...wf.map((f) => `<div class="compact-row" style="cursor:default;flex-wrap:wrap;gap:8px">
+          <span style="flex:1;min-width:180px;font-family:var(--mono-family);font-size:12px;word-break:break-all">${this.esc(f.path)}</span>
+          <button class="chip ${f.recursive ? "active" : ""}" data-tog-wf="${this.esc(f.path)}" type="button">${this.esc(this.t(f.recursive ? "watch_recursive_badge" : "watch_flat_badge"))}</button>
+          <button class="btn-3d btn-sm btn-primary" data-scan-wf="${this.esc(f.path)}" type="button">${this.esc(this.t("sync_folder_one"))}</button>
+          ${!this.isAndroid() ? `<button class="btn-3d btn-sm btn-ghost" data-open-wf="${this.esc(f.path)}" type="button">${this.esc(this.t("open_folder_btn"))}</button>` : ""}
+          <button class="btn-3d btn-sm btn-danger" data-rm-wf="${this.esc(f.path)}" type="button">${this.esc(this.t("delete"))}</button>
+        </div>`),
+        ...saf.map((sf) => `<div class="compact-row" style="cursor:default;flex-wrap:wrap;gap:8px">
+          <span style="flex:1;min-width:180px;font-family:var(--mono-family);font-size:12px;word-break:break-all">${this.esc(sf.label || sf.uri)}</span>
+          <span class="chip ${sf.recursive !== false ? "active" : ""}">${this.esc(this.t(sf.recursive !== false ? "watch_recursive_badge" : "watch_flat_badge"))}</span>
+          <button class="btn-3d btn-sm btn-primary" data-sync-saf="${this.esc(sf.uri)}" type="button">${this.esc(this.t("sync_folder_one"))}</button>
+          <button class="btn-3d btn-sm btn-danger" data-rm-saf="${this.esc(sf.uri)}" type="button">${this.esc(this.t("delete"))}</button>
+        </div>`),
+      ].join("") : `<div class="empty-state"><p>${this.esc(this.t("empty_desc"))}</p></div>`}</div>`;
       const sdq = document.getElementById("btnScanDeviceQuick");
       if (sdq) sdq.onclick = () => this.ipc("scan_device_books");
       document.getElementById("btnAddWatch").onclick = () => this.openScanFolderModal(true);
-      document.getElementById("btnRescanWatch").onclick = () => this.ipc("rescan_watch_folders");
+      document.getElementById("btnRescanWatch").onclick = () => this.syncAllWatchFolders();
       root.querySelectorAll("[data-tog-wf]").forEach((btn) => {
         btn.onclick = () => this.ipc("toggle_watch_folder_recursive", { path: btn.dataset.togWf });
       });
       root.querySelectorAll("[data-scan-wf]").forEach((btn) => {
         btn.onclick = () => this.ipc("scan_single_watch_folder", { path: btn.dataset.scanWf });
       });
+      root.querySelectorAll("[data-open-wf]").forEach((btn) => {
+        btn.onclick = () => this.ipc("show_in_explorer", { path: btn.dataset.openWf });
+      });
       root.querySelectorAll("[data-rm-wf]").forEach((btn) => {
         btn.onclick = () => this.ipc("remove_watch_folder", { path: btn.dataset.rmWf });
+      });
+      root.querySelectorAll("[data-sync-saf]").forEach((btn) => {
+        btn.onclick = () => {
+          window.__stormToast && window.__stormToast("info", this.t("toast_sync_folders_started"));
+          if (window.StormAndroid && window.StormAndroid.syncSafFolder) window.StormAndroid.syncSafFolder(btn.dataset.syncSaf);
+        };
+      });
+      root.querySelectorAll("[data-rm-saf]").forEach((btn) => {
+        btn.onclick = () => {
+          if (window.StormAndroid && window.StormAndroid.removeSafFolder) window.StormAndroid.removeSafFolder(btn.dataset.rmSaf);
+          this.render();
+        };
       });
     },
 
     openScanFolderModal(defaultWatch) {
       let recursive = this.state.settings.scan_recursive_default !== false;
-      let addWatch = Boolean(defaultWatch);
+      let addWatch = defaultWatch !== false;
+      const wf = (this.state.settings.watch_folders || []).map((x) => (typeof x === "string" ? { path: x, recursive: true } : x));
+      const saf = this.getAndroidSafFolders();
+      const savedCount = wf.length + saf.length;
+      const savedHtml = savedCount > 0 ? `<div class="settings-section-card" style="gap:8px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <strong style="font-size:13px">${this.esc(this.t("watch_saved_folders"))} (${savedCount})</strong>
+            <button class="btn-3d btn-sm btn-emerald" id="btnScanModalSyncAll" type="button">${this.esc(this.t("sync_all_btn"))}</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;max-height:170px;overflow-y:auto">
+            ${wf.map((f) => `<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--surface-2)">
+              <span style="flex:1;min-width:0;font-family:var(--mono-family);font-size:11.4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${this.esc(f.path)}">${this.esc(f.path)}</span>
+              <button class="btn-3d btn-sm btn-primary" data-modal-sync-wf="${this.esc(f.path)}" type="button">${this.esc(this.t("sync_folder_one"))}</button>
+            </div>`).join("")}
+            ${saf.map((sf) => `<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--surface-2)">
+              <span style="flex:1;min-width:0;font-family:var(--mono-family);font-size:11.4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${this.esc(sf.label || sf.uri)}</span>
+              <button class="btn-3d btn-sm btn-primary" data-modal-sync-saf="${this.esc(sf.uri)}" type="button">${this.esc(this.t("sync_folder_one"))}</button>
+            </div>`).join("")}
+          </div>
+        </div>` : "";
+
       this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("scan_modal_title"))}</h3></div>
-        <div class="modal-body">
-          <p style="font-size:12.6px;color:var(--muted)">${this.esc(this.t("scan_modal_sub"))}</p>
+        <div class="modal-body" style="gap:10px">
+          ${savedHtml}
+          <strong style="font-size:12.8px">${this.esc(this.t("scan_add_new_folder"))}</strong>
+          <p style="font-size:12.2px;color:var(--muted)">${this.esc(this.t("scan_modal_sub"))}</p>
           <div class="scan-mode-grid">
             <button class="scan-mode-card ${recursive ? "active" : ""}" id="btnScanRec" type="button">
               <strong>${this.esc(this.t("scan_mode_recursive"))}</strong>
@@ -1914,8 +2128,14 @@
               <span>${this.esc(this.t("scan_mode_flat_desc"))}</span>
             </button>
           </div>
-          <label class="pub-check" style="margin-top:4px"><input type="checkbox" id="chkScanWatch" ${addWatch ? "checked" : ""}/> ${this.esc(this.t("scan_add_watch"))}</label>
-          ${this.isAndroid() ? `<button class="scan-mode-card" id="btnScanDeviceModal" type="button" style="margin-top:6px;width:100%"><strong>${this.esc(this.t("mobile_scan_device"))}</strong><span>${this.esc(this.t("mobile_scan_device_desc"))}</span></button>` : ""}
+          <label class="hv-switch-card">
+            <span class="hv-switch-card-meta">
+              <span class="hv-switch-card-title">${this.esc(this.t("scan_add_watch"))}</span>
+              <span class="hv-switch-card-desc">${this.esc(this.t("scan_add_watch_desc"))}</span>
+            </span>
+            <input type="checkbox" class="hv-switch-input" id="chkScanWatch" ${addWatch ? "checked" : ""}/>
+          </label>
+          ${this.isAndroid() ? `<button class="scan-mode-card" id="btnScanDeviceModal" type="button" style="width:100%"><strong>${this.esc(this.t("mobile_scan_device"))}</strong><span>${this.esc(this.t("mobile_scan_device_desc"))}</span></button>` : ""}
         </div>
         <div class="modal-foot">
           <button class="btn-3d btn-ghost" id="mCancel" type="button">${this.esc(this.t("cancel"))}</button>
@@ -1929,11 +2149,22 @@
       document.getElementById("btnScanFlat").onclick = () => { recursive = false; syncCards(); };
       document.getElementById("chkScanWatch").onchange = (e) => { addWatch = e.target.checked; };
       document.getElementById("mCancel").onclick = () => this.closeModal();
+      const saBtn = document.getElementById("btnScanModalSyncAll");
+      if (saBtn) saBtn.onclick = () => { this.closeModal(); this.syncAllWatchFolders(); };
+      document.querySelectorAll("[data-modal-sync-wf]").forEach((b) => {
+        b.onclick = () => { this.closeModal(); this.ipc("scan_single_watch_folder", { path: b.dataset.modalSyncWf }); };
+      });
+      document.querySelectorAll("[data-modal-sync-saf]").forEach((b) => {
+        b.onclick = () => {
+          this.closeModal();
+          if (window.StormAndroid && window.StormAndroid.syncSafFolder) window.StormAndroid.syncSafFolder(b.dataset.modalSyncSaf);
+        };
+      });
       const sdm = document.getElementById("btnScanDeviceModal");
       if (sdm) sdm.onclick = () => { this.closeModal(); this.ipc("scan_device_books"); };
       document.getElementById("btnScanGo").onclick = () => {
         this.state.settings.scan_recursive_default = recursive;
-        this.ipc("update_settings", this.state.settings);
+        this.ipc("update_settings", Object.assign({}, this.state.settings, { explicit_appearance: false }));
         this.closeModal();
         this.ipc("pick_folder", { watch: addWatch, recursive });
       };
@@ -1942,7 +2173,8 @@
     openCommandPalette() {
       const actions = [
         { label: this.t("add_books"), meta: "Ctrl+O", run: () => this.ipc("pick_books") },
-        { label: this.t("scan_modal_title"), meta: this.t("nav_folders"), run: () => this.openScanFolderModal(false) },
+        { label: this.t("sync_folders_btn"), meta: this.t("nav_folders"), run: () => this.syncAllWatchFolders() },
+        { label: this.t("scan_modal_title"), meta: this.t("nav_folders"), run: () => this.openScanFolderModal(true) },
         { label: this.t("nav_reading"), meta: "", run: () => { this.nav = "reading"; this.render(); } },
         { label: this.t("nav_all"), meta: "", run: () => { this.nav = "all"; this.render(); } },
         { label: this.t("nav_favorites"), meta: "", run: () => { this.nav = "favorites"; this.render(); } },
@@ -2208,6 +2440,8 @@
       const headCls = report.all_verified ? "ok" : "warn";
       const labelFor = (f) => {
         const k = String(f || "").toLowerCase();
+        if (k === "editor_content") return this.t("pub_verify_editor_content");
+        if (k === "editor_images") return this.t("pub_verify_editor_images");
         if (k === "cover") return this.t("pub_meta_cover");
         if (k === "proof_choice") return this.t("pub_proof_value").split(":")[0];
         if (k === "annotation") return this.t("pub_meta_ann");
@@ -2233,11 +2467,14 @@
           <strong>${this.esc(this.t("pub_verify_title"))}</strong>
           <span class="pub-chip ${headCls}">${this.esc(this.t(report.all_verified ? "pub_verify_ok" : "pub_verify_fail"))}</span>
         </div>
-        <div class="pub-verify-list">${report.items.map((it) => `
-          <div class="pub-verify-item ${it.ok ? "ok" : "fail"}" title="${this.esc(fmtVal(it.expected))} -> ${this.esc(fmtVal(it.actual))}">
-            <span>${this.esc(labelFor(it.field))}</span>
+        <div class="pub-verify-list">${report.items.map((it) => {
+          const isEd = it.field === "editor_content" || it.field === "editor_images";
+          const sub = isEd ? `<span class="pub-verify-sub tabular">${this.esc(this.t("pub_verify_expected"))}: ${this.esc(fmtVal(it.expected))} | ${this.esc(this.t("pub_verify_actual"))}: ${this.esc(fmtVal(it.actual))}</span>` : "";
+          return `<div class="pub-verify-item ${it.ok ? "ok" : "fail"}" title="${this.esc(fmtVal(it.expected))} -> ${this.esc(fmtVal(it.actual))}">
+            <span style="min-width:0"><span>${this.esc(labelFor(it.field))}</span>${sub}</span>
             <span class="pub-verify-badge">${this.esc(it.ok ? this.t("pub_verify_ok") : this.t("pub_verify_fail"))}</span>
-          </div>`).join("")}
+          </div>`;
+        }).join("")}
         </div>
       </div>`;
     },
@@ -2699,19 +2936,57 @@
       return null;
     },
 
+    getSelfPubTitleComparison(parsedId) {
+      if (!parsedId || !this.pub.bookId) return { localTitle: "", remoteTitle: "", mismatch: false, matched: false };
+      const localBook = (this.state.books || []).find((b) => b.id === this.pub.bookId);
+      const localTitle = String((localBook && localBook.title) || "").trim();
+      let remoteTitle = "";
+      if (this.pub.targetStatus && String(this.pub.targetStatus.book_id) === String(parsedId) && this.pub.targetStatus.title) {
+        remoteTitle = String(this.pub.targetStatus.title).trim();
+      } else {
+        const rb = (this.pub.remoteBooks || []).find((r) => String(r.id) === String(parsedId));
+        if (rb && rb.name) remoteTitle = String(rb.name).trim();
+      }
+      if (!localTitle || !remoteTitle) return { localTitle, remoteTitle, mismatch: false, matched: false };
+      const nl = normalizeBookTitle(localTitle);
+      const nr = normalizeBookTitle(remoteTitle);
+      const mismatch = Boolean(nl && nr && nl !== nr);
+      return { localTitle, remoteTitle, mismatch, matched: Boolean(nl && nr && nl === nr) };
+    },
+
+    renderTitleMismatchHtml(parsedId) {
+      const cmp = this.getSelfPubTitleComparison(parsedId);
+      if (cmp.mismatch) {
+        return `<div class="pub-mismatch-warn" id="spTitleMismatchWarn" role="alert">
+          <strong>${this.esc(this.t("pub_mismatch_title"))}</strong>
+          <div class="pub-mismatch-row">
+            <span><span class="hv-field-label">${this.esc(this.t("pub_mismatch_local"))}:</span> ${this.esc(cmp.localTitle)}</span>
+            <span><span class="hv-field-label">${this.esc(this.t("pub_mismatch_remote"))}:</span> ${this.esc(cmp.remoteTitle)}</span>
+          </div>
+          <span>${this.esc(this.t("pub_mismatch_desc"))}</span>
+        </div>`;
+      }
+      if (cmp.matched) {
+        return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="pub-match-badge">${this.esc(this.t("pub_match_title_badge"))}</span><span style="font-size:11.6px;color:var(--muted)">${this.esc(cmp.remoteTitle)}</span></div>`;
+      }
+      return "";
+    },
+
     renderTargetStatusHtml(parsedId) {
       if (!parsedId) return "";
+      const parts = [];
       const lock = this.getActiveTargetLock(parsedId);
       if (lock) {
         const msgKey = lock.lock_reason === "postmoderation"
           ? "pub_status_postmod"
           : (lock.lock_reason === "moderation" ? "pub_status_mod" : "pub_status_locked");
-        return `<div class="pub-status-banner warn">${this.esc(this.t(msgKey))}</div>`;
+        parts.push(`<div class="pub-status-banner warn">${this.esc(this.t(msgKey))}</div>`);
+      } else if (this.pub.targetStatusLoading) {
+        parts.push(`<div class="pub-status-banner info">${this.esc(this.t("pub_status_checking"))}</div>`);
       }
-      if (this.pub.targetStatusLoading) {
-        return `<div class="pub-status-banner info">${this.esc(this.t("pub_status_checking"))}</div>`;
-      }
-      return "";
+      const mm = this.renderTitleMismatchHtml(parsedId);
+      if (mm) parts.push(mm);
+      return parts.join("");
     },
 
     requestSelfPubBookStatus(bookId, cachedRow = null) {
@@ -2721,17 +2996,18 @@
         this.pub.targetStatusLoading = false;
         return;
       }
-      if (cachedRow && (cachedRow.is_on_postmoderation || cachedRow.can_edit === false || cachedRow.state === "moderation" || cachedRow.ebook_status === "in_progress")) {
+      if (cachedRow) {
+        const locked = Boolean(cachedRow.is_on_postmoderation || cachedRow.can_edit === false || cachedRow.state === "moderation" || cachedRow.ebook_status === "in_progress");
         const reason = cachedRow.is_on_postmoderation
           ? "postmoderation"
-          : ((cachedRow.state === "moderation" || cachedRow.ebook_status === "in_progress") ? "moderation" : "locked");
+          : ((cachedRow.state === "moderation" || cachedRow.ebook_status === "in_progress") ? "moderation" : (locked ? "locked" : null));
         this.pub.targetStatus = {
           book_id: bid,
           title: cachedRow.name || "",
           book_status: cachedRow.ebook_status || "",
           is_published: Boolean(cachedRow.is_published),
           is_on_postmoderation: Boolean(cachedRow.is_on_postmoderation),
-          can_edit: false,
+          can_edit: !locked,
           lock_reason: reason,
         };
       } else if (!this.pub.targetStatus || Number(this.pub.targetStatus.book_id) !== bid) {
@@ -2753,7 +3029,10 @@
       const box = document.getElementById("pubTargetStatusBox");
       if (box) box.innerHTML = this.renderTargetStatusHtml(pid);
       const notice = document.getElementById("pubStep3LockNotice");
-      if (notice) notice.innerHTML = lock ? this.renderTargetStatusHtml(pid) : "";
+      if (notice) {
+        const mmOnly = this.getSelfPubTitleComparison(pid).mismatch ? this.renderTitleMismatchHtml(pid) : "";
+        notice.innerHTML = (lock ? this.renderTargetStatusHtml(pid) : mmOnly);
+      }
       const canRun = !busy && sp.authenticated && Boolean(pid) && Boolean(this.pub.bookId) && !lock;
       const pushBtn = document.getElementById("btnPubPush");
       const syncBtn = document.getElementById("btnPubSyncMeta");
@@ -2878,28 +3157,26 @@
 
         <div id="spAutoMetaWrap">${this.renderAutoMetaHtml(this.pub.autoMeta)}</div>
 
-        <!-- Step 3: Options & Execute -->
+        <!-- Step 3: Options & Execute (deduplicated: Cover & Annotation controlled in Step 1 list) -->
         <section class="card" style="display:flex;flex-direction:column;gap:12px">
           <strong>${this.esc(this.t("pub_step_opts"))}</strong>
           <div class="pub-check-grid">
-            <label class="pub-check"><input type="checkbox" id="optSkipFm" ${o.skip_cover_and_titlepage ? "checked" : ""}/> ${this.esc(this.t("pub_opt_skip_fm"))}</label>
-            <label class="pub-check"><input type="checkbox" id="optImages" ${o.include_images ? "checked" : ""}/> ${this.esc(this.t("pub_opt_images"))}</label>
-            <label class="pub-check"><input type="checkbox" id="optFootnotes" ${o.include_footnotes ? "checked" : ""}/> ${this.esc(this.t("pub_opt_footnotes"))}</label>
-            <label class="pub-check"><input type="checkbox" id="optHyphens" ${o.normalize_hyphens ? "checked" : ""}/> ${this.esc(this.t("pub_opt_hyphens"))}</label>
-            <label class="pub-check"><input type="checkbox" id="optTitle" ${o.update_title_block ? "checked" : ""}/> ${this.esc(this.t("pub_opt_title"))}</label>
-            <label class="pub-check"><input type="checkbox" id="optSyncCover" ${o.sync_cover !== false ? "checked" : ""}/> ${this.esc(this.t("pub_opt_sync_cover"))}</label>
-            <label class="pub-check"><input type="checkbox" id="optSyncAnn" ${o.sync_annotation !== false ? "checked" : ""}/> ${this.esc(this.t("pub_opt_sync_ann"))}</label>
-            <label class="pub-check"><input type="checkbox" id="optSyncGt" ${o.sync_genres_tags !== false ? "checked" : ""}/> ${this.esc(this.t("pub_opt_sync_gt"))}</label>
-            <label class="pub-check"><input type="checkbox" id="optSyncFlags" ${o.sync_ratings_flags !== false ? "checked" : ""}/> ${this.esc(this.t("pub_opt_sync_flags"))}</label>
+            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_skip_fm"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_skip_fm_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optSkipFm" ${o.skip_cover_and_titlepage ? "checked" : ""}/></label>
+            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_images"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_images_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optImages" ${o.include_images ? "checked" : ""}/></label>
+            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_footnotes"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_footnotes_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optFootnotes" ${o.include_footnotes ? "checked" : ""}/></label>
+            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_hyphens"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_hyphens_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optHyphens" ${o.normalize_hyphens ? "checked" : ""}/></label>
+            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_title"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_title_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optTitle" ${o.update_title_block ? "checked" : ""}/></label>
+            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_sync_gt"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_sync_gt_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optSyncGt" ${o.sync_genres_tags !== false ? "checked" : ""}/></label>
+            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_sync_flags"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_sync_flags_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optSyncFlags" ${o.sync_ratings_flags !== false ? "checked" : ""}/></label>
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <label style="font-size:12px;color:var(--muted)">${this.esc(this.t("pub_trial_label"))}</label>
+            <label class="hv-field-label" style="font-size:12px">${this.esc(this.t("pub_trial_label"))}</label>
             <select class="storm-select" id="optTrialEnd" style="height:30px">
               <option value="">${this.esc(this.t("pub_trial_none"))}</option>
               ${pv ? pv.chapters.filter((c) => !c.is_cover && !c.is_annotation).map((c) => `<option value="${c.index}" ${o.insert_trial_end_after_chapter === c.index ? "selected" : ""}>${this.esc(c.title)}</option>`).join("") : ""}
             </select>
           </div>
-          <div id="pubStep3LockNotice">${targetLock ? this.renderTargetStatusHtml(parsedId) : ""}</div>
+          <div id="pubStep3LockNotice">${targetLock ? this.renderTargetStatusHtml(parsedId) : (this.getSelfPubTitleComparison(parsedId).mismatch ? this.renderTitleMismatchHtml(parsedId) : "")}</div>
           <div class="pub-warn">${this.esc(this.t("pub_overwrite_warn"))}</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn-3d btn-primary" id="btnPubPush" type="button" ${busy || !sp.authenticated || !parsedId || !this.pub.bookId || Boolean(targetLock) ? "disabled" : ""}>
@@ -2913,17 +3190,21 @@
             <div id="pubProgTxt" style="font-size:12.5px;font-weight:700">${this.esc(this.pub.progressMsg || this.t("pub_preparing"))}</div>
             <div class="progress-track"><div class="progress-fill" id="pubProgFill" style="width:${this.pub.progressPct}%"></div></div>
           </div>` : ""}
-          ${this.pub.lastResult ? `<div class="pub-result-box">
-            <strong>${this.esc(this.t("pub_done_title"))}</strong>
-            <div style="font-size:12.4px">${this.pub.lastResult.chapters_count} ${this.esc(this.t("pub_chapters"))}, ${this.pub.lastResult.paragraphs_count} ${this.esc(this.t("pub_paragraphs"))}, ${this.pub.lastResult.images_uploaded} ${this.esc(this.t("pub_images"))}, ${this.pub.lastResult.total_blocks} ${this.esc(this.t("pub_blocks"))}</div>
-            ${this.pub.lastResult.warnings && this.pub.lastResult.warnings.length ? `<div class="pub-warn">${this.pub.lastResult.warnings.map((w) => this.esc(this.localizeBackendText(w))).join("<br/>")}</div>` : ""}
-            ${this.renderVerifyHtml(this.pub.lastResult.verification)}
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button class="btn-3d btn-sm btn-primary" id="btnResOpenEditor" type="button">${this.esc(this.t("pub_open_editor"))}</button>
-              <button class="btn-3d btn-sm btn-ghost" id="btnResOpenMaster" type="button">${this.esc(this.t("pub_open_master"))}</button>
-              <button class="btn-3d btn-sm btn-emerald" id="btnResPublish" type="button">${this.esc(this.t("pub_submit_pub"))}</button>
-            </div>
-          </div>` : ""}
+          ${this.pub.lastResult ? (() => {
+            const lr = this.pub.lastResult;
+            const hasWarn = (lr.verification && lr.verification.all_verified === false) || (Array.isArray(lr.warnings) && lr.warnings.length > 0);
+            return `<div class="pub-result-box ${hasWarn ? "is-warn" : ""}">
+              <strong>${this.esc(this.t(hasWarn ? "pub_done_warn_title" : "pub_done_title"))}</strong>
+              <div style="font-size:12.4px">${lr.chapters_count} ${this.esc(this.t("pub_chapters"))}, ${lr.paragraphs_count} ${this.esc(this.t("pub_paragraphs"))}, ${lr.images_uploaded} ${this.esc(this.t("pub_images"))}, ${lr.total_blocks} ${this.esc(this.t("pub_blocks"))}</div>
+              ${lr.warnings && lr.warnings.length ? `<div class="pub-warn">${lr.warnings.map((w) => this.esc(this.localizeBackendText(w))).join("<br/>")}</div>` : ""}
+              ${this.renderVerifyHtml(lr.verification)}
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn-3d btn-sm btn-primary" id="btnResOpenEditor" type="button">${this.esc(this.t("pub_open_editor"))}</button>
+                <button class="btn-3d btn-sm btn-ghost" id="btnResOpenMaster" type="button">${this.esc(this.t("pub_open_master"))}</button>
+                <button class="btn-3d btn-sm btn-emerald" id="btnResPublish" type="button">${this.esc(this.t("pub_submit_pub"))}</button>
+              </div>
+            </div>`;
+          })() : ""}
           ${this.pub.lastMetaSync && !this.pub.lastResult ? `<div class="pub-result-box">
             <strong>${this.esc(this.t("toast_meta_synced"))}</strong>
             ${this.renderVerifyHtml(this.pub.lastMetaSync.verification)}
@@ -2950,6 +3231,7 @@
         this.pub.tagOpen = false;
         this.pub.lastResult = null;
         this.pub.lastMetaSync = null;
+        this.updatePubTargetUi();
         if (this.pub.bookId) this.requestSelfPubPreview();
         else this.render();
       };
@@ -3081,7 +3363,17 @@
       document.getElementById("optTrialEnd").onchange = (e) => {
         this.pub.opts.insert_trial_end_after_chapter = e.target.value === "" ? null : Number(e.target.value);
       };
-      document.getElementById("btnPubPush").onclick = () => {
+      const runWithTitleGuard = (action) => {
+        const pid = this.parseSelfPubId(this.pub.editorUrl);
+        const cmp = this.getSelfPubTitleComparison(pid);
+        if (cmp.mismatch) {
+          const msg = `${this.t("pub_mismatch_confirm")}\n\n${this.t("pub_mismatch_local")}: ${cmp.localTitle}\n${this.t("pub_mismatch_remote")}: ${cmp.remoteTitle}`;
+          this.stormConfirm(msg, action, true);
+        } else {
+          action();
+        }
+      };
+      document.getElementById("btnPubPush").onclick = () => runWithTitleGuard(() => {
         const opts = this.buildEffectivePubOpts();
         this.pub.pushing = true;
         this.pub.lastResult = null;
@@ -3090,8 +3382,8 @@
         this.pub.progressMsg = this.t("pub_stage_prepare");
         this.render();
         this.ipc("selfpub_push", { book_id: this.pub.bookId, editor_url: this.pub.editorUrl, options: opts });
-      };
-      document.getElementById("btnPubSyncMeta").onclick = () => {
+      });
+      document.getElementById("btnPubSyncMeta").onclick = () => runWithTitleGuard(() => {
         const opts = this.buildEffectivePubOpts();
         this.pub.metaSyncing = true;
         this.pub.lastResult = null;
@@ -3100,7 +3392,7 @@
         this.pub.progressMsg = this.t("pub_stage_prepare");
         this.render();
         this.ipc("selfpub_sync_meta", { book_id: this.pub.bookId, editor_url: this.pub.editorUrl, options: opts });
-      };
+      });
 
       const reBtn = document.getElementById("btnResOpenEditor");
       if (reBtn) reBtn.onclick = () => this.ipc("open_url", { url: this.pub.lastResult.editor_url });
@@ -3211,6 +3503,8 @@
       const bShell = document.getElementById("sanctuaryBookShell");
       if (!bShell) return;
       bShell.classList.remove("hidden");
+      const stCtxBook = document.getElementById("stBarContext");
+      if (stCtxBook) stCtxBook.textContent = bk.title || this.t("nav_sanctuary");
       const ok = await this.ensureSanctuaryLoaded(true);
       if (!ok || !window.STORM_SANCTUARY_BOOK) return;
       window.STORM_SANCTUARY_BOOK.mount(bShell, this, bk, {
@@ -3226,6 +3520,8 @@
       if (!shell) return;
       if (window.STORM_READER) window.STORM_READER.closeShell();
       shell.classList.remove("hidden");
+      const stCtxSanc = document.getElementById("stBarContext");
+      if (stCtxSanc) stCtxSanc.textContent = this.t("nav_sanctuary");
       const ok = await this.ensureSanctuaryLoaded(false);
       if (!ok || !window.STORM_SANCTUARY) return;
       window.STORM_SANCTUARY.mount(shell, this);
@@ -3240,6 +3536,7 @@
       if (window.STORM_SANCTUARY) window.STORM_SANCTUARY.unmount();
       if (shell) shell.classList.add("hidden");
       this.updateSanctuarySettings({ active: false }, true);
+      if (typeof this.updateCounts === "function") this.updateCounts();
     },
 
     toggleSanctuary() {
@@ -3472,6 +3769,7 @@
         card.style.height = "";
         bd.classList.remove("modal-closing");
         bd.classList.add("hidden");
+        this.syncSnapMaxRect();
         if (prevFocus && prevFocus.isConnected && !this.isAndroid()) {
           try { prevFocus.focus({ preventScroll: true }); } catch {}
         }
@@ -3678,7 +3976,7 @@
       const hv = this._previewHover || {};
       const themes = window.STORM_THEMES || [];
       const fonts = window.STORM_UI_FONTS || [];
-      const themeId = normalizeThemeId(hv.theme || s.theme || "midnight");
+      const themeId = normalizeThemeId(hv.theme || s.theme || "day");
       const themeObj = themes.find((th) => th.id === themeId) || themes[0];
       const accentHex = (hv.accent || s.accent || "#8B5CF6").toUpperCase();
       const accObj = (window.STORM_ACCENTS || []).find((a) => a.hex.toUpperCase() === accentHex);
@@ -3814,9 +4112,9 @@
           <div class="settings-section-card" id="appearancePreviewWrap">
             <div class="settings-section-head">
               <span class="settings-section-title">${ICO.monitor}<span>${this.esc(this.t("preview_title"))}</span></span>
-              <span class="preview-state-badge" id="previewStateBadge">MIDNIGHT</span>
+              <span class="preview-state-badge" id="previewStateBadge">STORM DAY</span>
             </div>
-            <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="${this.esc(normalizeThemeId(s.theme || "midnight"))}">
+            <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="${this.esc(normalizeThemeId(s.theme || "day"))}">
               <div class="ap-titlebar">
                 <div class="ap-tb-left">
                   <span class="ap-logo-dot"></span>
@@ -3854,7 +4152,7 @@
           <div class="settings-section-card">
             <div class="settings-form-row">
               <label class="settings-form-label">${ICO.moonStar}<span>${this.esc(this.t("set_theme"))}</span></label>
-              <div class="theme-chips" id="themeChips">
+              <div class="hyp-option-grid hyp-grid-themes" id="themeChips">
                 ${themes.map((th) => `<button class="theme-chip ${normalizeThemeId(s.theme) === th.id ? "active" : ""}" data-theme="${th.id}" type="button"><span class="theme-swatch" style="background:${th.swatch || th.bg2}"></span><span>${this.esc(th.label)}</span></button>`).join("")}
               </div>
             </div>
@@ -3863,15 +4161,52 @@
           <div class="settings-section-card">
             <div class="settings-form-row">
               <label class="settings-form-label">${ICO.droplet}<span>${this.esc(this.t("set_accent"))}</span></label>
-              <div class="accent-dots" id="accentDots">
+              <div class="hyp-option-grid hyp-grid-accents" id="accentDots">
                 ${accents.map((a) => `<button class="accent-dot ${a.hex.toLowerCase() === (s.accent || "").toLowerCase() ? "active" : ""}" data-accent="${a.hex}" style="background:${a.hex}" title="${this.esc(a.id ? this.t("accent_" + a.id) : a.label)}" aria-label="${this.esc(a.id ? this.t("accent_" + a.id) : a.label)}" type="button"></button>`).join("")}
               </div>
             </div>
             <div class="settings-form-row">
               <label class="settings-form-label">${ICO.type}<span>${this.esc(this.t("set_font"))}</span></label>
-              <div class="font-pills" id="fontPills">
+              <div class="hyp-option-grid hyp-grid-fonts" id="fontPills">
                 ${fonts.map((f) => `<button class="font-pill ${activeFontId === f.id ? "active" : ""}" data-font="${f.id}" style="font-family:${this.esc(f.css)}" type="button">${this.esc(f.label)}</button>`).join("")}
               </div>
+            </div>
+          </div>
+
+          <div class="settings-section-card">
+            <div class="settings-form-row">
+              <label class="settings-form-label">${ICO.layers}<span>${this.esc(this.t("set_nav_struct"))}</span></label>
+              <div class="hyp-option-grid hyp-grid-5" id="navStructGrid">
+                ${["s1", "s2", "s3", "s4", "s5"].map((st) => `<button class="hyp-opt-btn ${(s.nav_structure || "s1") === st ? "active" : ""}" data-nav-struct="${st}" type="button">${this.esc(this.t("struct_" + st))}</button>`).join("")}
+              </div>
+            </div>
+            <div class="settings-form-row">
+              <label class="settings-form-label">${ICO.palette}<span>${this.esc(this.t("set_icon_pack"))}</span></label>
+              <div class="hyp-option-grid hyp-grid-5" id="iconPackGrid">
+                ${["minimal", "vivid", "neon", "glass", "royal"].map((ip) => `<button class="hyp-opt-btn ${(s.icon_pack || "vivid") === ip ? "active" : ""}" data-icon-pack="${ip}" type="button">${this.esc(this.t("ipack_" + ip))}</button>`).join("")}
+              </div>
+            </div>
+            <div class="settings-form-row">
+              <label class="settings-form-label">${ICO.sliders}<span>${this.esc(this.t("set_layout_view"))}</span></label>
+              <div class="hyp-option-grid hyp-grid-4" id="layoutViewGrid">
+                ${["flagship", "compact", "minimal", "cybergrid"].map((lv) => `<button class="hyp-opt-btn ${(s.layout_view || "flagship") === lv ? "active" : ""}" data-layout-view="${lv}" type="button">${this.esc(this.t("lview_" + lv))}</button>`).join("")}
+              </div>
+            </div>
+            <div class="toggle-stack" style="margin-top:4px">
+              <label class="hv-switch-card">
+                <span class="hv-switch-card-meta">
+                  <span class="hv-switch-card-title">${this.esc(this.t("set_icon_only"))}</span>
+                  <span class="hv-switch-card-desc">${this.esc(this.t("set_icon_only_desc"))}</span>
+                </span>
+                <input type="checkbox" class="hv-switch-input" id="setIconOnly" ${s.icon_only_nav ? "checked" : ""}/>
+              </label>
+              <label class="hv-switch-card">
+                <span class="hv-switch-card-meta">
+                  <span class="hv-switch-card-title">${this.esc(this.t("set_reduced_motion"))}</span>
+                  <span class="hv-switch-card-desc">${this.esc(this.t("set_reduced_motion_desc"))}</span>
+                </span>
+                <input type="checkbox" class="hv-switch-input" id="setReducedMotion" ${s.reduced_motion ? "checked" : ""}/>
+              </label>
             </div>
           </div>`;
       } else if (tab === "system") {
@@ -3881,15 +4216,12 @@
               <span class="settings-section-title">${ICO.cpu}<span>${this.esc(this.t("sys_common_title"))}</span></span>
             </div>
             <div class="toggle-stack">
-              <label class="toggle-label"><input type="checkbox" id="setSyncEco" ${s.sync_ecosystem_profile !== false ? "checked" : ""}/><span>${this.esc(this.t("set_sync_ecosystem"))}</span></label>
-              ${isAnd ? "" : `<label class="toggle-label"><input type="checkbox" id="setCloseToTray" ${s.close_to_tray !== false ? "checked" : ""}/><span>${this.esc(this.t("set_close_to_tray"))}</span></label>`}
-              ${isAnd ? "" : `<label class="toggle-label"><input type="checkbox" id="setAlwaysOnTop" ${s.always_on_top ? "checked" : ""}/><span>${this.esc(this.t("set_always_on_top"))}</span></label>`}
-              <label class="toggle-label"><input type="checkbox" id="setAutoUpd" ${s.auto_check_updates ? "checked" : ""}/><span>${this.esc(this.t("set_autoupdate"))}</span></label>
+              <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_sync_ecosystem"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_sync_ecosystem_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setSyncEco" ${s.sync_ecosystem_profile !== false ? "checked" : ""}/></label>
+              ${isAnd ? "" : `<label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_close_to_tray"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_close_to_tray_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setCloseToTray" ${s.close_to_tray !== false ? "checked" : ""}/></label>`}
+              ${isAnd ? "" : `<label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_always_on_top"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_always_on_top_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setAlwaysOnTop" ${s.always_on_top ? "checked" : ""}/></label>`}
+              <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_autoupdate"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_autoupdate_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setAutoUpd" ${s.auto_check_updates ? "checked" : ""}/></label>
             </div>
-            <div class="sys-btn-row">
-              <button class="btn-3d btn-primary" id="btnSetCheckUpd" type="button">${ICO.downloadBtn}<span>${this.esc(this.t("check_updates"))}</span></button>
-              ${isAnd ? "" : `<button class="btn-3d btn-ghost" id="btnOpenDataDir" type="button">${ICO.folder}<span>${this.esc(this.t("open_data_folder"))}</span></button>`}
-            </div>
+            ${isAnd ? "" : `<div class="sys-btn-row"><button class="btn-3d btn-ghost" id="btnOpenDataDir" type="button">${ICO.folder}<span>${this.esc(this.t("open_data_folder"))}</span></button></div>`}
             <div class="sys-path-line"><span class="hv-field-label">${this.esc(this.t("data_folder"))}:</span> <code>${this.esc(this.state.data_dir)}</code> ${this.state.is_portable ? "(" + this.esc(this.t("portable_mode")) + ")" : ""}</div>
           </div>
           <div class="settings-section-card">
@@ -3901,9 +4233,9 @@
               <input class="storm-input" id="setGoal" type="number" min="5" max="600" value="${s.daily_goal_minutes || 30}"/>
             </div>
             <div class="toggle-stack">
-              <label class="toggle-label"><input type="checkbox" id="setSkipDup" ${s.skip_duplicates ? "checked" : ""}/><span>${this.esc(this.t("set_skip_dup"))}</span></label>
-              <label class="toggle-label"><input type="checkbox" id="setAutoScan" ${s.auto_scan_on_start ? "checked" : ""}/><span>${this.esc(this.t("set_autoscan"))}</span></label>
-              <label class="toggle-label"><input type="checkbox" id="setScanRecDef" ${s.scan_recursive_default !== false ? "checked" : ""}/><span>${this.esc(this.t("set_scan_recursive_default"))}</span></label>
+              <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_skip_dup"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_skip_dup_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setSkipDup" ${s.skip_duplicates ? "checked" : ""}/></label>
+              <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_autoscan"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_autoscan_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setAutoScan" ${s.auto_scan_on_start ? "checked" : ""}/></label>
+              <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_scan_recursive_default"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_scan_recursive_default_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setScanRecDef" ${s.scan_recursive_default !== false ? "checked" : ""}/></label>
             </div>
             <div class="sys-btn-row">
               <button class="btn-3d btn-sm btn-ghost" id="btnCheckMissing" type="button">${ICO.searchBtn}<span>${this.esc(this.t("btn_check_missing"))}</span></button>
@@ -3964,7 +4296,7 @@
           </div>
           <div class="about-ack-card">
             <strong class="about-ack-title">${this.esc(this.t("ack_title"))}</strong>
-            <p class="about-ack-line">Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest (MIT/Apache-2.0), Mozilla PDF.js (Apache-2.0), Three.js (MIT), Piper Voices &amp; ONNX Runtime Web (MIT), DjVu.js (GPL-2.0), SelfPub (ReadEra, Calibre, Foliate, KOReader - UX) - STORM HYPER VELVET 2.0.0. See THIRD_PARTY_NOTICES.md.</p>
+            <p class="about-ack-line">Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest (MIT/Apache-2.0), Mozilla PDF.js (Apache-2.0), Three.js (MIT), Piper Voices &amp; ONNX Runtime Web (MIT), DjVu.js (GPL-2.0), SelfPub (ReadEra, Calibre, Foliate, KOReader - UX) - STORM HYPERION 2026 (3.0.0). See THIRD_PARTY_NOTICES.md.</p>
           </div>`;
       }
 
@@ -4062,17 +4394,21 @@
       document.querySelectorAll("[data-stab]").forEach((b) => {
         b.onclick = () => { this.settingsTab = b.dataset.stab; this.openSettingsModal(); };
       });
-      const save = () => { this.ipc("update_settings", this.state.settings); this.applyTheme(); this.render(); };
+      const save = (isAppearance = false) => {
+        this.ipc("update_settings", Object.assign({}, this.state.settings, { explicit_appearance: Boolean(isAppearance) }));
+        this.applyTheme();
+        this.render();
+      };
 
       if (tab === "appearance") {
         this.updateAppearancePreview();
         const lg = document.getElementById("setLang");
-        if (lg) lg.onchange = (e) => { this.state.settings.language = e.target.value; save(); this.openSettingsModal(); };
+        if (lg) lg.onchange = (e) => { this.state.settings.language = e.target.value; save(true); this.openSettingsModal(); };
         const sc = document.getElementById("setScale");
         if (sc) sc.onchange = (e) => {
           const v = e.target.value;
           this.state.settings.ui_scale = v === "auto" ? 0 : Number(v) / 100;
-          save();
+          save(true);
         };
         const bindHoverGroup = (containerId, key, attr, onClick) => {
           const box = document.getElementById(containerId);
@@ -4112,18 +4448,43 @@
         bindHoverGroup("themeChips", "theme", "data-theme", (val, box) => {
           this.state.settings.theme = val;
           box.querySelectorAll(".theme-chip").forEach((x) => x.classList.toggle("active", x.dataset.theme === val));
-          save();
+          save(true);
         });
         bindHoverGroup("accentDots", "accent", "data-accent", (val, box) => {
           this.state.settings.accent = val;
           box.querySelectorAll(".accent-dot").forEach((x) => x.classList.toggle("active", x.dataset.accent.toLowerCase() === val.toLowerCase()));
-          save();
+          save(true);
         });
         bindHoverGroup("fontPills", "font", "data-font", (val, box) => {
           this.state.settings.font = val;
           box.querySelectorAll(".font-pill").forEach((x) => x.classList.toggle("active", x.dataset.font === val));
-          save();
+          save(true);
         });
+        document.querySelectorAll("#navStructGrid [data-nav-struct]").forEach((b) => {
+          b.onclick = () => {
+            this.state.settings.nav_structure = b.dataset.navStruct;
+            document.querySelectorAll("#navStructGrid [data-nav-struct]").forEach((x) => x.classList.toggle("active", x === b));
+            save(true);
+          };
+        });
+        document.querySelectorAll("#iconPackGrid [data-icon-pack]").forEach((b) => {
+          b.onclick = () => {
+            this.state.settings.icon_pack = b.dataset.iconPack;
+            document.querySelectorAll("#iconPackGrid [data-icon-pack]").forEach((x) => x.classList.toggle("active", x === b));
+            save(true);
+          };
+        });
+        document.querySelectorAll("#layoutViewGrid [data-layout-view]").forEach((b) => {
+          b.onclick = () => {
+            this.state.settings.layout_view = b.dataset.layoutView;
+            document.querySelectorAll("#layoutViewGrid [data-layout-view]").forEach((x) => x.classList.toggle("active", x === b));
+            save(true);
+          };
+        });
+        const ioChk = document.getElementById("setIconOnly");
+        if (ioChk) ioChk.onchange = (e) => { this.state.settings.icon_only_nav = e.target.checked; save(true); };
+        const rmChk = document.getElementById("setReducedMotion");
+        if (rmChk) rmChk.onchange = (e) => { this.state.settings.reduced_motion = e.target.checked; save(true); };
       }
 
       const gl = document.getElementById("setGoal");
@@ -4348,7 +4709,7 @@
       const resizer = document.getElementById("sidebarResizer");
       if (!sb || !resizer) return;
       const STORAGE_KEY = "storm_reader_sidebar_width";
-      const DEFAULT_W = 256;
+      const DEFAULT_W = 268;
       const MIN_W = 224;
       const MAX_W = 420;
       const clampW = (v) => Math.max(MIN_W, Math.min(MAX_W, Math.round(Number(v) || DEFAULT_W)));
@@ -4357,6 +4718,10 @@
         sb.style.setProperty("--sidebar-width", clamped + "px");
         if (persist) {
           try { localStorage.setItem(STORAGE_KEY, String(clamped)); } catch {}
+          if (this.state && this.state.settings) {
+            this.state.settings.sidebar_width = clamped;
+            this.ipc("update_settings", Object.assign({}, this.state.settings, { explicit_appearance: false }));
+          }
         }
       };
       try {
@@ -4385,7 +4750,7 @@
           startX: e.clientX,
           startW: rect.width || DEFAULT_W,
           lastW: clampW(rect.width || DEFAULT_W),
-          isRtl: document.documentElement.dir === "rtl",
+          invertDrag: (document.documentElement.dir === "rtl") !== (document.body.dataset.struct === "s4"),
         };
         resizer.classList.add("dragging");
         sb.style.transition = "none";
@@ -4394,7 +4759,7 @@
       });
       resizer.addEventListener("pointermove", (e) => {
         if (!dragState) return;
-        const delta = dragState.isRtl ? (dragState.startX - e.clientX) : (e.clientX - dragState.startX);
+        const delta = dragState.invertDrag ? (dragState.startX - e.clientX) : (e.clientX - dragState.startX);
         dragState.lastW = clampW(dragState.startW + delta);
         applyWidth(dragState.lastW, false);
       });
@@ -4448,7 +4813,9 @@
         if (this.state.update_info) this.openUpdateModal(this.state.update_info);
       };
       document.getElementById("btnAddBooks").onclick = () => { this.toggleMobileSidebar(false); this.ipc("pick_books"); };
-      document.getElementById("btnScanFolder").onclick = () => { this.toggleMobileSidebar(false); this.openScanFolderModal(false); };
+      document.getElementById("btnScanFolder").onclick = () => { this.toggleMobileSidebar(false); this.openScanFolderModal(true); };
+      const syncBtn = document.getElementById("btnSyncFolders");
+      if (syncBtn) syncBtn.onclick = () => { this.toggleMobileSidebar(false); this.syncAllWatchFolders(); };
       document.getElementById("btnNewCollectionSide").onclick = () => { this.toggleMobileSidebar(false); this.openCollectionModal(null); };
 
       const mm = document.getElementById("btnMobileMenu");
@@ -4521,45 +4888,26 @@
             document.getElementById("ctxMenu").classList.add("hidden");
             return;
           }
-          if (!document.getElementById("footnotePopover").classList.contains("hidden")) {
-            document.getElementById("footnotePopover").classList.add("hidden");
+          const fpEsc = document.getElementById("footnotePopover");
+          if (fpEsc && !fpEsc.classList.contains("hidden")) {
+            fpEsc.classList.add("hidden");
             return;
           }
           if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) {
-            if (window.STORM_SANCTUARY_BOOK.openPopover) {
-              window.STORM_SANCTUARY_BOOK.openPopover = null;
-              window.STORM_SANCTUARY_BOOK.renderHud();
-              return;
+            if (typeof window.STORM_SANCTUARY_BOOK.handleEscape === "function") {
+              window.STORM_SANCTUARY_BOOK.handleEscape();
+            } else {
+              window.STORM_SANCTUARY_BOOK.unmount();
+              this.openSanctuary();
             }
-            if (window.STORM_SANCTUARY_BOOK.viewMode === "window") {
-              window.STORM_SANCTUARY_BOOK.viewMode = "book";
-              window.STORM_SANCTUARY_BOOK.renderHud();
-              return;
-            }
-            if (window.STORM_SANCTUARY_BOOK.magnifierOn) {
-              window.STORM_SANCTUARY_BOOK.magnifierOn = false;
-              window.STORM_SANCTUARY_BOOK.renderHud();
-              return;
-            }
-            window.STORM_SANCTUARY_BOOK.unmount();
-            this.openSanctuary();
             return;
           }
           if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive() && document.getElementById("readerShell").classList.contains("hidden")) {
-            if (window.STORM_SANCTUARY.openPopover) {
-              window.STORM_SANCTUARY.openPopover = null;
-              window.STORM_SANCTUARY.renderHud();
-              return;
+            if (typeof window.STORM_SANCTUARY.handleEscape === "function") {
+              window.STORM_SANCTUARY.handleEscape();
+            } else {
+              this.closeSanctuary();
             }
-            if (window.STORM_SANCTUARY.takenBook) {
-              window.STORM_SANCTUARY.putBackBook();
-              return;
-            }
-            if (window.STORM_SANCTUARY.viewMode === "window") {
-              window.STORM_SANCTUARY.setViewMode("room");
-              return;
-            }
-            this.closeSanctuary();
             return;
           }
           if (window.STORM_READER && !document.getElementById("rsvpOverlay").classList.contains("hidden")) {
@@ -4677,11 +5025,23 @@
           }
         }, 100);
       };
-      window.addEventListener("resize", onViewportChange);
+      window.addEventListener("resize", () => { onViewportChange(); this.syncSnapMaxRect(); });
       window.addEventListener("orientationchange", onViewportChange);
+      const tbEl = document.getElementById("titlebar");
+      if (tbEl && typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(() => this.syncSnapMaxRect()).observe(tbEl);
+      }
+      const mbObs = document.getElementById("modalBackdrop");
+      if (mbObs && typeof MutationObserver !== "undefined") {
+        new MutationObserver(() => this.syncSnapMaxRect()).observe(mbObs, { attributes: true, attributeFilter: ["class"] });
+      }
 
       this.connectEventsSse();
       this.render();
+      setTimeout(() => this.syncSnapMaxRect(), 120);
+      if (window.StormAndroid && window.StormAndroid.markUiReady) {
+        try { window.StormAndroid.markUiReady(); } catch {}
+      }
       if (window.ipc) {
         this.ipc("ui_ready");
       } else {
@@ -4714,6 +5074,7 @@
     }
     const old = document.getElementById("stormSelectPortal");
     if (old) old.remove();
+    if (APP && typeof APP.syncSnapMaxRect === "function") APP.syncSnapMaxRect();
     let openTrig = null;
     document.querySelectorAll(".storm-select-trigger.open").forEach((t) => {
       openTrig = t;
@@ -4917,6 +5278,7 @@
       downOnPortal = false;
     });
     document.body.appendChild(portal);
+    if (APP && typeof APP.syncSnapMaxRect === "function") APP.syncSnapMaxRect();
 
     const activeEl = listWrap.querySelector(".ss-item.active");
     if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
@@ -5066,11 +5428,22 @@
   };
   window.__stormDragOverlay = function (on) {
     document.getElementById("dragOverlay").classList.toggle("hidden", !on);
+    APP.syncSnapMaxRect();
+  };
+  window.__stormSnapMaxState = function (state) {
+    const btn = document.getElementById("btnWinMax");
+    if (!btn) return;
+    btn.classList.toggle("snap-hover", state === "hover" || state === "active");
+    btn.classList.toggle("snap-active", state === "active");
   };
   window.__stormOnMaxState = function (isMax) {
-    document.getElementById("winMaxSvg").innerHTML = isMax
-      ? `<path d="M5 3.5h7.5v7.5M3.5 5.5H11V13H3.5z"/>`
-      : `<rect x="3.5" y="3.5" width="9" height="9" rx="1.4"/>`;
+    const svg = document.getElementById("winMaxSvg");
+    if (svg) {
+      svg.innerHTML = isMax
+        ? `<path d="M5 3.5h7.5v7.5M3.5 5.5H11V13H3.5z"/>`
+        : `<rect x="3.5" y="3.5" width="9" height="9" rx="1.4"/>`;
+    }
+    setTimeout(() => APP.syncSnapMaxRect(), 40);
   };
   window.__stormOpenBook = function (bookId) {
     const b = (APP.state.books || []).find((x) => x.id === bookId);
@@ -5158,9 +5531,7 @@
     const curId = APP.parseSelfPubId(APP.pub.editorUrl);
     if (curId) {
       const matched = APP.pub.remoteBooks.find((rb) => String(rb.id) === String(curId));
-      if (matched && (matched.is_on_postmoderation || matched.can_edit === false || matched.state === "moderation" || matched.ebook_status === "in_progress")) {
-        APP.requestSelfPubBookStatus(matched.id, matched);
-      }
+      if (matched) APP.requestSelfPubBookStatus(matched.id, matched);
     }
     APP.render();
   };
@@ -5218,7 +5589,8 @@
         APP.initMetaEdits(res.meta_summary, true);
       }
       APP.pub.progressPct = 100;
-      window.__stormToast("success", APP.t("pub_done_title"));
+      const hasWarn = (res && res.verification && res.verification.all_verified === false) || (res && Array.isArray(res.warnings) && res.warnings.length > 0);
+      window.__stormToast(hasWarn ? "info" : "success", APP.t(hasWarn ? "pub_done_warn_title" : "pub_done_title"));
     } else {
       const msg = String(res || "");
       const pid = APP.parseSelfPubId(APP.pub.editorUrl);
@@ -5263,11 +5635,22 @@
     if (mb && !mb.classList.contains("hidden")) { APP.closeModal(); return true; }
     const fp = document.getElementById("footnotePopover");
     if (fp && !fp.classList.contains("hidden")) { fp.classList.add("hidden"); return true; }
+    if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) {
+      if (typeof window.STORM_SANCTUARY_BOOK.handleEscape === "function") window.STORM_SANCTUARY_BOOK.handleEscape();
+      else { window.STORM_SANCTUARY_BOOK.unmount(); APP.openSanctuary(); }
+      return true;
+    }
+    if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
+      if (typeof window.STORM_SANCTUARY.handleEscape === "function") window.STORM_SANCTUARY.handleEscape();
+      else APP.closeSanctuary();
+      return true;
+    }
     const rsvp = document.getElementById("rsvpOverlay");
     if (rsvp && !rsvp.classList.contains("hidden") && window.STORM_READER) { window.STORM_READER.closeRsvp(); return true; }
     if (window.STORM_READER && window.STORM_READER.autoScrollRaf) { window.STORM_READER.stopAutoScroll(); return true; }
     const dr = document.getElementById("readerDrawer");
     if (dr && !dr.classList.contains("hidden") && window.STORM_READER) { window.STORM_READER.toggleDrawer(null); return true; }
+    if (window.STORM_READER && window.STORM_READER.zenMode) { window.STORM_READER.setZen(false); return true; }
     const rs = document.getElementById("readerShell");
     if (rs && !rs.classList.contains("hidden") && window.STORM_READER) { window.STORM_READER.closeShell(); return true; }
     const sb = document.getElementById("sidebar");

@@ -91,6 +91,91 @@ where
         .collect())
 }
 
+fn default_nav_structure() -> String {
+    "s1".to_string()
+}
+
+fn default_icon_pack() -> String {
+    "vivid".to_string()
+}
+
+fn default_layout_view() -> String {
+    "flagship".to_string()
+}
+
+fn default_sidebar_width() -> u32 {
+    268
+}
+
+fn de_string_or_num<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = serde_json::Value::deserialize(deserializer)?;
+    match val {
+        serde_json::Value::String(s) => Ok(s),
+        serde_json::Value::Number(n) => Ok(n.to_string()),
+        serde_json::Value::Null => Ok(String::new()),
+        _ => Ok(String::new()),
+    }
+}
+
+fn de_scale_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = serde_json::Value::deserialize(deserializer)?;
+    let parsed = match val {
+        serde_json::Value::Number(n) => n.as_f64(),
+        serde_json::Value::String(s) => {
+            let t = s.trim().trim_end_matches('%').to_ascii_lowercase();
+            if t.is_empty() || t == "auto" {
+                Some(0.0)
+            } else {
+                t.parse::<f64>().ok()
+            }
+        }
+        _ => None,
+    };
+    let Some(v) = parsed.filter(|x| x.is_finite()) else {
+        return Ok(0.0);
+    };
+    if v > 10.0 {
+        Ok(v / 100.0)
+    } else {
+        Ok(v)
+    }
+}
+
+pub fn normalize_theme_name(raw: &str) -> String {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    let stripped = trimmed
+        .strip_prefix("storm ")
+        .or_else(|| trimmed.strip_prefix("storm_"))
+        .or_else(|| trimmed.strip_prefix("theme-"))
+        .unwrap_or(&trimmed)
+        .trim();
+    match stripped {
+        "day" | "t01" => "day".to_string(),
+        "night" | "t02" => "night".to_string(),
+        "midnight" | "t03" => "midnight".to_string(),
+        "dream" | "t04" => "dream".to_string(),
+        "elements" | "elemental" | "t05" => "elements".to_string(),
+        "gothic" | "t06" => "gothic".to_string(),
+        "energy" | "storm" | "t07" => "energy".to_string(),
+        "blade" | "dark" | "t08" => "blade".to_string(),
+        "electro" | "t09" => "electro".to_string(),
+        "fantasy" | "t10" => "fantasy".to_string(),
+        "cyberpunk_2077" | "cyberpunk-2077" | "cyberpunk 2077" | "cyberpunk" | "t11" => {
+            "cyberpunk_2077".to_string()
+        }
+        "warhammer_40k" | "warhammer-40k" | "warhammer 40k" | "warhammer40k" | "warhammer"
+        | "t12" => "warhammer_40k".to_string(),
+        "city" | "t13" => "city".to_string(),
+        _ => "day".to_string(),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -99,6 +184,18 @@ pub struct AppSettings {
     pub font: String,
     pub language: String,
     pub ui_scale: f64,
+    #[serde(default = "default_nav_structure")]
+    pub nav_structure: String,
+    #[serde(default = "default_icon_pack")]
+    pub icon_pack: String,
+    #[serde(default = "default_layout_view")]
+    pub layout_view: String,
+    #[serde(default)]
+    pub icon_only_nav: bool,
+    #[serde(default = "default_sidebar_width")]
+    pub sidebar_width: u32,
+    #[serde(default)]
+    pub reduced_motion: bool,
     pub compact_mode: bool,
     pub always_on_top: bool,
     pub sidebar_collapsed: bool,
@@ -137,9 +234,23 @@ pub struct EcosystemProfile {
     pub accent: String,
     pub font: String,
     pub language: String,
+    #[serde(default, deserialize_with = "de_string_or_num")]
+    pub scale: String,
+    #[serde(default, deserialize_with = "de_scale_f64")]
     pub ui_scale: f64,
+    pub reduced_motion: bool,
+    pub nav_structure: String,
+    pub icon_pack: String,
+    pub layout_view: String,
+    pub icon_only_nav: bool,
+    #[serde(default, deserialize_with = "de_string_or_num")]
     pub updated_at: String,
     pub source_app: String,
+    pub updated_by: String,
+    pub change_source: String,
+    pub appearance_rev: u64,
+    #[serde(default, deserialize_with = "de_string_or_num")]
+    pub appearance_changed_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -257,11 +368,17 @@ impl Default for SanctuarySettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            theme: "midnight".to_string(),
+            theme: "day".to_string(),
             accent: "#8b5cf6".to_string(),
             font: "Century Gothic".to_string(),
             language: "auto".to_string(),
             ui_scale: 1.0,
+            nav_structure: "s1".to_string(),
+            icon_pack: "vivid".to_string(),
+            layout_view: "flagship".to_string(),
+            icon_only_nav: false,
+            sidebar_width: 268,
+            reduced_motion: false,
             compact_mode: false,
             always_on_top: false,
             sidebar_collapsed: false,
@@ -278,8 +395,8 @@ impl Default for AppSettings {
             open_in_new_tab: true,
             window_x: None,
             window_y: None,
-            window_w: Some(1680),
-            window_h: Some(940),
+            window_w: Some(1320),
+            window_h: Some(840),
             window_maximized: false,
             close_to_tray: true,
             settings_modal_w: Some(920),
@@ -452,6 +569,8 @@ pub struct BookRecord {
     pub file_name: String,
     pub file_hash: String,
     pub file_size: u64,
+    #[serde(default)]
+    pub file_mtime: Option<i64>,
     pub format: String,
     pub title: String,
     pub authors: Vec<String>,
@@ -490,6 +609,7 @@ impl Default for BookRecord {
             file_name: String::new(),
             file_hash: String::new(),
             file_size: 0,
+            file_mtime: None,
             format: "txt".to_string(),
             title: String::new(),
             authors: Vec::new(),
@@ -715,6 +835,8 @@ pub struct ParsedMeta {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportSummary {
     pub added: usize,
+    #[serde(default)]
+    pub updated: usize,
     pub skipped_duplicates: usize,
     pub failed: usize,
     pub added_ids: Vec<String>,
@@ -958,6 +1080,14 @@ pub enum UserEvent {
         maximized: bool,
         fullscreen: bool,
     },
+    UpdateSnapMaxRect {
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        visible: bool,
+    },
+    SyncWindowLayout,
     ExitApp,
 }
 
@@ -977,27 +1107,28 @@ fn rgb_to_colorref(r: u8, g: u8, b: u8) -> u32 {
 }
 
 pub fn theme_bg_rgba(theme: &str) -> (u8, u8, u8, u8) {
-    match theme {
+    match normalize_theme_name(theme).as_str() {
         "day" => (248, 250, 253, 255),
         "night" => (6, 7, 10, 255),
+        "midnight" => (10, 9, 28, 255),
         "dream" => (228, 210, 252, 255),
-        "elements" | "elemental" => (239, 237, 228, 255),
+        "elements" => (239, 237, 228, 255),
         "gothic" => (16, 11, 20, 255),
-        "energy" | "storm" => (9, 18, 30, 255),
-        "blade" | "dark" => (15, 18, 22, 255),
+        "energy" => (9, 18, 30, 255),
+        "blade" => (15, 18, 22, 255),
         "electro" => (6, 21, 34, 255),
         "fantasy" => (19, 14, 36, 255),
-        "cyberpunk_2077" | "cyberpunk" => (8, 7, 12, 255),
-        "warhammer_40k" | "warhammer" => (11, 9, 8, 255),
+        "cyberpunk_2077" => (8, 7, 12, 255),
+        "warhammer_40k" => (11, 9, 8, 255),
         "city" => (185, 195, 209, 255),
-        _ => (10, 9, 28, 255), // midnight
+        _ => (248, 250, 253, 255),
     }
 }
 
 pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
     let (ar, ag, ab) = parse_hex_rgb(accent_hex);
     let accent = rgb_to_colorref(ar, ag, ab);
-    match theme {
+    match normalize_theme_name(theme).as_str() {
         "day" => TrayThemeColors {
             bg: rgb_to_colorref(255, 255, 255),
             hover_bg: rgb_to_colorref(230, 237, 247),
