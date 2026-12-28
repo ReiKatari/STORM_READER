@@ -708,13 +708,24 @@ const ROOM_FRAG = `
       lit += vec3(0.16, 0.11, 0.04) * exp(-distL * 5.4) * uLampOn;
     }
 
-    // 5. Outdoor window daylight / cool storm bounce + lightning flash entering room from LEFT!
+    // 5. Outdoor window daylight / subtle diagonal sunbeam shaft + lightning flash entering room from LEFT!
     vec2 dW = (vUv - uWinUv) * vec2(1.55, 0.9);
     float distW = length(dW);
     float winBounce = exp(-distW * 1.9);
     vec3 lDirW = normalize(vec3(uWinUv.x - vUv.x, uWinUv.y - vUv.y, 0.5));
     float ndlW = clamp(dot(nrm, lDirW) * 0.45 + 0.55, 0.3, 1.0);
     lit += col * winTint * winBounce * ndlW * (uWeatherMode > 0.5 && uWeatherMode < 1.5 ? 0.38 : 0.16);
+    if (uWeatherMode < 1.5) {
+      vec2 beamRel = (vUv - vec2(uWinUv.x - 0.04, uWinUv.y + 0.10)) * vec2(1.55, 1.0);
+      vec2 beamDir = normalize(vec2(0.76, -0.65));
+      float along = dot(beamRel, beamDir);
+      float perp = abs(dot(beamRel, vec2(-beamDir.y, beamDir.x)));
+      float coneW = mix(0.14, 0.36, clamp(along, 0.0, 1.0));
+      float shaft = smoothstep(-0.04, 0.16, along) * (1.0 - smoothstep(0.65, 1.18, along)) * exp(-pow(perp / coneW, 2.0));
+      float paneMod = 0.82 + 0.18 * sin(perp * 26.0 + uTime * 0.12);
+      float beamStrength = (uWeatherMode > 0.5) ? 0.24 : 0.10;
+      lit += (col * 0.55 + vec3(0.24, 0.19, 0.10)) * vec3(1.0, 0.93, 0.75) * shaft * paneMod * beamStrength;
+    }
     if (uLightning > 0.01) {
       lit += (col * 1.2 + vec3(0.12, 0.18, 0.30)) * winBounce * uLightning * 0.95;
     }
@@ -802,6 +813,11 @@ const ROOM_FRAG = `
       vec3 lDirF = normalize(vec3(-dF, 0.32));
       float ndlF = clamp(dot(nrm, lDirF) * 0.55 + 0.45, 0.25, 1.0);
       lit += col * vec3(1.0, 0.48, 0.14) * bounce * ndlF * 1.28;
+      // Soft animated ember warmth pool across the foreground floor boards/stones in front of hearth
+      float floorBand = 1.0 - smoothstep(0.0, 0.135, vUv.y);
+      float floorPool = exp(-abs(vUv.x - uHearthUv.x) * 2.85) * floorBand * flick * uFireOn;
+      float emberWave = 0.86 + 0.14 * sin(uTime * 4.8 + vUv.x * 13.0);
+      lit += (col * 0.78 + vec3(0.16, 0.055, 0.012)) * vec3(1.0, 0.52, 0.16) * floorPool * emberWave * 0.54;
     }
 
     // Subtle warm cinematic vignette around study frame edges
@@ -1147,17 +1163,31 @@ class LivingBookshelfEngine {
       if (this.floorPerch.userData && typeof this.floorPerch.userData.dispose === 'function') this.floorPerch.userData.dispose();
       this.floorPerch = null;
     }
-    this.floorPerch = buildParrotPerch3D({ height: 1.45, radius: 0.34, barWidth: 0.72 });
+    this.floorPerch = buildParrotPerch3D({ height: 1.56, radius: 0.36, barWidth: 0.84 });
     this.floorPerch.visible = false;
     this.scene.add(this.floorPerch);
 
     if (this.petRig) { this.petRig.dispose(); this.petRig = null; }
+    const initZProj = Math.max(0.85, (this.baseCamZ - (-0.35)) / Math.max(1.0, this.baseCamZ - PLANE_Z));
     this.petRig = new SanctuaryPetRig({
       mode: 'floor2d',
-      size: 1.04,
-      bounds: { minX: -4.2, maxX: 5.2, baseY: -this.H_room * 0.468, z: -0.35, exitOffset: 3.4, restX: 4.5, perchX: 3.2 },
-      onGone: () => { if (this.active && this.openPopover === 'pet') this.renderHud(); },
+      size: 1.52,
+      bounds: {
+        minX: -4.2 * initZProj,
+        maxX: 4.5 * initZProj,
+        baseY: (0.5 - 0.952) * this.H_room * initZProj,
+        z: -0.35,
+        exitOffset: 3.4,
+        restX: 3.5 * initZProj,
+        perchX: 3.5 * initZProj,
+      },
+      onGone: () => {
+        if (this.floorPerch) this.floorPerch.visible = false;
+        if (this.active && this.openPopover === 'pet') this.renderHud();
+      },
     });
+    this.petRig.group.renderOrder = 25;
+    if (this.petRig.mesh) this.petRig.mesh.renderOrder = 26;
     this.scene.add(this.petRig.group);
     fetch('/sanctuary/tex/props_pets_meta.json').then((r) => r.ok ? r.json() : null).then((pm) => {
       if (this.petRig && pm) {
@@ -1619,48 +1649,66 @@ class LivingBookshelfEngine {
     this._disposePoints("dustMotes");
     this.dustData = [];
     if (!this.scene) return;
-    const count = 42;
+    const count = 64;
     const pos = new Float32Array(count * 3);
     const sz = new Float32Array(count);
     const alpha = new Float32Array(count);
+    const phase = new Float32Array(count);
     for (let i = 0; i < count; i++) {
-      const px = (Math.random() - 0.5) * this.W_room * 0.88;
-      const py = (Math.random() - 0.5) * this.H_room * 0.78;
-      const pz = PLANE_Z + 0.25 + Math.random() * 0.65;
+      // Bias slightly more motes into the left-to-center diagonal window sunbeam zone
+      const inBeam = i < 40;
+      const u = inBeam ? (0.08 + Math.random() * 0.58) : (0.06 + Math.random() * 0.88);
+      const v = inBeam ? (0.14 + Math.random() * 0.72) : (0.10 + Math.random() * 0.82);
+      const px = (u - 0.5) * this.W_room * 0.94;
+      const py = (0.5 - v) * this.H_room * 0.92;
+      const pz = PLANE_Z + 0.22 + Math.random() * 0.82;
       pos[i * 3] = px; pos[i * 3 + 1] = py; pos[i * 3 + 2] = pz;
-      sz[i] = 3.0 + Math.random() * 6.5;
-      alpha[i] = 0.08 + Math.random() * 0.20;
+      sz[i] = inBeam ? (3.2 + Math.random() * 6.8) : (2.6 + Math.random() * 5.2);
+      alpha[i] = inBeam ? (0.12 + Math.random() * 0.24) : (0.06 + Math.random() * 0.14);
+      const ph = Math.random() * Math.PI * 2;
+      phase[i] = ph;
       this.dustData.push({
         baseX: px, baseY: py, z: pz,
-        ph: Math.random() * Math.PI * 2,
-        sp: 0.14 + Math.random() * 0.26,
+        ph,
+        sp: 0.13 + Math.random() * 0.24,
+        driftY: 0.03 + Math.random() * 0.05,
+        rangeY: this.H_room * 0.88,
       });
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("aSize", new THREE.BufferAttribute(sz, 1));
     geo.setAttribute("aAlpha", new THREE.BufferAttribute(alpha, 1));
+    geo.setAttribute("aPhase", new THREE.BufferAttribute(phase, 1));
     const mat = new THREE.ShaderMaterial({
       vertexShader: `
-        attribute float aSize; attribute float aAlpha;
-        varying float vAlpha;
-        uniform float uPixelRatio;
+        attribute float aSize; attribute float aAlpha; attribute float aPhase;
+        varying float vAlpha; varying float vWarm;
+        uniform float uPixelRatio; uniform float uTime; uniform float uSunBoost;
         void main() {
-          vAlpha = aAlpha;
+          float tw = 0.68 + 0.32 * sin(uTime * 1.15 + aPhase * 3.1);
+          vAlpha = aAlpha * tw * uSunBoost;
+          vWarm = 0.5 + 0.5 * sin(aPhase * 2.3);
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_PointSize = aSize * uPixelRatio * (12.0 / max(4.0, -mv.z));
           gl_Position = projectionMatrix * mv;
         }
       `,
       fragmentShader: `
-        varying float vAlpha;
+        varying float vAlpha; varying float vWarm;
         void main() {
           float d = length(gl_PointCoord - 0.5);
-          float soft = exp(-d * d * 12.0) * smoothstep(0.5, 0.1, d);
-          gl_FragColor = vec4(1.0, 0.91, 0.76, soft * vAlpha);
+          if (d > 0.5) discard;
+          float soft = exp(-d * d * 13.0) * smoothstep(0.5, 0.08, d);
+          vec3 tint = mix(vec3(1.0, 0.92, 0.78), vec3(1.0, 0.85, 0.58), vWarm);
+          gl_FragColor = vec4(tint, soft * vAlpha);
         }
       `,
-      uniforms: { uPixelRatio: { value: this.renderer ? this.renderer.getPixelRatio() : 1 } },
+      uniforms: {
+        uPixelRatio: { value: this.renderer ? this.renderer.getPixelRatio() : 1 },
+        uTime: { value: 0 },
+        uSunBoost: { value: 1.0 },
+      },
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -1672,48 +1720,97 @@ class LivingBookshelfEngine {
 
   _syncPetFloorGrounding(meta) {
     if (!this.petRig) return;
-    const fl = (meta && meta.floor) || { floorY: 0.954, hearthRestU: 0.648, walkMinU: 0.24, walkMaxU: 0.715, perchU: 0.725, petScale: 1.0, darkWoodFloor: true };
-    const floorWorldY = (0.5 - fl.floorY) * this.H_room;
-    const restX = (fl.hearthRestU - 0.5) * this.W_room;
-    const minX = (fl.walkMinU - 0.5) * this.W_room;
-    const maxX = (fl.walkMaxU - 0.5) * this.W_room;
-    const perchX = (fl.perchU - 0.5) * this.W_room;
-    const petSize = Math.max(0.88, Math.min(1.42, (fl.petScale || 1.0) * 1.04 * (this.H_room / 8.8)));
+    this.petRig.group.renderOrder = 25;
+    if (this.petRig.mesh) this.petRig.mesh.renderOrder = 26;
+    const fl = (meta && meta.floor) || { floorY: 0.954, hearthRestU: 0.725, walkMinU: 0.24, walkMaxU: 0.745, perchU: 0.725, petScale: 1.0, darkWoodFloor: true };
+    const petZ = -0.35;
+    const camDistPlane = Math.max(1.0, this.baseCamZ - PLANE_Z);
+    const zProj = Math.max(0.85, (this.baseCamZ - petZ) / camDistPlane);
+    const floorWorldY = (0.5 - fl.floorY) * this.H_room * zProj;
+    const walkMinU = Math.min(fl.walkMinU ?? 0.24, 0.23);
+    const walkMaxU = Math.max(fl.walkMaxU ?? 0.745, 0.775);
+    const restX = ((fl.hearthRestU ?? 0.725) - 0.5) * this.W_room * zProj;
+    const minX = (walkMinU - 0.5) * this.W_room * zProj;
+    const maxX = (walkMaxU - 0.5) * this.W_room * zProj;
+    const perchX = ((fl.perchU ?? 0.725) - 0.5) * this.W_room * zProj;
+    const petSize = Math.max(1.36, Math.min(1.72, (fl.petScale || 1.0) * 1.52 * (this.H_room / 9.233)));
 
     if (typeof this.petRig.setFloorBounds === 'function') {
       this.petRig.setFloorBounds({
-        minX, maxX, baseY: floorWorldY, z: -0.35, exitOffset: 3.2,
+        minX, maxX, baseY: floorWorldY, z: petZ, exitOffset: 3.4,
         size: petSize, restX, perchX, darkWoodFloor: Boolean(fl.darkWoodFloor),
       });
     } else {
-      this.petRig.bounds = { minX, maxX, baseY: floorWorldY, z: -0.35, exitOffset: 3.2, restX, perchX, darkWoodFloor: Boolean(fl.darkWoodFloor) };
+      this.petRig.size = petSize;
+      this.petRig.bounds = { minX, maxX, baseY: floorWorldY, z: petZ, exitOffset: 3.4, restX, perchX, darkWoodFloor: Boolean(fl.darkWoodFloor) };
       this.petRig.x = restX;
     }
     if (this.floorPerch) {
       this.floorPerch.position.set(perchX, floorWorldY, -0.40);
-      const isParrot = this.settings.pet_enabled !== false && this.settings.pet_species === 'parrot';
-      this.floorPerch.visible = isParrot && this.viewMode !== 'window';
-      const barY = floorWorldY + (this.floorPerch.userData.perchBarY || 1.45);
-      if (isParrot && typeof this.petRig.setPerchAnchor === 'function') {
+      const showParrotPerch = this.petRig.species === 'parrot' && (this.settings.pet_enabled !== false || this.petRig.state === 'leaving');
+      this.floorPerch.visible = showParrotPerch && this.petRig.state !== 'gone' && this.viewMode !== 'window';
+      const barY = floorWorldY + (this.floorPerch.userData.perchBarY || 1.56);
+      if (this.settings.pet_enabled !== false && this.settings.pet_species === 'parrot' && typeof this.petRig.setPerchAnchor === 'function') {
         this.petRig.setPerchAnchor(perchX, barY, -0.36);
       }
       if (typeof this.petRig.setPerchPoints === 'function') {
-        const toX = (u) => (u - 0.5) * this.W_room;
-        const toY = (v) => (0.5 - v) * this.H_room;
-        const hr = (meta && meta.hearth) || { x0: 0.72, x1: 0.96, y0: 0.58 };
-        const wr = (meta && meta.window) || { x0: 0.06, x1: 0.28, y1: 0.64 };
-        const lm = (meta && meta.lamp) || { cx: 0.12, cy: 0.61 };
+        const toPerchWorld = (id, u, v, z = -0.34) => {
+          const sp = Math.max(0.85, (this.baseCamZ - z) / camDistPlane);
+          return { id, x: (u - 0.5) * this.W_room * sp, barY: (0.5 - v) * this.H_room * sp, z };
+        };
+        const rk = this.getInteriorDef().roomKey;
+        const hr = (meta && meta.hearth) || { x0: 0.77, x1: 0.93, y0: 0.60 };
+        const wr = (meta && meta.window) || { x0: 0.09, x1: 0.25, y1: 0.64 };
+        const lm = (meta && meta.lamp) || { cx: 0.12, cy: 0.58 };
         const bays = (meta && Array.isArray(meta.bays) && meta.bays.length >= 2) ? meta.bays : [
-          { x0: 0.30, x1: 0.48, yTop: 0.22 },
-          { x0: 0.52, x1: 0.70, yTop: 0.22 },
+          { x0: 0.32, x1: 0.49, yTop: 0.14 },
+          { x0: 0.52, x1: 0.68, yTop: 0.14 },
         ];
-        const perches = [
-          { id: "mantel_clock", x: toX((hr.x0 + hr.x1) * 0.50), barY: toY(Math.max(0.38, hr.y0 - 0.05)), z: -0.34 },
+        const ROOM_PERCHES = {
+          walnut: [
+            { id: "floor_stand", x: perchX, barY: barY, z: -0.36 },
+            toPerchWorld("shelf_left_crown", 0.406, 0.112, -0.32),
+            toPerchWorld("shelf_right_crown", 0.596, 0.112, -0.32),
+            toPerchWorld("banker_lamp", 0.118, 0.562, -0.34),
+            toPerchWorld("desk_corner", 0.212, 0.680, -0.34),
+            toPerchWorld("mantel_edge", 0.778, 0.514, -0.34),
+            toPerchWorld("window_sill", 0.210, 0.642, -0.36),
+          ],
+          scandi: [
+            { id: "floor_stand", x: perchX, barY: barY, z: -0.36 },
+            toPerchWorld("shelf_left_crown", 0.377, 0.110, -0.32),
+            toPerchWorld("shelf_right_crown", 0.621, 0.110, -0.32),
+            toPerchWorld("banker_lamp", 0.094, 0.575, -0.34),
+            toPerchWorld("desk_corner", 0.190, 0.706, -0.34),
+            toPerchWorld("mantel_edge", 0.905, 0.626, -0.34),
+            toPerchWorld("window_sill", 0.168, 0.666, -0.36),
+          ],
+          gothic: [
+            { id: "floor_stand", x: perchX, barY: barY, z: -0.36 },
+            toPerchWorld("shelf_left_crown", 0.395, 0.146, -0.32),
+            toPerchWorld("shelf_right_crown", 0.608, 0.146, -0.32),
+            toPerchWorld("banker_lamp", 0.102, 0.568, -0.34),
+            toPerchWorld("chair_backrest", 0.118, 0.705, -0.34),
+            toPerchWorld("mantel_edge", 0.855, 0.525, -0.34),
+            toPerchWorld("window_sill", 0.188, 0.624, -0.36),
+          ],
+          victorian: [
+            { id: "floor_stand", x: perchX, barY: barY, z: -0.36 },
+            toPerchWorld("shelf_left_crown", 0.404, 0.118, -0.32),
+            toPerchWorld("shelf_right_crown", 0.599, 0.118, -0.32),
+            toPerchWorld("banker_lamp", 0.150, 0.608, -0.34),
+            toPerchWorld("desk_corner", 0.195, 0.732, -0.34),
+            toPerchWorld("mantel_edge", 0.874, 0.605, -0.34),
+            toPerchWorld("window_sill", 0.195, 0.692, -0.36),
+          ],
+        };
+        const perches = ROOM_PERCHES[rk] || [
           { id: "floor_stand", x: perchX, barY: barY, z: -0.36 },
-          { id: "shelf_left_crown", x: toX((bays[0].x0 + bays[0].x1) * 0.50), barY: toY(Math.max(0.10, bays[0].yTop - 0.03)), z: -0.32 },
-          { id: "shelf_right_crown", x: toX((bays[1].x0 + bays[1].x1) * 0.50), barY: toY(Math.max(0.10, bays[1].yTop - 0.03)), z: -0.32 },
-          { id: "banker_lamp", x: toX(lm.cx + 0.02), barY: toY(Math.max(0.45, lm.cy - 0.04)), z: -0.34 },
-          { id: "window_sill", x: toX((wr.x0 + wr.x1) * 0.55), barY: toY(wr.y1 - 0.01), z: -0.36 },
+          toPerchWorld("shelf_left_crown", (bays[0].x0 + bays[0].x1) * 0.50, Math.max(0.11, bays[0].yTop - 0.02), -0.32),
+          toPerchWorld("shelf_right_crown", (bays[1].x0 + bays[1].x1) * 0.50, Math.max(0.11, bays[1].yTop - 0.02), -0.32),
+          toPerchWorld("banker_lamp", lm.cx, Math.max(0.45, lm.cy - 0.02), -0.34),
+          toPerchWorld("mantel_edge", hr.x0 + 0.02, Math.max(0.42, hr.y0 - 0.08), -0.34),
+          toPerchWorld("window_sill", (wr.x0 + wr.x1) * 0.65, wr.y1 - 0.005, -0.36),
         ];
         this.petRig.setPerchPoints(perches);
       }
@@ -1728,14 +1825,18 @@ class LivingBookshelfEngine {
     const meta = this.roomsMeta && this.roomsMeta.rooms ? this.roomsMeta.rooms[rk] : null;
     this._syncPetFloorGrounding(meta);
     if (!enabled) {
-      if (this.floorPerch) this.floorPerch.visible = false;
-      this.petRig.configure({ enabled: false });
+      if (this.petRig.state !== 'leaving' && this.petRig.state !== 'gone') {
+        this.petRig.configure({ enabled: false });
+      } else if (this.petRig.state === 'gone' && this.floorPerch) {
+        this.floorPerch.visible = false;
+      }
       return;
     }
     const defB = ((PET_BREEDS[sp] || PET_BREEDS.cat)[0] || {}).id || 'ginger_tabby';
     const breed = this.settings.pet_breed || defB;
-    const fl = (meta && meta.floor) || { hearthRestU: 0.825 };
-    const startX = (fl.hearthRestU - 0.5) * this.W_room;
+    const fl = (meta && meta.floor) || { hearthRestU: 0.725 };
+    const zProj = Math.max(0.85, (this.baseCamZ - (-0.35)) / Math.max(1.0, this.baseCamZ - PLANE_Z));
+    const startX = ((fl.hearthRestU ?? 0.725) - 0.5) * this.W_room * zProj;
     this.petRig.configure({
       enabled: true,
       species: sp,
@@ -2501,11 +2602,19 @@ class LivingBookshelfEngine {
     if (this.dustMotes) {
       this.dustMotes.visible = this.viewMode !== "window";
       if (this.dustMotes.visible && this.dustData.length) {
+        const winMode = this.settings.light_window || "warm";
+        const sunBoost = (winMode === "sun" ? 1.35 : (winMode === "warm" ? 1.0 : (winMode === "night" ? 0.52 : 0.72))) * bright;
+        if (this.dustMotes.material && this.dustMotes.material.uniforms) {
+          this.dustMotes.material.uniforms.uTime.value = t;
+          this.dustMotes.material.uniforms.uSunBoost.value = sunBoost;
+        }
         const dArr = this.dustMotes.geometry.attributes.position.array;
         for (let i = 0; i < this.dustData.length; i++) {
           const d = this.dustData[i];
-          dArr[i * 3] = d.baseX + Math.sin(t * d.sp + d.ph) * 0.24;
-          dArr[i * 3 + 1] = d.baseY + Math.cos(t * d.sp * 0.75 + d.ph) * 0.18;
+          const halfH = d.rangeY * 0.5;
+          const wrapY = (((d.baseY + t * d.driftY + halfH) % d.rangeY) + d.rangeY) % d.rangeY - halfH;
+          dArr[i * 3] = d.baseX + Math.sin(t * d.sp + d.ph) * 0.28 + Math.cos(t * d.sp * 0.41 + d.ph) * 0.12;
+          dArr[i * 3 + 1] = wrapY + Math.cos(t * d.sp * 0.72 + d.ph) * 0.16;
         }
         this.dustMotes.geometry.attributes.position.needsUpdate = true;
       }
@@ -2618,24 +2727,26 @@ class LivingBookshelfEngine {
         : (winMode === "night" ? "#8ca2c8" : "#efe0cc")));
       const winCol = (winMode === "rain" || winMode === "storm" || winMode === "hail") ? "#9ab8e2"
         : (winMode === "snow" ? "#dce8ff" : (winMode === "night" ? "#6c86b8" : "#ffe6bc"));
-      const groundTint = intDef.roomKey === "scandi" ? "#b8a48c" : "#2c1b10";
+      const groundTint = intDef.roomKey === "scandi" ? "#c2ad92"
+        : (intDef.roomKey === "gothic" ? "#56524b" : "#2c1b10");
       this.petRig.setLighting({
         ambientGain: (isDark ? 0.50 : 0.80) * bright,
         ambientTint: ambTint,
         fireColor: "#ff923a",
-        fireAmt: fireOn ? (0.88 * fireFlicker) : 0.06,
+        fireAmt: fireOn ? (0.94 * fireFlicker) : 0.05,
         fireDirX: 1.0,
         winColor: winCol,
         winAmt: (winMode === "sun" ? 0.44 : 0.30) + pulse * 0.48,
         groundTint,
-        contactAO: 0.42,
+        contactAO: 0.44,
         shadowColor: intDef.roomKey === "scandi" ? "#3a3228" : "#0e0804",
         shadowOpacity: isDark ? 0.96 : 0.72,
-        reflOpacity: intDef.roomKey === "scandi" ? 0.0 : 0.14,
+        reflOpacity: (intDef.roomKey === "scandi" || intDef.roomKey === "gothic") ? 0.0 : 0.14,
       });
       this.petRig.group.visible = this.viewMode !== 'window' && this.petRig.state !== 'gone';
       if (this.floorPerch) {
-        this.floorPerch.visible = this.viewMode !== 'window' && this.settings.pet_enabled !== false && this.settings.pet_species === 'parrot' && this.petRig.state !== 'gone';
+        const showParrotPerch = this.petRig.species === 'parrot' && (this.settings.pet_enabled !== false || this.petRig.state === 'leaving');
+        this.floorPerch.visible = this.viewMode !== 'window' && showParrotPerch && this.petRig.state !== 'gone';
       }
       this.petRig.update(dt, t);
     }
@@ -2724,7 +2835,7 @@ class LivingBookshelfEngine {
       if (this.petRig && typeof this.petRig.setCursorLook === "function") {
         const hitPt = new THREE.Vector3();
         this.raycaster.ray.intersectPlane(this.dragPlane, hitPt);
-        const distPet = Math.hypot(hitPt.x - this.petRig.x, hitPt.y - (this.petRig.y + 0.45));
+        const distPet = Math.hypot(hitPt.x - this.petRig.x, hitPt.y - (this.petRig.y + 0.65));
         const near = Math.max(0, Math.min(1, 1.0 - (distPet - 0.55) / 2.2));
         this.petRig.setCursorLook(this.mouseNdc.x, this.mouseNdc.y, near);
       }
@@ -2988,17 +3099,17 @@ class LivingBookshelfEngine {
       ? this.books.filter((b) => String(b.title || "").toLowerCase().includes(this.searchQuery.trim().toLowerCase()) || (b.authors || []).join(" ").toLowerCase().includes(this.searchQuery.trim().toLowerCase())).slice(0, 8)
       : [];
     const takenBk = this.takenBook ? this.takenBook.userData.book : null;
-    const closeSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>';
+    const closeSvg = '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>';
 
     this.hudLayer.innerHTML = `
       <div class="sanc-hud-top">
         <div class="sanc-pill">
           <button class="sanc-btn" id="sancBtnBack" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6" stroke="var(--ico-violet)"/><line x1="9" y1="12" x2="20" y2="12" stroke="var(--ico-indigo)"/></svg>
             <span>${this.esc(this.t("sanc_back_library"))}</span>
           </button>
           <div class="sanc-search-wrap">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8" fill="var(--ico-emerald)" fill-opacity="0.16"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-teal)"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><path d="M8.2 8.2a4.5 4.5 0 0 1 5.6 0" stroke="var(--ico-cyan)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-indigo)" stroke-width="2.2"/></svg>
             <input type="search" id="sancSearchInp" value="${this.esc(this.searchQuery)}" placeholder="${this.esc(this.t("sanc_search_ph"))}"/>
             ${searchMatches.length ? `<div class="sanc-search-drop">${searchMatches.map((b) => `<button type="button" data-sanc-pick="${b.id}">${this.esc(b.title)}</button>`).join("")}</div>` : ""}
           </div>
@@ -3007,23 +3118,23 @@ class LivingBookshelfEngine {
 
         <div class="sanc-pill">
           <button class="sanc-btn ${this.viewMode === "window" ? "active" : ""}" id="sancBtnWindow" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><line x1="12" y1="3" x2="12" y2="21" stroke="var(--ico-cyan)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/></svg>
             <span>${this.esc(this.t(this.viewMode === "window" ? "sanc_back_shelf" : "sanc_window_view"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "interior" ? "active" : ""}" id="sancBtnInterior" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" fill="var(--ico-violet)" fill-opacity="0.26" stroke="var(--ico-violet)"/><path d="M9.5 14.5a3 3 0 0 0 3 2.5" stroke="var(--ico-pink)"/></svg>
             <span>${this.esc(this.t("sanc_interior_btn"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "pet" ? "active" : ""}" id="sancBtnPet" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="4" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="18" cy="8" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="20" cy="16" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z" fill="var(--ico-emerald)" fill-opacity="0.24" stroke="var(--ico-emerald)"/></svg>
             <span>${this.esc(this.t("sanc_tab_pet"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "light" ? "active" : ""}" id="sancBtnLight" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke="var(--ico-orange)"/></svg>
             <span>${this.esc(this.t("sanc_light_btn"))}</span>
           </button>
           <button class="sanc-btn sanc-sq-sound ${soundOn ? "" : "muted"}" id="sancBtnSound" type="button" title="${this.esc(this.t(soundOn ? "sanc_sound_on" : "sanc_sound_off"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${soundOn ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-teal)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/>' : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>'}</svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${soundOn ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-cyan)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/>' : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-rose)" fill-opacity="0.20" stroke="var(--ico-rose)"/><line x1="23" y1="9" x2="17" y2="15" stroke="var(--ico-orange)"/><line x1="17" y1="9" x2="23" y2="15" stroke="var(--ico-orange)"/>'}</svg>
           </button>
         </div>
       </div>
@@ -3031,7 +3142,7 @@ class LivingBookshelfEngine {
       ${this.openPopover === "interior" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" fill="var(--ico-violet)" fill-opacity="0.26" stroke="var(--ico-violet)"/><path d="M9.5 14.5a3 3 0 0 0 3 2.5" stroke="var(--ico-pink)"/></svg>
             <span>${this.esc(this.t("sanc_interior_btn"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sanc-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -3057,7 +3168,7 @@ class LivingBookshelfEngine {
       ${this.openPopover === "light" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke="var(--ico-orange)"/></svg>
             <span>${this.esc(this.t("sanc_light_btn"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sanc-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -3096,7 +3207,7 @@ class LivingBookshelfEngine {
         return `<div class="sanc-popover sanc-pop-right">
           <div class="sanc-pop-head">
             <div class="sanc-pop-title">
-              <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></svg>
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="4" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="18" cy="8" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="20" cy="16" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z" fill="var(--ico-emerald)" fill-opacity="0.24" stroke="var(--ico-emerald)"/></svg>
               <span>${this.esc(this.t("sanc_tab_pet"))}</span>
             </div>
             <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sanc-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -3135,7 +3246,7 @@ class LivingBookshelfEngine {
         </div>
         <div class="sanc-bb-actions">
           <button type="button" class="btn-3d btn-sm btn-primary" id="sancBtnRead">${this.esc(this.t("sanc_btn_read"))}</button>
-          <button type="button" class="btn-3d btn-sm btn-ghost" id="sancBtnRead2d" title="${this.esc(this.t("sanc_open_2d"))}">2D</button>
+          <button type="button" class="btn-3d btn-sm btn-ghost" id="sancBtnRead2d" title="${this.esc(this.t("sanc_open_2d"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><line x1="8" y1="8" x2="16" y2="8" stroke="var(--ico-teal)"/><line x1="8" y1="12" x2="16" y2="12" stroke="var(--ico-indigo)"/><line x1="8" y1="16" x2="13" y2="16" stroke="var(--ico-teal)"/></svg><span>2D</span></button>
           <button type="button" class="btn-3d btn-sm btn-ghost" id="sancBtnDetails">${this.esc(this.t("sanc_btn_details"))}</button>
           <button type="button" class="btn-3d btn-sm btn-ghost" id="sancBtnPutBack">${this.esc(this.t("sanc_btn_put_back"))}</button>
         </div>
@@ -3187,8 +3298,11 @@ class LivingBookshelfEngine {
         const sp = btn.dataset.sancPetsp;
         if (sp === "none") {
           this.settings.pet_enabled = false;
-          if (this.floorPerch) this.floorPerch.visible = false;
-          if (this.petRig) this.petRig.dismiss();
+          if (this.petRig && this.petRig.state !== "gone") {
+            this.petRig.dismiss();
+          } else if (this.floorPerch) {
+            this.floorPerch.visible = false;
+          }
           this.app && this.app.updateSanctuarySettings({ pet_enabled: false }, true);
         } else {
           this.settings.pet_enabled = true;

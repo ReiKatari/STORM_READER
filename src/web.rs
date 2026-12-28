@@ -285,6 +285,7 @@ pub async fn start_local_server(
         .route("/index.html", get(serve_index))
         .route("/fonts.css", get(serve_fonts_css))
         .route("/fonts/{file}", get(serve_embedded_font))
+        .route("/assets/fonts/woff2/{file}", get(serve_embedded_font))
         .route("/storm_hyper_velvet.css", get(serve_hyper_velvet_css))
         .route("/storm_uniform_icon_grid.js", get(serve_uniform_icon_grid_js))
         .route("/styles.css", get(serve_css))
@@ -770,6 +771,26 @@ async fn serve_sanctuary_tex(AxumPath(file): AxumPath<String>) -> Response {
         "pet_parrot_lovebird_perch.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_lovebird_perch.webp"))),
         "pet_parrot_amazon_perch.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_amazon_perch.webp"))),
         "pet_parrot_lorikeet_perch.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_lorikeet_perch.webp"))),
+        "pet_dog_beagle_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_beagle_walk.webp"))),
+        "pet_dog_shiba_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_shiba_walk.webp"))),
+        "pet_dog_pomeranian_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_pomeranian_walk.webp"))),
+        "pet_dog_yorkie_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_yorkie_walk.webp"))),
+        "pet_dog_labrador_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_labrador_walk.webp"))),
+        "pet_dog_dalmatian_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_dalmatian_walk.webp"))),
+        "pet_dog_shepherd_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_shepherd_walk.webp"))),
+        "pet_dog_samoyed_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_dog_samoyed_walk.webp"))),
+        "pet_cat_siberian_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_siberian_walk.webp"))),
+        "pet_cat_sib_maine_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_sib_maine_walk.webp"))),
+        "pet_cat_mainecoon_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_mainecoon_walk.webp"))),
+        "pet_cat_british_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_british_walk.webp"))),
+        "pet_cat_scottish_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_scottish_walk.webp"))),
+        "pet_cat_persian_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_persian_walk.webp"))),
+        "pet_cat_ragdoll_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_ragdoll_walk.webp"))),
+        "pet_cat_russianblue_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_russianblue_walk.webp"))),
+        "pet_cat_sphynx_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_sphynx_walk.webp"))),
+        "pet_cat_black_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_black_walk.webp"))),
+        "pet_cat_bengal_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_bengal_walk.webp"))),
+        "pet_cat_calico_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_calico_walk.webp"))),
         _ => None,
     };
     match entry {
@@ -1044,6 +1065,31 @@ async fn serve_book_content(
     State(st): State<Arc<WebState>>,
     AxumPath(id): AxumPath<String>,
 ) -> Response {
+    if let Some(book) = st.library.get_book(&id) {
+        if !Path::new(&book.file_path).exists() {
+            let mut changed = false;
+            let snap = st.library.write(|s| {
+                if let Some(b) = s.books.iter_mut().find(|x| x.id == id) {
+                    if !b.missing_file {
+                        b.missing_file = true;
+                        changed = true;
+                    }
+                }
+                s.books.clone()
+            });
+            if changed {
+                let _ = storage::save_books(&snap);
+            }
+            return build_resp(
+                StatusCode::NOT_FOUND,
+                &[
+                    ("content-type", "text/plain; charset=utf-8"),
+                    ("cache-control", "no-store"),
+                ],
+                Body::from("ERR:err_book_file_missing"),
+            );
+        }
+    }
     let lib = st.library.clone();
     let res = tokio::task::spawn_blocking(move || lib.load_content_json_cached(&id)).await;
     match res {
@@ -1054,6 +1100,14 @@ async fn serve_book_content(
                 ("cache-control", "no-store"),
             ],
             Body::from(bytes),
+        ),
+        Ok(Err(err)) if err == "ERR:err_book_file_missing" => build_resp(
+            StatusCode::NOT_FOUND,
+            &[
+                ("content-type", "text/plain; charset=utf-8"),
+                ("cache-control", "no-store"),
+            ],
+            Body::from("ERR:err_book_file_missing"),
         ),
         Ok(Err(err)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))).into_response(),
         Err(e) => (
@@ -1410,5 +1464,40 @@ mod tests {
         assert_eq!(fonts_get.status(), StatusCode::OK);
 
         srv.join.abort();
+    }
+
+    #[tokio::test]
+    async fn missing_book_file_returns_404_with_err_code() {
+        let dir = std::env::temp_dir().join(format!("storm_web_miss_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("vanished.txt");
+        std::fs::write(&f, "Chapter 1\nTemporary file.").unwrap();
+
+        let lib = LibraryEngine::empty_for_test();
+        let sum = lib.import_paths(&[f.clone()], false);
+        assert_eq!(sum.added, 1);
+        let bid = sum.added_ids[0].clone();
+        std::fs::remove_file(&f).unwrap();
+
+        let srv = start_local_server(lib.clone(), None).await.unwrap();
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .pool_max_idle_per_host(0)
+            .build()
+            .unwrap();
+
+        let resp = client
+            .get(format!("http://127.0.0.1:{}/api/book/{bid}/content", srv.port))
+            .header(COOKIE, format!("storm_sid={}", srv.token))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        assert_eq!(resp.text().await.unwrap(), "ERR:err_book_file_missing");
+        assert!(lib.get_book(&bid).unwrap().missing_file);
+
+        srv.join.abort();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

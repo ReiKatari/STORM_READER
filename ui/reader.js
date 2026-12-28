@@ -94,6 +94,15 @@
     },
 
     async openBook(book) {
+      if (!book) return;
+      if (book.missing_file) {
+        if (window.STORM_APP && typeof window.STORM_APP.handleMissingBook === "function") {
+          window.STORM_APP.handleMissingBook(book);
+        } else {
+          window.__stormToast && window.__stormToast("error", this.t("err_book_file_missing"));
+        }
+        return;
+      }
       const existing = this.tabs.find((t) => t.bookId === book.id);
       if (existing) {
         this.activeId = book.id;
@@ -110,8 +119,27 @@
       try {
         const resp = await fetch(`/api/book/${encodeURIComponent(book.id)}/content`);
         if (!resp.ok) {
-          const err = await resp.json().catch(() => ({ error: resp.statusText }));
-          throw new Error(err.error || this.t("err_load_book"));
+          const rawBody = await resp.text().catch(() => "");
+          let errMsg = resp.statusText;
+          if (rawBody) {
+            try {
+              const parsed = JSON.parse(rawBody);
+              errMsg = parsed.error || rawBody;
+            } catch {
+              errMsg = rawBody.trim();
+            }
+          }
+          if (resp.status === 404 || errMsg === "ERR:err_book_file_missing" || errMsg.includes("err_book_file_missing")) {
+            if (this.tabs.length === 0) this.closeShell();
+            book.missing_file = true;
+            if (window.STORM_APP && typeof window.STORM_APP.handleMissingBook === "function") {
+              window.STORM_APP.handleMissingBook(book);
+            } else {
+              window.__stormToast && window.__stormToast("error", this.t("err_book_file_missing"));
+            }
+            return;
+          }
+          throw new Error(errMsg || this.t("err_load_book"));
         }
         const content = await resp.json();
         const tab = {
@@ -348,7 +376,7 @@
         .map(
           (tab) => `<div class="reader-tab ${tab.bookId === this.activeId ? "active" : ""}" data-tab-id="${tab.bookId}">
             <span class="rt-title">${this.esc(tab.content.title || tab.book.title)}</span>
-            <button class="reader-tab-close storm-sq-btn storm-sq-xs storm-sq-close" data-close-id="${tab.bookId}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
+            <button class="reader-tab-close storm-sq-btn storm-sq-xs storm-sq-close" data-close-id="${tab.bookId}" type="button"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg></button>
           </div>`
         )
         .join("");
@@ -1352,7 +1380,7 @@
 
       if (this.drawerMode === "toc") {
         const toc = tab.content.toc || [];
-        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_toc"))}</h3><button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button></div><div class="toc-list">${
+        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_toc"))}</h3><button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg></button></div><div class="toc-list">${
           toc.length
             ? toc
                 .map(
@@ -1384,7 +1412,7 @@
           <h3>${this.esc(this.t("reader_bookmarks"))}</h3>
           <div style="display:flex;gap:6px;align-items:center">
             <button class="btn-3d btn-sm btn-primary" id="btnDrawerAddBm" type="button">+</button>
-            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
+            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg></button>
           </div>
         </div>
         <div class="toc-list">${anns
@@ -1424,7 +1452,7 @@
           });
         });
       } else if (this.drawerMode === "search") {
-        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_search"))}</h3><button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button></div>
+        drawer.innerHTML = `<div class="drawer-head-row"><h3>${this.esc(this.t("reader_search"))}</h3><button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg></button></div>
           <div style="display:flex;gap:6px">
             <input class="storm-input" id="rSearchInp" style="flex:1" value="${this.esc(tab.searchQuery)}" placeholder="${this.esc(this.t("reader_search"))}..."/>
             <button class="btn-3d btn-sm btn-primary" id="rSearchGo" type="button">${this.esc(this.t("go_btn"))}</button>
@@ -1462,23 +1490,23 @@
         const timerPill = document.getElementById("readerTimerPill");
         const timerBadge = timerPill && !timerPill.classList.contains("hidden") ? timerPill.textContent.trim() : "";
         const tools = [
-          { id: "toc", cls: "ico-cyan", label: "reader_toc", svg: `<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>` },
-          { id: "bookmarks", cls: "ico-blue", label: "reader_bookmarks", svg: `<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>` },
-          { id: "search", cls: "ico-violet", label: "reader_search", svg: `<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>` },
-          { id: "rsvp", cls: "ico-amber", label: "reader_rsvp", active: !document.getElementById("rsvpOverlay").classList.contains("hidden"), svg: `<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>` },
-          { id: "timer", cls: "ico-pink", label: "reader_timer", badge: timerBadge, active: Boolean(timerBadge), svg: `<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>` },
-          { id: "tts", cls: "ico-emerald", label: "reader_tts", svg: `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>` },
-          { id: "autoscroll", cls: "ico-teal", label: "reader_autoscroll", active: Boolean(this.autoScrollRaf), svg: `<path d="M12 5v14M19 12l-7 7-7-7"/>` },
-          { id: "settings", cls: "ico-indigo", label: "reader_settings", svg: `<path d="M4 7V4h16v3M9 20h6M12 4v16"/>` },
-          { id: "zen", cls: "ico-orange", label: "reader_fullscreen", active: Boolean(this.zenMode), svg: `<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>` },
+          { id: "toc", label: "reader_toc", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6" stroke="var(--ico-sky)"/><line x1="8" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/><line x1="8" y1="18" x2="21" y2="18" stroke="var(--ico-sky)"/><circle cx="4" cy="6" r="1.2" fill="var(--ico-violet)" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="var(--ico-violet)" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="var(--ico-violet)" stroke="none"/></svg>` },
+          { id: "bookmarks", label: "reader_bookmarks", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="12" cy="9.5" r="1.5" fill="var(--ico-orange)" stroke="none"/></svg>` },
+          { id: "search", label: "reader_search", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5" fill="var(--ico-cyan)" fill-opacity="0.24" stroke="var(--ico-cyan)"/><line x1="20.5" y1="20.5" x2="16.5" y2="16.5" stroke="var(--ico-indigo)" stroke-width="2.2"/></svg>` },
+          { id: "rsvp", label: "reader_rsvp", active: !document.getElementById("rsvpOverlay").classList.contains("hidden"), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="var(--ico-rose)" fill-opacity="0.28" stroke="var(--ico-rose)"/><line x1="18" y1="4" x2="21" y2="4" stroke="var(--ico-amber)"/><line x1="3" y1="20" x2="6" y2="20" stroke="var(--ico-amber)"/></svg>` },
+          { id: "timer", label: "reader_timer", badge: timerBadge, active: Boolean(timerBadge), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><path d="M12 9v4l2.5 2" stroke="var(--ico-amber)"/><path d="M9 2h6" stroke="var(--ico-cyan)"/></svg>` },
+          { id: "tts", label: "reader_tts", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-cyan)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/></svg>` },
+          { id: "autoscroll", label: "reader_autoscroll", active: Boolean(this.autoScrollRaf), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="18" rx="4" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="M12 7v9m0 0-3-3m3 3 3-3" stroke="var(--ico-lime)"/></svg>` },
+          { id: "settings", label: "reader_settings", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3" stroke="var(--ico-rose)"/><rect x="10.2" y="4" width="3.6" height="16" rx="1" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="8" y1="20" x2="16" y2="20" stroke="var(--ico-rose)"/></svg>` },
+          { id: "zen", label: "reader_fullscreen", active: Boolean(this.zenMode), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9" stroke="var(--ico-teal)"/><line x1="21" y1="3" x2="14" y2="10" stroke="var(--ico-teal)"/><polyline points="9 21 3 21 3 15" stroke="var(--ico-indigo)"/><line x1="3" y1="21" x2="10" y2="14" stroke="var(--ico-indigo)"/></svg>` },
         ];
         drawer.innerHTML = `<div class="drawer-head-row">
           <h3>${this.esc(this.t("reader_tools_all"))}</h3>
-          <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
+          <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg></button>
         </div>
         <div class="rtools-grid">
           ${tools.map((tl) => `<button class="rtool-tile ${tl.active ? "active" : ""}" data-rtool="${tl.id}" type="button">
-            <span class="rtool-ico ${tl.cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${tl.svg}</svg></span>
+            <span class="rtool-ico">${tl.svg}</span>
             <span class="rtool-label">${this.esc(this.t(tl.label))}</span>
             ${tl.badge ? `<span class="rtool-badge tabular">${this.esc(tl.badge)}</span>` : ""}
           </button>`).join("")}
@@ -1527,7 +1555,7 @@
         drawer.innerHTML = `<div class="drawer-resize-handle"></div>
           <div class="drawer-head-row">
             <h3>${this.esc(this.t("reader_tts"))}</h3>
-            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
+            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg></button>
           </div>
           <div class="seg-row">
             <button class="chip ${engine === "neural" ? "active" : ""}" data-tts-eng="neural" type="button">${this.esc(this.t("tts_engine_neural"))}</button>
@@ -1646,10 +1674,10 @@
                 <div class="tts-dict-add">
                   <input class="storm-input" id="ttsDictFrom" style="height:30px;flex:1" placeholder="${this.esc(this.t("tts_dict_from"))}"/>
                   <input class="storm-input" id="ttsDictTo" style="height:30px;flex:1" placeholder="${this.esc(this.t("tts_dict_to"))}"/>
-                  <button class="storm-sq-btn storm-sq-sm storm-sq-add" id="btnTtsDictAdd" type="button" aria-label="${this.esc(this.t("add_btn"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14" fill="var(--ico-emerald)" fill-opacity="0.16"/></svg></button>
+                  <button class="storm-sq-btn storm-sq-sm storm-sq-add" id="btnTtsDictAdd" type="button" aria-label="${this.esc(this.t("add_btn"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="M12 8v8M8 12h8" stroke="var(--ico-cyan)"/></svg></button>
                 </div>
                 <div class="tts-dict-list">
-                  ${dict.map((e, idx) => `<div class="tts-dict-row"><span>${this.esc(e.from)} -&gt; <strong>${this.esc(e.to)}</strong></span><button class="storm-sq-btn storm-sq-xs storm-sq-close" data-del-dict="${idx}" type="button" aria-label="${this.esc(this.t("delete"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button></div>`).join("")}
+                  ${dict.map((e, idx) => `<div class="tts-dict-row"><span>${this.esc(e.from)} -&gt; <strong>${this.esc(e.to)}</strong></span><button class="storm-sq-btn storm-sq-xs storm-sq-close" data-del-dict="${idx}" type="button" aria-label="${this.esc(this.t("delete"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg></button></div>`).join("")}
                 </div>
               </div>
             ` : ""}
@@ -1921,7 +1949,7 @@
         drawer.innerHTML = `<div class="drawer-resize-handle"></div>
           <div class="drawer-head-row">
             <h3>${this.esc(this.t("reader_settings"))}</h3>
-            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" fill="var(--ico-rose)" fill-opacity="0.16"/></svg></button>
+            <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseDrawer" type="button" aria-label="${this.esc(this.t("close"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg></button>
           </div>
           <div class="drawer-tabs">
             ${["appearance", "typography", "comfort"].map((st) => `<button class="modal-tab ${sub === st ? "active" : ""}" data-rsub="${st}" type="button">${this.esc(this.t("rs_tab_" + st))}</button>`).join("")}
@@ -2273,7 +2301,7 @@
           torn.dataset.built = "1";
           torn.innerHTML = `<svg class="torn-frame" viewBox="0 0 1000 1000" preserveAspectRatio="none" stroke="var(--ico-cyan)">
             <path d="M0,0 L1000,0 L1000,1000 L0,1000 Z M18,16 L64,12 L112,18 L170,13 L242,19 L318,11 L389,17 L465,12 L542,18 L619,13 L702,19 L776,12 L845,17 L920,13 L984,18 L987,94 L981,175 L986,258 L980,342 L987,428 L982,516 L986,605 L980,695 L987,780 L981,865 L985,982 L910,987 L832,981 L748,988 L665,982 L584,987 L502,981 L415,988 L330,982 L248,987 L166,981 L88,986 L16,982 L13,892 L19,806 L14,720 L18,634 L12,548 L19,462 L13,376 L18,290 L14,204 L19,118 Z" fill-rule="evenodd" class="torn-edge-fill"/>
-            <path d="M928,0 L1000,0 L1000,72 Q960,52 928,0 Z" class="torn-fold-shadow" stroke="var(--ico-blue)"/>
+            <path d="M928,0 L1000,0 L1000,72 Q960,52 928,0 Z" class="torn-fold-shadow" stroke="var(--ico-sky)"/>
           </svg>`;
         }
       }
@@ -2399,23 +2427,23 @@
       const timerBadge = timerPill && !timerPill.classList.contains("hidden") ? timerPill.textContent.trim() : "";
       const ssOn = Boolean(window.STORM_SOUNDSCAPE && window.STORM_SOUNDSCAPE.playing);
       const tools = [
-        { id: "toc", cls: "ico-cyan", label: "reader_toc", svg: `<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>` },
-        { id: "bookmarks", cls: "ico-blue", label: "reader_bookmarks", svg: `<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>` },
-        { id: "search", cls: "ico-violet", label: "reader_search", svg: `<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>` },
-        { id: "rsvp", cls: "ico-amber", label: "reader_rsvp", active: !document.getElementById("rsvpOverlay").classList.contains("hidden"), svg: `<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>` },
-        { id: "timer", cls: "ico-pink", label: "reader_timer", badge: timerBadge, active: Boolean(timerBadge), svg: `<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>` },
-        { id: "soundscape", cls: "ico-emerald", label: "reader_soundscape", active: ssOn, svg: `<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>` },
-        { id: "xray", cls: "ico-cyan", label: "reader_xray", svg: `<circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="3.5"/>` },
-        { id: "tts", cls: "ico-emerald", label: "reader_tts", svg: `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>` },
-        { id: "autoscroll", cls: "ico-teal", label: "reader_autoscroll", active: Boolean(this.autoScrollRaf), svg: `<path d="M12 5v14M19 12l-7 7-7-7"/>` },
-        { id: "settings", cls: "ico-indigo", label: "reader_settings", svg: `<path d="M4 7V4h16v3M9 20h6M12 4v16"/>` },
-        { id: "zen", cls: "ico-orange", label: "reader_fullscreen", active: Boolean(this.zenMode), svg: `<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>` },
+        { id: "toc", label: "reader_toc", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6" stroke="var(--ico-sky)"/><line x1="8" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/><line x1="8" y1="18" x2="21" y2="18" stroke="var(--ico-sky)"/><circle cx="4" cy="6" r="1.2" fill="var(--ico-violet)" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="var(--ico-violet)" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="var(--ico-violet)" stroke="none"/></svg>` },
+        { id: "bookmarks", label: "reader_bookmarks", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="12" cy="9.5" r="1.5" fill="var(--ico-orange)" stroke="none"/></svg>` },
+        { id: "search", label: "reader_search", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5" fill="var(--ico-cyan)" fill-opacity="0.24" stroke="var(--ico-cyan)"/><line x1="20.5" y1="20.5" x2="16.5" y2="16.5" stroke="var(--ico-indigo)" stroke-width="2.2"/></svg>` },
+        { id: "rsvp", label: "reader_rsvp", active: !document.getElementById("rsvpOverlay").classList.contains("hidden"), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="var(--ico-rose)" fill-opacity="0.28" stroke="var(--ico-rose)"/><line x1="18" y1="4" x2="21" y2="4" stroke="var(--ico-amber)"/><line x1="3" y1="20" x2="6" y2="20" stroke="var(--ico-amber)"/></svg>` },
+        { id: "timer", label: "reader_timer", badge: timerBadge, active: Boolean(timerBadge), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><path d="M12 9v4l2.5 2" stroke="var(--ico-amber)"/><path d="M9 2h6" stroke="var(--ico-cyan)"/></svg>` },
+        { id: "soundscape", label: "reader_soundscape", active: ssOn, svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6" stroke="var(--ico-violet)"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z" fill="var(--ico-pink)" fill-opacity="0.28" stroke="var(--ico-pink)"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" fill="var(--ico-sky)" fill-opacity="0.28" stroke="var(--ico-sky)"/></svg>` },
+        { id: "xray", label: "reader_xray", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-indigo)" fill-opacity="0.18" stroke="var(--ico-indigo)"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4" stroke="var(--ico-teal)"/><circle cx="12" cy="12" r="3" fill="var(--ico-emerald)" fill-opacity="0.36" stroke="var(--ico-emerald)"/></svg>` },
+        { id: "tts", label: "reader_tts", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-cyan)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/></svg>` },
+        { id: "autoscroll", label: "reader_autoscroll", active: Boolean(this.autoScrollRaf), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="18" rx="4" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="M12 7v9m0 0-3-3m3 3 3-3" stroke="var(--ico-lime)"/></svg>` },
+        { id: "settings", label: "reader_settings", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3" stroke="var(--ico-rose)"/><rect x="10.2" y="4" width="3.6" height="16" rx="1" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="8" y1="20" x2="16" y2="20" stroke="var(--ico-rose)"/></svg>` },
+        { id: "zen", label: "reader_fullscreen", active: Boolean(this.zenMode), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9" stroke="var(--ico-teal)"/><line x1="21" y1="3" x2="14" y2="10" stroke="var(--ico-teal)"/><polyline points="9 21 3 21 3 15" stroke="var(--ico-indigo)"/><line x1="3" y1="21" x2="10" y2="14" stroke="var(--ico-indigo)"/></svg>` },
       ];
       app.openModal(`<div class="modal-head"><h3>${this.esc(this.t("reader_tools_all"))}</h3></div>
         <div class="modal-body">
           <div class="rtools-grid">
             ${tools.map((tl) => `<button class="rtool-tile ${tl.active ? "active" : ""}" data-m-rtool="${tl.id}" type="button">
-              <span class="rtool-ico ${tl.cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${tl.svg}</svg></span>
+              <span class="rtool-ico">${tl.svg}</span>
               <span class="rtool-label">${this.esc(this.t(tl.label))}</span>
               ${tl.badge ? `<span class="rtool-badge tabular">${this.esc(tl.badge)}</span>` : ""}
             </button>`).join("")}
@@ -2456,7 +2484,7 @@
       const presets = ["cozy", "storm", "focus", "night"];
       const renderHtml = () => `<div class="storm-upd-head">
           <div class="storm-upd-icon-box ok">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" stroke="var(--ico-teal)"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6" stroke="var(--ico-violet)"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z" fill="var(--ico-pink)" fill-opacity="0.28" stroke="var(--ico-pink)"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" fill="var(--ico-sky)" fill-opacity="0.28" stroke="var(--ico-sky)"/></svg>
           </div>
           <div class="storm-upd-title-col">
             <h3>${this.esc(this.t("ss_title"))}</h3>
@@ -2592,7 +2620,7 @@
           body = data.entities.length
             ? `<div class="xray-ent-grid">${data.entities.map((e) => `<button class="xray-entity-card" data-xjump="${e.firstCh}" type="button">
                 <span class="xray-ent-name">${this.esc(e.name)}</span>
-                <span class="xray-ent-meta tabular">${e.count} · ${this.esc(this.t("xray_first_ch"))}: ${e.firstCh + 1}</span>
+                <span class="xray-ent-meta tabular">${e.count} | ${this.esc(this.t("xray_first_ch"))}: ${e.firstCh + 1}</span>
               </button>`).join("")}</div>`
             : `<p style="color:var(--muted);font-size:13px;text-align:center;padding:18px 0">${this.esc(this.t("xray_empty_entities"))}</p>`;
         } else if (xTab === "chapters") {

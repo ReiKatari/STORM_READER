@@ -78,15 +78,32 @@ fn touch_lru(order: &mut VecDeque<String>, key: &str) {
 impl LibraryEngine {
     pub fn load() -> Self {
         let mut books = storage::load_books();
+        let before_len = books.len();
+        books.retain(|b| {
+            if Path::new(&b.file_path).exists() {
+                return true;
+            }
+            let norm = b.file_path.to_ascii_lowercase().replace('/', "\\");
+            let is_temp_ghost =
+                norm.contains("\\temp\\storm_reader_") || norm.contains("\\tmp\\storm_reader_");
+            !is_temp_ghost
+        });
+        let pruned = books.len() != before_len;
         for b in &mut books {
             b.missing_file = !Path::new(&b.file_path).exists();
             b.has_cover = storage::cover_path_for(&b.id).exists();
         }
+        if pruned {
+            let _ = storage::save_books(&books);
+        }
+        let mut settings = storage::load_settings();
+        // P0-001: Always launch in normal library mode; never auto-open Sanctuary on startup
+        settings.sanctuary.active = false;
         let mut stats = storage::load_stats();
         recompute_streaks(&mut stats);
         Self {
             inner: Arc::new(RwLock::new(LibraryState {
-                settings: storage::load_settings(),
+                settings,
                 books,
                 collections: storage::load_collections(),
                 annotations: storage::load_annotations(),
@@ -439,6 +456,28 @@ impl LibraryEngine {
     }
 
     pub fn load_content_cached(&self, book_id: &str) -> Result<Arc<BookContent>, String> {
+        let book = self
+            .get_book(book_id)
+            .ok_or_else(|| "Book not found".to_string())?;
+        if !Path::new(&book.file_path).exists() {
+            let mut changed = false;
+            let snap = self.write(|s| {
+                s.content_cache.remove(book_id);
+                s.content_json_cache.remove(book_id);
+                s.cache_order.retain(|k| k != book_id);
+                if let Some(b) = s.books.iter_mut().find(|x| x.id == book_id) {
+                    if !b.missing_file {
+                        b.missing_file = true;
+                        changed = true;
+                    }
+                }
+                s.books.clone()
+            });
+            if changed {
+                let _ = storage::save_books(&snap);
+            }
+            return Err("ERR:err_book_file_missing".to_string());
+        }
         if let Some(hit) = self.write(|s| {
             let val = s.content_cache.get(book_id).cloned();
             if val.is_some() {
@@ -448,9 +487,6 @@ impl LibraryEngine {
         }) {
             return Ok(hit);
         }
-        let book = self
-            .get_book(book_id)
-            .ok_or_else(|| "Book not found".to_string())?;
         let content = Arc::new(formats::load_book_content(
             &book.id,
             Path::new(&book.file_path),
@@ -1154,5 +1190,87 @@ mod tests {
         assert!(csv.contains("\"Book, \"\"One\"\"\""));
         let js = storage::export_catalog_json(&[b]).unwrap();
         assert!(js.contains("bk_1"));
+    }
+
+    #[test]
+    fn p0_load_empty_sanctuary_false_prune_ghosts_and_missing_file() {
+        let _guard = storage::test_data_dir_lock();
+        let root = std::env::temp_dir().join(format!("storm_p0_lib_test_{}", std::process::id()));
+        let data_d = root.join("data");
+        let books_d = root.join("books");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&data_d).unwrap();
+        std::fs::create_dir_all(&books_d).unwrap();
+        storage::set_data_dir_override(data_d.clone());
+
+        // 1. Fresh default library starts strictly empty with sanctuary.active == false
+        let fresh = LibraryEngine::load();
+        assert_eq!(fresh.read(|s| s.books.len()), 0);
+        assert!(!fresh.read(|s| s.settings.sanctuary.active));
+        assert!(fresh.read(|s| s.settings.watch_folders.is_empty()));
+
+        // 2. Persist sanctuary.active=true + temp-test ghost + real book + missing user book
+        let mut s_true = fresh.read(|s| s.settings.clone());
+        s_true.sanctuary.active = true;
+        storage::save_settings(&s_true).unwrap();
+
+        let real_path = books_d.join("real_story.txt");
+        std::fs::write(&real_path, "Chapter 1\nHello real world.").unwrap();
+        let ghost_path = std::env::temp_dir()
+            .join("storm_reader_99999")
+            .join("a.txt");
+        let user_missing_path = books_d.join("gone_user_book.txt");
+
+        let books = vec![
+            BookRecord {
+                id: "bk_ghost".into(),
+                file_path: ghost_path.to_string_lossy().to_string(),
+                file_name: "a.txt".into(),
+                format: "txt".into(),
+                title: "Ghost".into(),
+                ..Default::default()
+            },
+            BookRecord {
+                id: "bk_missing".into(),
+                file_path: user_missing_path.to_string_lossy().to_string(),
+                file_name: "gone_user_book.txt".into(),
+                format: "txt".into(),
+                title: "Missing User Book".into(),
+                ..Default::default()
+            },
+            BookRecord {
+                id: "bk_real".into(),
+                file_path: real_path.to_string_lossy().to_string(),
+                file_name: "real_story.txt".into(),
+                format: "txt".into(),
+                title: "Real Story".into(),
+                ..Default::default()
+            },
+        ];
+        storage::save_books(&books).unwrap();
+
+        let loaded = LibraryEngine::load();
+        assert!(!loaded.read(|s| s.settings.sanctuary.active));
+        assert!(loaded.get_book("bk_ghost").is_none());
+        assert_eq!(loaded.read(|s| s.books.len()), 2);
+
+        let missing_rec = loaded.get_book("bk_missing").unwrap();
+        assert!(missing_rec.missing_file);
+        assert_eq!(
+            loaded.load_content_cached("bk_missing").unwrap_err(),
+            "ERR:err_book_file_missing"
+        );
+
+        // Cache real_story.txt, then delete it from disk and confirm missing check catches it
+        assert!(loaded.load_content_cached("bk_real").is_ok());
+        std::fs::remove_file(&real_path).unwrap();
+        assert_eq!(
+            loaded.load_content_cached("bk_real").unwrap_err(),
+            "ERR:err_book_file_missing"
+        );
+        assert!(loaded.get_book("bk_real").unwrap().missing_file);
+
+        storage::clear_data_dir_override();
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

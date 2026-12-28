@@ -158,6 +158,10 @@ impl HostBridge for WindowsHostBridge {
                             });
                         }
                         s.settings.scan_recursive_default = recursive;
+                        s.settings.device_watch_folders.insert(
+                            storage::current_device_id(),
+                            s.settings.watch_folders.clone(),
+                        );
                         s.settings.clone()
                     });
                     ctrl.save_settings_async(s_snap);
@@ -1033,7 +1037,7 @@ fn main() {
     let win_hwnd = window.hwnd();
     storage::write_runtime_endpoint_full(server_port, &session_token, std::process::id(), win_hwnd);
     unsafe {
-        let dark: i32 = if settings.theme == "day" { 0 } else { 1 };
+        let dark: i32 = if matches!(settings.theme.as_str(), "day" | "dream" | "elements" | "city") { 0 } else { 1 };
         let _ = DwmSetWindowAttribute(
             win_hwnd as HWND,
             DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -1108,13 +1112,20 @@ fn main() {
             init_ctrl.spawn_import_paths(vec![PathBuf::from(fp)], true);
         }
         if auto_scan && !watch_folders.is_empty() {
-            init_ctrl.spawn_import_specs(
-                watch_folders
-                    .into_iter()
-                    .map(|w| (PathBuf::from(w.path), w.recursive))
-                    .collect(),
-                false,
-            );
+            let existing_specs: Vec<(PathBuf, bool)> = watch_folders
+                .into_iter()
+                .filter_map(|w| {
+                    let p = PathBuf::from(&w.path);
+                    if p.is_dir() {
+                        Some((p, w.recursive))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if !existing_specs.is_empty() {
+                init_ctrl.spawn_import_specs(existing_specs, false);
+            }
         }
         if auto_upd {
             tokio::time::sleep(Duration::from_secs(2)).await;
@@ -1239,7 +1250,7 @@ fn main() {
                         &eff_lang,
                     );
                     unsafe {
-                        let dark: i32 = if payload.settings.theme == "day" { 0 } else { 1 };
+                        let dark: i32 = if matches!(payload.settings.theme.as_str(), "day" | "dream" | "elements" | "city") { 0 } else { 1 };
                         let _ = DwmSetWindowAttribute(
                             win_hwnd as HWND,
                             DWMWA_USE_IMMERSIVE_DARK_MODE,

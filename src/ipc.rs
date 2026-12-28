@@ -298,7 +298,18 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 new_s.font_default_v2_migrated = true;
                 let compact = new_s.compact_mode;
                 let always_on_top = new_s.always_on_top;
-                ctrl.library.write(|s| s.settings = new_s.clone());
+                ctrl.library.write(|s| {
+                    if new_s.device_watch_folders.is_empty()
+                        && !s.settings.device_watch_folders.is_empty()
+                    {
+                        new_s.device_watch_folders = s.settings.device_watch_folders.clone();
+                    }
+                    new_s.device_watch_folders.insert(
+                        storage::current_device_id(),
+                        new_s.watch_folders.clone(),
+                    );
+                    s.settings = new_s.clone();
+                });
                 ctrl.save_settings_async(new_s);
                 ctrl.host.emit_event(UserEvent::ApplyWindowMode { compact, always_on_top });
                 ctrl.push_state();
@@ -397,6 +408,10 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if let Some(folder) = msg.payload.get("path").and_then(|v| v.as_str()) {
                 let s_snap = ctrl.library.write(|s| {
                     s.settings.watch_folders.retain(|x| x.path != folder);
+                    s.settings.device_watch_folders.insert(
+                        storage::current_device_id(),
+                        s.settings.watch_folders.clone(),
+                    );
                     s.settings.clone()
                 });
                 ctrl.save_settings_async(s_snap);
@@ -409,6 +424,10 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     if let Some(w) = s.settings.watch_folders.iter_mut().find(|x| x.path == folder) {
                         w.recursive = !w.recursive;
                     }
+                    s.settings.device_watch_folders.insert(
+                        storage::current_device_id(),
+                        s.settings.watch_folders.clone(),
+                    );
                     s.settings.clone()
                 });
                 ctrl.save_settings_async(s_snap);
@@ -417,15 +436,18 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         }
         "scan_single_watch_folder" => {
             if let Some(folder) = msg.payload.get("path").and_then(|v| v.as_str()) {
-                let rec = ctrl.library.read(|s| {
-                    s.settings
-                        .watch_folders
-                        .iter()
-                        .find(|x| x.path == folder)
-                        .map(|x| x.recursive)
-                        .unwrap_or(s.settings.scan_recursive_default)
-                });
-                ctrl.spawn_import_specs(vec![(PathBuf::from(folder), rec)], false);
+                let path = PathBuf::from(folder);
+                if path.is_dir() {
+                    let rec = ctrl.library.read(|s| {
+                        s.settings
+                            .watch_folders
+                            .iter()
+                            .find(|x| x.path == folder)
+                            .map(|x| x.recursive)
+                            .unwrap_or(s.settings.scan_recursive_default)
+                    });
+                    ctrl.spawn_import_specs(vec![(path, rec)], false);
+                }
             }
         }
         "rescan_watch_folders" => {
@@ -439,7 +461,14 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 s.settings
                     .watch_folders
                     .iter()
-                    .map(|w| (PathBuf::from(&w.path), w.recursive))
+                    .filter_map(|w| {
+                        let p = PathBuf::from(&w.path);
+                        if p.is_dir() {
+                            Some((p, w.recursive))
+                        } else {
+                            None
+                        }
+                    })
                     .collect()
             });
             if !specs.is_empty() {

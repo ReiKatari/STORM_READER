@@ -3245,5 +3245,687 @@
       "claws_v": 0.836,
       "_padded_headroom_v3": true
     }
+  },
+  "pet_sprite_metrics": {
+    "pet_cat_bengal_rest": {
+      "w": 464,
+      "h": 294,
+      "vis_h": 0.8469,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.5782
+    },
+    "pet_cat_bengal_walk": {
+      "w": 768,
+      "h": 621,
+      "vis_h": 0.8052,
+      "vis_w": 0.862,
+      "bottom_gap": 0.0161,
+      "aspect": 1.2367
+    },
+    "pet_cat_black_rest": {
+      "w": 464,
+      "h": 317,
+      "vis_h": 0.8486,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.4637
+    },
+    "pet_cat_black_walk": {
+      "w": 768,
+      "h": 592,
+      "vis_h": 0.8041,
+      "vis_w": 0.8607,
+      "bottom_gap": 0.0169,
+      "aspect": 1.2973
+    },
+    "pet_cat_british_rest": {
+      "w": 464,
+      "h": 313,
+      "vis_h": 0.8466,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.4824
+    },
+    "pet_cat_british_walk": {
+      "w": 663,
+      "h": 365,
+      "vis_h": 0.8055,
+      "vis_w": 0.8612,
+      "bottom_gap": 0.0164,
+      "aspect": 1.8164
+    },
+    "pet_cat_calico_rest": {
+      "w": 464,
+      "h": 339,
+      "vis_h": 0.8466,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.3687
+    },
+    "pet_cat_calico_walk": {
+      "w": 768,
+      "h": 673,
+      "vis_h": 0.8053,
+      "vis_w": 0.8633,
+      "bottom_gap": 0.0163,
+      "aspect": 1.1412
+    },
+    "pet_cat_fluffy_groom": {
+      "w": 484,
+      "h": 335,
+      "vis_h": 0.8478,
+      "vis_w": 0.8636,
+      "bottom_gap": 0.0,
+      "aspect": 1.4448
+    },
+    "pet_cat_fluffy_rest": {
+      "w": 404,
+      "h": 284,
+      "vis_h": 0.8451,
+      "vis_w": 0.8515,
+      "bottom_gap": 0.0,
+      "aspect": 1.4225
+    },
+    "pet_cat_fluffy_walk": {
+      "w": 404,
+      "h": 289,
+      "vis_h": 0.8478,
+      "vis_w": 0.8515,
+      "bottom_gap": 0.0,
+      "aspect": 1.3979
+    },
+    "pet_cat_mainecoon_rest": {
+      "w": 464,
+      "h": 325,
+      "vis_h": 0.8462,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.4277
+    },
+    "pet_cat_mainecoon_walk": {
+      "w": 768,
+      "h": 580,
+      "vis_h": 0.8069,
+      "vis_w": 0.862,
+      "bottom_gap": 0.0155,
+      "aspect": 1.3241
+    },
+    "pet_cat_persian_rest": {
+      "w": 464,
+      "h": 278,
+      "vis_h": 0.8489,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.6691
+    },
+    "pet_cat_persian_walk": {
+      "w": 768,
+      "h": 578,
+      "vis_h": 0.808,
+      "vis_w": 0.8633,
+      "bottom_gap": 0.0156,
+      "aspect": 1.3287
+    },
+    "pet_cat_ragdoll_rest": {
+      "w": 464,
+      "h": 290,
+      "vis_h": 0.8483,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.6
+    },
+    "pet_cat_ragdoll_walk": {
+      "w": 768,
+      "h": 568,
+      "vis_h": 0.8081,
+      "vis_w": 0.862,
+      "bottom_gap": 0.0158,
+      "aspect": 1.3521
+    },
+    "pet_cat_russianblue_rest": {
+      "w": 464,
+      "h": 315,
+      "vis_h": 0.8476,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.473
+    },
+    "pet_cat_russianblue_walk": {
+      "w": 768,
+      "h": 699,
+      "vis_h": 0.8054,
+      "vis_w": 0.8607,
+      "bottom_gap": 0.0172,
+      "aspect": 1.0987
+    },
+    "pet_cat_scottish_rest": {
+      "w": 464,
+      "h": 355,
+      "vis_h": 0.8479,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.307
+    },
+    "pet_cat_scottish_walk": {
+      "w": 768,
+      "h": 632,
+      "vis_h": 0.8054,
+      "vis_w": 0.8633,
+      "bottom_gap": 0.0174,
+      "aspect": 1.2152
+    },
+    "pet_cat_sib_maine_blink": {
+      "w": 488,
+      "h": 296,
+      "vis_h": 0.848,
+      "vis_w": 0.8566,
+      "bottom_gap": 0.0,
+      "aspect": 1.6486
+    },
+    "pet_cat_sib_maine_groom": {
+      "w": 484,
+      "h": 294,
+      "vis_h": 0.8469,
+      "vis_w": 0.8636,
+      "bottom_gap": 0.0,
+      "aspect": 1.6463
+    },
+    "pet_cat_sib_maine_rest": {
+      "w": 488,
+      "h": 296,
+      "vis_h": 0.848,
+      "vis_w": 0.8566,
+      "bottom_gap": 0.0,
+      "aspect": 1.6486
+    },
+    "pet_cat_sib_maine_walk": {
+      "w": 768,
+      "h": 541,
+      "vis_h": 0.8059,
+      "vis_w": 0.8607,
+      "bottom_gap": 0.0185,
+      "aspect": 1.4196
+    },
+    "pet_cat_siberian_blink": {
+      "w": 488,
+      "h": 311,
+      "vis_h": 0.8457,
+      "vis_w": 0.8566,
+      "bottom_gap": 0.0,
+      "aspect": 1.5691
+    },
+    "pet_cat_siberian_desk": {
+      "w": 488,
+      "h": 309,
+      "vis_h": 0.8479,
+      "vis_w": 0.8566,
+      "bottom_gap": 0.0,
+      "aspect": 1.5793
+    },
+    "pet_cat_siberian_groom": {
+      "w": 484,
+      "h": 314,
+      "vis_h": 0.8471,
+      "vis_w": 0.8636,
+      "bottom_gap": 0.0,
+      "aspect": 1.5414
+    },
+    "pet_cat_siberian_rest": {
+      "w": 488,
+      "h": 311,
+      "vis_h": 0.8457,
+      "vis_w": 0.8566,
+      "bottom_gap": 0.0,
+      "aspect": 1.5691
+    },
+    "pet_cat_siberian_walk": {
+      "w": 768,
+      "h": 624,
+      "vis_h": 0.8061,
+      "vis_w": 0.862,
+      "bottom_gap": 0.0176,
+      "aspect": 1.2308
+    },
+    "pet_cat_sleek_groom": {
+      "w": 484,
+      "h": 351,
+      "vis_h": 0.8462,
+      "vis_w": 0.8636,
+      "bottom_gap": 0.0,
+      "aspect": 1.3789
+    },
+    "pet_cat_sleek_rest": {
+      "w": 404,
+      "h": 287,
+      "vis_h": 0.8467,
+      "vis_w": 0.8515,
+      "bottom_gap": 0.0,
+      "aspect": 1.4077
+    },
+    "pet_cat_sleek_walk": {
+      "w": 407,
+      "h": 245,
+      "vis_h": 0.8449,
+      "vis_w": 0.8526,
+      "bottom_gap": 0.0,
+      "aspect": 1.6612
+    },
+    "pet_cat_sphynx_rest": {
+      "w": 464,
+      "h": 386,
+      "vis_h": 0.8472,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.2021
+    },
+    "pet_cat_sphynx_walk": {
+      "w": 691,
+      "h": 508,
+      "vis_h": 0.8071,
+      "vis_w": 0.8611,
+      "bottom_gap": 0.0157,
+      "aspect": 1.3602
+    },
+    "pet_cat_tabby_blink": {
+      "w": 403,
+      "h": 300,
+      "vis_h": 0.8467,
+      "vis_w": 0.8511,
+      "bottom_gap": 0.0,
+      "aspect": 1.3433
+    },
+    "pet_cat_tabby_desk": {
+      "w": 488,
+      "h": 293,
+      "vis_h": 0.8464,
+      "vis_w": 0.8586,
+      "bottom_gap": 0.0,
+      "aspect": 1.6655
+    },
+    "pet_cat_tabby_groom": {
+      "w": 484,
+      "h": 347,
+      "vis_h": 0.8473,
+      "vis_w": 0.8636,
+      "bottom_gap": 0.0,
+      "aspect": 1.3948
+    },
+    "pet_cat_tabby_rest": {
+      "w": 403,
+      "h": 300,
+      "vis_h": 0.8467,
+      "vis_w": 0.8511,
+      "bottom_gap": 0.0,
+      "aspect": 1.3433
+    },
+    "pet_cat_tabby_walk": {
+      "w": 404,
+      "h": 351,
+      "vis_h": 0.8462,
+      "vis_w": 0.8515,
+      "bottom_gap": 0.0,
+      "aspect": 1.151
+    },
+    "pet_dog_beagle_rest": {
+      "w": 464,
+      "h": 236,
+      "vis_h": 0.8475,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.9661
+    },
+    "pet_dog_beagle_walk": {
+      "w": 752,
+      "h": 642,
+      "vis_h": 0.8053,
+      "vis_w": 0.8617,
+      "bottom_gap": 0.0171,
+      "aspect": 1.1713
+    },
+    "pet_dog_corgi_blink": {
+      "w": 403,
+      "h": 406,
+      "vis_h": 0.8473,
+      "vis_w": 0.8511,
+      "bottom_gap": 0.0,
+      "aspect": 0.9926
+    },
+    "pet_dog_corgi_rest": {
+      "w": 403,
+      "h": 406,
+      "vis_h": 0.8473,
+      "vis_w": 0.8511,
+      "bottom_gap": 0.0,
+      "aspect": 0.9926
+    },
+    "pet_dog_corgi_tongue": {
+      "w": 403,
+      "h": 408,
+      "vis_h": 0.848,
+      "vis_w": 0.861,
+      "bottom_gap": 0.0,
+      "aspect": 0.9877
+    },
+    "pet_dog_corgi_walk": {
+      "w": 403,
+      "h": 295,
+      "vis_h": 0.8475,
+      "vis_w": 0.8511,
+      "bottom_gap": 0.0,
+      "aspect": 1.3661
+    },
+    "pet_dog_dachshund_rest": {
+      "w": 404,
+      "h": 273,
+      "vis_h": 0.8462,
+      "vis_w": 0.8515,
+      "bottom_gap": 0.0,
+      "aspect": 1.4799
+    },
+    "pet_dog_dachshund_tongue": {
+      "w": 404,
+      "h": 275,
+      "vis_h": 0.8473,
+      "vis_w": 0.8614,
+      "bottom_gap": 0.0,
+      "aspect": 1.4691
+    },
+    "pet_dog_dachshund_walk": {
+      "w": 405,
+      "h": 217,
+      "vis_h": 0.8479,
+      "vis_w": 0.8519,
+      "bottom_gap": 0.0,
+      "aspect": 1.8664
+    },
+    "pet_dog_dalmatian_rest": {
+      "w": 464,
+      "h": 293,
+      "vis_h": 0.8464,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.5836
+    },
+    "pet_dog_dalmatian_walk": {
+      "w": 710,
+      "h": 470,
+      "vis_h": 0.8043,
+      "vis_w": 0.8606,
+      "bottom_gap": 0.0191,
+      "aspect": 1.5106
+    },
+    "pet_dog_frenchie_rest": {
+      "w": 404,
+      "h": 287,
+      "vis_h": 0.8467,
+      "vis_w": 0.8515,
+      "bottom_gap": 0.0,
+      "aspect": 1.4077
+    },
+    "pet_dog_frenchie_tongue": {
+      "w": 404,
+      "h": 289,
+      "vis_h": 0.8478,
+      "vis_w": 0.8614,
+      "bottom_gap": 0.0,
+      "aspect": 1.3979
+    },
+    "pet_dog_frenchie_walk": {
+      "w": 404,
+      "h": 312,
+      "vis_h": 0.8462,
+      "vis_w": 0.8515,
+      "bottom_gap": 0.0,
+      "aspect": 1.2949
+    },
+    "pet_dog_husky_rest": {
+      "w": 404,
+      "h": 285,
+      "vis_h": 0.8456,
+      "vis_w": 0.8515,
+      "bottom_gap": 0.0,
+      "aspect": 1.4175
+    },
+    "pet_dog_husky_tongue": {
+      "w": 404,
+      "h": 287,
+      "vis_h": 0.8467,
+      "vis_w": 0.8614,
+      "bottom_gap": 0.0,
+      "aspect": 1.4077
+    },
+    "pet_dog_husky_walk": {
+      "w": 404,
+      "h": 279,
+      "vis_h": 0.8459,
+      "vis_w": 0.8515,
+      "bottom_gap": 0.0,
+      "aspect": 1.448
+    },
+    "pet_dog_labrador_rest": {
+      "w": 464,
+      "h": 340,
+      "vis_h": 0.8471,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.3647
+    },
+    "pet_dog_labrador_walk": {
+      "w": 768,
+      "h": 473,
+      "vis_h": 0.8076,
+      "vis_w": 0.862,
+      "bottom_gap": 0.0148,
+      "aspect": 1.6237
+    },
+    "pet_dog_pomeranian_rest": {
+      "w": 464,
+      "h": 337,
+      "vis_h": 0.8487,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.3769
+    },
+    "pet_dog_pomeranian_walk": {
+      "w": 768,
+      "h": 683,
+      "vis_h": 0.8053,
+      "vis_w": 0.8607,
+      "bottom_gap": 0.0176,
+      "aspect": 1.1245
+    },
+    "pet_dog_poodle_blink": {
+      "w": 488,
+      "h": 357,
+      "vis_h": 0.8459,
+      "vis_w": 0.8566,
+      "bottom_gap": 0.0,
+      "aspect": 1.3669
+    },
+    "pet_dog_poodle_rest": {
+      "w": 488,
+      "h": 357,
+      "vis_h": 0.8459,
+      "vis_w": 0.8566,
+      "bottom_gap": 0.0,
+      "aspect": 1.3669
+    },
+    "pet_dog_poodle_tongue": {
+      "w": 488,
+      "h": 358,
+      "vis_h": 0.8464,
+      "vis_w": 0.8607,
+      "bottom_gap": 0.0,
+      "aspect": 1.3631
+    },
+    "pet_dog_poodle_walk": {
+      "w": 488,
+      "h": 362,
+      "vis_h": 0.8481,
+      "vis_w": 0.8566,
+      "bottom_gap": 0.0,
+      "aspect": 1.3481
+    },
+    "pet_dog_retriever_rest": {
+      "w": 407,
+      "h": 261,
+      "vis_h": 0.8467,
+      "vis_w": 0.8526,
+      "bottom_gap": 0.0,
+      "aspect": 1.5594
+    },
+    "pet_dog_retriever_tongue": {
+      "w": 407,
+      "h": 263,
+      "vis_h": 0.8479,
+      "vis_w": 0.8624,
+      "bottom_gap": 0.0,
+      "aspect": 1.5475
+    },
+    "pet_dog_retriever_walk": {
+      "w": 404,
+      "h": 249,
+      "vis_h": 0.8474,
+      "vis_w": 0.8515,
+      "bottom_gap": 0.0,
+      "aspect": 1.6225
+    },
+    "pet_dog_samoyed_rest": {
+      "w": 464,
+      "h": 405,
+      "vis_h": 0.8469,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.1457
+    },
+    "pet_dog_samoyed_walk": {
+      "w": 752,
+      "h": 611,
+      "vis_h": 0.8052,
+      "vis_w": 0.8604,
+      "bottom_gap": 0.018,
+      "aspect": 1.2308
+    },
+    "pet_dog_shepherd_rest": {
+      "w": 464,
+      "h": 455,
+      "vis_h": 0.8484,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.0198
+    },
+    "pet_dog_shepherd_walk": {
+      "w": 768,
+      "h": 522,
+      "vis_h": 0.8084,
+      "vis_w": 0.8607,
+      "bottom_gap": 0.0153,
+      "aspect": 1.4713
+    },
+    "pet_dog_shiba_rest": {
+      "w": 464,
+      "h": 414,
+      "vis_h": 0.8478,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.1208
+    },
+    "pet_dog_shiba_walk": {
+      "w": 711,
+      "h": 591,
+      "vis_h": 0.8054,
+      "vis_w": 0.8608,
+      "bottom_gap": 0.0169,
+      "aspect": 1.203
+    },
+    "pet_dog_yorkie_rest": {
+      "w": 464,
+      "h": 387,
+      "vis_h": 0.8475,
+      "vis_w": 0.8621,
+      "bottom_gap": 0.0,
+      "aspect": 1.199
+    },
+    "pet_dog_yorkie_walk": {
+      "w": 768,
+      "h": 612,
+      "vis_h": 0.8072,
+      "vis_w": 0.862,
+      "bottom_gap": 0.0147,
+      "aspect": 1.2549
+    },
+    "pet_parrot_amazon_perch": {
+      "w": 308,
+      "h": 488,
+      "vis_h": 0.8197,
+      "vis_w": 0.8636,
+      "bottom_gap": 0.0328,
+      "aspect": 0.6311
+    },
+    "pet_parrot_budgie_perch": {
+      "w": 264,
+      "h": 496,
+      "vis_h": 0.8468,
+      "vis_w": 0.8598,
+      "bottom_gap": 0.0,
+      "aspect": 0.5323
+    },
+    "pet_parrot_cockatiel_perch": {
+      "w": 171,
+      "h": 495,
+      "vis_h": 0.8465,
+      "vis_w": 0.8596,
+      "bottom_gap": 0.0,
+      "aspect": 0.3455
+    },
+    "pet_parrot_cockatoo_perch": {
+      "w": 185,
+      "h": 488,
+      "vis_h": 0.8197,
+      "vis_w": 0.8486,
+      "bottom_gap": 0.0328,
+      "aspect": 0.3791
+    },
+    "pet_parrot_fly": {
+      "w": 488,
+      "h": 359,
+      "vis_h": 0.8468,
+      "vis_w": 0.8566,
+      "bottom_gap": 0.0,
+      "aspect": 1.3593
+    },
+    "pet_parrot_grey_perch": {
+      "w": 290,
+      "h": 495,
+      "vis_h": 0.8465,
+      "vis_w": 0.8552,
+      "bottom_gap": 0.0,
+      "aspect": 0.5859
+    },
+    "pet_parrot_lorikeet_perch": {
+      "w": 320,
+      "h": 488,
+      "vis_h": 0.8197,
+      "vis_w": 0.8625,
+      "bottom_gap": 0.0328,
+      "aspect": 0.6557
+    },
+    "pet_parrot_lovebird_perch": {
+      "w": 376,
+      "h": 488,
+      "vis_h": 0.8197,
+      "vis_w": 0.8617,
+      "bottom_gap": 0.0328,
+      "aspect": 0.7705
+    },
+    "pet_parrot_macaw_perch": {
+      "w": 170,
+      "h": 496,
+      "vis_h": 0.8468,
+      "vis_w": 0.8588,
+      "bottom_gap": 0.0,
+      "aspect": 0.3427
+    }
   }
 }

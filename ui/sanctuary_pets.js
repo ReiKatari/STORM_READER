@@ -32,12 +32,65 @@ const BUILTIN_WEBP_KEYS = new Set([
   "pet_parrot_lovebird_perch",
   "pet_parrot_amazon_perch",
   "pet_parrot_lorikeet_perch",
+  // 20 dedicated breed _walk.webp side-profile sprites
+  "pet_cat_siberian_walk",
+  "pet_cat_sib_maine_walk",
+  "pet_cat_mainecoon_walk",
+  "pet_cat_british_walk",
+  "pet_cat_scottish_walk",
+  "pet_cat_persian_walk",
+  "pet_cat_ragdoll_walk",
+  "pet_cat_russianblue_walk",
+  "pet_cat_sphynx_walk",
+  "pet_cat_black_walk",
+  "pet_cat_bengal_walk",
+  "pet_cat_calico_walk",
+  "pet_dog_beagle_walk",
+  "pet_dog_shiba_walk",
+  "pet_dog_pomeranian_walk",
+  "pet_dog_yorkie_walk",
+  "pet_dog_labrador_walk",
+  "pet_dog_dalmatian_walk",
+  "pet_dog_shepherd_walk",
+  "pet_dog_samoyed_walk",
+]);
+
+// All 29 quadruped standing/walking side-profile assets (20 .webp + 9 .png)
+const _KNOWN_WALK_ASSETS = new Set([
+  "pet_cat_fluffy_walk",
+  "pet_cat_sleek_walk",
+  "pet_cat_tabby_walk",
+  "pet_cat_siberian_walk",
+  "pet_cat_sib_maine_walk",
+  "pet_cat_mainecoon_walk",
+  "pet_cat_british_walk",
+  "pet_cat_scottish_walk",
+  "pet_cat_persian_walk",
+  "pet_cat_ragdoll_walk",
+  "pet_cat_russianblue_walk",
+  "pet_cat_sphynx_walk",
+  "pet_cat_black_walk",
+  "pet_cat_bengal_walk",
+  "pet_cat_calico_walk",
+  "pet_dog_corgi_walk",
+  "pet_dog_dachshund_walk",
+  "pet_dog_frenchie_walk",
+  "pet_dog_husky_walk",
+  "pet_dog_poodle_walk",
+  "pet_dog_retriever_walk",
+  "pet_dog_beagle_walk",
+  "pet_dog_shiba_walk",
+  "pet_dog_pomeranian_walk",
+  "pet_dog_yorkie_walk",
+  "pet_dog_labrador_walk",
+  "pet_dog_dalmatian_walk",
+  "pet_dog_shepherd_walk",
+  "pet_dog_samoyed_walk",
 ]);
 
 const BUILTIN_EXISTING_KEYS = new Set([
   "pet_cat_fluffy_groom",
   "pet_cat_fluffy_rest",
-  "pet_cat_fluffy_walk",
   "pet_cat_sib_maine_blink",
   "pet_cat_sib_maine_groom",
   "pet_cat_sib_maine_rest",
@@ -47,37 +100,30 @@ const BUILTIN_EXISTING_KEYS = new Set([
   "pet_cat_siberian_rest",
   "pet_cat_sleek_groom",
   "pet_cat_sleek_rest",
-  "pet_cat_sleek_walk",
   "pet_cat_tabby_blink",
   "pet_cat_tabby_desk",
   "pet_cat_tabby_groom",
   "pet_cat_tabby_rest",
-  "pet_cat_tabby_walk",
   "pet_dog_corgi_blink",
   "pet_dog_corgi_rest",
   "pet_dog_corgi_tongue",
-  "pet_dog_corgi_walk",
   "pet_dog_dachshund_rest",
   "pet_dog_dachshund_tongue",
-  "pet_dog_dachshund_walk",
   "pet_dog_frenchie_rest",
   "pet_dog_frenchie_tongue",
-  "pet_dog_frenchie_walk",
   "pet_dog_husky_rest",
   "pet_dog_husky_tongue",
-  "pet_dog_husky_walk",
   "pet_dog_poodle_blink",
   "pet_dog_poodle_rest",
   "pet_dog_poodle_tongue",
-  "pet_dog_poodle_walk",
   "pet_dog_retriever_rest",
   "pet_dog_retriever_tongue",
-  "pet_dog_retriever_walk",
   "pet_parrot_budgie_perch",
   "pet_parrot_cockatiel_perch",
   "pet_parrot_fly",
   "pet_parrot_grey_perch",
   "pet_parrot_macaw_perch",
+  ..._KNOWN_WALK_ASSETS,
   ...BUILTIN_WEBP_KEYS,
 ]);
 
@@ -95,46 +141,46 @@ const PARROT_FALLBACK_ORDER = [
 // All 36 breeds map to their OWN dedicated photorealistic studio plate + accurate real-world sizeScale
 export const PET_BREEDS = {
   cat: [
-    { id: "siberian", nameKey: "sanc_breed_siberian", optPack: "pet_cat_siberian", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 0.78, walkFallback: "pet_cat_fluffy_walk" },
-    { id: "siberian_mainecoon", nameKey: "sanc_breed_sib_maine", optPack: "pet_cat_sib_maine", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 0.88, walkFallback: "pet_cat_fluffy_walk" },
-    { id: "ginger_tabby", nameKey: "sanc_breed_ginger", optPack: "pet_cat_tabby", pack: "pet_cat_tabby", tint: "", blend: 0.0, sizeScale: 0.70 },
-    { id: "maine_coon", nameKey: "sanc_breed_maine", optPack: "pet_cat_mainecoon", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 0.90, walkFallback: "pet_cat_fluffy_walk" },
-    { id: "british_blue", nameKey: "sanc_breed_british", optPack: "pet_cat_british", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 0.74, walkFallback: "pet_cat_fluffy_walk" },
-    { id: "scottish_fold", nameKey: "sanc_breed_scottish", optPack: "pet_cat_scottish", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 0.68, walkFallback: "pet_cat_fluffy_walk" },
-    { id: "siamese", nameKey: "sanc_breed_siamese", optPack: "pet_cat_sleek", pack: "pet_cat_sleek", tint: "", blend: 0.0, sizeScale: 0.62 },
-    { id: "ragdoll", nameKey: "sanc_breed_ragdoll", optPack: "pet_cat_ragdoll", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 0.82, walkFallback: "pet_cat_fluffy_walk" },
-    { id: "bengal", nameKey: "sanc_breed_bengal", optPack: "pet_cat_bengal", pack: "pet_cat_tabby", tint: "", blend: 0.0, sizeScale: 0.72, walkFallback: "pet_cat_tabby_walk" },
-    { id: "russian_blue", nameKey: "sanc_breed_russian_blue", optPack: "pet_cat_russianblue", pack: "pet_cat_sleek", tint: "", blend: 0.0, sizeScale: 0.66, walkFallback: "pet_cat_sleek_walk" },
-    { id: "persian", nameKey: "sanc_breed_persian", optPack: "pet_cat_persian", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 0.72, walkFallback: "pet_cat_fluffy_walk" },
-    { id: "sphynx", nameKey: "sanc_breed_sphynx", optPack: "pet_cat_sphynx", pack: "pet_cat_sleek", tint: "", blend: 0.0, sizeScale: 0.58, walkFallback: "pet_cat_sleek_walk" },
-    { id: "black_cat", nameKey: "sanc_breed_black_cat", optPack: "pet_cat_black", pack: "pet_cat_sleek", tint: "", blend: 0.0, sizeScale: 0.68, walkFallback: "pet_cat_sleek_walk" },
-    { id: "calico", nameKey: "sanc_breed_calico", optPack: "pet_cat_calico", pack: "pet_cat_tabby", tint: "", blend: 0.0, sizeScale: 0.68, walkFallback: "pet_cat_tabby_walk" },
+    { id: "siberian", nameKey: "sanc_breed_siberian", optPack: "pet_cat_siberian", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 1.00, walkFallback: "pet_cat_fluffy_walk" },
+    { id: "siberian_mainecoon", nameKey: "sanc_breed_sib_maine", optPack: "pet_cat_sib_maine", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 1.08, walkFallback: "pet_cat_fluffy_walk" },
+    { id: "ginger_tabby", nameKey: "sanc_breed_ginger", optPack: "pet_cat_tabby", pack: "pet_cat_tabby", tint: "", blend: 0.0, sizeScale: 0.92, walkFallback: "pet_cat_tabby_walk" },
+    { id: "maine_coon", nameKey: "sanc_breed_maine", optPack: "pet_cat_mainecoon", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 1.12, walkFallback: "pet_cat_fluffy_walk" },
+    { id: "british_blue", nameKey: "sanc_breed_british", optPack: "pet_cat_british", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 0.96, walkFallback: "pet_cat_fluffy_walk" },
+    { id: "scottish_fold", nameKey: "sanc_breed_scottish", optPack: "pet_cat_scottish", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 0.92, walkFallback: "pet_cat_fluffy_walk" },
+    { id: "siamese", nameKey: "sanc_breed_siamese", optPack: "pet_cat_sleek", pack: "pet_cat_sleek", tint: "", blend: 0.0, sizeScale: 0.88, walkFallback: "pet_cat_sleek_walk" },
+    { id: "ragdoll", nameKey: "sanc_breed_ragdoll", optPack: "pet_cat_ragdoll", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 1.04, walkFallback: "pet_cat_fluffy_walk" },
+    { id: "bengal", nameKey: "sanc_breed_bengal", optPack: "pet_cat_bengal", pack: "pet_cat_tabby", tint: "", blend: 0.0, sizeScale: 0.96, walkFallback: "pet_cat_tabby_walk" },
+    { id: "russian_blue", nameKey: "sanc_breed_russian_blue", optPack: "pet_cat_russianblue", pack: "pet_cat_sleek", tint: "", blend: 0.0, sizeScale: 0.90, walkFallback: "pet_cat_sleek_walk" },
+    { id: "persian", nameKey: "sanc_breed_persian", optPack: "pet_cat_persian", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 0.94, walkFallback: "pet_cat_fluffy_walk" },
+    { id: "sphynx", nameKey: "sanc_breed_sphynx", optPack: "pet_cat_sphynx", pack: "pet_cat_sleek", tint: "", blend: 0.0, sizeScale: 0.86, walkFallback: "pet_cat_sleek_walk" },
+    { id: "black_cat", nameKey: "sanc_breed_black_cat", optPack: "pet_cat_black", pack: "pet_cat_sleek", tint: "", blend: 0.0, sizeScale: 0.90, walkFallback: "pet_cat_sleek_walk" },
+    { id: "calico", nameKey: "sanc_breed_calico", optPack: "pet_cat_calico", pack: "pet_cat_tabby", tint: "", blend: 0.0, sizeScale: 0.92, walkFallback: "pet_cat_tabby_walk" },
   ],
   dog: [
-    { id: "poodle", nameKey: "sanc_breed_poodle", optPack: "pet_dog_poodle", pack: "pet_dog_poodle", tint: "", blend: 0.0, sizeScale: 0.86 },
-    { id: "corgi", nameKey: "sanc_breed_corgi", optPack: "pet_dog_corgi", pack: "pet_dog_corgi", tint: "", blend: 0.0, sizeScale: 0.70 },
-    { id: "golden_retriever", nameKey: "sanc_breed_golden", optPack: "pet_dog_retriever", pack: "pet_dog_retriever", tint: "", blend: 0.0, sizeScale: 1.18 },
-    { id: "husky", nameKey: "sanc_breed_husky", optPack: "pet_dog_husky", pack: "pet_dog_husky", tint: "", blend: 0.0, sizeScale: 1.14 },
-    { id: "dachshund", nameKey: "sanc_breed_dachshund", optPack: "pet_dog_dachshund", pack: "pet_dog_dachshund", tint: "", blend: 0.0, sizeScale: 0.56 },
-    { id: "shiba_inu", nameKey: "sanc_breed_shiba", optPack: "pet_dog_shiba", pack: "pet_dog_corgi", tint: "", blend: 0.0, sizeScale: 0.80, walkFallback: "pet_dog_corgi_walk" },
-    { id: "french_bulldog", nameKey: "sanc_breed_frenchie", optPack: "pet_dog_frenchie", pack: "pet_dog_frenchie", tint: "", blend: 0.0, sizeScale: 0.66 },
-    { id: "german_shepherd", nameKey: "sanc_breed_shepherd", optPack: "pet_dog_shepherd", pack: "pet_dog_husky", tint: "", blend: 0.0, sizeScale: 1.24, walkFallback: "pet_dog_husky_walk" },
-    { id: "pomeranian", nameKey: "sanc_breed_pomeranian", optPack: "pet_dog_pomeranian", pack: "pet_dog_corgi", tint: "", blend: 0.0, sizeScale: 0.48, walkFallback: "pet_dog_corgi_walk" },
-    { id: "samoyed", nameKey: "sanc_breed_samoyed", optPack: "pet_dog_samoyed", pack: "pet_dog_husky", tint: "", blend: 0.0, sizeScale: 1.12, walkFallback: "pet_dog_husky_walk" },
-    { id: "labrador", nameKey: "sanc_breed_labrador", optPack: "pet_dog_labrador", pack: "pet_dog_retriever", tint: "", blend: 0.0, sizeScale: 1.16, walkFallback: "pet_dog_retriever_walk" },
-    { id: "beagle", nameKey: "sanc_breed_beagle", optPack: "pet_dog_beagle", pack: "pet_dog_dachshund", tint: "", blend: 0.0, sizeScale: 0.72, walkFallback: "pet_dog_dachshund_walk" },
-    { id: "yorkshire", nameKey: "sanc_breed_yorkshire", optPack: "pet_dog_yorkie", pack: "pet_dog_corgi", tint: "", blend: 0.0, sizeScale: 0.44, walkFallback: "pet_dog_corgi_walk" },
-    { id: "dalmatian", nameKey: "sanc_breed_dalmatian", optPack: "pet_dog_dalmatian", pack: "pet_dog_retriever", tint: "", blend: 0.0, sizeScale: 1.12, walkFallback: "pet_dog_retriever_walk" },
+    { id: "poodle", nameKey: "sanc_breed_poodle", optPack: "pet_dog_poodle", pack: "pet_dog_poodle", tint: "", blend: 0.0, sizeScale: 1.10, walkFallback: "pet_dog_poodle_walk" },
+    { id: "corgi", nameKey: "sanc_breed_corgi", optPack: "pet_dog_corgi", pack: "pet_dog_corgi", tint: "", blend: 0.0, sizeScale: 0.98, walkFallback: "pet_dog_corgi_walk" },
+    { id: "golden_retriever", nameKey: "sanc_breed_golden", optPack: "pet_dog_retriever", pack: "pet_dog_retriever", tint: "", blend: 0.0, sizeScale: 1.32, walkFallback: "pet_dog_retriever_walk" },
+    { id: "husky", nameKey: "sanc_breed_husky", optPack: "pet_dog_husky", pack: "pet_dog_husky", tint: "", blend: 0.0, sizeScale: 1.26, walkFallback: "pet_dog_husky_walk" },
+    { id: "dachshund", nameKey: "sanc_breed_dachshund", optPack: "pet_dog_dachshund", pack: "pet_dog_dachshund", tint: "", blend: 0.0, sizeScale: 0.86, walkFallback: "pet_dog_dachshund_walk" },
+    { id: "shiba_inu", nameKey: "sanc_breed_shiba", optPack: "pet_dog_shiba", pack: "pet_dog_corgi", tint: "", blend: 0.0, sizeScale: 1.06, walkFallback: "pet_dog_corgi_walk" },
+    { id: "french_bulldog", nameKey: "sanc_breed_frenchie", optPack: "pet_dog_frenchie", pack: "pet_dog_frenchie", tint: "", blend: 0.0, sizeScale: 0.95, walkFallback: "pet_dog_frenchie_walk" },
+    { id: "german_shepherd", nameKey: "sanc_breed_shepherd", optPack: "pet_dog_shepherd", pack: "pet_dog_husky", tint: "", blend: 0.0, sizeScale: 1.38, walkFallback: "pet_dog_husky_walk" },
+    { id: "pomeranian", nameKey: "sanc_breed_pomeranian", optPack: "pet_dog_pomeranian", pack: "pet_dog_corgi", tint: "", blend: 0.0, sizeScale: 0.80, walkFallback: "pet_dog_corgi_walk" },
+    { id: "samoyed", nameKey: "sanc_breed_samoyed", optPack: "pet_dog_samoyed", pack: "pet_dog_husky", tint: "", blend: 0.0, sizeScale: 1.24, walkFallback: "pet_dog_husky_walk" },
+    { id: "labrador", nameKey: "sanc_breed_labrador", optPack: "pet_dog_labrador", pack: "pet_dog_retriever", tint: "", blend: 0.0, sizeScale: 1.28, walkFallback: "pet_dog_retriever_walk" },
+    { id: "beagle", nameKey: "sanc_breed_beagle", optPack: "pet_dog_beagle", pack: "pet_dog_dachshund", tint: "", blend: 0.0, sizeScale: 1.02, walkFallback: "pet_dog_dachshund_walk" },
+    { id: "yorkshire", nameKey: "sanc_breed_yorkshire", optPack: "pet_dog_yorkie", pack: "pet_dog_corgi", tint: "", blend: 0.0, sizeScale: 0.76, walkFallback: "pet_dog_corgi_walk" },
+    { id: "dalmatian", nameKey: "sanc_breed_dalmatian", optPack: "pet_dog_dalmatian", pack: "pet_dog_retriever", tint: "", blend: 0.0, sizeScale: 1.22, walkFallback: "pet_dog_retriever_walk" },
   ],
   parrot: [
-    { id: "macaw", nameKey: "sanc_breed_macaw", optPack: "pet_parrot_macaw_perch", pack: "pet_parrot_macaw_perch", tint: "", blend: 0.0, sizeScale: 0.62 },
-    { id: "cockatiel", nameKey: "sanc_breed_cockatiel", optPack: "pet_parrot_cockatiel_perch", pack: "pet_parrot_cockatiel_perch", tint: "", blend: 0.0, sizeScale: 0.36 },
-    { id: "budgie", nameKey: "sanc_breed_budgie", optPack: "pet_parrot_budgie_perch", pack: "pet_parrot_budgie_perch", tint: "", blend: 0.0, sizeScale: 0.28 },
-    { id: "african_grey", nameKey: "sanc_breed_african_grey", optPack: "pet_parrot_grey_perch", pack: "pet_parrot_grey_perch", tint: "", blend: 0.0, sizeScale: 0.44 },
-    { id: "cockatoo", nameKey: "sanc_breed_cockatoo", optPack: "pet_parrot_cockatoo_perch", pack: "pet_parrot_cockatoo_perch", tint: "", blend: 0.0, sizeScale: 0.52 },
-    { id: "lovebird", nameKey: "sanc_breed_lovebird", optPack: "pet_parrot_lovebird_perch", pack: "pet_parrot_lovebird_perch", tint: "", blend: 0.0, sizeScale: 0.30 },
-    { id: "amazon", nameKey: "sanc_breed_amazon", optPack: "pet_parrot_amazon_perch", pack: "pet_parrot_amazon_perch", tint: "", blend: 0.0, sizeScale: 0.46 },
-    { id: "lorikeet", nameKey: "sanc_breed_lorikeet", optPack: "pet_parrot_lorikeet_perch", pack: "pet_parrot_lorikeet_perch", tint: "", blend: 0.0, sizeScale: 0.38 },
+    { id: "macaw", nameKey: "sanc_breed_macaw", optPack: "pet_parrot_macaw_perch", pack: "pet_parrot_macaw_perch", tint: "", blend: 0.0, sizeScale: 0.82 },
+    { id: "cockatiel", nameKey: "sanc_breed_cockatiel", optPack: "pet_parrot_cockatiel_perch", pack: "pet_parrot_cockatiel_perch", tint: "", blend: 0.0, sizeScale: 0.58 },
+    { id: "budgie", nameKey: "sanc_breed_budgie", optPack: "pet_parrot_budgie_perch", pack: "pet_parrot_budgie_perch", tint: "", blend: 0.0, sizeScale: 0.50 },
+    { id: "african_grey", nameKey: "sanc_breed_african_grey", optPack: "pet_parrot_grey_perch", pack: "pet_parrot_grey_perch", tint: "", blend: 0.0, sizeScale: 0.68 },
+    { id: "cockatoo", nameKey: "sanc_breed_cockatoo", optPack: "pet_parrot_cockatoo_perch", pack: "pet_parrot_cockatoo_perch", tint: "", blend: 0.0, sizeScale: 0.76 },
+    { id: "lovebird", nameKey: "sanc_breed_lovebird", optPack: "pet_parrot_lovebird_perch", pack: "pet_parrot_lovebird_perch", tint: "", blend: 0.0, sizeScale: 0.54 },
+    { id: "amazon", nameKey: "sanc_breed_amazon", optPack: "pet_parrot_amazon_perch", pack: "pet_parrot_amazon_perch", tint: "", blend: 0.0, sizeScale: 0.68 },
+    { id: "lorikeet", nameKey: "sanc_breed_lorikeet", optPack: "pet_parrot_lorikeet_perch", pack: "pet_parrot_lorikeet_perch", tint: "", blend: 0.0, sizeScale: 0.62 },
   ],
 };
 
@@ -206,6 +252,11 @@ uniform float uBounceY;
 uniform float uRufflePhase;
 uniform float uRuffleAmt;
 uniform float uBodyLeanX;
+uniform float uSquashY;
+uniform float uRiseAmt;
+uniform float uPlayBowAmt;
+uniform float uSniffPhase;
+uniform float uSniffAmt;
 varying vec2 vUv;
 
 void main() {
@@ -216,13 +267,13 @@ void main() {
   float asp = max(0.28, uAspect);
 
   if (uPoseMode > 3.5) {
-    // 4.0 = parrot_fly
+    // 4.0 = parrot_fly (rapid wingbeat + flight bob + forward bank)
     float wingSpan = smoothstep(0.18, 0.46, abs(ux - 0.5));
     float wingZone = wingSpan * smoothstep(0.28, 0.64, vy);
     float wingWave = sin(uWingPhase);
-    pos.y += wingWave * 0.088 * wingZone;
-    pos.x += cos(uWingPhase) * 0.018 * wingZone * sign(ux - 0.5);
-    pos.y += wingWave * 0.016 * (1.0 - wingZone);
+    pos.y += wingWave * 0.102 * wingZone * uBaseSize;
+    pos.x += cos(uWingPhase) * 0.022 * wingZone * sign(ux - 0.5) * uBaseSize;
+    pos.y += wingWave * 0.018 * (1.0 - wingZone) * uBaseSize;
   } else {
     // Wide rigid head+ears bone mask (1.0 out to 1.15 -> ZERO ear-tip shearing or clipping!)
     vec2 hRad = max(uHeadRadius, vec2(0.24, 0.28));
@@ -248,21 +299,45 @@ void main() {
     }
 
     if (uPoseMode > 0.5 && uPoseMode < 1.5) {
-      // 1.0 = walk_floor (side profile, head RIGHT, tail LEFT)
-      float legMask = 1.0 - smoothstep(0.18, 0.32, vy);
-      float frontBack = step(0.48, ux) * 2.0 - 1.0;
-      float stride = sin(uWalkPhase + (frontBack > 0.0 ? 0.0 : 3.14159265)) * 0.048 * uMoving * legMask;
-      pos.x += stride;
-      pos.y += abs(sin(uWalkPhase)) * 0.026 * uMoving;
+      // 1.0 = walk_floor / trot (side profile, head RIGHT, tail LEFT)
+      // Multi-phase 4-leg stride deformation with scissor offset + paw lift + bounce + shoulder/hip pitch
+      float legMask = (1.0 - smoothstep(0.22, 0.40, vy)) * (1.0 - headMask * 0.85) * (1.0 - tailMask);
+      float frontFactor = smoothstep(0.36, 0.62, ux);
+      float rearPhase = uWalkPhase + 2.35;
+      float pairWave = sin(ux * 22.0) * 0.45;
+      float legPhase = mix(rearPhase, uWalkPhase, frontFactor) + pairWave;
+      float strideX = sin(legPhase) * 0.052 * uMoving * legMask * uBaseSize;
+      float pawLiftY = max(0.0, cos(legPhase)) * 0.020 * uMoving * legMask * uBaseSize;
+      pos.x += strideX;
+      pos.y += pawLiftY;
 
+      // Rhythmic vertical trot bounce + shoulder/hip spine pitch
+      float bounceY = abs(sin(uWalkPhase)) * 0.024 * uMoving * uBaseSize;
+      pos.y += bounceY * (1.0 - legMask * 0.42);
+      float upperMask = smoothstep(0.22, 0.46, vy);
+      float spinePitch = sin(uWalkPhase * 2.0) * 0.011 * uMoving * (ux - 0.5) * (1.0 - legMask);
+      pos.y += spinePitch * uBaseSize;
+      pos.x += uBodyLeanX * 0.024 * upperMask * uBaseSize;
+
+      // Alert head bob & rigid look while walking/trotting
+      vec2 rel = vec2((uv.x - uHeadPivot.x) * asp, uv.y - uHeadPivot.y);
+      float ct = cos(uHeadTilt * 0.7);
+      float st = sin(uHeadTilt * 0.7);
+      vec2 rot = vec2(rel.x * ct - rel.y * st, rel.x * st + rel.y * ct);
+      vec2 delta = rot - rel;
+      pos.x += ((delta.x / asp) + (uHeadLookX / asp)) * headMask * uBaseSize;
+      pos.y += (delta.y + uHeadLiftY + cos(uWalkPhase * 2.0) * 0.011 * uMoving) * headMask * uBaseSize;
+
+      // Cheerful swaying tail perpendicular to tailPivot -> tailTip
       vec2 tDir = normalize(vec2(tVec.x * asp, tVec.y));
       vec2 tPerp = vec2(-tDir.y, tDir.x);
-      float wag = sin(uTailPhase) * max(0.022, uTailAmp * 1.35) * uTailWag * pow(proj, 1.2);
+      float wag = sin(uTailPhase) * max(0.026, uTailAmp * 1.45) * uTailWag * pow(proj, 1.15);
       pos.x += (tPerp.x * wag / asp) * tailMask * uBaseSize;
       pos.y += (tPerp.y * wag) * tailMask * uBaseSize;
 
       float bodyMask = (1.0 - headMask) * (1.0 - tailMask) * smoothstep(0.32, 0.72, vy);
-      pos.y += sin(uBreathPhase) * 0.008 * uBreath * bodyMask;
+      pos.y += sin(uBreathPhase) * 0.008 * uBreath * bodyMask * uBaseSize;
+      pos.y *= clamp(1.0 + uSquashY, 0.86, 1.14);
     } else if (uPoseMode > 2.5 && uPoseMode < 3.5) {
       // 3.0 = parrot_perch: CLAWS 100% LOCKED
       float perchUpper = smoothstep(uClawsV + 0.06, uClawsV + 0.22, vy);
@@ -279,7 +354,7 @@ void main() {
       pos.x += ((delta.x / asp) + (uHeadLookX / asp)) * headMask * uBaseSize;
       pos.y += (delta.y + uHeadLiftY + sin(uHappyPhase) * 0.014 * uPetHappy) * headMask * uBaseSize;
 
-      // Parrot feather ruffle shake & rhythmic head-bob dance (claws remain locked!)
+      // Parrot feather ruffle / preen shimmer & rhythmic head-bob dance (claws remain locked!)
       float rufWave = sin(uRufflePhase * 3.0) * 0.016 * uRuffleAmt * perchUpper;
       pos.x += (rufWave / asp) * (ux - 0.5) * 2.2 * uBaseSize;
       pos.y += (abs(sin(uRufflePhase)) * 0.022 * uRuffleAmt + uBounceY) * perchUpper * uBaseSize;
@@ -289,6 +364,7 @@ void main() {
       float tBob = sin(uTailPhase) * uTailAmp * pow(proj, 1.25) * uTailWag;
       pos.x += (tBob / asp) * tailMask * uBaseSize;
       pos.y += abs(tBob) * -0.15 * tailMask * uBaseSize;
+      pos.y *= clamp(1.0 + uSquashY, 0.86, 1.14);
     } else {
       // 0.0 = rest_floor and 2.0 = rest_desk
       // 1) Mid-torso breathing (strictly outside rigid head and tail)
@@ -303,11 +379,18 @@ void main() {
       float purrWave = 0.5 + 0.5 * sin(uHappyPhase);
       pos.y += purrWave * 0.011 * uPetHappy * torsoMask * uBaseSize;
 
-      // Expressive cat arch / dog play-bow stretch + happy bounce + gentle weight lean
+      // Expressive cat arch / dog play-bow / stand-up rise / happy bounce / gentle weight lean
       float upperMask = smoothstep(0.08, 0.30, vy);
       float archFactor = sin(clamp(ux, 0.0, 1.0) * 3.14159265);
       pos.y += uStretchAmt * 0.048 * archFactor * upperMask * uBaseSize;
       pos.x += uStretchAmt * (ux - 0.5) * 0.065 * upperMask * uBaseSize;
+
+      // Dog play-bow: front chest dips low while rear/tail stays lifted
+      float frontBow = 1.0 - smoothstep(0.32, 0.68, ux);
+      pos.y += uPlayBowAmt * (-0.042 * frontBow + 0.024 * (1.0 - frontBow)) * upperMask * uBaseSize;
+
+      // Stand-up / dismiss_prepare rise anticipation
+      pos.y += uRiseAmt * 0.044 * upperMask * uBaseSize;
       pos.y += uBounceY * upperMask * uBaseSize;
       pos.x += (uBodyLeanX * 0.036 / asp) * upperMask * uBaseSize;
       pos.x += sin(uRufflePhase * 2.4) * 0.008 * uRuffleAmt * upperMask * uBaseSize;
@@ -319,19 +402,20 @@ void main() {
       pos.x += (tPerp.x * tailSway / asp) * tailMask * uBaseSize;
       pos.y += (tPerp.y * tailSway) * tailMask * uBaseSize;
 
-      // 3) Rigid head lift / tilt / look around neck pivot (ZERO cheek distortion!)
-      // Adds subtle rhythmic panting nod (dogs) and paw-licking sweep (cats)
+      // 3) Rigid head lift / tilt / look / sniff / groom around neck pivot (ZERO cheek distortion!)
       float gTilt = sin(uGroomPhase) * 0.055 * uGroomAmt;
       float gBobY = (0.5 - 0.5 * cos(uGroomPhase)) * -0.020 * uGroomAmt;
       float pNodY = sin(uPantPhase) * 0.008 * uPantAmt;
+      float sniffY = sin(uSniffPhase) * 0.011 * uSniffAmt - 0.012 * uSniffAmt;
+      float sniffX = cos(uSniffPhase * 0.5) * 0.010 * uSniffAmt;
       vec2 rel = vec2((uv.x - uHeadPivot.x) * asp, uv.y - uHeadPivot.y);
       float totTilt = uHeadTilt + gTilt;
       float ct = cos(totTilt);
       float st = sin(totTilt);
       vec2 rot = vec2(rel.x * ct - rel.y * st, rel.x * st + rel.y * ct);
       vec2 delta = rot - rel;
-      pos.x += ((delta.x / asp) + (uHeadLookX / asp)) * headMask * uBaseSize;
-      pos.y += (delta.y + uHeadLiftY + gBobY + pNodY + purrWave * 0.008 * uPetHappy) * headMask * uBaseSize;
+      pos.x += ((delta.x / asp) + ((uHeadLookX + sniffX) / asp)) * headMask * uBaseSize;
+      pos.y += (delta.y + uHeadLiftY + gBobY + pNodY + sniffY + purrWave * 0.008 * uPetHappy) * headMask * uBaseSize;
 
       // 4) Gentle non-folding ear-tip flicks (strictly outward/upward, zero inward pinch!)
       float earZone = smoothstep(uHeadCenter.y + 0.06, uHeadCenter.y + 0.14, vy);
@@ -345,6 +429,7 @@ void main() {
         pos.x += (uEarFlickR * 0.008 / asp) * er * uBaseSize;
         pos.y += (uEarFlickR * 0.003) * er * uBaseSize;
       }
+      pos.y *= clamp(1.0 + uSquashY, 0.86, 1.14);
     }
   }
 
@@ -832,6 +917,11 @@ export class SanctuaryPetRig {
       uRufflePhase: { value: 0.0 },
       uRuffleAmt: { value: 0.0 },
       uBodyLeanX: { value: 0.0 },
+      uSquashY: { value: 0.0 },
+      uRiseAmt: { value: 0.0 },
+      uPlayBowAmt: { value: 0.0 },
+      uSniffPhase: { value: 0.0 },
+      uSniffAmt: { value: 0.0 },
       uEyeL: { value: new THREE.Vector2(0.20, 0.70) },
       uEyeR: { value: new THREE.Vector2(0.32, 0.70) },
       uEyeSize: { value: new THREE.Vector2(0.032, 0.038) },
@@ -856,11 +946,16 @@ export class SanctuaryPetRig {
     this.particleGroup = new THREE.Group();
     this.group.add(this.particleGroup);
 
+    // Offscreen 64x64 alpha bitmap cache for pixel-accurate hitTest
+    this.alphaBitmapCache = new WeakMap();
+    this._hitCanvas = null;
+    this._hitCtx = null;
+
     // Core state
     this.enabled = false;
     this.species = "cat";
     this.breedId = "ginger_tabby";
-    this.breedSizeScale = 0.70;
+    this.breedSizeScale = 0.92;
     this.coatColor = "";
     this.perchPoints = [];
     this.activePerchIdx = 0;
@@ -872,17 +967,44 @@ export class SanctuaryPetRig {
     this.rufflePhase = 0.0;
     this.curBodyLeanX = 0.0;
     this.tgtBodyLeanX = 0.0;
+    this.curSquashY = 0.0;
+    this.tgtSquashY = 0.0;
+    this.curRiseAmt = 0.0;
+    this.tgtRiseAmt = 0.0;
+    this.curPlayBow = 0.0;
+    this.tgtPlayBow = 0.0;
+    this.curSniffAmt = 0.0;
+    this.sniffPhase = 0.0;
+    this.walkScaleFactor = 1.0;
+    this.curOpacity = 1.0;
+    this.perchHopOffsetX = 0.0;
+    this.baseShadowOpacity = 0.94;
     this.pack = "pet_cat_tabby";
     this.resolvedKeys = { rest: "pet_cat_tabby_rest", walk: "pet_cat_tabby_walk", fly: null, blink: null, tongue: null, groom: null };
     this.hasDedicatedFlyTex = false;
     this.isFallbackNonParrot = false;
     this.clawsV = 0.30;
     this.canBlink = true;
-    this.state = "gone"; // "gone" | "entering" | "walking" | "sitting" | "lying" | "sleeping" | "perched" | "petted" | "leaving"
+    this.state = "gone"; // "gone" | "entering" | "walking" | "flying" | "lying" | "sleeping" | "perched" | "petted" | "leaving"
+    this.animState = "idle"; // enter | idle | stand_up | walk | trot | sit_down | groom | stretch | play_bow | sniff | alert | pant | sleep_deep | purr_pet | parrot_hop | parrot_preen | parrot_fly | dismiss_prepare | dismiss_walk | dismiss_fly
     this.stateTimer = 0;
 
+    // Multi-stage locomotion & dismiss state
+    this.dismissStage = "none"; // "none" | "prepare" | "exit"
+    this.dismissTimer = 0;
+    this.dismissPrepareDur = 0.38;
+    this.dismissPrepareSwapped = false;
+    this.dismissStartX = 0;
+    this.dismissStartY = 0;
+    this.dismissStartZ = 0;
+    this.dismissArc = null;
+    this.transitionStage = "none"; // "none" | "stand_up" | "sit_down"
+    this.transitionTimer = 0;
+    this.pendingWalkTargetX = 0;
+    this.pendingWalkTrot = false;
+
     // Rich autonomous idle animation state
-    this.idleState = "relaxed"; // "relaxed" | "alert_look" | "tail_play" | "tongue_pant" | "grooming" | "drowsy" | "sleeping"
+    this.idleState = "relaxed"; // "relaxed" | "alert_look" | "tail_play" | "tongue_pant" | "grooming" | "drowsy" | "sleeping" | "stretching" | "play_bow" | "sniff" | "kneading" | "excited_hop" | "head_bob" | "feather_ruffle" | "perch_hop"
     this.idleTimer = 3.2;
     this.altBlend = 0.0;
     this.altTargetBlend = 0.0;
@@ -962,8 +1084,13 @@ export class SanctuaryPetRig {
 
   _hasAssetKey(key) {
     if (!key) return false;
-    if (this.meta && this.meta.pets && typeof this.meta.pets === "object") {
-      return Object.prototype.hasOwnProperty.call(this.meta.pets, key);
+    if (this.meta) {
+      if (this.meta.pets && typeof this.meta.pets === "object" && Object.prototype.hasOwnProperty.call(this.meta.pets, key)) {
+        return true;
+      }
+      if (this.meta.pet_sprite_metrics && typeof this.meta.pet_sprite_metrics === "object" && Object.prototype.hasOwnProperty.call(this.meta.pet_sprite_metrics, key)) {
+        return true;
+      }
     }
     return BUILTIN_EXISTING_KEYS.has(key);
   }
@@ -1012,7 +1139,7 @@ export class SanctuaryPetRig {
       }
       return {
         restKey: fallbackRest,
-        walkKey: fallbackWalk,
+        walkKey: this._hasAssetKey(fallbackWalk) ? fallbackWalk : fallbackRest,
         flyKey: null,
         blinkKey: null,
         tongueKey: null,
@@ -1033,8 +1160,17 @@ export class SanctuaryPetRig {
     if (!this._hasAssetKey(restKey)) {
       restKey = fallbackRest;
     }
-    // Keep breed identity strictly consistent when walking (use own rest sprite with stride kinematics if no breed-exact walk plate!)
-    const walkKey = this._hasAssetKey(`${basePack}_walk`) ? `${basePack}_walk` : restKey;
+
+    // Resolve dedicated breed _walk first, then breed walkFallback, then pack walk (never lying _rest when walking!)
+    const ownWalkKey = `${basePack}_walk`;
+    let walkKey = restKey;
+    if (this._hasAssetKey(ownWalkKey)) {
+      walkKey = ownWalkKey;
+    } else if (breedDef.walkFallback && this._hasAssetKey(breedDef.walkFallback)) {
+      walkKey = breedDef.walkFallback;
+    } else if (this._hasAssetKey(fallbackWalk)) {
+      walkKey = fallbackWalk;
+    }
     const usedDeskOpt = false;
 
     // Bind blink/tongue/groom STRICTLY to matching basePack so one breed NEVER morphs into another breed!
@@ -1341,8 +1477,99 @@ export class SanctuaryPetRig {
     this._pushUniforms();
   }
 
+  _getSpriteMetric(key) {
+    if (!key || !this.meta) return null;
+    if (this.meta.pet_sprite_metrics && this.meta.pet_sprite_metrics[key]) {
+      return this.meta.pet_sprite_metrics[key];
+    }
+    if (this.meta.pets && this.meta.pets[key]) {
+      return this.meta.pets[key];
+    }
+    return null;
+  }
+
+  _computeHeadroomComp(key) {
+    const m = this._getSpriteMetric(key);
+    const visH = m && typeof m.vis_h === "number" ? m.vis_h : null;
+    return visH ? (1.0 / Math.max(0.55, Math.min(0.95, visH))) : 1.25;
+  }
+
+  _computeBottomGap(key) {
+    const m = this._getSpriteMetric(key);
+    return m && typeof m.bottom_gap === "number" ? Math.max(0.0, Math.min(0.15, m.bottom_gap)) : 0.0;
+  }
+
+  _computeWalkMassComp() {
+    const rm = this._getSpriteMetric(this.resolvedKeys.rest);
+    const wm = this._getSpriteMetric(this.resolvedKeys.walk);
+    const rImg = this.restTex && this.restTex.image;
+    const wImg = this.walkTex && this.walkTex.image;
+    const restAsp = (rm && rm.aspect) || (rImg && rImg.height ? rImg.width / rImg.height : 1.35);
+    const walkAsp = (wm && wm.aspect) || (wImg && wImg.height ? wImg.width / wImg.height : 1.35);
+    const ratio = restAsp / Math.max(0.45, walkAsp);
+    return Math.max(0.88, Math.min(1.18, Math.pow(ratio, 0.28) * 1.04));
+  }
+
+  _resolveClawsV(key, pm) {
+    const bottomGap = this._computeBottomGap(key);
+    if (pm && typeof pm.claws_v === "number" && pm.claws_v > 0.0 && pm.claws_v < 0.95) {
+      // Newer webp parrot plates store top-down v_top (> 0.65); convert cleanly to bottom-up GL UV
+      let cv = pm.claws_v > 0.65 ? (1.0 - pm.claws_v) : pm.claws_v;
+      if (key && key.includes("lovebird")) {
+        cv = Math.max(bottomGap, Math.min(cv, bottomGap + 0.032));
+      } else {
+        cv = Math.max(bottomGap, cv);
+      }
+      return cv;
+    }
+    return this.isFallbackNonParrot ? 0.06 : Math.max(bottomGap, 0.30);
+  }
+
+  _isWalkPoseActive() {
+    if (this.state === "entering" || this.state === "walking" || this.state === "flying") return true;
+    if (this.state === "leaving") {
+      if (this.dismissStage === "prepare") return this.dismissPrepareSwapped;
+      return true;
+    }
+    if (this.transitionStage === "stand_up") return this.transitionTimer >= 0.14;
+    if (this.transitionStage === "sit_down") return this.transitionTimer < 0.10;
+    return false;
+  }
+
+  _getAlphaBitmap(tex) {
+    if (!tex || !tex.image) return null;
+    const cached = this.alphaBitmapCache.get(tex);
+    if (cached) return cached;
+    const img = tex.image;
+    const iw = img.naturalWidth || img.width || 0;
+    const ih = img.naturalHeight || img.height || 0;
+    if (!iw || !ih || typeof document === "undefined") return null;
+    try {
+      if (!this._hitCanvas) {
+        this._hitCanvas = document.createElement("canvas");
+        this._hitCanvas.width = 64;
+        this._hitCanvas.height = 64;
+        this._hitCtx = this._hitCanvas.getContext("2d", { willReadFrequently: true });
+      }
+      const ctx = this._hitCtx;
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, 64, 64);
+      ctx.drawImage(img, 0, 0, 64, 64);
+      const data = ctx.getImageData(0, 0, 64, 64).data;
+      const bmp = new Uint8Array(64 * 64);
+      for (let i = 0; i < 4096; i++) {
+        bmp[i] = data[i * 4 + 3];
+      }
+      this.alphaBitmapCache.set(tex, bmp);
+      return bmp;
+    } catch (_e) {
+      return null;
+    }
+  }
+
   _layoutShadows() {
-    const s = (this.size * (this.breedSizeScale || 1.0)) / this._baseSize;
+    const comp = this._computeHeadroomComp(this._currentTexKey());
+    const s = (this.size * (this.breedSizeScale || 1.0) * comp) / this._baseSize;
     if (this.mode === "desk3d") {
       this.contactShadowMesh.rotation.set(-Math.PI * 0.5, 0, 0);
       this.contactShadowMesh.position.set(0.02 * s, 0.0025, 0.02 * s);
@@ -1362,7 +1589,9 @@ export class SanctuaryPetRig {
   _loadTex(key) {
     let file = key;
     if (!/\.(png|webp|jpg|jpeg)$/i.test(file)) {
-      file = BUILTIN_WEBP_KEYS.has(key) ? `${key}.webp` : `${key}.png`;
+      const m = this._getSpriteMetric(key);
+      const isWebp = BUILTIN_WEBP_KEYS.has(key) || (m && m.ext === "webp");
+      file = isWebp ? `${key}.webp` : `${key}.png`;
     }
     if (this.texCache.has(file)) return this.texCache.get(file);
     const p = new Promise((resolve) => {
@@ -1373,6 +1602,10 @@ export class SanctuaryPetRig {
           tx.minFilter = THREE.LinearMipmapLinearFilter;
           tx.magFilter = THREE.LinearFilter;
           tx.anisotropy = 4;
+          if (tx.image && typeof tx.image.decode === "function") {
+            tx.image.decode().catch(() => {});
+          }
+          this._getAlphaBitmap(tx);
           resolve(tx);
         },
         undefined,
@@ -1384,7 +1617,7 @@ export class SanctuaryPetRig {
   }
 
   _currentTexKey() {
-    const isMoving = this.state === "entering" || this.state === "walking" || this.state === "flying" || this.state === "leaving";
+    const isMoving = this._isWalkPoseActive();
     if (this.species === "parrot") {
       return isMoving && this.resolvedKeys.fly ? this.resolvedKeys.fly : this.resolvedKeys.rest;
     }
@@ -1419,6 +1652,22 @@ export class SanctuaryPetRig {
       this.tailStyle = pm.tail_style || (this.species === "dog" ? "wag" : (this.species === "parrot" ? "bob" : "swish"));
       this.canBlink = pm.can_blink !== false;
       this.uniforms.uCanBlink.value = this.canBlink ? 1.0 : 0.0;
+    } else if (key && key.endsWith("_walk")) {
+      // Standardized side-profile walk rig (head RIGHT, tail LEFT) for all 20 _walk.webp plates
+      this.uniforms.uEyeL.value.set(0.76, 0.64);
+      this.uniforms.uEyeR.value.set(0.0, 0.0);
+      this.uniforms.uEyeSize.value.set(0.024, 0.028);
+      this.uniforms.uHeadCenter.value.set(0.73, 0.62);
+      this.uniforms.uHeadPivot.value.set(0.64, 0.51);
+      this.uniforms.uHeadRadius.value.set(0.28, 0.32);
+      this.uniforms.uEarL.value.set(0.0, 0.0);
+      this.uniforms.uEarR.value.set(0.0, 0.0);
+      this.uniforms.uTailPivot.value.set(0.25, 0.48);
+      this.uniforms.uTailTip.value.set(0.11, 0.58);
+      this.uniforms.uTailWidth.value = 0.14;
+      this.tailStyle = this.species === "dog" ? "wag" : "swish";
+      this.canBlink = false;
+      this.uniforms.uCanBlink.value = 0.0;
     } else {
       this.canBlink = !key || !key.endsWith("_desk");
       this.uniforms.uCanBlink.value = this.canBlink ? 1.0 : 0.0;
@@ -1426,13 +1675,7 @@ export class SanctuaryPetRig {
     }
 
     if (this.species === "parrot") {
-      if (pm && typeof pm.claws_v === "number" && pm.claws_v > 0.0 && pm.claws_v < 0.85) {
-        this.clawsV = pm.claws_v;
-      } else if (this.isFallbackNonParrot) {
-        this.clawsV = 0.06;
-      } else {
-        this.clawsV = 0.30;
-      }
+      this.clawsV = this._resolveClawsV(key, pm);
     } else {
       this.clawsV = 0.0;
     }
@@ -1452,6 +1695,7 @@ export class SanctuaryPetRig {
     this.hasDedicatedFlyTex = Boolean(plan.flyKey);
     this.isFallbackNonParrot = Boolean(plan.isFallbackNonParrot);
 
+    // Preload BOTH rest and walk (or perch and fly) textures simultaneously for instant transitions
     const loads = [this._loadTex(plan.restKey)];
     loads.push(plan.walkKey && plan.walkKey !== plan.restKey ? this._loadTex(plan.walkKey) : loads[0]);
     loads.push(plan.blinkKey ? this._loadTex(plan.blinkKey) : Promise.resolve(null));
@@ -1491,11 +1735,23 @@ export class SanctuaryPetRig {
   }
 
   _placeAtRest(startX) {
+    this.dismissStage = "none";
+    this.transitionStage = "none";
+    this.dismissArc = null;
+    this.curOpacity = 1.0;
+    this.uniforms.uOpacity.value = 1.0;
+    this.curSquashY = this.tgtSquashY = 0.0;
+    this.curRiseAmt = this.tgtRiseAmt = 0.0;
+    this.curPlayBow = this.tgtPlayBow = 0.0;
+    this.curSniffAmt = 0.0;
+    this.walkScaleFactor = 1.0;
+    this.perchHopOffsetX = 0.0;
     if (this.species === "parrot") {
       this.x = this.perchAnchor.x;
       this.y = this.perchAnchor.barY;
       this.z = this.perchAnchor.z;
       this.state = "perched";
+      this.animState = "idle";
       this.stateTimer = 8.0 + Math.random() * 8.0;
     } else {
       const defaultRestX = typeof this.bounds.restX === "number"
@@ -1505,6 +1761,7 @@ export class SanctuaryPetRig {
       this.y = this.bounds.baseY;
       this.z = this.mode === "desk3d" ? (this.bounds.restZ ?? this.bounds.z ?? 0.0) : (this.bounds.z ?? -0.35);
       this.state = "lying";
+      this.animState = "idle";
       this.stateTimer = 9.0 + Math.random() * 8.0;
     }
     this.idleState = "relaxed";
@@ -1573,6 +1830,16 @@ export class SanctuaryPetRig {
 
   spawnEnter() {
     this.forcedBehavior = null;
+    this.dismissStage = "none";
+    this.transitionStage = "none";
+    this.dismissArc = null;
+    this.curOpacity = 1.0;
+    this.uniforms.uOpacity.value = 1.0;
+    this.curSquashY = this.tgtSquashY = 0.0;
+    this.curRiseAmt = this.tgtRiseAmt = 0.0;
+    this.curPlayBow = this.tgtPlayBow = 0.0;
+    this.curSniffAmt = 0.0;
+    this.perchHopOffsetX = 0.0;
     if (this.species === "parrot") {
       this.walkDir = Math.random() < 0.5 ? 1 : -1;
       this.x = this.perchAnchor.x - this.walkDir * 2.6;
@@ -1581,6 +1848,7 @@ export class SanctuaryPetRig {
       this.targetX = this.perchAnchor.x;
       this.targetY = this.perchAnchor.barY;
       this.state = "entering";
+      this.animState = "enter";
       this.stateTimer = 0;
       this.group.visible = true;
       this._syncMetaMetrics(this._currentTexKey());
@@ -1608,7 +1876,9 @@ export class SanctuaryPetRig {
     this.targetY = this.bounds.baseY;
     this.z = this.mode === "desk3d" ? (this.bounds.restZ ?? this.bounds.z ?? 0.0) : (this.bounds.z ?? -0.35);
     this.state = "entering";
+    this.animState = "enter";
     this.stateTimer = 0;
+    this.walkScaleFactor = this._computeWalkMassComp();
     this.group.visible = true;
     this._syncMetaMetrics(this._currentTexKey());
     this._applyPoseTexture();
@@ -1618,25 +1888,52 @@ export class SanctuaryPetRig {
   dismiss() {
     this.enabled = false;
     this.forcedBehavior = null;
+    this.transitionStage = "none";
+    this.flightArc = null;
     if (this.state === "gone" || !this.group.visible) {
       this.state = "gone";
+      this.animState = "idle";
       this.group.visible = false;
       if (this.onGone) this.onGone();
       return;
     }
-    this.happyLevel = Math.max(0, this.happyLevel - 0.3);
+    if (this.state === "leaving") return;
+    this.happyLevel = Math.max(0, this.happyLevel - 0.25);
     this.stateTimer = 0;
+    this.altTargetBlend = 0.0;
+    this.altBlend = 0.0;
+    this.altMode = "none";
+    this.curOpacity = 1.0;
+    this.uniforms.uOpacity.value = 1.0;
 
     if (this.species === "parrot") {
-      this.walkDir = this.x >= 0 ? 1 : -1;
+      const mid = (this.bounds.minX + this.bounds.maxX) * 0.5;
+      if (this.mode === "desk3d") {
+        this.walkDir = this.x >= 0 ? 1 : -1;
+      } else {
+        const nearRightHearth = this.x > mid || this.x > 1.2;
+        this.walkDir = nearRightHearth ? -1 : (this.x < -1.5 ? 1 : -1);
+      }
+      this.dismissStartX = this.x;
+      this.dismissStartY = this.y;
+      this.dismissStartZ = this.z;
       this.targetX = this.perchAnchor.x + this.walkDir * (this.bounds.exitOffset + 2.2);
       this.targetY = this.perchAnchor.barY + 2.15;
+      const apexY = Math.max(this.y, this.targetY) + 0.55;
+      this.dismissArc = {
+        sx: this.x, sy: this.y, sz: this.z,
+        ex: this.targetX, ey: this.targetY, ez: this.z - 0.45,
+        cx: (this.x + this.targetX) * 0.5, cy: apexY, cz: this.z - 0.22,
+        t: 0, dur: 1.35,
+      };
       this.state = "leaving";
+      this.dismissStage = "prepare";
+      this.dismissPrepareDur = 0.30;
+      this.dismissTimer = 0;
+      this.dismissPrepareSwapped = false;
+      this.animState = "dismiss_prepare";
       this._syncMetaMetrics(this._currentTexKey());
       this._applyPoseTexture();
-      if (window.STORM_SANCTUARY_AUDIO) {
-        window.STORM_SANCTUARY_AUDIO.playPetSound("parrot", "flutter");
-      }
       return;
     }
 
@@ -1645,20 +1942,42 @@ export class SanctuaryPetRig {
       this.walkDir = 1;
       this.targetX = this.bounds.maxX + this.bounds.exitOffset;
     } else {
-      this.walkDir = this.x >= mid ? 1 : -1;
+      // Fireplace sits on the right side of the room: pets on right/center exit LEFT (-1) across open floor;
+      // only exit right (+1) if already on the far left side (< -1.5).
+      const nearRightHearth = this.x > mid || this.x > 1.2;
+      this.walkDir = nearRightHearth ? -1 : (this.x < -1.5 ? 1 : -1);
       this.targetX = this.walkDir > 0 ? this.bounds.maxX + this.bounds.exitOffset : this.bounds.minX - this.bounds.exitOffset;
     }
     this.targetY = this.bounds.baseY;
+    this.dismissStartX = this.x;
+    this.dismissStartY = this.y;
+    this.dismissStartZ = this.z;
+    const alreadyWalking = (this.state === "walking" || this.state === "entering");
     this.state = "leaving";
-    this._syncMetaMetrics(this._currentTexKey());
-    this._applyPoseTexture();
+    if (alreadyWalking) {
+      this.dismissStage = "exit";
+      this.dismissPrepareSwapped = true;
+      this.dismissTimer = 0;
+      this.animState = "dismiss_walk";
+      this._syncMetaMetrics(this._currentTexKey());
+      this._applyPoseTexture();
+    } else {
+      // Stage 1 (0.38s): crouch/rise anticipation -> clean swap to breed _walk sprite -> Stage 2 trot out
+      this.dismissStage = "prepare";
+      this.dismissPrepareDur = 0.38;
+      this.dismissTimer = 0;
+      this.dismissPrepareSwapped = false;
+      this.animState = "dismiss_prepare";
+      this._syncMetaMetrics(this._currentTexKey());
+      this._applyPoseTexture();
+    }
     if (window.STORM_SANCTUARY_AUDIO) {
       window.STORM_SANCTUARY_AUDIO.playPetSound(this.species, "paw");
     }
   }
 
   _computePoseMode() {
-    const isMoving = this.state === "entering" || this.state === "walking" || this.state === "flying" || this.state === "leaving";
+    const isMoving = this._isWalkPoseActive();
     if (this.species === "parrot") {
       return isMoving ? 4.0 : 3.0;
     }
@@ -1667,15 +1986,19 @@ export class SanctuaryPetRig {
   }
 
   _applyPoseTexture() {
-    const isMoving = this.state === "entering" || this.state === "walking" || this.state === "flying" || this.state === "leaving";
+    const isMoving = this._isWalkPoseActive();
     const poseMode = this._computePoseMode();
     this.uniforms.uPoseMode.value = poseMode;
 
+    const activeKey = this._currentTexKey();
     const tx = this.species === "parrot"
       ? (isMoving && this.flyTex ? this.flyTex : this.restTex)
       : (isMoving ? this.walkTex : this.restTex);
 
-    const effSize = this.size * (this.breedSizeScale || 1.0);
+    const headroomComp = this._computeHeadroomComp(activeKey);
+    const bottomGap = this._computeBottomGap(activeKey);
+    const massComp = (this.species !== "parrot" && isMoving) ? this.walkScaleFactor : 1.0;
+    const effSize = this.size * (this.breedSizeScale || 1.0) * headroomComp * massComp;
     const sizeScale = effSize / this._baseSize;
     let restAspect = 1.0;
     if (tx) {
@@ -1684,14 +2007,14 @@ export class SanctuaryPetRig {
       this.reflUniforms.uMap.value = tx;
       const img = tx.image;
       const aspect = img && img.width && img.height ? img.width / img.height : 1.0;
-      restAspect = Math.max(0.28, Math.min(1.90, aspect));
+      restAspect = Math.max(0.28, Math.min(2.10, aspect));
     }
     const altTex = !isMoving
       ? (this.altMode === "tongue" ? this.tongueTex : (this.altMode === "groom" ? this.groomTex : null))
       : null;
     let altAspect = restAspect;
     if (altTex && altTex.image && altTex.image.width && altTex.image.height) {
-      altAspect = Math.max(0.28, Math.min(1.90, altTex.image.width / altTex.image.height));
+      altAspect = Math.max(0.28, Math.min(2.10, altTex.image.width / altTex.image.height));
       this.uniforms.uAltMap.value = altTex;
       this.shadowUniforms.uAltMap.value = altTex;
     } else if (!this.uniforms.uAltMap.value && tx) {
@@ -1713,25 +2036,39 @@ export class SanctuaryPetRig {
     // Grounding & shadow/reflection sizing
     if (this.species === "parrot") {
       if (isMoving) {
+        const refY = this.perchAnchor ? this.perchAnchor.barY : this.bounds.baseY;
+        const alt = Math.max(0.0, this.y - refY);
+        const altDecay = Math.exp(-alt * 1.15);
+        this.mesh.position.x = 0.0;
         this.mesh.position.y = 0.0;
-        this.mesh.rotation.set(0, 0, this.hasDedicatedFlyTex ? -0.06 * this.walkDir : -0.18 * this.walkDir);
-        this.contactShadowMesh.visible = false;
+        const bank = this.hasDedicatedFlyTex ? -0.10 * this.walkDir : -0.22 * this.walkDir;
+        this.mesh.rotation.set(0, 0, bank);
+        this.contactShadowMesh.visible = Boolean(tx) && altDecay > 0.06;
+        this.contactShadowMesh.rotation.set(0, 0, 0);
+        this.contactShadowMesh.position.set(0, refY - this.y - 0.02 * sizeScale, -0.02);
+        this.contactShadowMesh.scale.set(0.36 * sizeScale * (0.45 + 0.55 * altDecay), 0.14 * sizeScale * (0.45 + 0.55 * altDecay), 1.0);
+        this.shadowUniforms.uOpacity.value = this.baseShadowOpacity * 0.48 * altDecay * this.curOpacity;
         this.floorReflMesh.visible = false;
       } else {
+        this.mesh.position.x = this.perchHopOffsetX;
         this.mesh.position.y = -this.clawsV * effSize;
         this.mesh.rotation.set(0, 0, 0);
         this.contactShadowMesh.visible = true;
         this.floorReflMesh.visible = false;
         this.contactShadowMesh.rotation.set(0, 0, 0);
-        this.contactShadowMesh.position.set(0, -0.015 * sizeScale, -0.015);
+        this.contactShadowMesh.position.set(this.perchHopOffsetX, -0.015 * sizeScale, -0.015);
         this.contactShadowMesh.scale.set(0.32 * sizeScale, 0.16 * sizeScale, 1.0);
+        this.shadowUniforms.uOpacity.value = this.baseShadowOpacity * this.curOpacity;
       }
       this._setFlipX(isMoving ? (this.walkDir >= 0 ? 1.0 : -1.0) : 1.0);
       return;
     }
 
-    this.mesh.position.y = 0.0;
+    // Quadrupeds: anchor bottom paws flush with baseY using bottom_gap compensation
+    this.mesh.position.x = 0.0;
+    this.mesh.position.y = -bottomGap * effSize;
     this.contactShadowMesh.visible = Boolean(tx);
+    this.shadowUniforms.uOpacity.value = this.baseShadowOpacity * this.curOpacity;
     if (this.mode === "desk3d") {
       this.mesh.rotation.set(isMoving ? -0.12 : -0.34, 0, 0);
       this.contactShadowMesh.rotation.set(-Math.PI * 0.5, 0, 0);
@@ -1776,31 +2113,58 @@ export class SanctuaryPetRig {
     }
     if (typeof opts.contactAO === "number") this.uniforms.uContactAO.value = opts.contactAO;
     if (opts.shadowColor) this.shadowUniforms.uShadowColor.value.set(opts.shadowColor);
-    if (typeof opts.shadowOpacity === "number") this.shadowUniforms.uOpacity.value = opts.shadowOpacity;
+    if (typeof opts.shadowOpacity === "number") {
+      this.baseShadowOpacity = opts.shadowOpacity;
+      this.shadowUniforms.uOpacity.value = opts.shadowOpacity * this.curOpacity;
+    }
     if (typeof opts.reflOpacity === "number") this.reflUniforms.uOpacity.value = opts.reflOpacity;
   }
 
   hitTest(raycaster) {
-    if (!this.group.visible || this.state === "gone" || this.state === "leaving") return false;
+    if (!this.group.visible || this.state === "gone" || this.state === "leaving") return null;
     const hits = raycaster.intersectObject(this.mesh, false);
-    if (!hits.length) return false;
-    const uv = hits[0].uv;
-    if (!uv) return true;
-    return uv.x > 0.08 && uv.x < 0.92 && uv.y > 0.08 && uv.y < 0.92;
+    if (!hits.length) return null;
+    const hit = hits[0];
+    const uv = hit.uv;
+    if (!uv) return { hit: true, distance: hit.distance, point: hit.point.clone() };
+
+    const flipX = this.uniforms.uFlipX.value < 0.0;
+    const qUvX = flipX ? (1.0 - uv.x) : uv.x;
+    const qUvY = uv.y;
+    const useAlt = this.altBlend > 0.5 && this.uniforms.uAltMap.value;
+    const activeTex = useAlt ? this.uniforms.uAltMap.value : this.uniforms.uMap.value;
+    const sprAspect = useAlt ? this.uniforms.uAltAspect.value : this.uniforms.uRestAspect.value;
+    const quadAspect = Math.max(0.05, this.uniforms.uQuadAspect.value || sprAspect || 1.0);
+    const sx = quadAspect / Math.max(0.05, sprAspect || 1.0);
+    const texU = (qUvX - 0.5) * sx + 0.5;
+    const texV = qUvY;
+    if (texU < 0.0 || texU > 1.0 || texV < 0.0 || texV > 1.0) return null;
+
+    const bmp = this._getAlphaBitmap(activeTex);
+    if (bmp) {
+      const px = Math.max(0, Math.min(63, Math.floor(texU * 64)));
+      const py = Math.max(0, Math.min(63, Math.floor((1.0 - texV) * 64)));
+      if (bmp[py * 64 + px] <= 32) return null;
+    } else if (texU < 0.10 || texU > 0.90 || texV < 0.05 || texV > 0.90) {
+      return null;
+    }
+    return { hit: true, distance: hit.distance, point: hit.point.clone() };
   }
 
   stroke(dt = 0.016) {
     if (this.state === "gone" || this.state === "leaving") return;
     this.forcedBehavior = null;
+    const wasMovingOrTrans = this.state === "walking" || this.state === "entering" || this.transitionStage !== "none";
+    this.transitionStage = "none";
     this.happyLevel = Math.min(1.0, this.happyLevel + dt * 2.8);
     this.petCooldown = 1.05;
-    if (this.state === "walking" || this.state === "entering") {
-      this.state = "petted";
-      this._applyPoseTexture();
-    } else if (this.state !== "petted") {
-      this.state = "petted";
-    }
+    this.state = "petted";
+    this.animState = "purr_pet";
     this.idleState = "tail_play";
+    if (wasMovingOrTrans) {
+      this._syncMetaMetrics(this._currentTexKey());
+      this._applyPoseTexture();
+    }
     this.heartTimer -= dt;
     if (this.heartTimer <= 0) {
       this.heartTimer = 0.34 + Math.random() * 0.24;
@@ -1903,6 +2267,12 @@ export class SanctuaryPetRig {
     this.uniforms.uRufflePhase.value = this.rufflePhase;
     this.uniforms.uRuffleAmt.value = this.curRuffleAmt;
     this.uniforms.uBodyLeanX.value = this.curBodyLeanX;
+    this.uniforms.uSquashY.value = this.curSquashY;
+    this.uniforms.uRiseAmt.value = this.curRiseAmt;
+    this.uniforms.uPlayBowAmt.value = this.curPlayBow;
+    this.uniforms.uSniffPhase.value = this.sniffPhase;
+    this.uniforms.uSniffAmt.value = this.curSniffAmt;
+    this.uniforms.uOpacity.value = this.curOpacity;
     this.uniforms.uPoseMode.value = this._computePoseMode();
   }
 
@@ -2000,55 +2370,60 @@ export class SanctuaryPetRig {
       if (this.state === "petted" && this.happyLevel <= 0.08) {
         this.state = this.species === "parrot" ? "perched" : "lying";
         this.idleState = "relaxed";
+        this.animState = "idle";
         this.idleTimer = 3.6 + Math.random() * 3.0;
         this.stateTimer = 6.0 + Math.random() * 6.0;
       }
     }
 
-    // Rich species-specific autonomous idle animation engine
-    const isRestingPose = (this.state === "lying" || this.state === "perched" || this.state === "sleeping");
+    // Rich species-specific autonomous idle animation engine (cycles naturally every 4-9s)
+    const isRestingPose = (this.state === "lying" || this.state === "perched" || this.state === "sleeping") &&
+      this.transitionStage === "none";
     if (isRestingPose && !this.petCooldown) {
       this.idleTimer -= stepDt;
       if (this.idleTimer <= 0) {
         const r = Math.random();
         if (this.idleState === "relaxed") {
           if (this.species === "parrot") {
-            if (r < 0.24) { this.idleState = "head_bob"; this.idleTimer = 3.2 + Math.random() * 2.4; }
-            else if (r < 0.46) { this.idleState = "feather_ruffle"; this.idleTimer = 2.6 + Math.random() * 1.8; }
-            else if (r < 0.66) { this.idleState = "perch_hop"; this.idleTimer = 2.0 + Math.random() * 1.6; }
-            else if (r < 0.84) {
-              this.idleState = "alert_look"; this.idleTimer = 3.2 + Math.random() * 2.4;
+            if (r < 0.24) { this.idleState = "head_bob"; this.animState = "parrot_hop"; this.idleTimer = 3.2 + Math.random() * 2.4; }
+            else if (r < 0.46) { this.idleState = "feather_ruffle"; this.animState = "parrot_preen"; this.idleTimer = 2.6 + Math.random() * 1.8; }
+            else if (r < 0.68) { this.idleState = "perch_hop"; this.animState = "parrot_hop"; this.idleTimer = 2.2 + Math.random() * 1.6; }
+            else if (r < 0.86) {
+              this.idleState = "alert_look"; this.animState = "alert"; this.idleTimer = 3.2 + Math.random() * 2.4;
               if (window.STORM_SANCTUARY_AUDIO && this.voiceCooldown <= 0) {
                 this.voiceCooldown = 5.0;
                 window.STORM_SANCTUARY_AUDIO.playPetSound("parrot", Math.random() < 0.5 ? "chirp" : "whistle");
               }
             }
-            else { this.idleState = "drowsy"; this.idleTimer = 4.0 + Math.random() * 3.0; }
+            else { this.idleState = "drowsy"; this.animState = "sleep_deep"; this.idleTimer = 4.0 + Math.random() * 3.0; }
           } else if (this.species === "dog") {
-            if (this.tongueTex && r < 0.22) { this.idleState = "tongue_pant"; this.idleTimer = 4.2 + Math.random() * 2.6; }
-            else if (r < 0.38) { this.idleState = "stretching"; this.idleTimer = 2.8 + Math.random() * 1.5; }
-            else if (r < 0.54) { this.idleState = "excited_hop"; this.idleTimer = 2.4 + Math.random() * 1.6; }
-            else if (r < 0.72) { this.idleState = "alert_look"; this.idleTimer = 3.4 + Math.random() * 2.4; }
-            else if (r < 0.86) { this.idleState = "tail_play"; this.idleTimer = 3.2 + Math.random() * 2.4; }
-            else { this.idleState = "drowsy"; this.idleTimer = 4.5 + Math.random() * 3.0; }
+            if (this.tongueTex && r < 0.20) { this.idleState = "tongue_pant"; this.animState = "pant"; this.idleTimer = 4.2 + Math.random() * 2.6; }
+            else if (r < 0.35) { this.idleState = "play_bow"; this.animState = "play_bow"; this.idleTimer = 2.8 + Math.random() * 1.6; }
+            else if (r < 0.50) { this.idleState = "sniff"; this.animState = "sniff"; this.idleTimer = 3.0 + Math.random() * 1.8; }
+            else if (r < 0.64) { this.idleState = "stretching"; this.animState = "stretch"; this.idleTimer = 2.8 + Math.random() * 1.5; }
+            else if (r < 0.78) { this.idleState = "alert_look"; this.animState = "alert"; this.idleTimer = 3.4 + Math.random() * 2.4; }
+            else if (r < 0.90) { this.idleState = "tail_play"; this.animState = "idle"; this.idleTimer = 3.2 + Math.random() * 2.4; }
+            else { this.idleState = "drowsy"; this.animState = "sleep_deep"; this.idleTimer = 4.5 + Math.random() * 3.0; }
           } else {
-            // Cat behaviors: stretch, grooming, kneading, curious_sniff, alert_look, tail_play, drowsy
-            if (this.groomTex && r < 0.20) { this.idleState = "grooming"; this.idleTimer = 4.6 + Math.random() * 2.6; }
-            else if (r < 0.38) { this.idleState = "stretching"; this.idleTimer = 3.0 + Math.random() * 1.6; }
-            else if (r < 0.54) { this.idleState = "kneading"; this.idleTimer = 3.2 + Math.random() * 2.0; }
-            else if (r < 0.72) { this.idleState = "alert_look"; this.idleTimer = 3.2 + Math.random() * 2.4; }
-            else if (r < 0.86) { this.idleState = "tail_play"; this.idleTimer = 3.2 + Math.random() * 2.2; }
-            else { this.idleState = "drowsy"; this.idleTimer = 4.2 + Math.random() * 3.0; }
+            // Cat behaviors: groom, stretch, sniff, kneading, alert_look, tail_play, drowsy
+            if (this.groomTex && r < 0.22) { this.idleState = "grooming"; this.animState = "groom"; this.idleTimer = 4.6 + Math.random() * 2.6; }
+            else if (r < 0.38) { this.idleState = "stretching"; this.animState = "stretch"; this.idleTimer = 3.0 + Math.random() * 1.6; }
+            else if (r < 0.52) { this.idleState = "sniff"; this.animState = "sniff"; this.idleTimer = 3.0 + Math.random() * 1.8; }
+            else if (r < 0.66) { this.idleState = "kneading"; this.animState = "groom"; this.idleTimer = 3.2 + Math.random() * 2.0; }
+            else if (r < 0.80) { this.idleState = "alert_look"; this.animState = "alert"; this.idleTimer = 3.2 + Math.random() * 2.4; }
+            else if (r < 0.90) { this.idleState = "tail_play"; this.animState = "idle"; this.idleTimer = 3.2 + Math.random() * 2.2; }
+            else { this.idleState = "drowsy"; this.animState = "sleep_deep"; this.idleTimer = 4.2 + Math.random() * 3.0; }
           }
         } else {
           this.idleState = "relaxed";
-          this.idleTimer = 2.4 + Math.random() * 3.0;
+          this.animState = this.state === "sleeping" ? "sleep_deep" : "idle";
+          this.idleTimer = 2.4 + Math.random() * 2.8;
         }
       }
     }
 
     // Smooth crossfade for dog tongue-out panting & cat paw-licking/grooming
-    const isMovingNow = this.state === "entering" || this.state === "walking" || this.state === "leaving";
+    const isMovingNow = this._isWalkPoseActive();
     const wantTongue = !isMovingNow && this.species === "dog" && Boolean(this.tongueTex) &&
       (this.idleState === "tongue_pant" || (this.state === "petted" && this.happyLevel > 0.35));
     const wantGroom = !isMovingNow && this.species === "cat" && Boolean(this.groomTex) &&
@@ -2073,7 +2448,7 @@ export class SanctuaryPetRig {
       this.altTargetBlend = 0.0;
     }
     const prevBlend = this.altBlend;
-    const blendEase = 1.0 - Math.exp(-stepDt * 9.5); // ~0.28s crossfade
+    const blendEase = 1.0 - Math.exp(-stepDt * 9.5);
     this.altBlend += (this.altTargetBlend - this.altBlend) * blendEase;
     if (this.altBlend < 0.004 && this.altTargetBlend === 0.0) {
       this.altBlend = 0.0;
@@ -2087,22 +2462,77 @@ export class SanctuaryPetRig {
     this.pantAmt += ((wantTongue ? 1.0 : 0.0) - this.pantAmt) * blendEase;
     this.groomAmt += ((wantGroom ? 1.0 : 0.0) - this.groomAmt) * blendEase;
     if (this.pantAmt > 0.01) this.pantPhase += stepDt * 12.5;
-    if (this.groomAmt > 0.01) this.groomPhase += stepDt * 11.6; // ~1.85 Hz paw lick cycle
+    if (this.groomAmt > 0.01) this.groomPhase += stepDt * 11.6;
 
-    // Target head pose, tail wag & full-body expressive kinematics (headLift safely bounded inside 18% top headroom!)
+    // Target head pose, tail wag & full-body expressive kinematics (strictly within safe headroom!)
     const isDog = this.species === "dog";
     const isParrot = this.species === "parrot";
     this.tgtStretch = 0.0;
+    this.tgtPlayBow = 0.0;
+    this.tgtSquashY = 0.0;
+    this.tgtRiseAmt = 0.0;
+    let tgtSniff = 0.0;
     this.tgtBodyLeanX = this.cursorNdcX * 0.16 * this.cursorNear;
     let tgtBounce = 0.0;
     let tgtRuffle = 0.0;
-    if (this.state === "petted") {
+    let nextHopOffsetX = 0.0;
+
+    if (this.state === "leaving" && this.dismissStage === "prepare") {
+      const p = Math.min(1.0, this.dismissTimer / Math.max(0.05, this.dismissPrepareDur));
+      if (isParrot) {
+        // Crouch anticipation then upward hop launch
+        this.tgtSquashY = p < 0.55 ? -0.09 * Math.sin((p / 0.55) * Math.PI) : 0.08 * ((p - 0.55) / 0.45);
+        tgtBounce = p < 0.5 ? -0.03 * p : 0.05 * ((p - 0.5) * 2.0);
+        tgtRuffle = 0.85;
+        this.tgtHeadLift = 0.025;
+        this.tgtHeadTilt = -0.10 * this.walkDir;
+        this.tgtHeadLookX = 0.020 * this.walkDir;
+      } else {
+        // Quadruped stand-up spring anticipation before turning to trot away
+        const springOut = 1.0 - Math.pow(1.0 - p, 3);
+        this.tgtSquashY = p < 0.25 ? -0.07 * Math.sin((p / 0.25) * Math.PI) : 0.06 * springOut;
+        this.tgtRiseAmt = p < 0.5 ? springOut : (1.0 - (p - 0.5) * 2.0);
+        this.tgtHeadLift = 0.028 * springOut;
+        this.tgtHeadLookX = 0.026 * this.walkDir;
+        this.tgtHeadTilt = -0.06 * this.walkDir;
+        this.tgtBodyLeanX = 0.24 * this.walkDir;
+        this.tgtTailAmp = isDog ? 0.075 : 0.055;
+      }
+    } else if (this.transitionStage === "stand_up") {
+      const p = Math.min(1.0, this.transitionTimer / 0.26);
+      const springOut = 1.0 - Math.pow(1.0 - p, 3);
+      this.tgtSquashY = p < 0.30 ? -0.06 : 0.05 * springOut;
+      this.tgtRiseAmt = 1.0 - Math.abs(p - 0.5) * 2.0;
+      this.tgtHeadLift = 0.024;
+      this.tgtHeadLookX = 0.020 * this.walkDir;
+      this.tgtBodyLeanX = 0.20 * this.walkDir;
+      this.tgtTailAmp = isDog ? 0.065 : 0.045;
+    } else if (this.transitionStage === "sit_down") {
+      const p = Math.min(1.0, this.transitionTimer / 0.26);
+      this.tgtSquashY = -0.06 * Math.sin(p * Math.PI);
+      this.tgtHeadLift = 0.008 * (1.0 - p);
+      this.tgtTailAmp = isDog ? 0.048 : 0.035;
+    } else if (this.state === "petted") {
+      this.animState = "purr_pet";
       this.tgtHeadLift = 0.018 + this.happyLevel * 0.012;
       this.tgtHeadTilt = -0.068 * this.happyLevel + Math.sin(this.happyPhase * 0.65) * 0.030;
       this.tgtHeadLookX = this.cursorNdcX * 0.018;
       this.tgtTailAmp = isDog ? 0.115 : (isParrot ? 0.042 : 0.084);
       tgtBounce = isDog ? Math.abs(Math.sin(this.happyPhase * 1.3)) * 0.034 * this.happyLevel : Math.sin(this.happyPhase * 0.8) * 0.010 * this.happyLevel;
       this.tgtBodyLeanX = Math.sin(this.happyPhase * 0.6) * 0.22 * this.happyLevel;
+    } else if (this.idleState === "play_bow") {
+      this.tgtPlayBow = 0.95;
+      this.tgtHeadLift = -0.012;
+      this.tgtHeadTilt = Math.sin(this.happyPhase * 1.2) * 0.08;
+      this.tgtHeadLookX = this.cursorNdcX * 0.016;
+      this.tgtTailAmp = 0.125;
+      tgtBounce = Math.abs(Math.sin(this.happyPhase * 2.0)) * 0.018;
+    } else if (this.idleState === "sniff") {
+      tgtSniff = 1.0;
+      this.tgtHeadLift = -0.014;
+      this.tgtHeadTilt = Math.sin(this.sniffPhase * 0.4) * 0.06;
+      this.tgtHeadLookX = Math.cos(this.sniffPhase * 0.5) * 0.018;
+      this.tgtTailAmp = isDog ? 0.062 : 0.038;
     } else if (this.idleState === "stretching") {
       this.tgtStretch = 0.88;
       this.tgtHeadLift = isDog ? -0.016 : 0.022;
@@ -2136,7 +2566,8 @@ export class SanctuaryPetRig {
       this.tgtTailAmp = 0.055;
     } else if (this.idleState === "perch_hop") {
       tgtBounce = Math.abs(Math.sin(this.happyPhase * 2.6)) * 0.052;
-      this.tgtBodyLeanX = Math.sin(this.happyPhase * 1.3) * 0.52;
+      nextHopOffsetX = Math.sin(this.happyPhase * 1.3) * 0.085;
+      this.tgtBodyLeanX = Math.sin(this.happyPhase * 1.3) * 0.48;
       this.tgtHeadLift = 0.018;
       this.tgtHeadTilt = Math.sin(this.happyPhase * 1.3) * 0.09;
       this.tgtHeadLookX = 0.0;
@@ -2185,19 +2616,89 @@ export class SanctuaryPetRig {
     this.curHeadLookX += (this.tgtHeadLookX - this.curHeadLookX) * headEase;
     this.curTailAmp += (this.tgtTailAmp - this.curTailAmp) * (1.0 - Math.exp(-stepDt * 4.8));
     this.curStretch += (this.tgtStretch - this.curStretch) * (1.0 - Math.exp(-stepDt * 3.8));
+    this.curPlayBow += (this.tgtPlayBow - this.curPlayBow) * (1.0 - Math.exp(-stepDt * 5.2));
+    this.curSniffAmt += (tgtSniff - this.curSniffAmt) * (1.0 - Math.exp(-stepDt * 6.0));
+    this.sniffPhase += stepDt * (tgtSniff > 0.1 ? 14.0 : 3.0);
+    this.curSquashY += (this.tgtSquashY - this.curSquashY) * (1.0 - Math.exp(-stepDt * 11.0));
+    this.curRiseAmt += (this.tgtRiseAmt - this.curRiseAmt) * (1.0 - Math.exp(-stepDt * 10.0));
     this.curBounceY += (tgtBounce - this.curBounceY) * (1.0 - Math.exp(-stepDt * 12.0));
     this.curRuffleAmt += (tgtRuffle - this.curRuffleAmt) * (1.0 - Math.exp(-stepDt * 6.5));
     this.curBodyLeanX += (this.tgtBodyLeanX - this.curBodyLeanX) * (1.0 - Math.exp(-stepDt * 5.0));
     this.rufflePhase += stepDt * (tgtRuffle > 0.1 ? 10.5 : 3.0);
+
+    if (isParrot && !this._isWalkPoseActive()) {
+      const prevHop = this.perchHopOffsetX;
+      this.perchHopOffsetX += (nextHopOffsetX - this.perchHopOffsetX) * (1.0 - Math.exp(-stepDt * 10.0));
+      if (Math.abs(this.perchHopOffsetX - prevHop) > 0.0005) {
+        this.mesh.position.x = this.perchHopOffsetX;
+        this.contactShadowMesh.position.x = this.perchHopOffsetX;
+      }
+    }
+
+    // Smoothly interpolate walkScaleFactor for consistent physical mass across _rest <-> _walk
+    const tgtWalkScale = (this.species !== "parrot" && this._isWalkPoseActive()) ? this._computeWalkMassComp() : 1.0;
+    const prevWalkScale = this.walkScaleFactor;
+    this.walkScaleFactor += (tgtWalkScale - this.walkScaleFactor) * (1.0 - Math.exp(-stepDt * 9.0));
+    if (Math.abs(this.walkScaleFactor - prevWalkScale) > 0.001) {
+      this._applyPoseTexture();
+    }
 
     // State machine locomotion
     let moving = 0;
     let flying = 0;
 
     if (this.species === "parrot") {
-      if (this.state === "flying" && this.flightArc) {
+      if (this.state === "leaving") {
+        if (this.dismissStage === "prepare") {
+          this.animState = "dismiss_prepare";
+          this.dismissTimer += stepDt;
+          if (this.dismissTimer >= this.dismissPrepareDur) {
+            this.dismissStage = "exit";
+            this.dismissPrepareSwapped = true;
+            this.animState = "dismiss_fly";
+            this._syncMetaMetrics(this._currentTexKey());
+            this._applyPoseTexture();
+            if (window.STORM_SANCTUARY_AUDIO) {
+              window.STORM_SANCTUARY_AUDIO.playPetSound("parrot", "flutter");
+            }
+          }
+        } else {
+          moving = 1;
+          flying = 1;
+          this.animState = "dismiss_fly";
+          const da = this.dismissArc;
+          if (da) {
+            da.t += stepDt / da.dur;
+            const u = Math.min(1.0, da.t);
+            const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+            const inv = 1 - e;
+            const nx = inv * inv * da.sx + 2 * inv * e * da.cx + e * e * da.ex;
+            const ny = inv * inv * da.sy + 2 * inv * e * da.cy + e * e * da.ey;
+            const nz = inv * inv * da.sz + 2 * inv * e * da.cz + e * e * da.ez;
+            if (Math.abs(nx - this.x) > 0.001) this.walkDir = nx >= this.x ? 1 : -1;
+            this.x = nx;
+            this.y = ny;
+            this.z = nz;
+            // Fade gracefully ONLY in the last 18% near the top-side edge
+            this.curOpacity = u > 0.82 ? Math.max(0.0, 1.0 - (u - 0.82) / 0.18) : 1.0;
+            this._applyPoseTexture();
+            this._syncPosition();
+            if (da.t >= 1.0) {
+              this.state = "gone";
+              this.animState = "idle";
+              this.dismissStage = "none";
+              this.dismissArc = null;
+              this.group.visible = false;
+              this._clearParticles();
+              if (this.onGone) this.onGone();
+              return;
+            }
+          }
+        }
+      } else if (this.state === "flying" && this.flightArc) {
         moving = 1;
         flying = 1;
+        this.animState = "parrot_fly";
         const fa = this.flightArc;
         fa.t += stepDt / fa.dur;
         if (fa.t >= 1.0) {
@@ -2209,6 +2710,7 @@ export class SanctuaryPetRig {
           this.flightArc = null;
           this.state = "perched";
           this.idleState = "head_bob";
+          this.animState = "parrot_hop";
           this.idleTimer = 2.6;
           this.stateTimer = 7.5 + Math.random() * 7.5;
           this._syncMetaMetrics(this._currentTexKey());
@@ -2225,27 +2727,22 @@ export class SanctuaryPetRig {
           this.x = nx;
           this.y = ny;
           this.z = nz;
-          this._setFlipX(this.walkDir >= 0 ? 1.0 : -1.0);
+          this._applyPoseTexture();
         }
         this._syncPosition();
-      } else if (this.state === "entering" || this.state === "leaving") {
+      } else if (this.state === "entering") {
         moving = 1;
         flying = 1;
-        const speed = this.state === "leaving" ? 2.15 : 1.75;
+        this.animState = "enter";
+        const speed = 1.75;
         const dx = this.targetX - this.x;
         const dy = this.targetY - this.y;
         const dist = Math.hypot(dx, dy);
         if (dist <= speed * stepDt * 1.25) {
           this.x = this.targetX;
           this.y = this.targetY;
-          if (this.state === "leaving") {
-            this.state = "gone";
-            this.group.visible = false;
-            this._clearParticles();
-            if (this.onGone) this.onGone();
-            return;
-          }
           this.state = "perched";
+          this.animState = "idle";
           this.stateTimer = 7.0 + Math.random() * 6.5;
           this._syncMetaMetrics(this._currentTexKey());
           this._applyPoseTexture();
@@ -2253,12 +2750,13 @@ export class SanctuaryPetRig {
           this.walkDir = dx >= 0 ? 1 : -1;
           this.x += (dx / dist) * speed * stepDt;
           this.y += (dy / dist) * speed * stepDt;
-          this._setFlipX(this.walkDir >= 0 ? 1.0 : -1.0);
+          this._applyPoseTexture();
         }
         this._syncPosition();
       } else if (this.state === "perched" || this.state === "sleeping") {
         this.stateTimer -= stepDt;
         if (this.state === "sleeping" || this.idleState === "sleeping") {
+          this.animState = "sleep_deep";
           this.zzzTimer -= stepDt;
           if (this.zzzTimer <= 0) {
             this.zzzTimer = 2.0 + Math.random() * 1.1;
@@ -2270,34 +2768,125 @@ export class SanctuaryPetRig {
             this.flyToNextPerch();
           } else {
             this.state = (this.state === "perched" && Math.random() < 0.22) ? "sleeping" : "perched";
+            this.animState = this.state === "sleeping" ? "sleep_deep" : "idle";
             this.stateTimer = 6.5 + Math.random() * 6.0;
           }
         }
       }
     } else {
-      const walkSpeed = this.species === "dog" ? 1.02 : 0.74;
-      if (this.state === "entering" || this.state === "walking" || this.state === "leaving") {
-        moving = 1;
-        const spd = this.state === "leaving" ? walkSpeed * 1.18 : walkSpeed;
-        const dx = this.targetX - this.x;
-        if (Math.abs(dx) <= spd * stepDt * 1.2) {
-          this.x = this.targetX;
-          if (this.state === "leaving") {
+      const baseSpeed = this.species === "dog" ? 1.02 : 0.74;
+      if (this.state === "leaving") {
+        if (this.dismissStage === "prepare") {
+          this.animState = "dismiss_prepare";
+          this.dismissTimer += stepDt;
+          if (!this.dismissPrepareSwapped && this.dismissTimer >= this.dismissPrepareDur * 0.45) {
+            this.dismissPrepareSwapped = true;
+            this.walkScaleFactor = this._computeWalkMassComp();
+            this._syncMetaMetrics(this._currentTexKey());
+            this._applyPoseTexture();
+          }
+          if (this.dismissTimer >= this.dismissPrepareDur) {
+            this.dismissStage = "exit";
+            this.animState = "dismiss_walk";
+          }
+        } else {
+          moving = 1;
+          this.animState = "dismiss_walk";
+          const trotSpeed = baseSpeed * (this.species === "dog" ? 1.32 : 1.24);
+          const totalDist = Math.max(0.15, Math.abs(this.targetX - this.dismissStartX));
+          const covered = Math.abs(this.x - this.dismissStartX);
+          const progress = Math.min(1.0, covered / totalDist);
+          const dx = this.targetX - this.x;
+
+          if (Math.abs(dx) <= trotSpeed * stepDt * 1.25) {
+            this.x = this.targetX;
             this.state = "gone";
+            this.animState = "idle";
+            this.dismissStage = "none";
             this.group.visible = false;
             this._clearParticles();
             if (this.onGone) this.onGone();
             return;
           }
-          this.state = Math.random() < 0.78 ? "lying" : "sleeping";
-          this.idleState = this.state === "sleeping" ? "sleeping" : "relaxed";
+
+          this.walkDir = dx >= 0 ? 1 : -1;
+          this.x += this.walkDir * trotSpeed * stepDt;
+          // Subtle curved Z-depth retreat into room shadow
+          if (this.mode === "floor2d") {
+            this.z = this.dismissStartZ - 0.18 * Math.sin(progress * Math.PI * 0.65);
+          }
+          this.walkPhase += stepDt * (this.species === "dog" ? 11.2 : 8.6);
+          // Fade gracefully ONLY in the last 18% near the room exit edge
+          this.curOpacity = progress > 0.82 ? Math.max(0.0, 1.0 - (progress - 0.82) / 0.18) : 1.0;
+          this.shadowUniforms.uOpacity.value = this.baseShadowOpacity * this.curOpacity;
+          this._setFlipX(this.walkDir >= 0 ? 1.0 : -1.0);
+          if (window.STORM_SANCTUARY_AUDIO && Math.sin(this.walkPhase) > 0.96) {
+            window.STORM_SANCTUARY_AUDIO.playPetSound(this.species, "paw");
+          }
+          this._syncPosition();
+        }
+      } else if (this.transitionStage === "stand_up") {
+        this.animState = "stand_up";
+        this.transitionTimer += stepDt;
+        const swappedBefore = this.transitionTimer - stepDt >= 0.14;
+        const swappedNow = this.transitionTimer >= 0.14;
+        if (!swappedBefore && swappedNow) {
+          this._syncMetaMetrics(this._currentTexKey());
+          this._applyPoseTexture();
+        }
+        if (this.transitionTimer >= 0.26) {
+          this.transitionStage = "none";
+          this.targetX = this.pendingWalkTargetX;
+          this.walkDir = this.targetX >= this.x ? 1 : -1;
+          this.state = "walking";
+          this.animState = this.pendingWalkTrot ? "trot" : "walk";
+          this._syncMetaMetrics(this._currentTexKey());
+          this._applyPoseTexture();
+        }
+      } else if (this.transitionStage === "sit_down") {
+        this.animState = "sit_down";
+        this.transitionTimer += stepDt;
+        const swappedBefore = this.transitionTimer - stepDt >= 0.10;
+        const swappedNow = this.transitionTimer >= 0.10;
+        if (!swappedBefore && swappedNow) {
+          this._syncMetaMetrics(this._currentTexKey());
+          this._applyPoseTexture();
+        }
+        if (this.transitionTimer >= 0.26) {
+          this.transitionStage = "none";
+          if (this.pendingWalkTrot && this.species === "dog") {
+            this.state = "lying";
+            this.idleState = "play_bow";
+            this.animState = "play_bow";
+            this.idleTimer = 2.6;
+          } else {
+            this.state = Math.random() < 0.78 ? "lying" : "sleeping";
+            this.idleState = this.state === "sleeping" ? "sleeping" : "relaxed";
+            this.animState = this.state === "sleeping" ? "sleep_deep" : "idle";
+            this.idleTimer = 2.8 + Math.random() * 2.4;
+          }
           this.stateTimer = 5.5 + Math.random() * 6.0;
           this._syncMetaMetrics(this._currentTexKey());
           this._applyPoseTexture();
+        }
+      } else if (this.state === "entering" || this.state === "walking") {
+        moving = 1;
+        const isTrot = this.animState === "trot";
+        const spd = isTrot ? baseSpeed * 1.24 : baseSpeed;
+        const dx = this.targetX - this.x;
+        // Smooth deceleration near destination
+        const distLeft = Math.abs(dx);
+        const decel = distLeft < 0.35 ? Math.max(0.45, distLeft / 0.35) : 1.0;
+        if (distLeft <= spd * decel * stepDt * 1.25) {
+          this.x = this.targetX;
+          this.transitionStage = "sit_down";
+          this.transitionTimer = 0;
+          this.animState = "sit_down";
         } else {
           this.walkDir = dx >= 0 ? 1 : -1;
-          this.x += this.walkDir * spd * stepDt;
-          this.walkPhase += stepDt * (this.species === "dog" ? 9.5 : 7.2);
+          this.x += this.walkDir * spd * decel * stepDt;
+          const freq = (this.species === "dog" ? 9.5 : 7.2) * (isTrot ? 1.18 : 1.0) * (0.65 + 0.35 * decel);
+          this.walkPhase += stepDt * freq;
           this._setFlipX(this.walkDir >= 0 ? 1.0 : -1.0);
           if (window.STORM_SANCTUARY_AUDIO && Math.sin(this.walkPhase) > 0.96) {
             window.STORM_SANCTUARY_AUDIO.playPetSound(this.species, "paw");
@@ -2307,6 +2896,7 @@ export class SanctuaryPetRig {
       } else if (this.state === "lying" || this.state === "sleeping") {
         this.stateTimer -= stepDt;
         if (this.state === "sleeping" || this.idleState === "sleeping") {
+          this.animState = "sleep_deep";
           this.zzzTimer -= stepDt;
           if (this.zzzTimer <= 0) {
             this.zzzTimer = 1.9 + Math.random() * 1.1;
@@ -2316,21 +2906,25 @@ export class SanctuaryPetRig {
         if (this.stateTimer <= 0 && !this.petCooldown) {
           if (this.mode === "desk3d") {
             this.state = Math.random() < 0.35 ? "sleeping" : "lying";
+            this.animState = this.state === "sleeping" ? "sleep_deep" : "idle";
             this.stateTimer = 9.0 + Math.random() * 8.0;
-          } else if (this.state === "lying" && Math.random() < 0.32) {
+          } else if (this.state === "lying" && Math.random() < 0.28) {
             this.state = "sleeping";
             this.idleState = "sleeping";
+            this.animState = "sleep_deep";
             this.stateTimer = 8.5 + Math.random() * 7.0;
           } else {
             const span = this.bounds.maxX - this.bounds.minX;
-            this.targetX = this.bounds.minX + Math.random() * span;
-            if (Math.abs(this.targetX - this.x) < span * 0.16) {
+            const nextX = this.bounds.minX + Math.random() * span;
+            if (Math.abs(nextX - this.x) < span * 0.16) {
               this.stateTimer = 6.5;
             } else {
-              this.walkDir = this.targetX >= this.x ? 1 : -1;
-              this.state = "walking";
-              this._syncMetaMetrics(this._currentTexKey());
-              this._applyPoseTexture();
+              this.pendingWalkTargetX = nextX;
+              this.pendingWalkTrot = (this.species === "dog" && Math.random() < 0.45);
+              this.walkDir = nextX >= this.x ? 1 : -1;
+              this.transitionStage = "stand_up";
+              this.transitionTimer = 0;
+              this.animState = "stand_up";
             }
           }
         }
@@ -2338,12 +2932,12 @@ export class SanctuaryPetRig {
     }
 
     // Integrate smooth monotonic phase accumulators in JS
-    const tailFreq = this.tailStyle === "wag" ? (3.2 + 5.2 * this.happyLevel + (this.idleState === "tail_play" ? 2.4 : 0))
+    const tailFreq = this.tailStyle === "wag" ? (3.2 + 5.2 * this.happyLevel + (this.idleState === "tail_play" || this.idleState === "play_bow" ? 2.6 : 0))
                    : (this.tailStyle === "bob" ? (1.8 + 1.8 * this.happyLevel) : (1.9 + 2.6 * this.happyLevel + (this.idleState === "tail_play" ? 1.5 : 0)));
     this.breathPhase += stepDt * (isDog ? 2.0 : (isParrot ? 2.6 : 1.55));
     this.tailPhase += stepDt * tailFreq;
     this.happyPhase += stepDt * (3.2 + 1.8 * this.happyLevel);
-    if (flying) this.wingPhase += stepDt * 16.0;
+    if (flying) this.wingPhase += stepDt * (this.animState === "dismiss_fly" ? 22.0 : 17.5);
 
     this.uniforms.uMoving.value += (moving - this.uniforms.uMoving.value) * Math.min(1, stepDt * 8);
     this.uniforms.uBreath.value = moving ? 0.3 : (this.state === "sleeping" ? 1.12 : 1.0);
@@ -2364,6 +2958,7 @@ export class SanctuaryPetRig {
       species: this.species,
       breed: this.breedId,
       state: this.state,
+      animState: this.animState,
       mode: this.mode,
       bottomWorldY: Number((this.group.position.y + this.mesh.position.y).toFixed(4)),
       groupY: Number(this.group.position.y.toFixed(4)),
@@ -2376,6 +2971,7 @@ export class SanctuaryPetRig {
   getDebugState() {
     return {
       state: this.state,
+      animState: this.animState,
       idleState: this.idleState,
       species: this.species,
       breed: this.breedId,

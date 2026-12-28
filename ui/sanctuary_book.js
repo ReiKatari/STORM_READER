@@ -33,8 +33,8 @@ const SAFE_H = PAGE_H - MARGIN_TOP - MARGIN_BOT;
 const CAM_FOV = 34;
 const BASE_CAM_POS = new THREE.Vector3(0.0, 4.15, 4.68);
 const BASE_CAM_LOOK = new THREE.Vector3(0.0, 0.08, -0.34);
-const WIN_CAM_POS = new THREE.Vector3(-1.0, 1.55, 0.65);
-const WIN_CAM_LOOK = new THREE.Vector3(-1.05, 1.25, -2.28);
+const WIN_CAM_POS = new THREE.Vector3(-1.0, 1.98, -0.55);
+const WIN_CAM_LOOK = new THREE.Vector3(-1.0, 2.08, -3.92);
 
 const DEFAULT_DESK_ITEMS = ["coffee", "candle", "pocket_watch", "spectacles"];
 const PERCH_POS = { x: 2.66, z: -0.96 };
@@ -97,6 +97,136 @@ const MARKER_COLORS = ["#fde047", "#f9a8d4", "#86efac", "#93c5fd", "#fdba74"];
 
 function clamp01(v) {
   return v < 0 ? 0 : (v > 1 ? 1 : v);
+}
+
+function sbHash2D(ix, iy) {
+  const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function sbDrawStrokeSegment(ctx, tool, color, width, p0, p1, p2, vel, isDarkPaper, pageW, pageH, uiScale) {
+  const x0 = p0[0] * pageW;
+  const y0 = p0[1] * pageH;
+  const x1 = p1[0] * pageW;
+  const y1 = p1[1] * pageH;
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  if (tool === "pencil") {
+    const baseW = (width || 3.2) * uiScale;
+    ctx.globalCompositeOperation = isDarkPaper ? "source-over" : "multiply";
+    ctx.fillStyle = color || (isDarkPaper ? "#d6d0c4" : "#3b3530");
+    const mx0 = x0;
+    const my0 = y0;
+    const mx1 = p2 ? (x1 + p2[0] * pageW) * 0.5 : x1;
+    const my1 = p2 ? (y1 + p2[1] * pageH) * 0.5 : y1;
+    const dist = Math.hypot(mx1 - mx0, my1 - my0);
+    const steps = Math.max(1, Math.ceil(dist / 2.2));
+    const dabBaseAlpha = isDarkPaper ? 0.52 : 0.58;
+    for (let st = 0; st <= steps; st++) {
+      const t = steps > 0 ? st / steps : 0;
+      const omt = 1.0 - t;
+      const px = p2 ? (omt * omt * mx0 + 2 * omt * t * x1 + t * t * mx1) : (mx0 + (mx1 - mx0) * t);
+      const py = p2 ? (omt * omt * my0 + 2 * omt * t * y1 + t * t * my1) : (my0 + (my1 - my0) * t);
+      const gX = Math.floor(px * 0.35);
+      const gY = Math.floor(py * 0.35);
+      const tooth = sbHash2D(gX, gY);
+      if (tooth > 0.22) {
+        const jx = (sbHash2D(gX + 17, gY + 3) - 0.5) * baseW * 0.75;
+        const jy = (sbHash2D(gX + 5, gY + 29) - 0.5) * baseW * 0.75;
+        const r = Math.max(0.65, baseW * (0.32 + 0.28 * tooth));
+        ctx.globalAlpha = dabBaseAlpha * (0.34 + 0.58 * tooth);
+        ctx.beginPath();
+        ctx.arc(px + jx, py + jy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const tooth2 = sbHash2D(gX + 7, gY + 11);
+      if (tooth2 > 0.48) {
+        const jx2 = (sbHash2D(gX + 41, gY + 13) - 0.5) * baseW * 1.15;
+        const jy2 = (sbHash2D(gX + 19, gY + 53) - 0.5) * baseW * 1.15;
+        ctx.globalAlpha = dabBaseAlpha * 0.38 * tooth2;
+        ctx.beginPath();
+        ctx.arc(px + jx2, py + jy2, Math.max(0.55, baseW * 0.24), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (tool === "highlighter" || tool === "highlighter2") {
+    ctx.globalCompositeOperation = isDarkPaper ? "screen" : "multiply";
+    ctx.globalAlpha = isDarkPaper ? 0.36 : 0.32;
+    ctx.strokeStyle = color || "#fde047";
+    ctx.lineWidth = (width || 26) * 1.08 * uiScale;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    if (p2) {
+      ctx.quadraticCurveTo(x1, y1, (x1 + p2[0] * pageW) * 0.5, (y1 + p2[1] * pageH) * 0.5);
+    } else {
+      ctx.lineTo(x1, y1);
+    }
+    ctx.stroke();
+  } else {
+    const speedFactor = Math.max(0.65, Math.min(1.25, 1.22 - (Number(vel) || 0.25) * 0.35));
+    ctx.globalCompositeOperation = isDarkPaper ? "screen" : "multiply";
+    ctx.globalAlpha = isDarkPaper ? 0.88 : 0.86;
+    ctx.strokeStyle = color || (isDarkPaper ? "#e8e2d4" : "#24180e");
+    ctx.lineWidth = (width || 4.0) * speedFactor * uiScale;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    if (p2) {
+      ctx.quadraticCurveTo(x1, y1, (x1 + p2[0] * pageW) * 0.5, (y1 + p2[1] * pageH) * 0.5);
+    } else {
+      ctx.lineTo(x1, y1);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function sbDrawFullStroke(ctx, s, isDarkPaper, pageW, pageH, uiScale) {
+  const pts = s && s.pts;
+  if (!Array.isArray(pts) || pts.length === 0) return;
+  const tool = s.tool || "pen";
+  if (pts.length === 1) {
+    sbDrawStrokeSegment(ctx, tool, s.color, s.width, pts[0], pts[0], null, 0.2, isDarkPaper, pageW, pageH, uiScale);
+    return;
+  }
+  if (tool === "highlighter" || tool === "highlighter2") {
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.globalCompositeOperation = isDarkPaper ? "screen" : "multiply";
+    ctx.globalAlpha = isDarkPaper ? 0.36 : 0.32;
+    ctx.strokeStyle = s.color || "#fde047";
+    ctx.lineWidth = (s.width || 26) * 1.08 * uiScale;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0] * pageW, pts[0][1] * pageH);
+    for (let i = 1; i < pts.length; i++) {
+      const prev = pts[i - 1];
+      const cur = pts[i];
+      const mx = (prev[0] + cur[0]) * 0.5 * pageW;
+      const my = (prev[1] + cur[1]) * 0.5 * pageH;
+      ctx.quadraticCurveTo(prev[0] * pageW, prev[1] * pageH, mx, my);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last[0] * pageW, last[1] * pageH);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  const vels = Array.isArray(s.vels) ? s.vels : null;
+  let curStart = pts[0];
+  for (let i = 1; i < pts.length; i++) {
+    const prev = pts[i - 1];
+    const cur = pts[i];
+    const mid = [(prev[0] + cur[0]) * 0.5, (prev[1] + cur[1]) * 0.5];
+    const vel = vels && typeof vels[i] === "number"
+      ? vels[i]
+      : Math.min(1.6, Math.hypot((cur[0] - prev[0]) * pageW, (cur[1] - prev[1]) * pageH) * 0.04);
+    sbDrawStrokeSegment(ctx, tool, s.color, s.width, curStart, prev, cur, vel, isDarkPaper, pageW, pageH, uiScale);
+    curStart = mid;
+  }
+  const last = pts[pts.length - 1];
+  const lastVel = vels && typeof vels[pts.length - 1] === "number" ? vels[pts.length - 1] : 0.25;
+  sbDrawStrokeSegment(ctx, tool, s.color, s.width, curStart, last, null, lastVel, isDarkPaper, pageW, pageH, uiScale);
 }
 
 function bookArchY(s, arch) {
@@ -817,6 +947,11 @@ class BookCanvasPaginator {
   }
 
   renderPageToCanvas(pageIdx, canvas, side, sketches) {
+    this.renderBasePageToCanvas(pageIdx, canvas, side);
+    if (canvas) this._drawSketches(canvas.getContext("2d"), sketches);
+  }
+
+  renderBasePageToCanvas(pageIdx, canvas, side) {
     if (!canvas) return;
     if (canvas.width !== PAGE_W) canvas.width = PAGE_W;
     if (canvas.height !== PAGE_H) canvas.height = PAGE_H;
@@ -889,7 +1024,6 @@ class BookCanvasPaginator {
         g.drawImage(rec.cv, (PAGE_W - rec.cv.width) * 0.5, (PAGE_H - rec.cv.height) * 0.5);
       }
       this._drawRunningFooter(g, pageIdx);
-      this._drawSketches(g, sketches);
       return;
     }
 
@@ -904,7 +1038,6 @@ class BookCanvasPaginator {
         g.drawImage(rec.img, (PAGE_W - dw) * 0.5, (PAGE_H - dh) * 0.5, dw, dh);
       }
       this._drawRunningFooter(g, pageIdx);
-      this._drawSketches(g, sketches);
       return;
     }
 
@@ -1033,7 +1166,6 @@ class BookCanvasPaginator {
     g.restore();
 
     this._drawRunningFooter(g, pageIdx);
-    this._drawSketches(g, sketches);
   }
 
   _drawRunningFooter(g, pageIdx) {
@@ -1048,42 +1180,10 @@ class BookCanvasPaginator {
 
   _drawSketches(g, strokes) {
     if (!Array.isArray(strokes) || !strokes.length) return;
-    g.save();
+    const isDarkPaper = this.paperDef && this.paperDef.id === "night_ink";
     for (const s of strokes) {
-      const pts = s.pts || [];
-      if (pts.length < 2) continue;
-      g.beginPath();
-      g.lineCap = "round";
-      g.lineJoin = "round";
-      if (s.tool === "highlighter" || s.tool === "highlighter2") {
-        g.globalCompositeOperation = "multiply";
-        g.globalAlpha = 0.44;
-        g.strokeStyle = s.color || "#fde047";
-        g.lineWidth = (s.width || 24) * 1.1 * UI_SCALE;
-      } else if (s.tool === "pencil") {
-        g.globalCompositeOperation = "source-over";
-        g.globalAlpha = 0.72;
-        g.strokeStyle = s.color || "#3b3530";
-        g.lineWidth = (s.width || 3.4) * UI_SCALE;
-      } else {
-        g.globalCompositeOperation = "source-over";
-        g.globalAlpha = 0.94;
-        g.strokeStyle = s.color || "#24180e";
-        g.lineWidth = (s.width || 4.0) * UI_SCALE;
-      }
-      g.moveTo(pts[0][0] * PAGE_W, pts[0][1] * PAGE_H);
-      for (let i = 1; i < pts.length; i++) {
-        const prev = pts[i - 1];
-        const cur = pts[i];
-        const mx = (prev[0] + cur[0]) * 0.5 * PAGE_W;
-        const my = (prev[1] + cur[1]) * 0.5 * PAGE_H;
-        g.quadraticCurveTo(prev[0] * PAGE_W, prev[1] * PAGE_H, mx, my);
-      }
-      const last = pts[pts.length - 1];
-      g.lineTo(last[0] * PAGE_W, last[1] * PAGE_H);
-      g.stroke();
+      sbDrawFullStroke(g, s, isDarkPaper, PAGE_W, PAGE_H, UI_SCALE);
     }
-    g.restore();
   }
 }
 
@@ -1119,20 +1219,29 @@ class SanctuaryBookEngine {
     this.disposedTexs = new Set();
 
     // Lighting rig
+    this.ambientLight = null;
     this.hemiLight = null;
     this.keyLight = null;
     this.hearthLight = null;
     this.fillLight = null;
+    this.bounceLight = null;
+    this.wallWashLight = null;
 
     // 3D Architecture
     this.surfaceGroup = null;
     this.surfaceMats = {};
     this.surfaceMeshes = {};
+    this.floorMat = null;
+    this.rugMat = null;
     this.wallGroup = null;
     this.wallMat = null;
     this.woodTrimMat = null;
     this.outdoorMat = null;
     this.outdoorMesh = null;
+    this.sunbeamGroup = null;
+    this.sunbeamMats = [];
+    this._roomTexCache = new Map();
+    this._paperBumpTex = null;
 
     // 3D Open Hardcover Book
     this.bookRoot = null;
@@ -1161,6 +1270,11 @@ class SanctuaryBookEngine {
 
     this.canvasL = document.createElement("canvas");
     this.canvasR = document.createElement("canvas");
+    this._baseCanvasL = document.createElement("canvas");
+    this._baseCanvasR = document.createElement("canvas");
+    this._preStrokeCanvas = document.createElement("canvas");
+    this._cachedPageL = -1;
+    this._cachedPageR = -1;
     this.canvasTurnF = document.createElement("canvas");
     this.canvasTurnB = document.createElement("canvas");
     this.texL = null;
@@ -1424,23 +1538,26 @@ class SanctuaryBookEngine {
   }
 
   _setupLightingRig() {
-    this.hemiLight = new THREE.HemisphereLight(0xcddbf0, 0x3b2618, 0.58);
+    this.ambientLight = new THREE.AmbientLight(0xf6eadc, 0.36);
+    this.scene.add(this.ambientLight);
+
+    this.hemiLight = new THREE.HemisphereLight(0xd6e2f5, 0x5c402e, 0.68);
     this.scene.add(this.hemiLight);
 
     this.keyLight = new THREE.DirectionalLight(0xe4eeff, 1.85);
-    this.keyLight.position.set(-3.2, 5.6, -4.4);
-    this.keyLight.target.position.set(0, 0, 0.1);
+    this.keyLight.position.set(-2.2, 4.4, -2.9);
+    this.keyLight.target.position.set(0, 0, 0.2);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(2048, 2048);
-    this.keyLight.shadow.camera.left = -5.5;
-    this.keyLight.shadow.camera.right = 5.5;
-    this.keyLight.shadow.camera.top = 5.0;
-    this.keyLight.shadow.camera.bottom = -5.0;
-    this.keyLight.shadow.camera.near = 0.5;
-    this.keyLight.shadow.camera.far = 16;
+    this.keyLight.shadow.camera.left = -6.0;
+    this.keyLight.shadow.camera.right = 6.0;
+    this.keyLight.shadow.camera.top = 5.5;
+    this.keyLight.shadow.camera.bottom = -5.5;
+    this.keyLight.shadow.camera.near = 0.4;
+    this.keyLight.shadow.camera.far = 18;
     this.keyLight.shadow.bias = -0.0004;
-    this.keyLight.shadow.normalBias = 0.015;
-    this.keyLight.shadow.radius = 4;
+    this.keyLight.shadow.normalBias = 0.025;
+    this.keyLight.shadow.radius = 3.5;
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
 
@@ -1448,6 +1565,16 @@ class SanctuaryBookEngine {
     this.hearthLight.position.set(5.4, 2.2, 0.6);
     this.hearthLight.castShadow = false;
     this.scene.add(this.hearthLight);
+
+    this.bounceLight = new THREE.PointLight(0xffdfb8, 0.48, 16, 1.4);
+    this.bounceLight.position.set(0.4, 1.15, 2.1);
+    this.bounceLight.castShadow = false;
+    this.scene.add(this.bounceLight);
+
+    this.wallWashLight = new THREE.PointLight(0xffdfba, 1.35, 14, 1.4);
+    this.wallWashLight.position.set(0.4, 2.3, -1.6);
+    this.wallWashLight.castShadow = false;
+    this.scene.add(this.wallWashLight);
 
     this.fillLight = new THREE.DirectionalLight(0xffe6cc, 0.44);
     this.fillLight.position.set(4.5, 3.2, 5.0);
@@ -1636,6 +1763,559 @@ class SanctuaryBookEngine {
     }
   }
 
+  _cloneRepeatedTex(srcTex, rx = 1, ry = 1, isSrgb = true) {
+    if (!srcTex) return null;
+    const tx = srcTex.clone();
+    tx.colorSpace = isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tx.wrapS = THREE.RepeatWrapping;
+    tx.wrapT = THREE.RepeatWrapping;
+    tx.repeat.set(rx, ry);
+    tx.needsUpdate = true;
+    return this._trackTex(tx);
+  }
+
+  _getPaperMicroBumpTex() {
+    if (this._paperBumpTex) return this._paperBumpTex;
+    const sz = 256;
+    const cv = document.createElement("canvas");
+    cv.width = sz;
+    cv.height = sz;
+    const g = cv.getContext("2d");
+    const img = g.createImageData(sz, sz);
+    const d = img.data;
+    for (let y = 0; y < sz; y++) {
+      const laid = Math.sin((y / sz) * Math.PI * 32) * 8;
+      for (let x = 0; x < sz; x++) {
+        const fiber = (sbHash2D(x, y) - 0.5) * 44 + (sbHash2D(Math.floor(x * 0.5), Math.floor(y * 0.5)) - 0.5) * 28;
+        const chain = Math.sin((x / sz) * Math.PI * 8) * 5;
+        const v = Math.max(0, Math.min(255, Math.round(128 + laid + chain + fiber)));
+        const idx = (y * sz + x) * 4;
+        d[idx] = v;
+        d[idx + 1] = v;
+        d[idx + 2] = v;
+        d[idx + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const tx = this._trackTex(new THREE.CanvasTexture(cv));
+    tx.colorSpace = THREE.NoColorSpace;
+    tx.wrapS = THREE.RepeatWrapping;
+    tx.wrapT = THREE.RepeatWrapping;
+    tx.repeat.set(3.2, 4.2);
+    tx.anisotropy = Math.min(8, this.maxAniso);
+    this._paperBumpTex = tx;
+    return tx;
+  }
+
+  _getWallThemeCategory(intDef) {
+    const id = (intDef && intDef.id) || "walnut_study";
+    if (id === "gothic_castle" || id === "midnight_observatory") return "gothic";
+    if (id === "japanese_zen") return "zen";
+    if (id === "pine_cabin" || id === "cozy_attic") return "cabin";
+    if (id === "scandi_oak" || id === "ivory_loft") return "scandi";
+    return "victorian";
+  }
+
+  _buildNormalAndRoughFromHeight(heightBuf, roughBuf, sz, strength = 2.4, rx = 1, ry = 1) {
+    const nCv = document.createElement("canvas");
+    nCv.width = sz;
+    nCv.height = sz;
+    const ng = nCv.getContext("2d");
+    const nImg = ng.createImageData(sz, sz);
+    const nd = nImg.data;
+
+    const rCv = document.createElement("canvas");
+    rCv.width = sz;
+    rCv.height = sz;
+    const rg = rCv.getContext("2d");
+    const rImg = rg.createImageData(sz, sz);
+    const rd = rImg.data;
+
+    for (let y = 0; y < sz; y++) {
+      const ym = (y - 1 + sz) % sz;
+      const yp = (y + 1) % sz;
+      for (let x = 0; x < sz; x++) {
+        const xm = (x - 1 + sz) % sz;
+        const xp = (x + 1) % sz;
+        const hL = heightBuf[y * sz + xm];
+        const hR = heightBuf[y * sz + xp];
+        const hU = heightBuf[ym * sz + x];
+        const hD = heightBuf[yp * sz + x];
+        const dx = (hL - hR) * strength;
+        const dy = (hU - hD) * strength;
+        const dz = 1.0;
+        const inv = 1.0 / Math.hypot(dx, dy, dz);
+        const idx = (y * sz + x) * 4;
+        nd[idx] = Math.round((dx * inv * 0.5 + 0.5) * 255);
+        nd[idx + 1] = Math.round((dy * inv * 0.5 + 0.5) * 255);
+        nd[idx + 2] = Math.round((dz * inv * 0.5 + 0.5) * 255);
+        nd[idx + 3] = 255;
+        const rv = Math.max(0, Math.min(255, Math.round(roughBuf[y * sz + x] * 255)));
+        rd[idx] = rv;
+        rd[idx + 1] = rv;
+        rd[idx + 2] = rv;
+        rd[idx + 3] = 255;
+      }
+    }
+    ng.putImageData(nImg, 0, 0);
+    rg.putImageData(rImg, 0, 0);
+
+    const nrm = this._trackTex(new THREE.CanvasTexture(nCv));
+    nrm.colorSpace = THREE.NoColorSpace;
+    nrm.wrapS = THREE.RepeatWrapping;
+    nrm.wrapT = THREE.RepeatWrapping;
+    nrm.repeat.set(rx, ry);
+    nrm.anisotropy = Math.min(8, this.maxAniso);
+
+    const rgh = this._trackTex(new THREE.CanvasTexture(rCv));
+    rgh.colorSpace = THREE.NoColorSpace;
+    rgh.wrapS = THREE.RepeatWrapping;
+    rgh.wrapT = THREE.RepeatWrapping;
+    rgh.repeat.set(rx, ry);
+    rgh.anisotropy = Math.min(8, this.maxAniso);
+
+    return { normalMap: nrm, roughnessMap: rgh };
+  }
+
+  _getRoomWallTextureSet(category, wallHex, woodHex) {
+    const key = `wall:${category}:${wallHex}:${woodHex}`;
+    if (this._roomTexCache.has(key)) return this._roomTexCache.get(key);
+    const sz = 512;
+    const dCv = document.createElement("canvas");
+    dCv.width = sz;
+    dCv.height = sz;
+    const g = dCv.getContext("2d");
+    const hBuf = new Float32Array(sz * sz);
+    const rBuf = new Float32Array(sz * sz);
+
+    const baseCol = new THREE.Color(wallHex || "#4b382a");
+    const baseLum = baseCol.r * 0.299 + baseCol.g * 0.587 + baseCol.b * 0.114;
+    if (baseLum < 0.38) {
+      baseCol.lerp(new THREE.Color(0xf4eadc), 0.20);
+    }
+    const wCol = new THREE.Color(woodHex || "#5c3c24");
+    const wLum = wCol.r * 0.299 + wCol.g * 0.587 + wCol.b * 0.114;
+    if (wLum < 0.32) {
+      wCol.lerp(new THREE.Color(0xe6d3bc), 0.16);
+    }
+    const br = Math.round(baseCol.r * 255);
+    const bg = Math.round(baseCol.g * 255);
+    const bb = Math.round(baseCol.b * 255);
+
+    const img = g.createImageData(sz, sz);
+    const d = img.data;
+
+    if (category === "gothic") {
+      const rows = 8;
+      const cols = 4;
+      const rowH = sz / rows;
+      const colW = sz / cols;
+      for (let y = 0; y < sz; y++) {
+        const row = Math.floor(y / rowH);
+        const ly = (y % rowH) / rowH;
+        const offset = (row % 2) * (colW * 0.5);
+        for (let x = 0; x < sz; x++) {
+          const sx = (x + offset) % sz;
+          const col = Math.floor(sx / colW);
+          const lx = (sx % colW) / colW;
+          const mortarX = Math.min(lx, 1.0 - lx) * colW;
+          const mortarY = Math.min(ly, 1.0 - ly) * rowH;
+          const edgeDist = Math.min(mortarX, mortarY);
+          const isMortar = edgeDist < 3.2;
+          const bevel = Math.min(1.0, Math.max(0.0, (edgeDist - 3.2) / 9.0));
+          const blkSeed = sbHash2D(col + row * 13, row * 7 + 3);
+          const blkTone = 0.78 + blkSeed * 0.36;
+          const grain = (sbHash2D(x >> 1, y >> 1) - 0.5) * 0.16 + (sbHash2D(x >> 3, y >> 3) - 0.5) * 0.22;
+          const moss = Math.max(0, sbHash2D((x >> 4) + 19, (y >> 4) + 23) - 0.68) * 1.4;
+          const soot = (1.0 - bevel) * 0.24;
+          const idx = (y * sz + x) * 4;
+          const i1 = y * sz + x;
+          if (isMortar) {
+            const mTone = 0.42 + sbHash2D(x, y) * 0.10;
+            d[idx] = Math.round(br * mTone + 18);
+            d[idx + 1] = Math.round(bg * mTone + 17);
+            d[idx + 2] = Math.round(bb * mTone + 15);
+            hBuf[i1] = 0.08 + sbHash2D(x, y) * 0.06;
+            rBuf[i1] = 0.96;
+          } else {
+            const shade = blkTone * (0.94 + bevel * 0.20 + grain) * (1.0 - soot * 0.85);
+            d[idx] = Math.max(28, Math.min(255, Math.round(br * shade + 16 * (1.0 - moss))));
+            d[idx + 1] = Math.max(28, Math.min(255, Math.round(bg * shade + 16 + moss * 26)));
+            d[idx + 2] = Math.max(26, Math.min(255, Math.round(bb * shade + 14)));
+            hBuf[i1] = 0.26 + bevel * 0.55 + grain * 0.22;
+            rBuf[i1] = Math.max(0.68, Math.min(0.95, 0.84 - grain * 0.18 + soot * 0.15));
+          }
+          d[idx + 3] = 255;
+        }
+      }
+    } else if (category === "victorian") {
+      for (let y = 0; y < sz; y++) {
+        const ny = (y / sz) * Math.PI * 4.0;
+        for (let x = 0; x < sz; x++) {
+          const nx = (x / sz) * Math.PI * 4.0;
+          const u = ((x % 128) / 128) * 2.0 - 1.0;
+          const v = ((y % 128) / 128) * 2.0 - 1.0;
+          const r = Math.hypot(u, v);
+          const ang = Math.atan2(v, u);
+          const petal = Math.cos(ang * 4.0) * 0.22 + Math.cos(ang * 8.0) * 0.12;
+          const medallion = Math.exp(-Math.pow((r - 0.42 - petal * 0.35) * 4.6, 2.0)) + Math.exp(-r * r * 12.0) * 0.85;
+          const stripe = 0.5 + 0.5 * Math.cos(nx * 2.0);
+          const motif = Math.min(1.0, Math.max(0.0, medallion * 0.85 + Math.sin(nx) * Math.sin(ny) * 0.15));
+          const weave = (sbHash2D(x, y) - 0.5) * 0.06;
+          const shade = 0.84 + motif * 0.36 + stripe * 0.08 + weave;
+          const idx = (y * sz + x) * 4;
+          const i1 = y * sz + x;
+          d[idx] = Math.max(22, Math.min(255, Math.round(br * shade + motif * 16)));
+          d[idx + 1] = Math.max(20, Math.min(255, Math.round(bg * shade + motif * 12)));
+          d[idx + 2] = Math.max(18, Math.min(255, Math.round(bb * shade + motif * 10)));
+          d[idx + 3] = 255;
+          hBuf[i1] = 0.35 + motif * 0.48 + weave * 0.25;
+          rBuf[i1] = 0.88 - motif * 0.30 + weave * 0.2;
+        }
+      }
+    } else if (category === "scandi") {
+      for (let y = 0; y < sz; y++) {
+        for (let x = 0; x < sz; x++) {
+          const t1 = Math.sin((x * 0.032 + y * 0.018)) * 0.5 + Math.cos((x * 0.014 - y * 0.029)) * 0.5;
+          const speckle = (sbHash2D(x, y) - 0.5) * 0.08 + (sbHash2D(x >> 2, y >> 2) - 0.5) * 0.07;
+          const shade = 0.92 + t1 * 0.07 + speckle;
+          const idx = (y * sz + x) * 4;
+          const i1 = y * sz + x;
+          d[idx] = Math.max(12, Math.min(255, Math.round(br * shade)));
+          d[idx + 1] = Math.max(12, Math.min(255, Math.round(bg * shade)));
+          d[idx + 2] = Math.max(12, Math.min(255, Math.round(bb * shade)));
+          d[idx + 3] = 255;
+          hBuf[i1] = 0.5 + t1 * 0.24 + speckle * 0.6;
+          rBuf[i1] = 0.78 + t1 * 0.08 + speckle * 0.3;
+        }
+      }
+    } else if (category === "zen") {
+      const wr = Math.round(wCol.r * 255);
+      const wg = Math.round(wCol.g * 255);
+      const wb = Math.round(wCol.b * 255);
+      for (let y = 0; y < sz; y++) {
+        const py = y % 128;
+        const isHFrame = py < 10 || py > 118;
+        for (let x = 0; x < sz; x++) {
+          const px = x % 128;
+          const isVFrame = px < 10 || px > 118;
+          const fiber = (sbHash2D(x, y >> 1) - 0.5) * 0.08 + (sbHash2D(x >> 2, y) - 0.5) * 0.06;
+          const idx = (y * sz + x) * 4;
+          const i1 = y * sz + x;
+          if (isHFrame || isVFrame) {
+            const wgGrain = 0.85 + Math.sin(x * 0.12 + y * 0.03) * 0.08 + fiber;
+            d[idx] = Math.max(10, Math.min(255, Math.round(wr * wgGrain)));
+            d[idx + 1] = Math.max(10, Math.min(255, Math.round(wg * wgGrain)));
+            d[idx + 2] = Math.max(10, Math.min(255, Math.round(wb * wgGrain)));
+            hBuf[i1] = 0.82 + fiber * 0.2;
+            rBuf[i1] = 0.68;
+          } else {
+            const sh = 0.94 + fiber;
+            d[idx] = Math.max(10, Math.min(255, Math.round(br * sh)));
+            d[idx + 1] = Math.max(10, Math.min(255, Math.round(bg * sh)));
+            d[idx + 2] = Math.max(10, Math.min(255, Math.round(bb * sh)));
+            hBuf[i1] = 0.38 + fiber * 0.35;
+            rBuf[i1] = 0.88;
+          }
+          d[idx + 3] = 255;
+        }
+      }
+    } else {
+      // Cabin / Cozy Timber Planks
+      const planks = 6;
+      const plankH = sz / planks;
+      for (let y = 0; y < sz; y++) {
+        const pIdx = Math.floor(y / plankH);
+        const ly = (y % plankH) / plankH;
+        const seam = Math.min(ly, 1.0 - ly) * plankH;
+        const isSeam = seam < 2.8;
+        const bevel = Math.min(1.0, Math.max(0.0, (seam - 2.8) / 8.0));
+        const pTone = 0.84 + sbHash2D(pIdx, 9) * 0.26;
+        for (let x = 0; x < sz; x++) {
+          const grain = Math.sin(y * 0.42 + Math.sin(x * 0.025 + pIdx * 2.1) * 3.4) * 0.11
+                      + (sbHash2D(x >> 1, y) - 0.5) * 0.07;
+          const idx = (y * sz + x) * 4;
+          const i1 = y * sz + x;
+          if (isSeam) {
+            d[idx] = Math.round(br * 0.34);
+            d[idx + 1] = Math.round(bg * 0.34);
+            d[idx + 2] = Math.round(bb * 0.34);
+            hBuf[i1] = 0.10;
+            rBuf[i1] = 0.94;
+          } else {
+            const sh = pTone * (0.96 + bevel * 0.18 + grain);
+            d[idx] = Math.max(24, Math.min(255, Math.round(br * sh)));
+            d[idx + 1] = Math.max(20, Math.min(255, Math.round(bg * sh)));
+            d[idx + 2] = Math.max(16, Math.min(255, Math.round(bb * sh)));
+            hBuf[i1] = 0.35 + bevel * 0.48 + grain * 0.35;
+            rBuf[i1] = 0.66 - grain * 0.22;
+          }
+          d[idx + 3] = 255;
+        }
+      }
+    }
+
+    g.putImageData(img, 0, 0);
+    const map = this._trackTex(new THREE.CanvasTexture(dCv));
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(3.2, 2.4);
+    map.anisotropy = Math.min(8, this.maxAniso);
+
+    const { normalMap, roughnessMap } = this._buildNormalAndRoughFromHeight(
+      hBuf, rBuf, sz,
+      category === "gothic" ? 3.2 : (category === "victorian" ? 1.8 : 2.1),
+      3.2, 2.4
+    );
+    const bundle = { map, normalMap, roughnessMap };
+    this._roomTexCache.set(key, bundle);
+    return bundle;
+  }
+
+  _getRoomFloorTextureSet(category) {
+    const key = `floor:${category}`;
+    if (this._roomTexCache.has(key)) return this._roomTexCache.get(key);
+    const sz = 512;
+    const dCv = document.createElement("canvas");
+    dCv.width = sz;
+    dCv.height = sz;
+    const g = dCv.getContext("2d");
+    const hBuf = new Float32Array(sz * sz);
+    const rBuf = new Float32Array(sz * sz);
+    const img = g.createImageData(sz, sz);
+    const d = img.data;
+
+    if (category === "gothic") {
+      // Slate / stone flagstones
+      const rows = 4;
+      const cols = 4;
+      const rH = sz / rows;
+      const cW = sz / cols;
+      for (let y = 0; y < sz; y++) {
+        const row = Math.floor(y / rH);
+        const ly = (y % rH) / rH;
+        const off = (row % 2) * (cW * 0.5);
+        for (let x = 0; x < sz; x++) {
+          const sx = (x + off) % sz;
+          const col = Math.floor(sx / cW);
+          const lx = (sx % cW) / cW;
+          const edge = Math.min(Math.min(lx, 1 - lx) * cW, Math.min(ly, 1 - ly) * rH);
+          const isMortar = edge < 3.0;
+          const bev = Math.min(1.0, Math.max(0.0, (edge - 3.0) / 8.0));
+          const tone = 0.72 + sbHash2D(col * 5 + row, row * 11) * 0.28;
+          const grain = (sbHash2D(x >> 1, y >> 1) - 0.5) * 0.14;
+          const idx = (y * sz + x) * 4;
+          const i1 = y * sz + x;
+          if (isMortar) {
+            d[idx] = 28; d[idx + 1] = 29; d[idx + 2] = 31;
+            hBuf[i1] = 0.1; rBuf[i1] = 0.96;
+          } else {
+            const v = tone * (0.82 + bev * 0.18 + grain);
+            d[idx] = Math.round(62 * v);
+            d[idx + 1] = Math.round(64 * v);
+            d[idx + 2] = Math.round(68 * v);
+            hBuf[i1] = 0.35 + bev * 0.45 + grain * 0.25;
+            rBuf[i1] = 0.78 - grain * 0.15;
+          }
+          d[idx + 3] = 255;
+        }
+      }
+    } else {
+      // Rich hardwood oak/walnut planks
+      const rows = 6;
+      const rH = sz / rows;
+      const cW = 256;
+      for (let y = 0; y < sz; y++) {
+        const row = Math.floor(y / rH);
+        const ly = (y % rH) / rH;
+        const off = (row % 3) * 85;
+        for (let x = 0; x < sz; x++) {
+          const sx = (x + off) % sz;
+          const col = Math.floor(sx / cW);
+          const lx = (sx % cW) / cW;
+          const edge = Math.min(Math.min(lx, 1 - lx) * cW, Math.min(ly, 1 - ly) * rH);
+          const isGap = edge < 2.2;
+          const pSeed = sbHash2D(col + row * 17, row * 23);
+          const pTone = 0.78 + pSeed * 0.32;
+          const grain = Math.sin(y * 0.55 + Math.sin(x * 0.03 + row * 1.7) * 4.2) * 0.12
+                      + (sbHash2D(x >> 1, y) - 0.5) * 0.08;
+          const idx = (y * sz + x) * 4;
+          const i1 = y * sz + x;
+          if (isGap) {
+            d[idx] = 22; d[idx + 1] = 14; d[idx + 2] = 9;
+            hBuf[i1] = 0.12; rBuf[i1] = 0.94;
+          } else {
+            const sh = pTone * (0.90 + grain);
+            const warm = category === "zen" ? [142, 108, 68] : (category === "scandi" ? [138, 106, 74] : [92, 58, 34]);
+            d[idx] = Math.max(8, Math.min(255, Math.round(warm[0] * sh)));
+            d[idx + 1] = Math.max(8, Math.min(255, Math.round(warm[1] * sh)));
+            d[idx + 2] = Math.max(8, Math.min(255, Math.round(warm[2] * sh)));
+            hBuf[i1] = 0.55 + grain * 0.35;
+            rBuf[i1] = 0.56 - grain * 0.20;
+          }
+          d[idx + 3] = 255;
+        }
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const map = this._trackTex(new THREE.CanvasTexture(dCv));
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(6.5, 5.0);
+    map.anisotropy = Math.min(8, this.maxAniso);
+
+    const { normalMap, roughnessMap } = this._buildNormalAndRoughFromHeight(hBuf, rBuf, sz, 2.2, 6.5, 5.0);
+    const bundle = { map, normalMap, roughnessMap };
+    this._roomTexCache.set(key, bundle);
+    return bundle;
+  }
+
+  _getSideTableMarquetryTexSet() {
+    const key = "sidetable:marquetry";
+    if (this._roomTexCache.has(key)) return this._roomTexCache.get(key);
+    const sz = 512;
+    const dCv = document.createElement("canvas");
+    dCv.width = sz;
+    dCv.height = sz;
+    const g = dCv.getContext("2d");
+    const hBuf = new Float32Array(sz * sz);
+    const rBuf = new Float32Array(sz * sz);
+    const img = g.createImageData(sz, sz);
+    const d = img.data;
+    const half = sz * 0.5;
+    for (let y = 0; y < sz; y++) {
+      for (let x = 0; x < sz; x++) {
+        const dx = (x - half) / half;
+        const dy = (y - half) / half;
+        const r = Math.hypot(dx, dy);
+        const ang = Math.atan2(dy, dx);
+        const wedge = Math.floor(((ang + Math.PI) / (Math.PI * 2)) * 12);
+        const isInlayRing = (r > 0.78 && r < 0.815) || (r > 0.86 && r < 0.875) || (r > 0.22 && r < 0.24);
+        const radialGrain = Math.sin(r * 130.0 + Math.sin(ang * 6.0) * 2.5 + wedge * 1.1) * 0.09
+                          + (sbHash2D(x >> 1, y >> 1) - 0.5) * 0.06;
+        const wTone = (wedge % 2 === 0 ? 1.0 : 0.86) + (sbHash2D(wedge, 3) - 0.5) * 0.08;
+        const idx = (y * sz + x) * 4;
+        const i1 = y * sz + x;
+        if (isInlayRing) {
+          d[idx] = 204; d[idx + 1] = 166; d[idx + 2] = 98;
+          hBuf[i1] = 0.62; rBuf[i1] = 0.36;
+        } else {
+          const sh = (r > 0.815 ? 0.78 : wTone) * (0.94 + radialGrain);
+          d[idx] = Math.max(12, Math.min(255, Math.round(118 * sh)));
+          d[idx + 1] = Math.max(10, Math.min(255, Math.round(64 * sh)));
+          d[idx + 2] = Math.max(8, Math.min(255, Math.round(36 * sh)));
+          hBuf[i1] = 0.50 + radialGrain * 0.40;
+          rBuf[i1] = 0.46 - radialGrain * 0.14;
+        }
+        d[idx + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const map = this._trackTex(new THREE.CanvasTexture(dCv));
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = Math.min(8, this.maxAniso);
+    const { normalMap, roughnessMap } = this._buildNormalAndRoughFromHeight(hBuf, rBuf, sz, 1.8, 1, 1);
+    const bundle = { map, normalMap, roughnessMap };
+    this._roomTexCache.set(key, bundle);
+    return bundle;
+  }
+
+  _getRugTextureSet() {
+    const key = "room:rug";
+    if (this._roomTexCache.has(key)) return this._roomTexCache.get(key);
+    const sz = 512;
+    const dCv = document.createElement("canvas");
+    dCv.width = sz;
+    dCv.height = sz;
+    const g = dCv.getContext("2d");
+    const hBuf = new Float32Array(sz * sz);
+    const rBuf = new Float32Array(sz * sz);
+    const img = g.createImageData(sz, sz);
+    const d = img.data;
+    for (let y = 0; y < sz; y++) {
+      const v = Math.abs((y / sz) * 2.0 - 1.0);
+      for (let x = 0; x < sz; x++) {
+        const u = Math.abs((x / sz) * 2.0 - 1.0);
+        const edge = Math.max(u, v);
+        const weave = (((x % 3 === 0) ? 0.06 : -0.04) + ((y % 3 === 0) ? 0.06 : -0.04)) + (sbHash2D(x, y) - 0.5) * 0.08;
+        let col = [98, 34, 32]; // deep Persian crimson
+        if (edge > 0.90) {
+          col = [42, 30, 26]; // outer dark trim
+        } else if (edge > 0.80) {
+          const mot = Math.sin(u * 60.0) * Math.sin(v * 60.0) > 0;
+          col = mot ? [178, 142, 88] : [48, 56, 74]; // gold/navy border
+        } else if (edge > 0.76) {
+          col = [184, 150, 94]; // gold pinline
+        } else {
+          const dmd = Math.abs((u * 8) % 1 - 0.5) + Math.abs((v * 8) % 1 - 0.5);
+          if (dmd < 0.36) col = [128, 54, 42];
+        }
+        const sh = 0.92 + weave;
+        const idx = (y * sz + x) * 4;
+        const i1 = y * sz + x;
+        d[idx] = Math.max(8, Math.min(255, Math.round(col[0] * sh)));
+        d[idx + 1] = Math.max(8, Math.min(255, Math.round(col[1] * sh)));
+        d[idx + 2] = Math.max(8, Math.min(255, Math.round(col[2] * sh)));
+        d[idx + 3] = 255;
+        hBuf[i1] = 0.45 + weave * 0.65;
+        rBuf[i1] = 0.92;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const map = this._trackTex(new THREE.CanvasTexture(dCv));
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = Math.min(8, this.maxAniso);
+    const { normalMap } = this._buildNormalAndRoughFromHeight(hBuf, rBuf, sz, 2.0, 1, 1);
+    const bundle = { map, normalMap };
+    this._roomTexCache.set(key, bundle);
+    return bundle;
+  }
+
+  _getCurtainTextureSet(tintHex) {
+    const key = `curtain:${tintHex}`;
+    if (this._roomTexCache.has(key)) return this._roomTexCache.get(key);
+    const sz = 256;
+    const dCv = document.createElement("canvas");
+    dCv.width = sz;
+    dCv.height = sz;
+    const g = dCv.getContext("2d");
+    const hBuf = new Float32Array(sz * sz);
+    const rBuf = new Float32Array(sz * sz);
+    const c = new THREE.Color(tintHex || "#3e2624");
+    const br = Math.round(c.r * 255);
+    const bg = Math.round(c.g * 255);
+    const bb = Math.round(c.b * 255);
+    const img = g.createImageData(sz, sz);
+    const d = img.data;
+    for (let y = 0; y < sz; y++) {
+      for (let x = 0; x < sz; x++) {
+        const pleat = Math.sin((x / sz) * Math.PI * 10.0) * 0.16;
+        const weave = (sbHash2D(x, y) - 0.5) * 0.08 + ((y % 2 === 0) ? 0.03 : -0.03);
+        const sh = 0.86 + pleat + weave;
+        const idx = (y * sz + x) * 4;
+        const i1 = y * sz + x;
+        d[idx] = Math.max(8, Math.min(255, Math.round(br * sh)));
+        d[idx + 1] = Math.max(8, Math.min(255, Math.round(bg * sh)));
+        d[idx + 2] = Math.max(8, Math.min(255, Math.round(bb * sh)));
+        d[idx + 3] = 255;
+        hBuf[i1] = 0.5 + pleat * 1.4 + weave * 0.4;
+        rBuf[i1] = 0.86 - pleat * 0.18;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const map = this._trackTex(new THREE.CanvasTexture(dCv));
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(2, 2);
+    const { normalMap } = this._buildNormalAndRoughFromHeight(hBuf, rBuf, sz, 2.2, 2, 2);
+    const bundle = { map, normalMap };
+    this._roomTexCache.set(key, bundle);
+    return bundle;
+  }
+
   _buildSurfaces() {
     if (this.surfaceGroup) this.scene.remove(this.surfaceGroup);
     this.surfaceGroup = new THREE.Group();
@@ -1643,190 +2323,392 @@ class SanctuaryBookEngine {
     this.scene.add(this.surfaceGroup);
 
     const tb = this.texBank || {};
+    const cat = this._getWallThemeCategory(this.getInteriorDef());
+    const floorTex = this._getRoomFloorTextureSet(cat);
+    const rugTex = this._getRugTextureSet();
 
-    // Subtle dark study floor below tabletop/sidetable so wide zooms stay enclosed
-    const floorMat = this._trackMat(new THREE.MeshStandardMaterial({
-      color: 0x16100b,
-      roughness: 0.92,
-      metalness: 0.0,
+    // Textured hardwood / stone flagstone room floor at exact y = -1.60
+    this.floorMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: floorTex.map,
+      normalMap: floorTex.normalMap,
+      normalScale: new THREE.Vector2(0.70, 0.70),
+      roughnessMap: floorTex.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.02,
     }));
-    const floor = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(24, 18)), floorMat);
+    const floor = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(22, 16)), this.floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, -1.6, 0.5);
+    floor.position.set(0, -1.60, 0.5);
     floor.receiveShadow = true;
     this.surfaceGroup.add(floor);
 
-    // 1. DESK (default): wide walnut planks at exact Y = 0, back edge cleanly at z = -2.05
+    // Cozy woven study rug sitting cleanly atop floor at y = -1.594
+    this.rugMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: rugTex.map,
+      normalMap: rugTex.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.94,
+      metalness: 0.0,
+    }));
+    const rug = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(11.4, 8.0)), this.rugMat);
+    rug.rotation.x = -Math.PI / 2;
+    rug.position.set(0, -1.594, 0.15);
+    rug.receiveShadow = true;
+    this.surfaceGroup.add(rug);
+
+    // 1. DESK: spacious executive walnut/mahogany desk (9.2 x 4.6, centered at z = 0.45 -> back edge z = -1.85)
     const deskGroup = new THREE.Group();
+    const deskAlb = this._cloneRepeatedTex(tb.wAlb, 3.5, 2.0, true);
+    const deskNrm = this._cloneRepeatedTex(tb.wNrm, 3.5, 2.0, false);
+    const deskRgh = this._cloneRepeatedTex(tb.wRgh, 3.5, 2.0, false);
     const walnutMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: new THREE.Color(0xffffff),
-      map: tb.wAlb || null,
-      normalMap: tb.wNrm || null,
-      normalScale: new THREE.Vector2(0.22, 0.22),
-      roughnessMap: tb.wRgh || null,
-      roughness: 0.90,
-      metalness: 0.01,
+      map: deskAlb || null,
+      normalMap: deskNrm || null,
+      normalScale: new THREE.Vector2(0.32, 0.32),
+      roughnessMap: deskRgh || null,
+      roughness: 0.84,
+      metalness: 0.02,
     }));
-    const deskTop = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(8.4, 5.2)), walnutMat);
+    const deskTop = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(9.2, 4.6)), walnutMat);
     deskTop.rotation.x = -Math.PI / 2;
-    deskTop.position.set(0, 0.0, 0.55);
+    deskTop.position.set(0, 0.0, 0.45);
     deskTop.receiveShadow = true;
     deskGroup.add(deskTop);
 
-    // Thick solid slab apron below desk plane for visual solidity at extreme angles
     const slabMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0x2b190f,
-      map: tb.wAlb || null,
-      roughness: 0.78,
-      metalness: 0.03,
+      map: deskAlb || null,
+      normalMap: deskNrm || null,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughness: 0.72,
+      metalness: 0.04,
     }));
-    const slab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(8.4, 0.14, 5.2)), slabMat);
-    slab.position.set(0, -0.071, 0.55);
+    const slab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(9.2, 0.14, 4.6)), slabMat);
+    slab.position.set(0, -0.071, 0.45);
+    slab.castShadow = true;
     slab.receiveShadow = true;
     deskGroup.add(slab);
 
-    // Physical beveled walnut back edge lip at z = -2.05
+    // Molded beveled tabletop border trim + subtle back edge lip at z = -1.85
     const lipMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0xd4b698,
-      map: tb.wAlb || null,
-      normalMap: tb.wNrm || null,
-      normalScale: new THREE.Vector2(0.65, 0.65),
-      roughness: 0.64,
+      map: deskAlb || null,
+      normalMap: deskNrm || null,
+      normalScale: new THREE.Vector2(0.60, 0.60),
+      roughness: 0.58,
       metalness: 0.05,
     }));
-    const lip = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(8.56, 0.075, 0.12)), lipMat);
-    lip.position.set(0, 0.025, -2.05);
+    const lip = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(9.36, 0.072, 0.11)), lipMat);
+    lip.position.set(0, 0.022, -1.85);
     lip.castShadow = true;
     lip.receiveShadow = true;
     deskGroup.add(lip);
 
-    const lipBevel = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 8.56, 12)), lipMat);
+    const lipBevel = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 9.36, 12)), lipMat);
     lipBevel.rotation.z = Math.PI / 2;
-    lipBevel.position.set(0, 0.048, -1.995);
+    lipBevel.position.set(0, 0.044, -1.80);
     lipBevel.castShadow = true;
     lipBevel.receiveShadow = true;
     deskGroup.add(lipBevel);
+
+    for (const sx of [-1, 1]) {
+      const sideTrim = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.09, 0.155, 4.72)), lipMat);
+      sideTrim.position.set(sx * 4.64, -0.072, 0.45);
+      sideTrim.castShadow = true;
+      sideTrim.receiveShadow = true;
+      deskGroup.add(sideTrim);
+    }
+
+    // Stitched leather desk blotter inlay trim under book (flush at y = 0.0008, non-interfering with grounding)
+    const blotterAlb = this._cloneRepeatedTex(tb.leatherAlb, 2.4, 1.8, true);
+    const blotterNrm = this._cloneRepeatedTex(tb.leatherNrm, 2.4, 1.8, false);
+    const blotterMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0x24332a,
+      map: blotterAlb || null,
+      normalMap: blotterNrm || null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughness: 0.74,
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    }));
+    const blotter = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(4.45, 3.05)), blotterMat);
+    blotter.rotation.x = -Math.PI / 2;
+    blotter.position.set(0, 0.0008, 0.12);
+    blotter.receiveShadow = true;
+    deskGroup.add(blotter);
+
+    const deskBrassMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xc89f4e,
+      roughness: 0.30,
+      metalness: 0.88,
+    }));
+    for (const bz of [-1.40, 1.64]) {
+      const bar = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.48, 0.004, 0.025)), deskBrassMat);
+      bar.position.set(0, 0.002, bz);
+      deskGroup.add(bar);
+    }
+
+    // Executive desk drawer pedestals & legs extending solidly down to floor y = -1.60
+    for (const sx of [-1, 1]) {
+      const pedX = sx * 3.74;
+      const pedBody = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.42, 1.38, 3.96)), slabMat);
+      pedBody.position.set(pedX, -0.83, 0.38);
+      pedBody.castShadow = true;
+      pedBody.receiveShadow = true;
+      deskGroup.add(pedBody);
+
+      const plinth = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.50, 0.12, 4.04)), lipMat);
+      plinth.position.set(pedX, -1.54, 0.38);
+      plinth.receiveShadow = true;
+      deskGroup.add(plinth);
+
+      for (const dy of [-0.34, -0.78, -1.22]) {
+        const dFace = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.22, 0.36, 0.04)), lipMat);
+        dFace.position.set(pedX, dy, 2.38);
+        deskGroup.add(dFace);
+        const pull = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.24, 10)), deskBrassMat);
+        pull.rotation.z = Math.PI / 2;
+        pull.position.set(pedX, dy, 2.415);
+        deskGroup.add(pull);
+      }
+    }
+
+    // Shared cozy tufted velvet reading ottoman beside desk (top exact y = -0.42, legs to floor y = -1.60)
+    const buildPetOttoman = () => {
+      const og = new THREE.Group();
+      const ox = 4.05;
+      const oz = -2.36;
+      const cushionMat = this._trackMat(new THREE.MeshStandardMaterial({
+        color: 0x3b4d44,
+        map: tb.lAlb || null,
+        normalMap: tb.lNrm || null,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: 0.88,
+        metalness: 0.02,
+      }));
+      const cush = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.68, 0.72, 0.24, 28)), cushionMat);
+      cush.position.set(ox, -0.54, oz);
+      cush.castShadow = true;
+      cush.receiveShadow = true;
+      og.add(cush);
+
+      const frame = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.73, 0.68, 0.14, 28)), slabMat);
+      frame.position.set(ox, -0.73, oz);
+      frame.castShadow = true;
+      frame.receiveShadow = true;
+      og.add(frame);
+
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) * 0.5 + Math.PI * 0.25;
+        const leg = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.055, 0.032, 0.82, 12)), slabMat);
+        leg.position.set(ox + Math.cos(ang) * 0.52, -1.19, oz + Math.sin(ang) * 0.52);
+        leg.castShadow = true;
+        leg.receiveShadow = true;
+        og.add(leg);
+      }
+      return og;
+    };
+    deskGroup.add(buildPetOttoman());
 
     this.surfaceGroup.add(deskGroup);
     this.surfaceMeshes.desk = deskGroup;
     this.surfaceMats.desk = walnutMat;
 
-    // 2. SIDE TABLE: round inlaid mahogany top strictly at exact Y = 0.000
+    // 2. SIDE TABLE: round inlaid mahogany table (r = 2.72) at (0, -0.07, 0.35) -> back edge z = -2.37
     const sideGroup = new THREE.Group();
+    const marq = this._getSideTableMarquetryTexSet();
     const sideMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: tb.sAlb || null,
-      normalMap: tb.sNrm || null,
-      normalScale: new THREE.Vector2(0.75, 0.75),
-      roughness: 0.48,
-      metalness: 0.06,
+      map: marq.map,
+      normalMap: marq.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: marq.roughnessMap,
+      roughness: 0.44,
+      metalness: 0.05,
     }));
-    const sideTop = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(3.6, 3.6, 0.14, 64)), sideMat);
-    sideTop.position.set(0, -0.07, 0.15);
+    const sideTop = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(2.72, 2.72, 0.14, 72)), sideMat);
+    sideTop.position.set(0, -0.07, 0.35);
     sideTop.receiveShadow = true;
     sideTop.castShadow = true;
     sideGroup.add(sideTop);
 
     const brassRimMat = this._trackMat(new THREE.MeshStandardMaterial({
-      color: 0xb8924c,
-      roughness: 0.34,
-      metalness: 0.85,
+      color: 0xc2994a,
+      roughness: 0.30,
+      metalness: 0.88,
     }));
-    const sideRim = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(3.6, 0.032, 12, 72)), brassRimMat);
+    const sideRim = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(2.72, 0.032, 14, 84)), brassRimMat);
     sideRim.rotation.x = Math.PI / 2;
-    sideRim.position.set(0, -0.016, 0.15);
+    sideRim.position.set(0, -0.016, 0.35);
     sideGroup.add(sideRim);
 
-    const pedestal = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.45, 0.65, 1.5, 24)), slabMat);
-    pedestal.position.set(0, -0.85, 0.15);
+    const woodSkirtRing = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(2.62, 0.048, 12, 72)), slabMat);
+    woodSkirtRing.rotation.x = Math.PI / 2;
+    woodSkirtRing.position.set(0, -0.118, 0.35);
+    woodSkirtRing.castShadow = true;
+    sideGroup.add(woodSkirtRing);
+
+    // Turned central lathe pedestal leg reaching floor y = -1.60 + 4 splayed feet
+    const pedPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.54, 0.0),
+      new THREE.Vector2(0.46, 0.14),
+      new THREE.Vector2(0.24, 0.32),
+      new THREE.Vector2(0.32, 0.62),
+      new THREE.Vector2(0.20, 0.96),
+      new THREE.Vector2(0.28, 1.24),
+      new THREE.Vector2(0.42, 1.44),
+      new THREE.Vector2(0.0, 1.44),
+    ];
+    const pedGeo = this._trackGeo(new THREE.LatheGeometry(pedPts, 28));
+    const pedestal = new THREE.Mesh(pedGeo, slabMat);
+    pedestal.position.set(0, -1.58, 0.35);
+    pedestal.castShadow = true;
+    pedestal.receiveShadow = true;
     sideGroup.add(pedestal);
+
+    for (let fi = 0; fi < 4; fi++) {
+      const ang = (fi * Math.PI) * 0.5 + Math.PI * 0.25;
+      const foot = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.22, 0.14, 1.15)), slabMat);
+      foot.position.set(Math.sin(ang) * 0.62, -1.53, 0.35 + Math.cos(ang) * 0.62);
+      foot.rotation.y = ang;
+      foot.castShadow = true;
+      foot.receiveShadow = true;
+      sideGroup.add(foot);
+    }
 
     this.surfaceGroup.add(sideGroup);
     this.surfaceMeshes.side_table = sideGroup;
     this.surfaceMats.side_table = sideMat;
 
-    // 3. ON BED: quilted linen duvet center (x: -2.42..+2.42, z: -2.00..+3.10, top exact Y = 0.000)
-    //    + TWO real 3D walnut bedside nightstands (top slab exact Y = 0.220)
+    // 3. ON BED: quilted linen bedspread (depth = 4.8, z = 0.45 -> back edge z = -1.95)
+    //    + tufted/carved wooden headboard at z = -2.02 (height <= 1.2, well in front of z = -3.80 wall!)
+    //    + plump pillows with woven linen bump map + TWO real 3D walnut bedside nightstands (top exact Y = 0.220)
     const bedGroup = new THREE.Group();
+    const bedAlb = this._cloneRepeatedTex(tb.bAlb, 2.2, 2.4, true);
+    const bedNrm = this._cloneRepeatedTex(tb.bNrm, 2.2, 2.4, false);
     const bedMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0xe8e1d5,
-      map: tb.bAlb || null,
-      normalMap: tb.bNrm || null,
+      map: bedAlb || null,
+      normalMap: bedNrm || null,
       normalScale: new THREE.Vector2(0.88, 0.88),
       roughness: 0.92,
       metalness: 0.0,
     }));
     const bedSideMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0xd9d0c1,
-      map: tb.bAlb || null,
-      normalMap: tb.bNrm || null,
-      normalScale: new THREE.Vector2(0.65, 0.65),
+      map: bedAlb || null,
+      normalMap: bedNrm || null,
+      normalScale: new THREE.Vector2(0.68, 0.68),
       roughness: 0.92,
       metalness: 0.0,
     }));
-    const headboardMat = this._trackMat(new THREE.MeshStandardMaterial({
-      color: 0x6b5d50,
+    const headboardWoodMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0x5c3622,
+      map: deskAlb || null,
+      normalMap: deskNrm || null,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.58,
+      metalness: 0.04,
+    }));
+    const headboardUphMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0x7a6a5b,
       map: tb.lAlb || null,
       normalMap: tb.lNrm || null,
-      normalScale: new THREE.Vector2(0.55, 0.55),
-      roughness: 0.86,
-      metalness: 0.02,
+      normalScale: new THREE.Vector2(0.70, 0.70),
+      roughness: 0.88,
+      metalness: 0.01,
     }));
-    const bedMattress = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.44, 0.86, 5.10)), bedMat);
-    bedMattress.position.set(0.0, -0.43, 0.55);
+    const bedMattress = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.44, 0.86, 4.80)), bedMat);
+    bedMattress.position.set(0.0, -0.43, 0.45);
     bedMattress.receiveShadow = true;
     bedMattress.castShadow = true;
     bedGroup.add(bedMattress);
 
-    // Beveled side bolster edges just below mattress top plane so Y=0 contact stays crisp
     for (const sx of [-1, 1]) {
-      const sideEdge = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 5.06, 12)), bedSideMat);
+      const sideEdge = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 4.76, 12)), bedSideMat);
       sideEdge.rotation.x = Math.PI / 2;
-      sideEdge.position.set(sx * 2.20, -0.056, 0.55);
+      sideEdge.position.set(sx * 2.20, -0.056, 0.45);
       sideEdge.receiveShadow = true;
       bedGroup.add(sideEdge);
     }
     const frontRoll = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 4.42, 12)), bedSideMat);
     frontRoll.rotation.z = Math.PI / 2;
-    frontRoll.position.set(0.0, -0.056, 3.08);
+    frontRoll.position.set(0.0, -0.056, 2.83);
     bedGroup.add(frontRoll);
 
-    // Soft padded low headboard strictly below the window sill (top y = +0.08)
-    const hbBase = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.48, 0.34, 0.14)), headboardMat);
-    hbBase.position.set(0.0, -0.09, -2.04);
-    hbBase.receiveShadow = true;
-    hbBase.castShadow = true;
-    bedGroup.add(hbBase);
-    const hbCrest = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.042, 0.042, 4.42, 12)), bedSideMat);
-    hbCrest.rotation.z = Math.PI / 2;
-    hbCrest.position.set(0.0, 0.08, -2.02);
-    hbCrest.receiveShadow = true;
+    // Carved walnut & tufted linen headboard at z = -2.02 (height = 0.96 <= 1.2, top y = +0.58, far below window sill!)
+    const hbFrame = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.64, 0.96, 0.14)), headboardWoodMat);
+    hbFrame.position.set(0.0, 0.10, -2.02);
+    hbFrame.castShadow = true;
+    hbFrame.receiveShadow = true;
+    bedGroup.add(hbFrame);
+
+    const hbCrest = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.76, 0.09, 0.18)), headboardWoodMat);
+    hbCrest.position.set(0.0, 0.58, -2.02);
+    hbCrest.castShadow = true;
     bedGroup.add(hbCrest);
+
+    const hbPanel = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.24, 0.68, 0.06)), headboardUphMat);
+    hbPanel.position.set(0.0, 0.12, -1.94);
+    hbPanel.receiveShadow = true;
+    bedGroup.add(hbPanel);
+
     for (let i = -2; i <= 2; i++) {
-      const tuft = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.035, 0.28, 0.03)), bedSideMat);
-      tuft.position.set(i * 0.84, -0.08, -1.96);
+      const tuft = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.035, 0.58, 0.035)), bedSideMat);
+      tuft.position.set(i * 0.82, 0.12, -1.90);
       bedGroup.add(tuft);
     }
+
+    // Plump woven-linen pillows resting cleanly against headboard behind book/pet
+    const makeBedPillow = (px, pz, rotY) => {
+      const g = new THREE.BoxGeometry(1.42, 0.24, 0.72, 12, 6, 12);
+      const pos = g.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const nx = pos.getX(i) / 0.71;
+        const ny = pos.getY(i) / 0.12;
+        const nz = pos.getZ(i) / 0.36;
+        const s = Math.pow(Math.pow(Math.abs(nx), 2.5) + Math.pow(Math.abs(ny), 2.5) + Math.pow(Math.abs(nz), 2.5), 0.4);
+        const k = s > 1e-5 ? 1.0 / s : 1.0;
+        pos.setXYZ(i, nx * k * 0.71, ny * k * 0.12 * (1.0 + 0.18 * (1.0 - Math.min(1, nx * nx * 0.5))), nz * k * 0.36);
+      }
+      pos.needsUpdate = true;
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(this._trackGeo(g), bedSideMat);
+      m.position.set(px, 0.14, pz);
+      m.rotation.set(0.24, rotY, 0);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      return m;
+    };
+    bedGroup.add(makeBedPillow(-1.22, -1.62, 0.08));
+    bedGroup.add(makeBedPillow(0.32, -1.65, -0.05));
+
     // Dark walnut bed base frame resting cleanly on floor at y = -1.60
-    const bedFrame = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.52, 0.74, 5.16)), slabMat);
-    bedFrame.position.set(0.0, -1.23, 0.55);
+    const bedFrame = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.52, 0.74, 4.86)), slabMat);
+    bedFrame.position.set(0.0, -1.23, 0.45);
     bedFrame.receiveShadow = true;
     bedGroup.add(bedFrame);
 
-    // Helper: build a real 3D walnut bedside nightstand with top exact Y = 0.220
+    // Real 3D walnut bedside nightstands (cx = +-3.10, top slab exact Y = 0.220)
     const nsWalnutMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: new THREE.Color(0xdcc0a0),
-      map: tb.wAlb || null,
-      normalMap: tb.wNrm || null,
+      map: deskAlb || null,
+      normalMap: deskNrm || null,
       normalScale: new THREE.Vector2(0.45, 0.45),
-      roughnessMap: tb.wRgh || null,
+      roughnessMap: deskRgh || null,
       roughness: 0.72,
       metalness: 0.03,
     }));
     const nsTrimMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0x3b2214,
-      map: tb.wAlb || null,
-      normalMap: tb.wNrm || null,
+      map: deskAlb || null,
+      normalMap: deskNrm || null,
       normalScale: new THREE.Vector2(0.50, 0.50),
       roughness: 0.62,
       metalness: 0.04,
@@ -1838,41 +2720,37 @@ class SanctuaryBookEngine {
     }));
     const buildNightstand = (sideSign) => {
       const ng = new THREE.Group();
-      const cx = sideSign * 2.94;
+      const cx = sideSign * 3.10;
       const cz = -0.26;
       ng.name = sideSign < 0 ? "nightstandL" : "nightstandR";
 
-      // Top walnut slab: BoxGeometry(1.28, 0.08, 2.96) centered at y = 0.180 => exact top Y = 0.220
-      const topSlab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.28, 0.08, 2.96)), nsWalnutMat);
+      const topSlab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.36, 0.08, 2.96)), nsWalnutMat);
       topSlab.position.set(cx, 0.180, cz);
       topSlab.castShadow = true;
       topSlab.receiveShadow = true;
       ng.add(topSlab);
 
-      // Subtle under-bevel molding right below top slab
-      const topMolding = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.22, 0.035, 2.88)), nsTrimMat);
+      const topMolding = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.30, 0.035, 2.88)), nsTrimMat);
       topMolding.position.set(cx, 0.125, cz);
       topMolding.castShadow = true;
       topMolding.receiveShadow = true;
       ng.add(topMolding);
 
-      // Cabinet body: y = -0.95..0.14 (height 1.09, centered at y = -0.405)
-      const body = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.16, 1.09, 2.80)), nsTrimMat);
+      const body = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.22, 1.09, 2.80)), nsTrimMat);
       body.position.set(cx, -0.405, cz);
       body.castShadow = true;
       body.receiveShadow = true;
       ng.add(body);
 
-      // Two front recessed drawer panels on +Z face with gleaming brushed brass knobs
       const drawerZ = cz + 1.40;
       for (const dy of [-0.14, -0.64]) {
-        const face = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.00, 0.42, 0.045)), nsWalnutMat);
+        const face = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.04, 0.42, 0.045)), nsWalnutMat);
         face.position.set(cx, dy, drawerZ + 0.015);
         face.castShadow = true;
         face.receiveShadow = true;
         ng.add(face);
 
-        const inset = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.84, 0.28, 0.02)), nsTrimMat);
+        const inset = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.86, 0.28, 0.02)), nsTrimMat);
         inset.position.set(cx, dy, drawerZ + 0.032);
         inset.receiveShadow = true;
         ng.add(inset);
@@ -1889,8 +2767,7 @@ class SanctuaryBookEngine {
         ng.add(knob);
       }
 
-      // 4 tapered wooden legs reaching exact study floor at y = -1.60
-      for (const lx of [-0.48, 0.48]) {
+      for (const lx of [-0.50, 0.50]) {
         for (const lz of [-1.24, 1.24]) {
           const leg = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.056, 0.034, 0.65, 12)), nsTrimMat);
           leg.position.set(cx + lx, -1.275, cz + lz);
@@ -1908,39 +2785,39 @@ class SanctuaryBookEngine {
     this.surfaceMeshes.on_bed = bedGroup;
     this.surfaceMats.on_bed = bedMat;
 
-    // 4. IN HANDS: wool herringbone lap blanket (y = -0.34, x: -2.42..+2.42)
-    //    + TWO flanking 3D dark-walnut side tables (top exact Y = 0.000)
+    // 4. IN HANDS: soft wool herringbone lap blanket (y = -0.34)
+    //    + TWO flanking 3D dark-walnut side end-tables (cx = +-3.10, top exact Y = 0.000) + pet ottoman
     const lapGroup = new THREE.Group();
+    const lapAlb = this._cloneRepeatedTex(tb.lAlb, 2.4, 2.6, true);
+    const lapNrm = this._cloneRepeatedTex(tb.lNrm, 2.4, 2.6, false);
     const lapMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: tb.lAlb || null,
-      normalMap: tb.lNrm || null,
+      map: lapAlb || null,
+      normalMap: lapNrm || null,
       normalScale: new THREE.Vector2(0.88, 0.88),
       roughness: 0.94,
       metalness: 0.0,
     }));
-    const lapBox = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.44, 0.58, 5.40)), lapMat);
-    lapBox.position.set(0.0, -0.63, 0.70);
+    const lapBox = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.44, 0.58, 5.00)), lapMat);
+    lapBox.position.set(0.0, -0.63, 0.55);
     lapBox.receiveShadow = true;
     lapBox.castShadow = true;
     lapGroup.add(lapBox);
 
-    // Subtle draped blanket hem cushions along side edges
     for (const sx of [-1, 1]) {
-      const hem = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 5.36, 12)), lapMat);
+      const hem = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 4.96, 12)), lapMat);
       hem.rotation.x = Math.PI / 2;
-      hem.position.set(sx * 2.20, -0.40, 0.70);
+      hem.position.set(sx * 2.20, -0.40, 0.55);
       hem.receiveShadow = true;
       lapGroup.add(hem);
     }
 
-    // Helper: build dark-walnut flanking side table with top exact Y = 0.000
     const htMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0xba9978,
-      map: tb.wAlb || null,
-      normalMap: tb.wNrm || null,
+      map: deskAlb || null,
+      normalMap: deskNrm || null,
       normalScale: new THREE.Vector2(0.42, 0.42),
-      roughnessMap: tb.wRgh || null,
+      roughnessMap: deskRgh || null,
       roughness: 0.74,
       metalness: 0.03,
     }));
@@ -1959,26 +2836,23 @@ class SanctuaryBookEngine {
     const turnedLegGeo = this._trackGeo(new THREE.LatheGeometry(legPts, 14));
     const buildHandTable = (sideSign) => {
       const tg = new THREE.Group();
-      const cx = sideSign * 2.94;
+      const cx = sideSign * 3.10;
       const cz = -0.26;
       tg.name = sideSign < 0 ? "handTableL" : "handTableR";
 
-      // Top slab: BoxGeometry(1.28, 0.07, 2.96) centered at y = -0.035 => exact top Y = 0.000
-      const topSlab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.28, 0.07, 2.96)), htMat);
+      const topSlab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.36, 0.07, 2.96)), htMat);
       topSlab.position.set(cx, -0.035, cz);
       topSlab.castShadow = true;
       topSlab.receiveShadow = true;
       tg.add(topSlab);
 
-      // Recessed apron skirt below tabletop
-      const apron = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.14, 0.14, 2.76)), nsTrimMat);
+      const apron = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.20, 0.14, 2.76)), nsTrimMat);
       apron.position.set(cx, -0.14, cz);
       apron.castShadow = true;
       apron.receiveShadow = true;
       tg.add(apron);
 
-      // 4 turned walnut legs from y = -1.60 to y = -0.14
-      for (const lx of [-0.48, 0.48]) {
+      for (const lx of [-0.50, 0.50]) {
         for (const lz of [-1.24, 1.24]) {
           const leg = new THREE.Mesh(turnedLegGeo, nsTrimMat);
           leg.position.set(cx + lx, -1.60, cz + lz);
@@ -1991,6 +2865,7 @@ class SanctuaryBookEngine {
     };
     lapGroup.add(buildHandTable(-1));
     lapGroup.add(buildHandTable(1));
+    lapGroup.add(buildPetOttoman());
 
     this.surfaceGroup.add(lapGroup);
     this.surfaceMeshes.in_hands = lapGroup;
@@ -2004,35 +2879,35 @@ class SanctuaryBookEngine {
 
     if (id === "side_table") {
       return {
-        zones: [{ id: "side_table", kind: "circle", cx: 0.0, cz: 0.15, radius: 3.40, surfaceY: 0.0 }],
-        bookBox: { minX: -1.96, maxX: 1.96, minZ: -1.20, maxZ: 1.44, surfaceY: 0.0 },
+        zones: [{ id: "side_table", kind: "circle", cx: 0.0, cz: 0.35, radius: 2.70, maxCenterR: 2.42, surfaceY: 0.0 }],
+        bookBox: { minX: -1.88, maxX: 1.88, minZ: -1.15, maxZ: 1.40, surfaceY: 0.0 },
         obstacles: isParrot
-          ? [{ x: 2.46, z: -1.08, r: 0.30, surfaceY: 0.0 }]
+          ? [{ x: 1.92, z: -0.90, r: 0.30, surfaceY: 0.0 }]
           : [],
       };
     }
     if (id === "on_bed") {
       return {
         zones: [
-          { id: "nightstandL", kind: "rect", minX: -3.58, maxX: -2.30, minZ: -1.72, maxZ: 1.18, surfaceY: 0.22 },
-          { id: "nightstandR", kind: "rect", minX: 2.30, maxX: 3.58, minZ: -1.72, maxZ: 1.18, surfaceY: 0.22 },
+          { id: "nightstandL", kind: "rect", minX: -3.72, maxX: -2.44, minZ: -1.70, maxZ: 1.18, surfaceY: 0.22 },
+          { id: "nightstandR", kind: "rect", minX: 2.44, maxX: 3.72, minZ: -1.70, maxZ: 1.18, surfaceY: 0.22 },
         ],
         bookBox: { minX: -1.80, maxX: 1.80, minZ: -1.10, maxZ: 1.34, surfaceY: 0.0 },
-        obstacles: isParrot ? [{ x: 2.94, z: -0.58, r: 0.30, surfaceY: 0.22 }] : [],
+        obstacles: isParrot ? [{ x: 3.10, z: -0.58, r: 0.30, surfaceY: 0.22 }] : [],
       };
     }
     if (id === "in_hands") {
       return {
         zones: [
-          { id: "handTableL", kind: "rect", minX: -3.58, maxX: -2.30, minZ: -1.72, maxZ: 1.18, surfaceY: 0.0 },
-          { id: "handTableR", kind: "rect", minX: 2.30, maxX: 3.58, minZ: -1.72, maxZ: 1.18, surfaceY: 0.0 },
+          { id: "handTableL", kind: "rect", minX: -3.72, maxX: -2.44, minZ: -1.70, maxZ: 1.18, surfaceY: 0.0 },
+          { id: "handTableR", kind: "rect", minX: 2.44, maxX: 3.72, minZ: -1.70, maxZ: 1.18, surfaceY: 0.0 },
         ],
         bookBox: null,
-        obstacles: isParrot ? [{ x: 2.94, z: -0.58, r: 0.30, surfaceY: 0.0 }] : [],
+        obstacles: isParrot ? [{ x: 3.10, z: -0.58, r: 0.30, surfaceY: 0.0 }] : [],
       };
     }
     return {
-      zones: [{ id: "desk", kind: "rect", minX: -3.9, maxX: 3.9, minZ: -1.96, maxZ: 1.60, surfaceY: 0.0 }],
+      zones: [{ id: "desk", kind: "rect", minX: -4.10, maxX: 4.10, minZ: -1.72, maxZ: 2.35, surfaceY: 0.0 }],
       bookBox: { minX: -2.04, maxX: 2.04, minZ: -1.24, maxZ: 1.48, surfaceY: 0.0 },
       obstacles: isParrot
         ? [{ x: PERCH_POS.x, z: PERCH_POS.z, r: 0.30, surfaceY: 0.0 }]
@@ -2043,66 +2918,60 @@ class SanctuaryBookEngine {
   _getPetSurfacePlacement(surfaceId, speciesOverride) {
     const id = surfaceId || this.getSurfDef().id;
     const sp = speciesOverride || this.settings.pet_species || "cat";
-    // Strict realistic placement rules:
-    // - Dog: NEVER on desk/side_table/hands -> lies on bed (`on_bed`), otherwise on floor beside table/chair!
-    // - Cat: NEVER on desk/side_table -> lies on bed (`on_bed`), or curled warmly on lap/stomach (`in_hands`), otherwise on floor beside chair!
-    // - Parrot: perches EVERYWHERE and flies between multiple perches!
     if (id === "on_bed") {
       return {
-        petX: 1.62, petY: 0.0, petZ: -1.16, petScale: 0.94,
-        perchX: 2.94, perchY: 0.22, perchZ: -0.58,
+        petX: 1.58, petY: 0.0, petZ: -1.16, petSize: 1.15,
+        perchX: 3.10, perchY: 0.22, perchZ: -0.58,
         perches: [
-          { id: "nightstand_stand", x: 2.94, barY: 0.84, z: -0.58 },
-          { id: "window_sill", x: -1.35, barY: 0.16, z: -2.02 },
-          { id: "nightstand_left", x: -2.92, barY: 0.34, z: -0.75 },
-          { id: "bed_corner", x: 1.75, barY: 0.12, z: -1.20 },
+          { id: "nightstand_stand", x: 3.10, barY: 0.84, z: -0.58 },
+          { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
+          { id: "nightstand_left", x: -3.10, barY: 0.34, z: -0.75 },
+          { id: "bed_corner", x: 1.75, barY: 0.12, z: -1.18 },
         ],
       };
     }
     if (id === "in_hands") {
       if (sp === "cat") {
-        // Cat curled warmly on reader's lap / stomach right in front-right of the lifted book (zero text occlusion!)
         return {
-          petX: 1.62, petY: -0.34, petZ: 1.48, petScale: 1.02,
-          perchX: 2.94, perchY: 0.0, perchZ: -0.58,
+          petX: 1.88, petY: -0.34, petZ: 0.96, petSize: 1.15,
+          perchX: 3.10, perchY: 0.0, perchZ: -0.58,
           perches: [
-            { id: "hand_table_r", x: 2.94, barY: 0.62, z: -0.58 },
-            { id: "hand_table_l", x: -2.94, barY: 0.32, z: -0.68 },
-            { id: "window_sill", x: -1.35, barY: 0.16, z: -2.02 },
+            { id: "hand_table_r", x: 3.10, barY: 0.62, z: -0.58 },
+            { id: "hand_table_l", x: -3.10, barY: 0.32, z: -0.68 },
+            { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
           ],
         };
       }
-      // Dog rests faithfully on the real study floor beside the reader (never clipping into tables!)
       return {
-        petX: 4.35, petY: -1.60, petZ: -0.65, petScale: 1.28,
-        perchX: 2.94, perchY: 0.0, perchZ: -0.58,
+        petX: 4.05, petY: -0.42, petZ: -2.36, petSize: 1.48,
+        perchX: 3.10, perchY: 0.0, perchZ: -0.58,
         perches: [
-          { id: "hand_table_r", x: 2.94, barY: 0.62, z: -0.58 },
-          { id: "hand_table_l", x: -2.94, barY: 0.32, z: -0.68 },
-          { id: "window_sill", x: -1.35, barY: 0.16, z: -2.02 },
+          { id: "hand_table_r", x: 3.10, barY: 0.62, z: -0.58 },
+          { id: "hand_table_l", x: -3.10, barY: 0.32, z: -0.68 },
+          { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
         ],
       };
     }
     if (id === "side_table") {
-      // Real floor outside the round coffee table radius (r=3.6, zero tabletop clipping!)
+      // Real study rug floor OUTSIDE round table radius (r = 2.72 at z = 0.35), 100% unoccluded & visible!
       return {
-        petX: 3.85, petY: -1.60, petZ: -1.10, petScale: 1.28,
-        perchX: 2.46, perchY: 0.0, perchZ: -1.08,
+        petX: 3.92, petY: -1.60, petZ: -1.18, petSize: 1.55,
+        perchX: 1.92, perchY: 0.0, perchZ: -0.90,
         perches: [
-          { id: "table_perch", x: 2.46, barY: 0.62, z: -1.08 },
-          { id: "window_sill", x: -1.35, barY: 0.16, z: -2.02 },
-          { id: "table_left", x: -2.42, barY: 0.14, z: -0.75 },
-          { id: "book_edge", x: 1.72, barY: 0.22, z: -1.16 },
+          { id: "table_perch", x: 1.92, barY: 0.62, z: -0.90 },
+          { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
+          { id: "table_left", x: -1.92, barY: 0.14, z: -0.65 },
+          { id: "book_edge", x: 1.72, barY: 0.22, z: -1.14 },
         ],
       };
     }
-    // Desk: Cats & dogs rest on the real study floor OUTSIDE the desk edge (x > 4.2, y = -1.60, zero tabletop clipping!); parrot perches freely!
+    // Desk: pet rests comfortably on the tufted reading ottoman right behind/beside desk (zero occlusion!)
     return {
-      petX: 4.65, petY: -1.60, petZ: -0.55, petScale: 1.32,
+      petX: 4.05, petY: -0.42, petZ: -2.36, petSize: 1.48,
       perchX: PERCH_POS.x, perchY: 0.0, perchZ: PERCH_POS.z,
       perches: [
         { id: "desk_perch", x: PERCH_POS.x, barY: 0.62, z: PERCH_POS.z },
-        { id: "window_sill", x: -1.35, barY: 0.16, z: -2.02 },
+        { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
         { id: "desk_lamp_side", x: -2.65, barY: 0.62, z: -0.86 },
         { id: "book_edge", x: 1.80, barY: 0.22, z: -1.18 },
       ],
@@ -2168,10 +3037,12 @@ class SanctuaryBookEngine {
     this.wallGroup = new THREE.Group();
     this.wallGroup.name = "study_back_wall_window";
     this.scene.add(this.wallGroup);
+    this.sunbeamMats = [];
 
     const tb = this.texBank || {};
     const intDef = this.getInteriorDef();
     const rk = intDef.roomKey || "walnut";
+    const category = this._getWallThemeCategory(intDef);
     const isGothic = rk === "gothic";
     const isScandi = rk === "scandi";
     const isVictorian = rk === "victorian";
@@ -2179,23 +3050,35 @@ class SanctuaryBookEngine {
 
     const wallHex = this.settings.wall_color || intDef.wall;
     const woodHex = this.settings.wood_color || intDef.wood;
+    const wallTex = this._getRoomWallTextureSet(category, wallHex, woodHex);
+    const trimAlb = this._cloneRepeatedTex(tb.wAlb, 2.2, 1.4, true);
+    const trimNrm = this._cloneRepeatedTex(tb.wNrm, 2.2, 1.4, false);
+
+    // Sync floor textures when interior theme changes
+    if (this.floorMat) {
+      const fTex = this._getRoomFloorTextureSet(category);
+      this.floorMat.map = fTex.map;
+      this.floorMat.normalMap = fTex.normalMap;
+      this.floorMat.roughnessMap = fTex.roughnessMap;
+      this.floorMat.needsUpdate = true;
+    }
 
     this.wallMat = this._trackMat(new THREE.MeshStandardMaterial({
-      color: new THREE.Color(wallHex),
-      normalMap: tb.wNrm || null,
-      normalScale: new THREE.Vector2(isGothic ? 0.85 : 0.30, isGothic ? 0.85 : 0.30),
+      color: 0xffffff,
+      map: wallTex.map,
+      normalMap: wallTex.normalMap,
+      normalScale: new THREE.Vector2(isGothic ? 1.15 : 0.72, isGothic ? 1.15 : 0.72),
+      roughnessMap: wallTex.roughnessMap,
       roughness: isGothic ? 0.90 : (isScandi ? 0.84 : 0.78),
       metalness: 0.02,
     }));
 
-    const mainWallMat = (isGothic || isScandi || isVictorian) ? this.wallMat : null;
-
     this.woodTrimMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: new THREE.Color(woodHex),
-      map: isGothic ? null : (tb.wAlb || null),
-      normalMap: tb.wNrm || null,
+      map: isGothic ? wallTex.map : (trimAlb || null),
+      normalMap: isGothic ? wallTex.normalMap : (trimNrm || null),
       normalScale: new THREE.Vector2(0.55, 0.55),
-      roughness: isGothic ? 0.86 : 0.62,
+      roughness: isGothic ? 0.86 : 0.60,
       metalness: 0.05,
     }));
 
@@ -2204,52 +3087,121 @@ class SanctuaryBookEngine {
       roughness: isGothic ? 0.82 : 0.56,
       metalness: isVictorian ? 0.22 : 0.08,
     }));
-    const backWallFaceMat = mainWallMat || this.woodTrimMat;
+    const backWallFaceMat = this.wallMat;
 
-    // Window opening: x in [-3.55, +1.30], y in [0.05, 2.85], recessed outdoor glass at z = -2.40
-    const wLeft = -3.55;
-    const wRight = 1.30;
-    const wBot = 0.05;
-    const wTop = 2.85;
-    const wWidth = wRight - wLeft; // 4.85
-    const wHeight = wTop - wBot;   // 2.80
+    // Back wall front face at z = -3.12 (center z = -3.21, thickness 0.18; side_table back edge -2.37 -> 0.75 open floor)
+    // Window opening: x in [-3.65, +1.65], y in [0.28, 3.25], recessed frame z = -3.18, outdoor plane z = -3.55
+    const wallFront = -3.12;
+    const wallZ = -3.21;
+    const wLeft = -3.65;
+    const wRight = 1.65;
+    const wBot = 0.28;
+    const wTop = 3.25;
+    const wWidth = wRight - wLeft; // 5.30
+    const wHeight = wTop - wBot;   // 2.97
     const wCx = (wLeft + wRight) * 0.5;
     const wCy = (wBot + wTop) * 0.5;
 
-    // Right walnut wainscoting wall (x: +1.30..+6.8)
-    const rWallW = 5.5;
-    const rWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(rWallW, 4.4, 0.24)), backWallFaceMat);
-    rWall.position.set(wRight + rWallW * 0.5, 2.0, -2.20);
+    // Right wall (x: +1.65..+7.35, full height 11 from y = -1.60..9.40)
+    const rWallW = 5.70;
+    const rWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(rWallW, 11.0, 0.18)), backWallFaceMat);
+    rWall.position.set(wRight + rWallW * 0.5, 3.90, wallZ);
     rWall.receiveShadow = true;
     this.wallGroup.add(rWall);
 
-    // Raised wainscoting stiles & beveled panel moldings on right wall
-    for (let px = 1.95; px <= 5.5; px += 1.45) {
-      const stile = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.14, 4.2, 0.08)), this.wallMat);
-      stile.position.set(px, 1.9, -2.06);
-      stile.receiveShadow = true;
-      this.wallGroup.add(stile);
-    }
-    const wainscotRail = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(rWallW, 0.14, 0.10)), darkMuntinMat);
-    wainscotRail.position.set(wRight + rWallW * 0.5, 0.72, -2.06);
-    wainscotRail.receiveShadow = true;
-    this.wallGroup.add(wainscotRail);
-
-    // Left wall flanking window (x: -6.8..-3.55)
-    const lWallW = 3.25;
-    const lWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(lWallW, 4.4, 0.24)), backWallFaceMat);
-    lWall.position.set(wLeft - lWallW * 0.5, 2.0, -2.20);
+    // Left wall (x: -7.35..-3.65, full height 11)
+    const lWallW = 3.70;
+    const lWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(lWallW, 11.0, 0.18)), backWallFaceMat);
+    lWall.position.set(wLeft - lWallW * 0.5, 3.90, wallZ);
     lWall.receiveShadow = true;
     this.wallGroup.add(lWall);
 
-    // Upper header wall above window (y: 2.85..4.2)
-    const hWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.2, 1.4, 0.24)), backWallFaceMat);
-    hWall.position.set(wCx, wTop + 0.7, -2.20);
+    // Lower dado wall below window sill (y: -1.60..0.28)
+    const dadoWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.04, 1.88, 0.18)), backWallFaceMat);
+    dadoWall.position.set(wCx, -0.66, wallZ);
+    dadoWall.receiveShadow = true;
+    this.wallGroup.add(dadoWall);
+
+    // Upper header wall above window (y: 3.25..9.40)
+    const hWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.04, 6.15, 0.18)), backWallFaceMat);
+    hWall.position.set(wCx, 6.325, wallZ);
+    hWall.receiveShadow = true;
     this.wallGroup.add(hWall);
 
-    // Deep recessed window jambs connecting z = -2.42 to z = -2.06
-    const jambDepth = 0.36;
-    const jambZ = -2.24;
+    // Left & Right side walls (x = -7.20 and +7.20, height 11, depth 12) + Ceiling
+    for (const sx of [-1, 1]) {
+      const sideWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.18, 11.0, 12.0)), backWallFaceMat);
+      sideWall.position.set(sx * 7.20, 3.90, 1.80);
+      sideWall.receiveShadow = true;
+      this.wallGroup.add(sideWall);
+
+      // Baseboard, chair rail, wainscoting stiles & crown molding along side walls
+      const sBase = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.08, 0.24, 12.0)), darkMuntinMat);
+      sBase.position.set(sx * 7.09, -1.48, 1.80);
+      sBase.receiveShadow = true;
+      this.wallGroup.add(sBase);
+
+      const sChair = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.09, 0.12, 12.0)), this.woodTrimMat);
+      sChair.position.set(sx * 7.09, 0.16, 1.80);
+      sChair.receiveShadow = true;
+      this.wallGroup.add(sChair);
+
+      const sCrown = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.14, 0.22, 12.0)), this.woodTrimMat);
+      sCrown.position.set(sx * 7.06, 6.45, 1.80);
+      this.wallGroup.add(sCrown);
+
+      for (let wz = -2.35; wz <= 6.2; wz += 1.65) {
+        const wPanel = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.05, 1.40, 1.24)), this.woodTrimMat);
+        wPanel.position.set(sx * 7.09, -0.62, wz);
+        wPanel.receiveShadow = true;
+        this.wallGroup.add(wPanel);
+      }
+    }
+
+    const ceiling = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(15.2, 13.0)), backWallFaceMat);
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(0, 6.60, 1.80);
+    this.wallGroup.add(ceiling);
+
+    // Carved baseboards, chair-rail & wainscoting panels along back wall (z = -3.09)
+    const backBase = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(14.6, 0.24, 0.08)), darkMuntinMat);
+    backBase.position.set(0, -1.48, wallFront + 0.03);
+    backBase.receiveShadow = true;
+    this.wallGroup.add(backBase);
+
+    const backCrown = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(14.6, 0.22, 0.14)), this.woodTrimMat);
+    backCrown.position.set(0, 6.45, wallFront + 0.06);
+    this.wallGroup.add(backCrown);
+
+    // Chair rail flanking window + under window sill
+    const addBackChair = (cx, w) => {
+      const cr = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(w, 0.12, 0.09)), this.woodTrimMat);
+      cr.position.set(cx, 0.16, wallFront + 0.03);
+      cr.receiveShadow = true;
+      this.wallGroup.add(cr);
+    };
+    addBackChair(wLeft - lWallW * 0.5, lWallW);
+    addBackChair(wCx, wWidth);
+    addBackChair(wRight + rWallW * 0.5, rWallW);
+
+    // Wainscot beveled panels below chair rail across full back wall
+    for (let px = -6.5; px <= 6.5; px += 1.45) {
+      const panel = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.16, 1.40, 0.05)), this.woodTrimMat);
+      panel.position.set(px, -0.62, wallFront + 0.03);
+      panel.receiveShadow = true;
+      this.wallGroup.add(panel);
+    }
+    // Tall wainscoting stiles on right & left wall beside window
+    for (let px = 2.25; px <= 6.55; px += 1.45) {
+      const stile = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.12, 5.8, 0.06)), darkMuntinMat);
+      stile.position.set(px, 3.45, wallFront + 0.02);
+      stile.receiveShadow = true;
+      this.wallGroup.add(stile);
+    }
+
+    // Deep recessed window jambs connecting z = -3.34 to z = -3.10
+    const jambDepth = 0.24;
+    const jambZ = -3.22;
     const leftJamb = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.14, wHeight + 0.12, jambDepth)), darkMuntinMat);
     leftJamb.position.set(wLeft - 0.04, wCy, jambZ);
     leftJamb.receiveShadow = true;
@@ -2265,61 +3217,68 @@ class SanctuaryBookEngine {
     topJamb.position.set(wCx, wTop + 0.04, jambZ);
     this.wallGroup.add(topJamb);
 
-    // Interior-authentic window architecture (Gothic pointed arches & leaded glass, Japanese Shoji, Victorian brass cornice)
+    // Interior-authentic window architecture
+    const paneZ = -3.18;
     if (isGothic) {
-      const stoneArchMat = this._trackMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(wallHex).multiplyScalar(0.85), roughness: 0.92, metalness: 0.04 }));
+      const stoneArchMat = this._trackMat(new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: wallTex.map,
+        normalMap: wallTex.normalMap,
+        roughness: 0.90,
+        metalness: 0.04,
+      }));
       for (let i = 0; i < 3; i++) {
         const ax = wLeft + (i + 0.5) * (wWidth / 3);
         const archCol = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.06, 0.075, wHeight, 8)), stoneArchMat);
-        archCol.position.set(ax - (wWidth / 6), wCy, jambZ + 0.04);
+        archCol.position.set(ax - (wWidth / 6), wCy, jambZ + 0.03);
         this.wallGroup.add(archCol);
         const archRing = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(wWidth / 6, 0.065, 8, 20, Math.PI)), stoneArchMat);
-        archRing.position.set(ax, wTop - 0.52, jambZ + 0.04);
+        archRing.position.set(ax, wTop - 0.54, jambZ + 0.03);
         this.wallGroup.add(archRing);
       }
       const leadMat = this._trackMat(new THREE.MeshStandardMaterial({ color: 0x1a1c22, roughness: 0.45, metalness: 0.35 }));
       for (let d = -3; d <= 5; d++) {
         const b1 = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.022, wHeight * 1.45, 0.022)), leadMat);
-        b1.position.set(wCx + d * 0.62, wCy, jambZ - 0.04);
+        b1.position.set(wCx + d * 0.62, wCy, paneZ);
         b1.rotation.z = 0.58;
         this.wallGroup.add(b1);
         const b2 = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.022, wHeight * 1.45, 0.022)), leadMat);
-        b2.position.set(wCx + d * 0.62, wCy, jambZ - 0.04);
+        b2.position.set(wCx + d * 0.62, wCy, paneZ);
         b2.rotation.z = -0.58;
         this.wallGroup.add(b2);
       }
     } else if (isZen) {
-      for (let sy = wBot + 0.35; sy < wTop; sy += 0.38) {
+      for (let sy = wBot + 0.38; sy < wTop; sy += 0.38) {
         const bar = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth, 0.028, 0.03)), darkMuntinMat);
-        bar.position.set(wCx, sy, jambZ - 0.02);
+        bar.position.set(wCx, sy, paneZ);
         this.wallGroup.add(bar);
       }
-      for (let sx = wLeft + 0.45; sx < wRight; sx += 0.48) {
+      for (let sx = wLeft + 0.48; sx < wRight; sx += 0.48) {
         const vbar = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.028, wHeight, 0.03)), darkMuntinMat);
-        vbar.position.set(sx, wCy, jambZ - 0.02);
+        vbar.position.set(sx, wCy, paneZ);
         this.wallGroup.add(vbar);
       }
     } else if (isVictorian) {
-      const brassMat = this._trackMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(intDef.brass), roughness: 0.35, metalness: 0.72 }));
-      const cornice = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.45, 0.09, 0.16)), brassMat);
-      cornice.position.set(wCx, wTop + 0.14, jambZ + 0.08);
+      const brassMat = this._trackMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(intDef.brass), roughness: 0.32, metalness: 0.78 }));
+      const cornice = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.55, 0.09, 0.16)), brassMat);
+      cornice.position.set(wCx, wTop + 0.14, jambZ + 0.14);
       this.wallGroup.add(cornice);
     }
 
-    // Raised timber windowsill at z = -2.16 resting directly behind walnut desk lip
-    const sill = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.42, 0.10, 0.44)), this.woodTrimMat);
-    sill.position.set(wCx, 0.06, -2.18);
+    // Recessed timber windowsill at wBot = 0.28, lip at z = -3.04
+    const sill = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.46, 0.08, 0.32)), this.woodTrimMat);
+    sill.position.set(wCx, wBot - 0.02, -3.16);
     sill.castShadow = true;
     sill.receiveShadow = true;
     this.wallGroup.add(sill);
 
-    const sillLip = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.46, 0.045, 0.08)), darkMuntinMat);
-    sillLip.position.set(wCx, 0.095, -2.00);
+    const sillLip = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.50, 0.075, 0.08)), darkMuntinMat);
+    sillLip.position.set(wCx, wBot - 0.02, -3.04);
     sillLip.castShadow = true;
     sillLip.receiveShadow = true;
     this.wallGroup.add(sillLip);
 
-    // Live animated outdoor weather plane recessed behind the 3D muntins
+    // Generous outdoor weather backdrop plane at z = -3.55 (wide 14.5x9.0, never clips at wide or zoom angles)
     this.outdoorMat = this._trackMat(new THREE.ShaderMaterial({
       vertexShader: BASIC_VERT,
       fragmentShader: OUTDOOR_WIN_FRAG,
@@ -2332,12 +3291,11 @@ class SanctuaryBookEngine {
         uLightning: { value: 0 },
       },
     }));
-    this.outdoorMesh = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(wWidth + 0.08, wHeight + 0.08)), this.outdoorMat);
-    this.outdoorMesh.position.set(wCx, wCy, -2.39);
+    this.outdoorMesh = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(14.5, 9.0)), this.outdoorMat);
+    this.outdoorMesh.position.set(wCx, wCy, -3.55);
     this.wallGroup.add(this.outdoorMesh);
 
-    // 100%-opaque beveled 3D leaded wood muntin bars in front of glass (z = -2.28)
-    // Thin muntin bars do not cast harsh prison-bar stripes across the desk & page 5 during diffused/night weather
+    // 100%-opaque beveled 3D leaded wood muntin bars at recessed window pane z = -3.18
     const addBar = (bw, bh, bd, x, y, z) => {
       const bar = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(bw, bh, bd)), darkMuntinMat);
       bar.position.set(x, y, z);
@@ -2345,24 +3303,127 @@ class SanctuaryBookEngine {
       bar.receiveShadow = true;
       this.wallGroup.add(bar);
     };
-    // Outer sash frame
-    addBar(0.11, wHeight, 0.09, wLeft + 0.055, wCy, -2.28);
-    addBar(0.11, wHeight, 0.09, wRight - 0.055, wCy, -2.28);
-    addBar(wWidth, 0.11, 0.09, wCx, wBot + 0.055, -2.28);
-    addBar(wWidth, 0.11, 0.09, wCx, wTop - 0.055, -2.28);
-    // Vertical mullions (3-pane rhythm matching Screenshot 3)
+    addBar(0.11, wHeight, 0.09, wLeft + 0.055, wCy, paneZ);
+    addBar(0.11, wHeight, 0.09, wRight - 0.055, wCy, paneZ);
+    addBar(wWidth, 0.11, 0.09, wCx, wBot + 0.055, paneZ);
+    addBar(wWidth, 0.11, 0.09, wCx, wTop - 0.055, paneZ);
+
     const vx1 = wLeft + wWidth * 0.34;
     const vx2 = wLeft + wWidth * 0.68;
-    addBar(0.085, wHeight, 0.075, vx1, wCy, -2.28);
-    addBar(0.085, wHeight, 0.075, vx2, wCy, -2.28);
-    // Subtle inner bevel cap on vertical mullions
-    addBar(0.042, wHeight, 0.025, vx1, wCy, -2.235);
-    addBar(0.042, wHeight, 0.025, vx2, wCy, -2.235);
-    // Horizontal transoms
+    addBar(0.085, wHeight, 0.075, vx1, wCy, paneZ);
+    addBar(0.085, wHeight, 0.075, vx2, wCy, paneZ);
+    addBar(0.042, wHeight, 0.025, vx1, wCy, paneZ + 0.045);
+    addBar(0.042, wHeight, 0.025, vx2, wCy, paneZ + 0.045);
+
     const hy1 = wBot + wHeight * 0.34;
     const hy2 = wBot + wHeight * 0.68;
-    addBar(wWidth, 0.068, 0.065, wCx, hy1, -2.28);
-    addBar(wWidth, 0.068, 0.065, wCx, hy2, -2.28);
+    addBar(wWidth, 0.068, 0.065, wCx, hy1, paneZ);
+    addBar(wWidth, 0.068, 0.065, wCx, hy2, paneZ);
+
+    // Draped soft side curtains framing left & right edges of window + brass curtain rod
+    const curtCol = isScandi ? "#cfc8bc" : (isGothic ? "#2c242b" : (isVictorian ? "#4c1c24" : "#3a2921"));
+    const curtTex = this._getCurtainTextureSet(curtCol);
+    const curtMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: curtTex.map,
+      normalMap: curtTex.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.88,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    }));
+    const rodBrassMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: new THREE.Color(intDef.brass || "#c19448"),
+      roughness: 0.28,
+      metalness: 0.88,
+    }));
+    const rodY = wTop + 0.24;
+    const rodZ = wallFront + 0.15;
+    const rod = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.028, 0.028, wWidth + 1.45, 14)), rodBrassMat);
+    rod.rotation.z = Math.PI / 2;
+    rod.position.set(wCx, rodY, rodZ);
+    this.wallGroup.add(rod);
+    for (const fx of [wLeft - 0.74, wRight + 0.74]) {
+      const finial = new THREE.Mesh(this._trackGeo(new THREE.SphereGeometry(0.058, 14, 12)), rodBrassMat);
+      finial.position.set(fx, rodY, rodZ);
+      this.wallGroup.add(finial);
+    }
+
+    const buildPleatedCurtain = (cx) => {
+      const cg = this._trackGeo(new THREE.PlaneGeometry(0.92, wHeight + 1.15, 18, 8));
+      const pos = cg.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i);
+        const py = pos.getY(i);
+        const ny = (py + (wHeight + 1.15) * 0.5) / (wHeight + 1.15); // 0 bottom .. 1 top
+        const pinch = 0.72 + 0.28 * Math.sin(ny * Math.PI);
+        const foldZ = Math.sin(px * 16.0) * 0.075 * pinch;
+        pos.setZ(i, foldZ);
+        pos.setX(i, px * (0.85 + 0.15 * (1.0 - ny)));
+      }
+      pos.needsUpdate = true;
+      cg.computeVertexNormals();
+      const mesh = new THREE.Mesh(cg, curtMat);
+      mesh.position.set(cx, wCy - 0.30, wallFront + 0.17);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      return mesh;
+    };
+    this.wallGroup.add(buildPleatedCurtain(wLeft - 0.22));
+    this.wallGroup.add(buildPleatedCurtain(wRight + 0.22));
+
+    // Soft volumetric sunbeam / window glow shafts angling down from window across room
+    this.sunbeamGroup = new THREE.Group();
+    this.sunbeamGroup.name = "window_sunbeam_shafts";
+    const beamVert = `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `;
+    const beamFrag = `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        float edgeFade = sin(vUv.x * 3.14159265);
+        edgeFade = pow(max(0.0, edgeFade), 1.6);
+        float lenFade = smoothstep(0.0, 0.22, 1.0 - vUv.y) * smoothstep(0.0, 0.72, vUv.y);
+        float shimmer = 0.88 + 0.12 * sin(vUv.x * 11.0 + uTime * 0.45);
+        gl_FragColor = vec4(uColor, edgeFade * lenFade * uOpacity * shimmer);
+      }
+    `;
+    const beamSpecs = [
+      { x: -2.15, y: 1.55, z: -1.85, w: 1.75, len: 5.4, rotX: -0.62, rotY: 0.22, rotZ: -0.18 },
+      { x: -0.95, y: 1.62, z: -1.75, w: 2.15, len: 5.6, rotX: -0.64, rotY: 0.16, rotZ: -0.12 },
+      { x: 0.25, y: 1.50, z: -1.85, w: 1.65, len: 5.2, rotX: -0.62, rotY: 0.10, rotZ: -0.08 },
+    ];
+    beamSpecs.forEach((sp) => {
+      const bm = this._trackMat(new THREE.ShaderMaterial({
+        vertexShader: beamVert,
+        fragmentShader: beamFrag,
+        uniforms: {
+          uColor: { value: new THREE.Color(0xffebd0) },
+          uOpacity: { value: 0.065 },
+          uTime: { value: 0.0 },
+        },
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      }));
+      const mesh = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(sp.w, sp.len)), bm);
+      mesh.position.set(sp.x, sp.y, sp.z);
+      mesh.rotation.set(sp.rotX, sp.rotY, sp.rotZ);
+      mesh.renderOrder = 3;
+      mesh.userData.ignoreRaycast = true;
+      mesh.userData.isFX = true;
+      this.sunbeamGroup.add(mesh);
+      this.sunbeamMats.push(bm);
+    });
+    this.wallGroup.add(this.sunbeamGroup);
   }
 
   _makePageEdgeTexture() {
@@ -2421,11 +3482,13 @@ class SanctuaryBookEngine {
     const mat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: mainTex,
-      roughness: 0.88,
+      bumpMap: this._getPaperMicroBumpTex(),
+      bumpScale: 0.012,
+      roughness: 0.84,
       metalness: 0.0,
       side: THREE.FrontSide,
     }));
-    mat.customProgramCacheKey = () => `sanctuary_page_pbr_v1_${sideVal < 0 ? "L" : "R"}`;
+    mat.customProgramCacheKey = () => `sanctuary_page_pbr_v2_${sideVal < 0 ? "L" : "R"}`;
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -2487,11 +3550,12 @@ class SanctuaryBookEngine {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.21, 0.09), dotMask * 0.28 * uAged);
         }
 
-        // Soft curved spine gutter ambient occlusion + sweeping turning-leaf shadow
+        // Soft curved spine gutter ambient occlusion + gentle arch directional shading + turning-leaf shadow
         float gutterRamp = smoothstep(0.0, 0.155, vGut);
         float gShade = mix(1.0 - uGutterAO, 1.0, pow(gutterRamp, 0.65));
+        float archSlope = uSide < 0.0 ? (0.985 + 0.03 * sin(vGut * 3.14159)) : (0.97 + 0.03 * cos(vGut * 3.14159));
         float fShade = 1.0 - uFlipShadow * (1.0 - smoothstep(0.0, 0.50, vGut)) * 0.42;
-        diffuseColor.rgb *= (gShade * fShade);
+        diffuseColor.rgb *= (gShade * archSlope * fShade);
         `
       );
     };
@@ -2980,12 +4044,12 @@ class SanctuaryBookEngine {
     const sz = new Float32Array(count);
     const al = new Float32Array(count);
     for (let i = 0; i < count; i++) {
-      const x = (Math.random() - 0.5) * 6.8;
-      const y = 0.35 + Math.random() * 1.95;
-      const z = -1.9 + Math.random() * 3.1;
+      const x = -3.4 + Math.random() * 6.4;
+      const y = 0.40 + Math.random() * 2.35;
+      const z = -3.1 + Math.random() * 4.5;
       pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
-      sz[i] = 3.0 + Math.random() * 5.2;
-      al[i] = 0.08 + Math.random() * 0.16;
+      sz[i] = 3.2 + Math.random() * 5.6;
+      al[i] = 0.09 + Math.random() * 0.17;
       this.dustData.push({ bx: x, by: y, bz: z, ph: Math.random() * Math.PI * 2, sp: 0.22 + Math.random() * 0.28 });
     }
     const geo = this._trackGeo(new THREE.BufferGeometry());
@@ -3030,9 +4094,11 @@ class SanctuaryBookEngine {
     }
 
     const placement = this._getPetSurfacePlacement(this.getSurfDef().id);
+    const spInit = this.settings.pet_species || "cat";
+    const effSize = spInit === "parrot" ? 1.15 : (placement.petSize || 1.55);
     this.petRig = new SanctuaryPetRig({
       mode: "desk3d",
-      size: 1.24 * placement.petScale,
+      size: effSize,
       bounds: {
         minX: -4.2,
         maxX: 4.5,
@@ -3075,7 +4141,7 @@ class SanctuaryBookEngine {
       this.petRig.bounds.restX = placement.petX;
       this.petRig.bounds.restZ = placement.petZ;
       this.petRig.bounds.z = placement.petZ;
-      this.petRig.size = 1.24 * placement.petScale;
+      this.petRig.size = isParrot ? 1.15 : (placement.petSize || 1.55);
       if (this.deskPerch && typeof this.petRig.setPerchAnchor === "function") {
         const localBarY = Number(this.deskPerch.userData && this.deskPerch.userData.perchBarY) || 0.62;
         this.petRig.setPerchAnchor(placement.perchX, placement.perchY + localBarY, placement.perchZ);
@@ -3093,16 +4159,43 @@ class SanctuaryBookEngine {
     }
   }
 
+  _compositeSketchesOnly(side) {
+    if (!this.paginator) return;
+    const isLeft = side === "left";
+    const pageIdx = isLeft ? this.spreadLeftIdx : this.spreadLeftIdx + 1;
+    const baseCv = isLeft ? this._baseCanvasL : this._baseCanvasR;
+    const dstCv = isLeft ? this.canvasL : this.canvasR;
+    const tex = isLeft ? this.texL : this.texR;
+    if (!dstCv) return;
+    if (dstCv.width !== PAGE_W) dstCv.width = PAGE_W;
+    if (dstCv.height !== PAGE_H) dstCv.height = PAGE_H;
+    const cachedIdx = isLeft ? this._cachedPageL : this._cachedPageR;
+    if (cachedIdx !== pageIdx || baseCv.width !== PAGE_W || baseCv.height !== PAGE_H) {
+      this.paginator.renderBasePageToCanvas(pageIdx, baseCv, side);
+      if (isLeft) this._cachedPageL = pageIdx;
+      else this._cachedPageR = pageIdx;
+    }
+    const ctx = dstCv.getContext("2d");
+    ctx.clearRect(0, 0, PAGE_W, PAGE_H);
+    ctx.drawImage(baseCv, 0, 0);
+    const strokes = this.sketches[`p_${pageIdx}`] || [];
+    const isDarkPaper = this.getPaperDef().id === "night_ink";
+    for (const s of strokes) {
+      sbDrawFullStroke(ctx, s, isDarkPaper, PAGE_W, PAGE_H, UI_SCALE);
+    }
+    if (tex) tex.needsUpdate = true;
+  }
+
   _refreshSpreadTextures() {
     if (!this.paginator) return;
     const leftIdx = this.spreadLeftIdx;
     const rightIdx = leftIdx + 1;
-    const skL = this.sketches[`p_${leftIdx}`] || [];
-    const skR = this.sketches[`p_${rightIdx}`] || [];
-    this.paginator.renderPageToCanvas(leftIdx, this.canvasL, "left", skL);
-    this.paginator.renderPageToCanvas(rightIdx, this.canvasR, "right", skR);
-    this.texL.needsUpdate = true;
-    this.texR.needsUpdate = true;
+    this.paginator.renderBasePageToCanvas(leftIdx, this._baseCanvasL, "left");
+    this.paginator.renderBasePageToCanvas(rightIdx, this._baseCanvasR, "right");
+    this._cachedPageL = leftIdx;
+    this._cachedPageR = rightIdx;
+    this._compositeSketchesOnly("left");
+    this._compositeSketchesOnly("right");
 
     // Update page-block stack thickness & rebuild CPU arch geometry + skirts + ribbon
     const total = Math.max(2, this.paginator.pages.length);
@@ -3179,9 +4272,13 @@ class SanctuaryBookEngine {
     const wp = winPreset[win] || winPreset.warm;
     this._winPresetCur = wp;
 
+    if (this.ambientLight) {
+      this.ambientLight.color.set(wp.ambTint);
+      this.ambientLight.intensity = (win === "night" ? 0.20 : 0.36) * bright;
+    }
     if (this.hemiLight) {
       this.hemiLight.color.set(wp.hemiSky);
-      this.hemiLight.intensity = wp.hI * bright;
+      this.hemiLight.intensity = (wp.hI + 0.10) * bright;
     }
     if (this.keyLight) {
       this.keyLight.color.set(wp.key);
@@ -3196,8 +4293,16 @@ class SanctuaryBookEngine {
     if (this.fillLight) {
       this.fillLight.intensity = 0.44 * bright;
     }
+    if (this.bounceLight) {
+      this.bounceLight.color.set(wp.ambTint);
+      this.bounceLight.intensity = (win === "night" ? 0.24 : 0.48) * bright;
+    }
+    if (this.wallWashLight) {
+      this.wallWashLight.color.copy(new THREE.Color(0xffdfba)).lerp(new THREE.Color(wp.ambTint), 0.30);
+      this.wallWashLight.intensity = (win === "night" ? 0.68 : 1.35) * bright;
+    }
 
-    // Tint desk wood & wainscoting wall subtly with interior theme
+    // Tint desk wood & rebuild procedural wall textures when interior theme changes
     const tintCol = new THREE.Color(intDef.tint);
     if (this.surfaceMats.desk) {
       this.surfaceMats.desk.color.copy(new THREE.Color(0xffffff)).lerp(tintCol, 0.38);
@@ -3211,10 +4316,19 @@ class SanctuaryBookEngine {
       }
     }
     if (this.wallMat) {
-      this.wallMat.color.set(this.settings.wall_color || intDef.wall);
+      this.wallMat.color.setHex(0xffffff);
     }
     if (this.woodTrimMat) {
       this.woodTrimMat.color.set(this.settings.wood_color || intDef.wood).multiplyScalar(0.88);
+    }
+    if (this.sunbeamMats && this.sunbeamMats.length) {
+      const beamOpMap = { sun: 0.095, warm: 0.068, snow: 0.052, rain: 0.032, hail: 0.030, storm: 0.022, night: 0.038 };
+      const bOp = (beamOpMap[win] ?? 0.06) * bright;
+      this._baseBeamOpacity = bOp;
+      this.sunbeamMats.forEach((bm) => {
+        bm.uniforms.uColor.value.set(wp.wc);
+        bm.uniforms.uOpacity.value = bOp;
+      });
     }
 
     // Ensure prop lights obey visibility & interactive prop_states
@@ -3394,7 +4508,8 @@ class SanctuaryBookEngine {
       this._pushUndo();
       delete this.sketches[kL];
       delete this.sketches[kR];
-      this._refreshSpreadTextures();
+      this._compositeSketchesOnly("left");
+      this._compositeSketchesOnly("right");
       this._scheduleSaveSketches();
     }
   }
@@ -3497,7 +4612,8 @@ class SanctuaryBookEngine {
     if (!this.undoStack.length) return;
     this.redoStack.push(JSON.stringify(this.sketches));
     this.sketches = JSON.parse(this.undoStack.pop());
-    this._refreshSpreadTextures();
+    this._compositeSketchesOnly("left");
+    this._compositeSketchesOnly("right");
     this._scheduleSaveSketches();
   }
 
@@ -3505,7 +4621,8 @@ class SanctuaryBookEngine {
     if (!this.redoStack.length) return;
     this.undoStack.push(JSON.stringify(this.sketches));
     this.sketches = JSON.parse(this.redoStack.pop());
-    this._refreshSpreadTextures();
+    this._compositeSketchesOnly("left");
+    this._compositeSketchesOnly("right");
     this._scheduleSaveSketches();
   }
 
@@ -3593,6 +4710,14 @@ class SanctuaryBookEngine {
     if (this.outdoorMat) {
       this.outdoorMat.uniforms.uTime.value = t;
       this.outdoorMat.uniforms.uLightning.value = this.lightningFlash;
+    }
+    if (this.sunbeamMats && this.sunbeamMats.length) {
+      const baseOp = typeof this._baseBeamOpacity === "number" ? this._baseBeamOpacity : 0.06;
+      const boost = this.lightningFlash * 0.14;
+      for (let i = 0; i < this.sunbeamMats.length; i++) {
+        this.sunbeamMats[i].uniforms.uTime.value = t;
+        this.sunbeamMats[i].uniforms.uOpacity.value = baseOp + boost;
+      }
     }
 
     // Step 2D rigid-body prop physics & motion/air-draft reactive springs
@@ -3803,10 +4928,39 @@ class SanctuaryBookEngine {
       if (skip || !propId) continue;
       const node = this.propNodes.get(propId);
       if (node && node.grp && node.grp.visible) {
-        return { id: propId, node, point: hits[i].point };
+        return { id: propId, node, point: hits[i].point, distance: hits[i].distance };
       }
     }
     return null;
+  }
+
+  _hitVisiblePet(rc) {
+    if (!this.petRig || typeof this.petRig.hitTest !== "function") return null;
+    const petHit = this.petRig.hitTest(rc);
+    if (!petHit) return null;
+    const petDist = (typeof petHit === "object" && typeof petHit.distance === "number") ? petHit.distance : Infinity;
+    if (!Number.isFinite(petDist)) return petHit;
+    const roots = [this.surfaceGroup, this.bookRoot, this.wallGroup].filter(Boolean);
+    if (roots.length) {
+      const occHits = rc.intersectObjects(roots, true);
+      for (let i = 0; i < occHits.length; i++) {
+        let cur = occHits[i].object;
+        let visible = true;
+        let ignore = false;
+        while (cur) {
+          if (!cur.visible) { visible = false; break; }
+          if (cur.userData && (cur.userData.ignoreRaycast || cur.userData.isFX || cur.userData.isContactAO)) {
+            ignore = true;
+            break;
+          }
+          cur = cur.parent;
+        }
+        if (!visible || ignore) continue;
+        if (occHits[i].distance < petDist - 0.05) return null;
+        break;
+      }
+    }
+    return petHit;
   }
 
   bindEvents(dom) {
@@ -3859,13 +5013,7 @@ class SanctuaryBookEngine {
 
       this.raycaster.setFromCamera(this.mouseNdc, this.camera);
 
-      // Interactive petting
-      if (this.petRig && this.petRig.hitTest(this.raycaster)) {
-        this.petRig.stroke(0.18);
-        return;
-      }
-
-      // Interactive 3D prop drag-and-drop (and click-to-flip hourglass when !moved)
+      // Interactive 3D prop drag-and-drop FIRST (props always take priority over occluded/behind pets!)
       if (this.activeTool === "cursor") {
         const ph = this._hitProp(this.raycaster);
         if (ph) {
@@ -3893,6 +5041,12 @@ class SanctuaryBookEngine {
           };
           return;
         }
+
+        // Interactive petting ONLY when no prop was hit AND pet is not occluded behind furniture
+        if (this._hitVisiblePet(this.raycaster)) {
+          this.petRig.stroke(0.18);
+          return;
+        }
       }
 
       const hit = this._hitPage(this.raycaster);
@@ -3906,8 +5060,8 @@ class SanctuaryBookEngine {
 
       if (this.activeTool === "eraser") {
         this._pushUndo();
-        this._eraseAt(hit.pageIdx, hit.u, hit.v);
-        this.drawingState = { tool: "eraser", pageIdx: hit.pageIdx };
+        this.drawingState = { tool: "eraser", pageIdx: hit.pageIdx, side: hit.side };
+        this._eraseAt(hit.pageIdx, hit.u, hit.v, hit.side);
         return;
       }
 
@@ -3916,10 +5070,39 @@ class SanctuaryBookEngine {
       if (!this.sketches[key]) this.sketches[key] = [];
       const col = this.activeTool === "highlighter" ? this.markerColor : (this.activeTool === "highlighter2" ? this.marker2Color : this.penColor);
       const wid = this.activeTool.startsWith("highlighter") ? 26 : (this.activeTool === "pencil" ? 3.2 : this.strokeWidth);
-      const stroke = { tool: this.activeTool, color: col, width: wid, pts: [[Number(hit.u.toFixed(4)), Number(hit.v.toFixed(4))]] };
+      const pt0 = [Number(hit.u.toFixed(4)), Number(hit.v.toFixed(4))];
+      const stroke = { tool: this.activeTool, color: col, width: wid, pts: [pt0], vels: [0.25] };
       this.sketches[key].push(stroke);
-      this.drawingState = { tool: this.activeTool, pageIdx: hit.pageIdx, stroke };
-      this._refreshSpreadTextures();
+
+      const isLeft = hit.side === "left";
+      const dstCv = isLeft ? this.canvasL : this.canvasR;
+      const tex = isLeft ? this.texL : this.texR;
+      const isDarkPaper = this.getPaperDef().id === "night_ink";
+      if (this.activeTool.startsWith("highlighter") && dstCv) {
+        if (this._preStrokeCanvas.width !== PAGE_W) this._preStrokeCanvas.width = PAGE_W;
+        if (this._preStrokeCanvas.height !== PAGE_H) this._preStrokeCanvas.height = PAGE_H;
+        const pctx = this._preStrokeCanvas.getContext("2d");
+        pctx.clearRect(0, 0, PAGE_W, PAGE_H);
+        pctx.drawImage(dstCv, 0, 0);
+      }
+      if (dstCv) {
+        if (tex) {
+          tex.generateMipmaps = false;
+          tex.minFilter = THREE.LinearFilter;
+        }
+        const ctx = dstCv.getContext("2d");
+        sbDrawStrokeSegment(ctx, this.activeTool, col, wid, pt0, pt0, null, 0.25, isDarkPaper, PAGE_W, PAGE_H, UI_SCALE);
+        if (tex) tex.needsUpdate = true;
+      }
+      this.drawingState = {
+        tool: this.activeTool,
+        pageIdx: hit.pageIdx,
+        side: hit.side,
+        stroke,
+        lastTs: performance.now(),
+        lastMid: pt0,
+        lastVel: 0.25,
+      };
     };
 
     this._onPointerMove = (ev) => {
@@ -3996,12 +5179,12 @@ class SanctuaryBookEngine {
         return;
       }
 
-      if (this.activeTool === "cursor" && this.petRig && this.petRig.hitTest(this.raycaster)) {
+      if (this.activeTool === "cursor" && this._hitProp(this.raycaster)) {
         dom.style.cursor = "grab";
         return;
       }
 
-      if (this.activeTool === "cursor" && this._hitProp(this.raycaster)) {
+      if (this.activeTool === "cursor" && this._hitVisiblePet(this.raycaster)) {
         dom.style.cursor = "grab";
         return;
       }
@@ -4010,14 +5193,44 @@ class SanctuaryBookEngine {
         const hit = this._hitPage(this.raycaster);
         if (hit && hit.pageIdx === this.drawingState.pageIdx) {
           if (this.drawingState.tool === "eraser") {
-            this._eraseAt(hit.pageIdx, hit.u, hit.v);
+            this._eraseAt(hit.pageIdx, hit.u, hit.v, hit.side);
           } else {
-            const pts = this.drawingState.stroke.pts;
+            const ds = this.drawingState;
+            const pts = ds.stroke.pts;
             const prev = pts[pts.length - 1];
-            if (Math.hypot(hit.u - prev[0], hit.v - prev[1]) > 0.004) {
-              pts.push([Number(hit.u.toFixed(4)), Number(hit.v.toFixed(4))]);
-              this._refreshSpreadTextures();
-              if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playDrawScratch(this.drawingState.tool);
+            const dist = Math.hypot(hit.u - prev[0], hit.v - prev[1]);
+            if (dist > 0.0025) {
+              const nowTs = performance.now();
+              const dtMs = Math.max(4, nowTs - (ds.lastTs || nowTs));
+              const rawVel = (dist * PAGE_W) / (dtMs * 0.06);
+              const vel = Number((ds.lastVel * 0.55 + Math.min(1.6, rawVel) * 0.45).toFixed(3));
+              ds.lastTs = nowTs;
+              ds.lastVel = vel;
+              const pt = [Number(hit.u.toFixed(4)), Number(hit.v.toFixed(4))];
+              pts.push(pt);
+              if (Array.isArray(ds.stroke.vels)) ds.stroke.vels.push(vel);
+
+              const isLeft = ds.side === "left";
+              const dstCv = isLeft ? this.canvasL : this.canvasR;
+              const tex = isLeft ? this.texL : this.texR;
+              const isDarkPaper = this.getPaperDef().id === "night_ink";
+              if (dstCv) {
+                const ctx = dstCv.getContext("2d");
+                if (ds.tool.startsWith("highlighter")) {
+                  ctx.clearRect(0, 0, PAGE_W, PAGE_H);
+                  ctx.drawImage(this._preStrokeCanvas, 0, 0);
+                  sbDrawFullStroke(ctx, ds.stroke, isDarkPaper, PAGE_W, PAGE_H, UI_SCALE);
+                } else {
+                  const mid = [(prev[0] + pt[0]) * 0.5, (prev[1] + pt[1]) * 0.5];
+                  sbDrawStrokeSegment(
+                    ctx, ds.tool, ds.stroke.color, ds.stroke.width,
+                    ds.lastMid || prev, prev, pt, vel, isDarkPaper, PAGE_W, PAGE_H, UI_SCALE
+                  );
+                  ds.lastMid = mid;
+                }
+                if (tex) tex.needsUpdate = true;
+              }
+              if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playDrawScratch(ds.tool);
             }
           }
         }
@@ -4091,6 +5304,28 @@ class SanctuaryBookEngine {
         }
       }
       if (this.drawingState) {
+        const ds = this.drawingState;
+        if (ds.tool && ds.tool !== "eraser" && !ds.tool.startsWith("highlighter") && ds.stroke && ds.stroke.pts.length >= 2) {
+          const pts = ds.stroke.pts;
+          const last = pts[pts.length - 1];
+          const isLeft = ds.side === "left";
+          const dstCv = isLeft ? this.canvasL : this.canvasR;
+          const tex = isLeft ? this.texL : this.texR;
+          if (dstCv && ds.lastMid) {
+            const ctx = dstCv.getContext("2d");
+            sbDrawStrokeSegment(
+              ctx, ds.tool, ds.stroke.color, ds.stroke.width,
+              ds.lastMid, last, null, ds.lastVel || 0.25, this.getPaperDef().id === "night_ink", PAGE_W, PAGE_H, UI_SCALE
+            );
+            if (tex) tex.needsUpdate = true;
+          }
+        }
+        const finTex = ds.side === "left" ? this.texL : this.texR;
+        if (finTex) {
+          finTex.generateMipmaps = true;
+          finTex.minFilter = THREE.LinearMipmapLinearFilter;
+          finTex.needsUpdate = true;
+        }
         this.drawingState = null;
         this._scheduleSaveSketches();
       }
@@ -4173,15 +5408,16 @@ class SanctuaryBookEngine {
     window.addEventListener("pointerup", this._onPointerUp);
   }
 
-  _eraseAt(pageIdx, u, v) {
+  _eraseAt(pageIdx, u, v, side = null) {
     const key = `p_${pageIdx}`;
     const arr = this.sketches[key];
     if (!Array.isArray(arr) || !arr.length) return;
     const before = arr.length;
     this.sketches[key] = arr.filter((s) => !(s.pts || []).some((pt) => Math.hypot(pt[0] - u, pt[1] - v) < 0.045));
     if (this.sketches[key].length !== before) {
-      this._refreshSpreadTextures();
-      this._scheduleSaveSketches();
+      const targetSide = side || (pageIdx === this.spreadLeftIdx ? "left" : "right");
+      this._compositeSketchesOnly(targetSide);
+      if (!this.drawingState) this._scheduleSaveSketches();
       if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playDrawScratch("eraser");
     }
   }
@@ -4221,7 +5457,7 @@ class SanctuaryBookEngine {
     const wallVal = (this.settings.wall_color || "").trim() || intDef.wall;
     const woodVal = (this.settings.wood_color || "").trim() || intDef.wood;
     const camView = CAMERA_VIEWS.find((v) => v.id === (this.settings.camera_view || "standard")) || CAMERA_VIEWS[1];
-    const closeSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>';
+    const closeSvg = '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>';
 
     // Build live interactive action controls for EVERY currently active item on table/desk
     const activeControls = [];
@@ -4270,15 +5506,15 @@ class SanctuaryBookEngine {
       <div class="sanc-hud-top">
         <div class="sanc-pill">
           <button class="sanc-btn" id="sbBackShelf" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2.1" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6" stroke="var(--ico-violet)"/><line x1="9" y1="12" x2="20" y2="12" stroke="var(--ico-indigo)"/></svg>
             <span>${this.esc(this.t("sanc_back_shelf_short"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "toc" ? "active" : ""}" id="sbBtnToc" type="button" title="${this.esc(this.t("reader_toc"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-blue)" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6" stroke="var(--ico-sky)"/><line x1="8" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/><line x1="8" y1="18" x2="21" y2="18" stroke="var(--ico-sky)"/><circle cx="4" cy="6" r="1.2" fill="var(--ico-violet)" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="var(--ico-violet)" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="var(--ico-violet)" stroke="none"/></svg>
           </button>
-          <button class="sanc-btn" id="sbBtn2d" type="button" title="${this.esc(this.t("sanc_open_2d"))}"><span>2D</span></button>
+          <button class="sanc-btn" id="sbBtn2d" type="button" title="${this.esc(this.t("sanc_open_2d"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><line x1="8" y1="8" x2="16" y2="8" stroke="var(--ico-teal)"/><line x1="8" y1="12" x2="16" y2="12" stroke="var(--ico-indigo)"/><line x1="8" y1="16" x2="13" y2="16" stroke="var(--ico-teal)"/></svg><span>2D</span></button>
           <button class="sanc-btn ${this.viewMode === "window" ? "active" : ""}" id="sbBtnWin" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><line x1="12" y1="3" x2="12" y2="21" stroke="var(--ico-cyan)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/></svg>
             <span>${this.esc(this.t(this.viewMode === "window" ? "sanc_back_book" : "sanc_window_view"))}</span>
           </button>
         </div>
@@ -4287,7 +5523,7 @@ class SanctuaryBookEngine {
           <span class="sanc-book-title">${this.esc(this.book ? this.book.title : "")}</span>
           <span class="sanc-sep"></span>
           <button class="sanc-btn" id="sbBtnViewTop" type="button" title="${this.esc(this.t("sanc_cam_view_lbl"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="var(--ico-cyan)" fill-opacity="0.20" stroke="var(--ico-cyan)"/><circle cx="12" cy="12" r="3" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-indigo)"/></svg>
             <span>${this.esc(this.t(camView.nameKey))}</span>
           </button>
           <span class="sanc-sep"></span>
@@ -4298,27 +5534,27 @@ class SanctuaryBookEngine {
 
         <div class="sanc-pill">
           <button class="sanc-btn ${this.openPopover === "book" ? "active" : ""}" id="sbBtnBook" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h6A3.5 3.5 0 0 1 12 7.5v13a3 3 0 0 0-3-3H2.5z" fill="var(--ico-violet)" fill-opacity="0.24" stroke="var(--ico-violet)"/><path d="M21.5 4h-6A3.5 3.5 0 0 0 12 7.5v13a3 3 0 0 1 3-3h6.5z" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/></svg>
             <span>${this.esc(this.t("sanc_tab_book"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "seat" ? "active" : ""}" id="sbBtnSeat" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-teal)" stroke-width="2" stroke-linecap="round"><path d="M3 10l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><polyline points="9 21 9 13 15 13 15 21" stroke="var(--ico-amber)"/></svg>
             <span>${this.esc(this.t("sanc_tab_seat"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "props" ? "active" : ""}" id="sbBtnProps" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1" stroke="var(--ico-orange)"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="6" y1="2" x2="6" y2="5" stroke="var(--ico-cyan)"/><line x1="10" y1="2" x2="10" y2="5" stroke="var(--ico-cyan)"/><line x1="14" y1="2" x2="14" y2="5" stroke="var(--ico-cyan)"/></svg>
             <span>${this.esc(this.t("sanc_tab_props"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "atmo" ? "active" : ""}" id="sbBtnAtmo" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke="var(--ico-orange)"/></svg>
             <span>${this.esc(this.t("sanc_light_btn"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "pet" ? "active" : ""}" id="sbBtnPet" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="4" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="18" cy="8" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="20" cy="16" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z" fill="var(--ico-emerald)" fill-opacity="0.24" stroke="var(--ico-emerald)"/></svg>
             <span>${this.esc(this.t("sanc_tab_pet"))}</span>
           </button>
           <button class="sanc-btn sanc-sq-sound ${soundOn ? "" : "muted"}" id="sbBtnSound" type="button" title="${this.esc(this.t(soundOn ? "sanc_sound_on" : "sanc_sound_off"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${soundOn ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-teal)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/>' : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>'}</svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${soundOn ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-cyan)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/>' : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-rose)" fill-opacity="0.20" stroke="var(--ico-rose)"/><line x1="23" y1="9" x2="17" y2="15" stroke="var(--ico-orange)"/><line x1="17" y1="9" x2="23" y2="15" stroke="var(--ico-orange)"/>'}</svg>
           </button>
         </div>
       </div>
@@ -4339,7 +5575,7 @@ class SanctuaryBookEngine {
       ${this.openPopover === "book" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h6A3.5 3.5 0 0 1 12 7.5v13a3 3 0 0 0-3-3H2.5z" fill="var(--ico-violet)" fill-opacity="0.24" stroke="var(--ico-violet)"/><path d="M21.5 4h-6A3.5 3.5 0 0 0 12 7.5v13a3 3 0 0 1 3-3h6.5z" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/></svg>
             <span>${this.esc(this.t("sanc_tab_book"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -4383,7 +5619,7 @@ class SanctuaryBookEngine {
       ${this.openPopover === "seat" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-teal)" stroke-width="2" stroke-linecap="round"><path d="M3 10l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><polyline points="9 21 9 13 15 13 15 21" stroke="var(--ico-amber)"/></svg>
             <span>${this.esc(this.t("sanc_tab_seat"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -4419,7 +5655,7 @@ class SanctuaryBookEngine {
       ${this.openPopover === "props" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1" stroke="var(--ico-orange)"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="6" y1="2" x2="6" y2="5" stroke="var(--ico-cyan)"/><line x1="10" y1="2" x2="10" y2="5" stroke="var(--ico-cyan)"/><line x1="14" y1="2" x2="14" y2="5" stroke="var(--ico-cyan)"/></svg>
             <span>${this.esc(this.t("sanc_tab_props"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -4456,7 +5692,7 @@ class SanctuaryBookEngine {
       ${this.openPopover === "atmo" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke="var(--ico-orange)"/></svg>
             <span>${this.esc(this.t("sanc_light_btn"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -4483,7 +5719,7 @@ class SanctuaryBookEngine {
       ${this.openPopover === "pet" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="4" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="18" cy="8" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="20" cy="16" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z" fill="var(--ico-emerald)" fill-opacity="0.24" stroke="var(--ico-emerald)"/></svg>
             <span>${this.esc(this.t("sanc_tab_pet"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -4522,55 +5758,55 @@ class SanctuaryBookEngine {
       <div class="sanc-tool-bar">
         <div class="sanc-tool-group">
           <button class="sanc-tool-btn" id="sbFirst" type="button" title="${this.esc(this.t("sanc_page_first"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.1" stroke-linecap="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7" stroke="var(--ico-teal)"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7" stroke="var(--ico-sky)"/><polyline points="18 17 13 12 18 7" stroke="var(--ico-teal)"/></svg>
           </button>
           <button class="sanc-tool-btn" id="sbPrev" type="button" title="${this.esc(this.t("reader_prev"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6" stroke="var(--ico-cyan)"/><line x1="9" y1="12" x2="19" y2="12" stroke="var(--ico-sky)"/></svg>
           </button>
           ${this.pageJumpOpen
             ? `<input type="number" class="sanc-page-jump-inp tabular" id="sbPageJumpInp" min="0" max="${contentTotal}" value="${curContentPage}" title="${this.esc(this.t("sanc_page_jump"))}"/>`
             : `<button class="sanc-page-lbl tabular" id="sbPageLbl" type="button" title="${this.esc(this.t("sanc_page_jump"))}">${this.esc(pageRangeLabel)}</button>`}
           <button class="sanc-tool-btn" id="sbNext" type="button" title="${this.esc(this.t("reader_next"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6" stroke="var(--ico-cyan)"/><line x1="5" y1="12" x2="15" y2="12" stroke="var(--ico-sky)"/></svg>
           </button>
           <button class="sanc-tool-btn" id="sbLast" type="button" title="${this.esc(this.t("sanc_page_last"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2.1" stroke-linecap="round"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7" stroke="var(--ico-teal)"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 18 12 13 7" stroke="var(--ico-sky)"/><polyline points="6 17 11 12 6 7" stroke="var(--ico-teal)"/></svg>
           </button>
         </div>
 
         <div class="sanc-tool-group">
           <button class="sanc-tool-btn ${this.activeTool === "cursor" ? "active" : ""}" data-sb-tool="cursor" type="button" title="${this.esc(this.t("sanc_tool_turn"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><path d="M5 3l14 9-7 2-3 7-4-18z" fill="var(--ico-emerald)" fill-opacity="0.16"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-7 2-3 7-4-18z" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><circle cx="15" cy="15" r="1.3" fill="var(--ico-cyan)" stroke="none"/></svg>
           </button>
           <button class="sanc-tool-btn ${this.activeTool === "pen" ? "active" : ""}" data-sb-tool="pen" type="button" title="${this.esc(this.t("sanc_tool_pen"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round"><path d="M12 19l7-7 3 3-7 7-3-3z" fill="var(--ico-orange)" fill-opacity="0.16"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" stroke="var(--ico-amber)"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z" fill="var(--ico-violet)" fill-opacity="0.26" stroke="var(--ico-violet)"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-indigo)"/></svg>
           </button>
           <button class="sanc-tool-btn ${this.activeTool === "pencil" ? "active" : ""}" data-sb-tool="pencil" type="button" title="${this.esc(this.t("sanc_tool_pencil"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" fill="var(--ico-orange)" fill-opacity="0.16"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/><line x1="15" y1="5" x2="19" y2="9" stroke="var(--ico-orange)"/></svg>
           </button>
           <button class="sanc-tool-btn ${this.activeTool === "highlighter" ? "active" : ""}" data-sb-tool="highlighter" type="button" title="${this.esc(this.t("sanc_tool_marker"))}" style="color:${this.markerColor}">
-            <svg viewBox="0 0 24 24" fill="var(--ico-amber)" stroke="rgba(0,0,0,0.45)" stroke-width="1"><rect x="7" y="4" width="10" height="14" rx="2"/><path d="M8 18h8l-1 4H9z" stroke="var(--ico-orange)"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="12" rx="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M8 16h8l-1.5 5h-5z" fill="var(--ico-orange)" fill-opacity="0.30" stroke="var(--ico-orange)"/></svg>
           </button>
           <button class="sanc-tool-btn ${this.activeTool === "highlighter2" ? "active" : ""}" data-sb-tool="highlighter2" type="button" title="${this.esc(this.t("sanc_tool_marker2"))}" style="color:${this.marker2Color}">
-            <svg viewBox="0 0 24 24" fill="var(--ico-amber)" stroke="rgba(0,0,0,0.45)" stroke-width="1"><rect x="7" y="4" width="10" height="14" rx="2"/><path d="M8 18h8l-1 4H9z" stroke="var(--ico-orange)"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17L15 7l4 4-10 10H5v-4z" fill="var(--ico-pink)" fill-opacity="0.28" stroke="var(--ico-pink)"/><path d="M13 9l4-4 3 3-4 4" fill="var(--ico-violet)" fill-opacity="0.28" stroke="var(--ico-violet)"/><line x1="4" y1="21" x2="14" y2="21" stroke="var(--ico-amber)"/></svg>
           </button>
           <button class="sanc-tool-btn ${this.activeTool === "eraser" ? "active" : ""}" data-sb-tool="eraser" type="button" title="${this.esc(this.t("sanc_tool_eraser"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2" stroke-linecap="round"><path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l10-10c.6-.6 1.5-.6 2.1 0l5 5c.6.6.6 1.5 0 2.1L11 20" fill="var(--ico-rose)" fill-opacity="0.16"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l10-10c.6-.6 1.5-.6 2.1 0l5 5c.6.6.6 1.5 0 2.1L11 20" fill="var(--ico-rose)" fill-opacity="0.24" stroke="var(--ico-rose)"/><line x1="9" y1="10" x2="15" y2="16" stroke="var(--ico-pink)"/></svg>
           </button>
           <button class="sanc-tool-btn" id="sbUndo" type="button" title="${this.esc(this.t("sanc_tool_undo"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><path d="M3 7v6h6" fill="var(--ico-emerald)" fill-opacity="0.16"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" stroke="var(--ico-teal)"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6" fill="var(--ico-emerald)" fill-opacity="0.24" stroke="var(--ico-emerald)"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" stroke="var(--ico-teal)"/></svg>
           </button>
           <button class="sanc-tool-btn" id="sbClearNotes" type="button" title="${this.esc(this.t("sanc_tool_clear"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" stroke="var(--ico-amber)"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" fill="var(--ico-rose)" fill-opacity="0.24" stroke="var(--ico-rose)"/><path d="M10 11v6M14 11v6" stroke="var(--ico-pink)"/></svg>
           </button>
         </div>
 
         <div class="sanc-tool-group">
           <button class="sanc-tool-btn ${this.magnifierOn ? "active" : ""}" id="sbMag" type="button" title="${this.esc(this.t("sanc_tool_magnifier"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" fill="var(--ico-amber)" fill-opacity="0.16"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-orange)"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-orange)" stroke-width="2.2"/></svg>
           </button>
           <button class="sanc-tool-btn wide" id="sbCamCycle" type="button" title="${this.esc(this.t("sanc_cam_view_lbl"))}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="var(--ico-cyan)" fill-opacity="0.20" stroke="var(--ico-cyan)"/><circle cx="12" cy="12" r="3" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-indigo)"/></svg>
             <span>${this.esc(this.t(camView.nameKey))}</span>
           </button>
           <button class="sanc-tool-btn" id="sbToolZoomOut" type="button" title="-">-</button>
@@ -5020,6 +6256,14 @@ class SanctuaryBookEngine {
 
     this.texCache.forEach((p) => p.then((tx) => tx && tx.dispose()));
     this.texCache.clear();
+    if (this._roomTexCache) this._roomTexCache.clear();
+    this._paperBumpTex = null;
+    this.sunbeamGroup = null;
+    this.sunbeamMats = [];
+    this.floorMat = null;
+    this.rugMat = null;
+    this._cachedPageL = -1;
+    this._cachedPageR = -1;
     this.texBank = null;
     this.coverTex = null;
     this.curPaperTex = null;

@@ -93,6 +93,24 @@ pub fn set_data_dir_override(path: PathBuf) {
     }
 }
 
+#[cfg(test)]
+pub fn test_data_dir_lock() -> std::sync::MutexGuard<'static, ()> {
+    static TEST_DATA_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    TEST_DATA_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+pub fn clear_data_dir_override() {
+    if let Some(lock) = DATA_DIR_OVERRIDE.get() {
+        if let Ok(mut g) = lock.write() {
+            *g = None;
+        }
+    }
+}
+
 pub fn set_private_dir_override(path: PathBuf) {
     let lock = PRIVATE_DIR_OVERRIDE.get_or_init(|| RwLock::new(None));
     if let Ok(mut g) = lock.write() {
@@ -646,6 +664,68 @@ fn quarantine_corrupt_file(path: &Path, stem: &str) -> Option<PathBuf> {
     }
 }
 
+pub fn current_device_id() -> String {
+    #[cfg(target_os = "android")]
+    {
+        return "android-local".to_string();
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let raw = std::env::var("COMPUTERNAME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "desktop-local".to_string());
+        let clean: String = raw
+            .trim()
+            .chars()
+            .map(|c| {
+                let lc = c.to_ascii_lowercase();
+                if lc.is_ascii_alphanumeric() || lc == '-' || lc == '_' {
+                    lc
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let trimmed = clean.trim_matches('-').to_string();
+        if trimmed.is_empty() {
+            "desktop-local".to_string()
+        } else {
+            trimmed
+        }
+    }
+}
+
+pub fn sync_device_watch_folders_on_load(s: &mut AppSettings) -> bool {
+    let dev = current_device_id();
+    if let Some(dev_list) = s.device_watch_folders.get(&dev).cloned() {
+        if s.watch_folders != dev_list {
+            s.watch_folders = dev_list;
+            return true;
+        }
+        return false;
+    }
+    if !s.device_watch_folders.is_empty() {
+        // Settings came from another device; do not inherit foreign watch folders
+        let had_active = !s.watch_folders.is_empty();
+        s.watch_folders.clear();
+        s.device_watch_folders.insert(dev, Vec::new());
+        return had_active || true;
+    }
+    if !s.watch_folders.is_empty() {
+        let filtered: Vec<crate::models::WatchFolder> = s
+            .watch_folders
+            .iter()
+            .filter(|wf| Path::new(&wf.path).is_dir())
+            .cloned()
+            .collect();
+        s.watch_folders = filtered.clone();
+        s.device_watch_folders.insert(dev, filtered);
+        return true;
+    }
+    false
+}
+
 pub fn normalize_loaded_settings(parsed: &mut AppSettings) -> bool {
     let mut changed = false;
     let norm_lang = normalize_language_code(&parsed.language);
@@ -676,7 +756,9 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
 
     if let Ok(bytes) = fs::read(&path) {
         if let Ok(mut parsed) = serde_json::from_slice::<AppSettings>(&bytes) {
-            if normalize_loaded_settings(&mut parsed) {
+            let norm_changed = normalize_loaded_settings(&mut parsed);
+            let dev_changed = sync_device_watch_folders_on_load(&mut parsed);
+            if norm_changed || dev_changed {
                 let _ = save_json(&path, &parsed);
             }
             if !bak.exists() {
@@ -695,6 +777,7 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
         if let Ok(bytes) = fs::read(candidate) {
             if let Ok(mut parsed) = serde_json::from_slice::<AppSettings>(&bytes) {
                 normalize_loaded_settings(&mut parsed);
+                sync_device_watch_folders_on_load(&mut parsed);
                 let _ = save_json(&path, &parsed);
                 return parsed;
             }
@@ -707,12 +790,21 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
     def
 }
 
-const VALID_ECOSYSTEM_THEMES: [&str; 9] = [
-    "midnight",
-    "night",
-    "dark",
+const VALID_ECOSYSTEM_THEMES: [&str; 18] = [
     "day",
+    "night",
+    "midnight",
+    "dream",
+    "elements",
+    "gothic",
+    "energy",
+    "blade",
+    "electro",
     "fantasy",
+    "cyberpunk_2077",
+    "warhammer_40k",
+    "city",
+    "dark",
     "cyberpunk",
     "warhammer",
     "elemental",
@@ -832,9 +924,13 @@ fn save_settings_in_dir(dir: &Path, s: &AppSettings) -> Result<(), String> {
             let _ = write_atomic_bytes(&bak, &existing_bytes);
         }
     }
-    save_json(&path, s)?;
+    let mut to_save = s.clone();
+    to_save
+        .device_watch_folders
+        .insert(current_device_id(), to_save.watch_folders.clone());
+    save_json(&path, &to_save)?;
     if !bak.exists() {
-        let _ = save_json(&bak, s);
+        let _ = save_json(&bak, &to_save);
     }
     Ok(())
 }
@@ -1143,6 +1239,11 @@ pub fn import_backup_zip(zip_path: &Path, root_dir: &Path) -> Result<usize, Stri
     let mut za = ZipArchive::new(file).map_err(|e| format!("Invalid backup zip: {e}"))?;
     fs::create_dir_all(root_dir).map_err(|e| e.to_string())?;
 
+    let dev = current_device_id();
+    let prev_settings: Option<AppSettings> = fs::read(root_dir.join("settings.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<AppSettings>(&b).ok());
+
     let mut restored = 0usize;
     for i in 0..za.len() {
         let entry = za.by_index(i).map_err(|e| e.to_string())?;
@@ -1178,6 +1279,57 @@ pub fn import_backup_zip(zip_path: &Path, root_dir: &Path) -> Result<usize, Stri
             .map_err(|e| e.to_string())?;
         if data.len() as u64 > MAX_BAK_ENTRY {
             continue;
+        }
+        if name == "settings.json" {
+            if let Ok(mut imported) = serde_json::from_slice::<AppSettings>(&data) {
+                let mut merged_map = imported.device_watch_folders.clone();
+                if let Some(ref prev) = prev_settings {
+                    for (k, v) in &prev.device_watch_folders {
+                        merged_map.insert(k.clone(), v.clone());
+                    }
+                    let local_folders = prev
+                        .device_watch_folders
+                        .get(&dev)
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            prev.watch_folders
+                                .iter()
+                                .filter(|wf| Path::new(&wf.path).is_dir())
+                                .cloned()
+                                .collect()
+                        });
+                    merged_map.insert(dev.clone(), local_folders.clone());
+                    imported.watch_folders = local_folders;
+                } else {
+                    let local_folders = imported
+                        .device_watch_folders
+                        .get(&dev)
+                        .map(|list| {
+                            list.iter()
+                                .filter(|wf| Path::new(&wf.path).is_dir())
+                                .cloned()
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_else(|| {
+                            if imported.device_watch_folders.is_empty() {
+                                imported
+                                    .watch_folders
+                                    .iter()
+                                    .filter(|wf| Path::new(&wf.path).is_dir())
+                                    .cloned()
+                                    .collect()
+                            } else {
+                                Vec::new()
+                            }
+                        });
+                    merged_map.insert(dev.clone(), local_folders.clone());
+                    imported.watch_folders = local_folders;
+                }
+                imported.device_watch_folders = merged_map;
+                if let Ok(serialized) = serde_json::to_vec_pretty(&imported) {
+                    data = serialized;
+                }
+            }
         }
         write_atomic_bytes(&target, &data)?;
         restored += 1;
@@ -1388,6 +1540,7 @@ mod tests {
 
     #[test]
     fn ecosystem_profile_sync_roundtrip_and_isolation() {
+        let _test_guard = test_data_dir_lock();
         let tmp = std::env::temp_dir().join(format!("storm_eco_prof_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
@@ -1428,6 +1581,97 @@ mod tests {
             }
         }
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn device_watch_folders_isolation_and_backup_preserve() {
+        let tmp_root = std::env::temp_dir().join(format!("storm_dev_wf_{}", std::process::id()));
+        let real_dir = tmp_root.join("existing_books");
+        let missing_dir = tmp_root.join("does_not_exist");
+        let foreign_dir = tmp_root.join("foreign_dir");
+        let cfg_dir = tmp_root.join("cfg");
+        let bak_src = tmp_root.join("bak_src");
+        let bak_dst = tmp_root.join("bak_dst");
+        let bak_fresh = tmp_root.join("bak_fresh");
+        let zip_file = tmp_root.join("bak.zip");
+        let _ = fs::remove_dir_all(&tmp_root);
+        fs::create_dir_all(&real_dir).unwrap();
+        fs::create_dir_all(&cfg_dir).unwrap();
+        fs::create_dir_all(&bak_src).unwrap();
+        fs::create_dir_all(&bak_dst).unwrap();
+        fs::create_dir_all(&bak_fresh).unwrap();
+
+        let dev = current_device_id();
+        assert!(!dev.is_empty());
+        assert_eq!(dev, dev.to_ascii_lowercase());
+
+        // 1. Legacy migration: keeps only existing directories and binds to current device
+        let legacy = AppSettings {
+            watch_folders: vec![
+                crate::models::WatchFolder {
+                    path: real_dir.to_string_lossy().to_string(),
+                    recursive: true,
+                },
+                crate::models::WatchFolder {
+                    path: missing_dir.to_string_lossy().to_string(),
+                    recursive: false,
+                },
+            ],
+            ..Default::default()
+        };
+        save_json(&cfg_dir.join("settings.json"), &legacy).unwrap();
+        let migrated = load_settings_in_dir(&cfg_dir);
+        assert_eq!(migrated.watch_folders.len(), 1);
+        assert_eq!(migrated.watch_folders[0].path, real_dir.to_string_lossy().to_string());
+        assert_eq!(
+            migrated.device_watch_folders.get(&dev).map(|v| v.len()),
+            Some(1)
+        );
+
+        // 2. Foreign device isolation: settings from another device yield empty watch_folders locally
+        let mut foreign = AppSettings::default();
+        foreign.watch_folders = vec![crate::models::WatchFolder {
+            path: real_dir.to_string_lossy().to_string(),
+            recursive: true,
+        }];
+        foreign.device_watch_folders.insert(
+            "foreign-device-only".to_string(),
+            foreign.watch_folders.clone(),
+        );
+        save_json(&cfg_dir.join("settings.json"), &foreign).unwrap();
+        let isolated = load_settings_in_dir(&cfg_dir);
+        assert!(isolated.watch_folders.is_empty());
+
+        // 3. Backup import preserves local device_watch_folders and drops foreign ones
+        let mut src_s = AppSettings::default();
+        src_s.watch_folders = vec![crate::models::WatchFolder {
+            path: foreign_dir.to_string_lossy().to_string(),
+            recursive: true,
+        }];
+        src_s.device_watch_folders.insert(
+            "foreign-device-only".to_string(),
+            src_s.watch_folders.clone(),
+        );
+        save_json(&bak_src.join("settings.json"), &src_s).unwrap();
+        export_backup_zip(&zip_file, &bak_src).unwrap();
+
+        let mut dst_s = AppSettings::default();
+        dst_s.watch_folders = vec![crate::models::WatchFolder {
+            path: real_dir.to_string_lossy().to_string(),
+            recursive: false,
+        }];
+        save_settings_in_dir(&bak_dst, &dst_s).unwrap();
+        import_backup_zip(&zip_file, &bak_dst).unwrap();
+        let dst_after = load_settings_in_dir(&bak_dst);
+        assert_eq!(dst_after.watch_folders.len(), 1);
+        assert_eq!(dst_after.watch_folders[0].path, real_dir.to_string_lossy().to_string());
+
+        // Fresh destination without prior settings must not inherit foreign watch_folders
+        import_backup_zip(&zip_file, &bak_fresh).unwrap();
+        let fresh_after = load_settings_in_dir(&bak_fresh);
+        assert!(fresh_after.watch_folders.is_empty());
+
+        let _ = fs::remove_dir_all(&tmp_root);
     }
 
     #[test]
