@@ -162,7 +162,7 @@
 
   const APP = {
     state: {
-      version: "1.0.21",
+      version: "1.0.22",
       platform: "windows",
       os_language: "",
       settings: {
@@ -747,7 +747,7 @@
         stTh.textContent = thObj ? thObj.label : "STORM DAY";
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.21").replace(/^[vV]/, "");
+      if (stVer) stVer.textContent = String(this.state.version || "1.0.22").replace(/^[vV]/, "");
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;

@@ -5,7 +5,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -49,15 +49,15 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, EnumChildWindows, EnumWindows, GetClassNameW,
     GetClientRect, GetForegroundWindow, GetParent, GetWindowLongPtrW, GetWindowLongW,
     GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsZoomed,
-    LoadCursorW, RegisterClassExW, SendMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowLongW, SetWindowPos, ShowWindow, CS_HREDRAW, CS_VREDRAW, GWLP_WNDPROC, GWL_STYLE,
-    HTMAXBUTTON, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDC_HAND, MSGFLT_ALLOW, SIZE_MAXIMIZED,
-    SIZE_RESTORED, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, WM_ERASEBKGND, WM_MOVE,
-    WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
-    WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCPAINT, WM_PAINT, WM_SETCURSOR, WM_SIZE,
-    WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
-    WS_THICKFRAME, WS_VISIBLE,
+    LoadCursorW, RegisterClassExW, SendMessageTimeoutW, SendMessageW, SetCursor,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, ShowWindow, CS_HREDRAW,
+    CS_VREDRAW, GWLP_WNDPROC, GWL_STYLE, HTMAXBUTTON, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST,
+    IDC_HAND, MSGFLT_ALLOW, SIZE_MAXIMIZED, SIZE_RESTORED, SMTO_ABORTIFHUNG, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE,
+    SW_RESTORE, SW_SHOW, WM_ERASEBKGND, WM_MOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
+    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCPAINT, WM_NULL,
+    WM_PAINT, WM_SETCURSOR, WM_SIZE, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS,
+    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME, WS_VISIBLE,
 };
 use wry::{DragDropEvent, WebContext, WebViewBuilder};
 
@@ -1165,10 +1165,54 @@ unsafe extern "system" fn sync_wry_webview_child_proc(child: HWND, lp: LPARAM) -
     1
 }
 
+static IN_WEBVIEW_SYNC: AtomicBool = AtomicBool::new(false);
+
+struct WebViewSyncGuard;
+impl Drop for WebViewSyncGuard {
+    fn drop(&mut self) {
+        IN_WEBVIEW_SYNC.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Non-reentrant child-only sync safe to call inside `WindowEvent::Resized` (DEF-019):
+/// resizes only `WRY_WEBVIEW` child HWND to `GetClientRect` and raises `STORM_SNAP_MAX_OVERLAY`
+/// without sending `WM_SIZE` or `SWP_FRAMECHANGED` back to the parent window.
+unsafe fn sync_wry_webview_child_only(hwnd: HWND) {
+    if hwnd.is_null() || IsWindow(hwnd) == 0 || IsIconic(hwnd) != 0 {
+        return;
+    }
+    let mut cr: RECT = std::mem::zeroed();
+    if GetClientRect(hwnd, &mut cr) != 0 {
+        let cw = cr.right - cr.left;
+        let ch = cr.bottom - cr.top;
+        if cw > 0 && ch > 0 {
+            let sync_info = WebViewChildSync {
+                parent: hwnd,
+                w: cw,
+                h: ch,
+            };
+            EnumChildWindows(
+                hwnd,
+                Some(sync_wry_webview_child_proc),
+                &sync_info as *const WebViewChildSync as LPARAM,
+            );
+        }
+    }
+    raise_snap_overlay_top();
+}
+
 unsafe fn sync_webview_to_client_rect(hwnd: HWND) {
     if hwnd.is_null() || IsWindow(hwnd) == 0 {
         return;
     }
+    if IN_WEBVIEW_SYNC
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    let _guard = WebViewSyncGuard;
+
     let style = GetWindowLongW(hwnd, GWL_STYLE);
     let needed = (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX) as i32;
     if (style & needed) != needed {
@@ -1212,6 +1256,31 @@ unsafe fn sync_webview_to_client_rect(hwnd: HWND) {
         }
     }
     raise_snap_overlay_top();
+}
+
+struct WebViewRectProbe {
+    parent: HWND,
+    found: bool,
+    w: i32,
+    h: i32,
+}
+
+unsafe extern "system" fn probe_wry_webview_child_proc(child: HWND, lp: LPARAM) -> BOOL {
+    let info = &mut *(lp as *mut WebViewRectProbe);
+    if GetParent(child) == info.parent {
+        let mut cls = [0u16; 64];
+        let len = GetClassNameW(child, cls.as_mut_ptr(), cls.len() as i32);
+        if len > 0 && String::from_utf16_lossy(&cls[..len as usize]) == "WRY_WEBVIEW" {
+            let mut r: RECT = std::mem::zeroed();
+            if GetClientRect(child, &mut r) != 0 {
+                info.found = true;
+                info.w = r.right - r.left;
+                info.h = r.bottom - r.top;
+                return 0;
+            }
+        }
+    }
+    1
 }
 
 fn compute_normal_geometry_phys(window: &Window, saved_w: Option<u32>, saved_h: Option<u32>) -> (i32, i32) {
@@ -1599,14 +1668,25 @@ fn main() {
         return;
     }
 
+    let smoke_mode = std::env::args().any(|a| a == "--startup-smoke-test");
+    let smoke_tmp_dir: Option<PathBuf> = if smoke_mode {
+        let dir = std::env::temp_dir().join(format!("storm_reader_smoke_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        storage::set_data_dir_override(dir.clone());
+        Some(dir)
+    } else {
+        None
+    };
+
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let aumid = to_wide("STORM.READER");
         let _ = SetCurrentProcessExplicitAppUserModelID(aumid.as_ptr());
     }
 
-    let cli_file = extract_cli_file_arg();
-    if activate_existing_instance(cli_file.as_deref()) {
+    let cli_file = if smoke_mode { None } else { extract_cli_file_arg() };
+    if !smoke_mode && activate_existing_instance(cli_file.as_deref()) {
         return;
     }
 
@@ -1636,16 +1716,22 @@ fn main() {
         .expect("Failed to start local HTTP server");
     let server_port = srv.port;
     let session_token = srv.token.clone();
-    storage::write_runtime_endpoint(server_port, &session_token);
+    if !smoke_mode {
+        storage::write_runtime_endpoint(server_port, &session_token);
+    }
 
     let eff_lang = storage::resolve_effective_language(&settings.language);
-    let tray_handle = tray::spawn_tray(
-        proxy.clone(),
-        &settings.theme,
-        &settings.accent,
-        &eff_lang,
-        &settings.font,
-    );
+    let tray_handle = if smoke_mode {
+        None
+    } else {
+        Some(tray::spawn_tray(
+            proxy.clone(),
+            &settings.theme,
+            &settings.accent,
+            &eff_lang,
+            &settings.font,
+        ))
+    };
 
     let win_state = WindowDialogState::new();
     let host: Arc<dyn HostBridge> = Arc::new(WindowsHostBridge {
@@ -1678,7 +1764,9 @@ fn main() {
     }
     let window = wb.build(&event_loop).expect("Failed to create window");
     let win_hwnd = window.hwnd();
-    storage::write_runtime_endpoint_full(server_port, &session_token, std::process::id(), win_hwnd);
+    if !smoke_mode {
+        storage::write_runtime_endpoint_full(server_port, &session_token, std::process::id(), win_hwnd);
+    }
     let mut pending_start_maximized = settings.window_maximized && !settings.compact_mode;
     apply_initial_window_geometry(&window, &settings);
     unsafe {
@@ -1799,6 +1887,115 @@ fn main() {
         }
     });
 
+    let smoke_ui_ready = Arc::new(AtomicBool::new(false));
+    let smoke_sync_done = Arc::new(AtomicBool::new(false));
+    let smoke_resized_count = Arc::new(AtomicUsize::new(0));
+    if smoke_mode {
+        let w_hwnd = win_hwnd;
+        let w_proxy = proxy.clone();
+        let w_ready = Arc::clone(&smoke_ui_ready);
+        let w_sync = Arc::clone(&smoke_sync_done);
+        let w_res = Arc::clone(&smoke_resized_count);
+        let w_tmp = smoke_tmp_dir.clone();
+        std::thread::spawn(move || {
+            let start = Instant::now();
+            // 1. Wait 600ms and verify UI thread responds to WM_NULL (proves zero Resized/WM_SIZE hang)
+            std::thread::sleep(Duration::from_millis(600));
+            let mut probe_res: usize = 0;
+            let alive1 = unsafe {
+                SendMessageTimeoutW(
+                    w_hwnd as HWND,
+                    WM_NULL,
+                    0,
+                    0,
+                    SMTO_ABORTIFHUNG,
+                    1500,
+                    &mut probe_res,
+                )
+            };
+            if alive1 == 0 {
+                eprintln!("STARTUP_SMOKE_FAIL: UI thread hung on WM_NULL at +600ms (resized_count={})", w_res.load(Ordering::Relaxed));
+                if let Some(ref d) = w_tmp { let _ = std::fs::remove_dir_all(d); }
+                std::process::exit(2);
+            }
+            // 2. Wait up to 9s for UiReady + SyncWindowLayout to complete
+            while start.elapsed() < Duration::from_secs(9) {
+                if w_ready.load(Ordering::SeqCst) && w_sync.load(Ordering::SeqCst) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            if !w_ready.load(Ordering::SeqCst) || !w_sync.load(Ordering::SeqCst) {
+                eprintln!(
+                    "STARTUP_SMOKE_FAIL: timed out waiting for UiReady/SyncWindowLayout (ready={}, sync={}, resized_count={})",
+                    w_ready.load(Ordering::SeqCst),
+                    w_sync.load(Ordering::SeqCst),
+                    w_res.load(Ordering::Relaxed)
+                );
+                if let Some(ref d) = w_tmp { let _ = std::fs::remove_dir_all(d); }
+                std::process::exit(3);
+            }
+            // 3. Verify UI thread still responsive after UiReady + SyncWindowLayout
+            let alive2 = unsafe {
+                SendMessageTimeoutW(
+                    w_hwnd as HWND,
+                    WM_NULL,
+                    0,
+                    0,
+                    SMTO_ABORTIFHUNG,
+                    1500,
+                    &mut probe_res,
+                )
+            };
+            let rc_cnt = w_res.load(Ordering::Relaxed);
+            if alive2 == 0 || rc_cnt > 25 {
+                eprintln!("STARTUP_SMOKE_FAIL: post-sync hang or Resized loop (alive2={alive2}, resized_count={rc_cnt})");
+                if let Some(ref d) = w_tmp { let _ = std::fs::remove_dir_all(d); }
+                std::process::exit(4);
+            }
+            // 4. Verify WRY_WEBVIEW child HWND exists and matches parent GetClientRect within <= 2px
+            let mut cr: RECT = unsafe { std::mem::zeroed() };
+            let got_cr = unsafe { GetClientRect(w_hwnd as HWND, &mut cr) } != 0;
+            let mut probe = WebViewRectProbe {
+                parent: w_hwnd as HWND,
+                found: false,
+                w: 0,
+                h: 0,
+            };
+            unsafe {
+                EnumChildWindows(
+                    w_hwnd as HWND,
+                    Some(probe_wry_webview_child_proc),
+                    &mut probe as *mut WebViewRectProbe as LPARAM,
+                );
+            }
+            let cw = cr.right - cr.left;
+            let ch = cr.bottom - cr.top;
+            if !got_cr || !probe.found || (probe.w - cw).abs() > 2 || (probe.h - ch).abs() > 2 {
+                eprintln!(
+                    "STARTUP_SMOKE_FAIL: WRY_WEBVIEW rect mismatch (found={}, child={}x{}, client={}x{})",
+                    probe.found, probe.w, probe.h, cw, ch
+                );
+                if let Some(ref d) = w_tmp { let _ = std::fs::remove_dir_all(d); }
+                std::process::exit(5);
+            }
+            println!(
+                "STARTUP_SMOKE_OK: version={} elapsed_ms={} resized_count={} client={}x{} webview={}x{}",
+                env!("CARGO_PKG_VERSION"),
+                start.elapsed().as_millis(),
+                rc_cnt,
+                cw,
+                ch,
+                probe.w,
+                probe.h
+            );
+            let _ = w_proxy.send_event(UserEvent::ExitApp);
+            std::thread::sleep(Duration::from_secs(3));
+            if let Some(ref d) = w_tmp { let _ = std::fs::remove_dir_all(d); }
+            std::process::exit(0);
+        });
+    }
+
     let mut shown_instant: Option<Instant> = None;
     let mut shown_once = false;
     let mut last_geom_save = Instant::now();
@@ -1807,19 +2004,52 @@ fn main() {
     let ev_win_state = win_state.clone();
     let ui_ready_proxy = proxy.clone();
     let ui_ready_rt = Arc::clone(&rt);
+    let ev_smoke_ready = Arc::clone(&smoke_ui_ready);
+    let ev_smoke_sync = Arc::clone(&smoke_sync_done);
+    let ev_smoke_resized = Arc::clone(&smoke_resized_count);
+    let ev_smoke_tmp = smoke_tmp_dir.clone();
     event_loop.run(move |event, _, control_flow| {
         let _ = &web_context;
         *control_flow = ControlFlow::Wait;
 
         match event {
             Event::WindowEvent {
-                event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },
+                event: WindowEvent::Resized(_),
+                ..
+            } => {
+                ev_smoke_resized.fetch_add(1, Ordering::Relaxed);
+                // DEF-019: Strictly non-reentrant child-only sync on Resized (never send WM_SIZE/SWP_FRAMECHANGED to parent).
+                unsafe {
+                    sync_wry_webview_child_only(win_hwnd as HWND);
+                }
+                if shown_once && !smoke_mode && !ev_win_state.dialog_open.load(Ordering::SeqCst) {
+                    ev_win_state.maximized.store(window.is_maximized(), Ordering::SeqCst);
+                    ev_win_state.fullscreen.store(window.fullscreen().is_some(), Ordering::SeqCst);
+                    let due = last_geom_save.elapsed() >= Duration::from_millis(900);
+                    let changed = capture_window_geometry(&window, &ctrl, due, shown_instant);
+                    if changed {
+                        if due {
+                            last_geom_save = Instant::now();
+                            geom_dirty = false;
+                        } else {
+                            geom_dirty = true;
+                        }
+                    } else if geom_dirty && due {
+                        capture_window_geometry(&window, &ctrl, true, shown_instant);
+                        last_geom_save = Instant::now();
+                        geom_dirty = false;
+                    }
+                }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::ScaleFactorChanged { .. },
                 ..
             } => {
                 unsafe {
                     sync_webview_to_client_rect(win_hwnd as HWND);
                 }
-                if shown_once && !ev_win_state.dialog_open.load(Ordering::SeqCst) {
+                let _ = ui_ready_proxy.send_event(UserEvent::SyncWindowLayout);
+                if shown_once && !smoke_mode && !ev_win_state.dialog_open.load(Ordering::SeqCst) {
                     ev_win_state.maximized.store(window.is_maximized(), Ordering::SeqCst);
                     ev_win_state.fullscreen.store(window.fullscreen().is_some(), Ordering::SeqCst);
                     let due = last_geom_save.elapsed() >= Duration::from_millis(900);
@@ -1881,16 +2111,21 @@ fn main() {
                 UserEvent::UiReady => {
                     if !shown_once {
                         shown_once = true;
-                        window.set_visible(true);
-                        if pending_start_maximized {
-                            pending_start_maximized = false;
-                            window.set_maximized(true);
+                        if !smoke_mode {
+                            window.set_visible(true);
+                            if pending_start_maximized {
+                                pending_start_maximized = false;
+                                window.set_maximized(true);
+                            }
+                            shown_instant = Some(Instant::now());
+                            window.set_focus();
+                        } else {
+                            shown_instant = Some(Instant::now());
                         }
-                        shown_instant = Some(Instant::now());
-                        window.set_focus();
                         unsafe {
                             sync_webview_to_client_rect(win_hwnd as HWND);
                         }
+                        ev_smoke_ready.store(true, Ordering::SeqCst);
                         let is_max = window.is_maximized() || unsafe { IsZoomed(win_hwnd as HWND) != 0 };
                         ev_win_state.maximized.store(is_max, Ordering::SeqCst);
                         let _ = webview.evaluate_script(&format!(
@@ -1909,6 +2144,7 @@ fn main() {
                         unsafe {
                             sync_webview_to_client_rect(win_hwnd as HWND);
                         }
+                        ev_smoke_sync.store(true, Ordering::SeqCst);
                     }
                 }
                 UserEvent::UpdateSnapMaxRect { x, y, w, h, visible } => {
@@ -1989,12 +2225,14 @@ fn main() {
                 }
                 UserEvent::PushState(payload) => {
                     let eff_lang = storage::resolve_effective_language(&payload.settings.language);
-                    tray_handle.update_theme(
-                        &payload.settings.theme,
-                        &payload.settings.accent,
-                        &eff_lang,
-                        &payload.settings.font,
-                    );
+                    if let Some(ref th) = tray_handle {
+                        th.update_theme(
+                            &payload.settings.theme,
+                            &payload.settings.accent,
+                            &eff_lang,
+                            &payload.settings.font,
+                        );
+                    }
                     unsafe {
                         let dark: i32 = if matches!(
                             models::normalize_theme_name(&payload.settings.theme).as_str(),
@@ -2011,7 +2249,9 @@ fn main() {
                             std::mem::size_of::<i32>() as u32,
                         );
                     }
-                    tray_handle.update_tooltip("STORM READER");
+                    if let Some(ref th) = tray_handle {
+                        th.update_tooltip("STORM READER");
+                    }
                     taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, "STORM READER");
                     if let Ok(json_str) = serde_json::to_string(&*payload) {
                         let _ = webview.evaluate_script(&format!(
@@ -2210,15 +2450,22 @@ fn main() {
                     window.set_focus();
                 }
                 UserEvent::ExitApp => {
-                    if shown_once {
+                    if shown_once && !smoke_mode {
                         capture_window_geometry(&window, &ctrl, false, shown_instant);
                         let snap = ctrl.library.read(|s| s.settings.clone());
                         let _ = storage::save_settings(&snap);
                     }
                     destroy_snap_overlay();
-                    ctrl.library.flush_pending_saves();
-                    storage::clear_runtime_port();
-                    tray_handle.shutdown();
+                    if !smoke_mode {
+                        ctrl.library.flush_pending_saves();
+                        storage::clear_runtime_port();
+                    }
+                    if let Some(ref th) = tray_handle {
+                        th.shutdown();
+                    }
+                    if let Some(ref d) = ev_smoke_tmp {
+                        let _ = std::fs::remove_dir_all(d);
+                    }
                     *control_flow = ControlFlow::Exit;
                 }
             },
