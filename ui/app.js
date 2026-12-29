@@ -162,7 +162,7 @@
 
   const APP = {
     state: {
-      version: "1.0.27",
+      version: "1.0.28",
       platform: "windows",
       os_language: "",
       settings: {
@@ -279,10 +279,13 @@
         sync_ratings_flags: true,
       },
       showCookieBox: false,
+      creating: false,
       pushing: false,
       metaSyncing: false,
       progressPct: 0,
       progressMsg: "",
+      lastError: "",
+      _pendingCreateTitle: "",
       lastResult: null,
       lastMetaSync: null,
       genreCatalog: [],
@@ -517,13 +520,23 @@
           return base !== key ? `${base}: ${locArg}` : locArg;
         }
         const tr = this.t(rest);
-        return tr !== rest ? tr : s;
+        if (tr !== rest) return tr;
+        if (rest === "err_sp_already_running") return this.t("sp_already_running");
+        return s;
       }
       // Fallback localization for legacy plain status tokens
       const map = {
         "Saving manuscript...": "pub_stage_patch",
         "Reading existing editor state...": "pub_stage_prepare",
         "Syncing & verifying metadata...": "pub_stage_verify",
+        "Creating book...": "sp_creating_book",
+        "Initializing file...": "sp_creating_book",
+        "Waiting for SelfPub file readiness...": "sp_stage_wait_ready",
+        "Creating chapter...": "sp_stage_create_chapter",
+        "importing": "sp_stage_wait_ready",
+        "Создание книги в SelfPub уже выполняется...": "sp_already_running",
+        "Передача книги в SelfPub уже выполняется": "sp_already_running",
+        "Передача книги в SelfPub уже выполняется...": "sp_already_running",
         "Done": "pub_stage_done",
         "downloading": "upd_status_downloading",
         "launching": "upd_status_launching",
@@ -987,7 +1000,7 @@
         stTh.textContent = thObj ? thObj.label : "STORM DAY";
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.27").replace(/^[vV]/, "");
+      if (stVer) stVer.textContent = String(this.state.version || "1.0.28").replace(/^[vV]/, "");
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -3225,7 +3238,7 @@
 
     getActiveTargetLock(parsedId) {
       const st = this.pub.targetStatus;
-      if (st && parsedId && String(st.book_id) === String(parsedId) && st.can_edit === false) {
+      if (st && parsedId && String(st.book_id) === String(parsedId) && st.can_edit === false && st.lock_reason !== "importing") {
         return st;
       }
       return null;
@@ -3270,12 +3283,16 @@
     renderTargetStatusHtml(parsedId) {
       if (!parsedId) return "";
       const parts = [];
+      const st = this.pub.targetStatus;
+      const isImporting = Boolean(st && String(st.book_id) === String(parsedId) && st.lock_reason === "importing");
       const lock = this.getActiveTargetLock(parsedId);
       if (lock) {
         const msgKey = lock.lock_reason === "postmoderation"
           ? "pub_status_postmod"
           : (lock.lock_reason === "moderation" ? "pub_status_mod" : "pub_status_locked");
         parts.push(`<div class="pub-status-banner warn">${this.esc(this.t(msgKey))}</div>`);
+      } else if (isImporting) {
+        parts.push(`<div class="pub-status-banner info">${this.esc(this.t("sp_stage_wait_ready"))}</div>`);
       } else if (this.pub.targetStatusLoading) {
         parts.push(`<div class="pub-status-banner info">${this.esc(this.t("pub_status_checking"))}</div>`);
       }
@@ -3320,7 +3337,7 @@
       const sp = this.state.selfpub || { authenticated: false };
       const pid = this.parseSelfPubId(this.pub.editorUrl);
       const lock = this.getActiveTargetLock(pid);
-      const busy = this.pub.pushing || this.pub.metaSyncing;
+      const busy = this.pub.pushing || this.pub.metaSyncing || this.pub.creating;
       const box = document.getElementById("pubTargetStatusBox");
       if (box) box.innerHTML = this.renderTargetStatusHtml(pid);
       const notice = document.getElementById("pubStep3LockNotice");
@@ -3331,11 +3348,13 @@
       const hasTarget = Boolean(pid);
       const canRun = !busy && sp.authenticated && hasTarget && Boolean(this.pub.bookId) && !lock;
       const canPublish = !busy && sp.authenticated && hasTarget && !lock;
+      const createBtn = document.getElementById("btnPubCreateNew");
       const pushBtn = document.getElementById("btnPubPush");
       const syncBtn = document.getElementById("btnPubSyncMeta");
       const openEdBtn = document.getElementById("btnPubOpenEditor");
       const openMasterBtn = document.getElementById("btnPubOpenMaster");
       const quickPubBtn = document.getElementById("btnPubQuickPublish");
+      if (createBtn) createBtn.disabled = busy || !sp.authenticated;
       if (pushBtn) pushBtn.disabled = !canRun;
       if (syncBtn) syncBtn.disabled = !canRun;
       if (openEdBtn) openEdBtn.disabled = !hasTarget;
@@ -3351,7 +3370,7 @@
       const parsedId = this.parseSelfPubId(this.pub.editorUrl);
       const targetLock = this.getActiveTargetLock(parsedId);
       const o = this.pub.opts;
-      const busy = this.pub.pushing || this.pub.metaSyncing;
+      const busy = this.pub.pushing || this.pub.metaSyncing || this.pub.creating;
 
       root.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">
           <div>
@@ -3445,8 +3464,9 @@
                 <option value="published" ${this.pub.remoteState === "published" ? "selected" : ""}>${this.esc(this.t("pub_state_pub"))}</option>
               </select>
               <button class="btn-3d btn-sm btn-ghost" id="btnPubLoadRemote" type="button" ${sp.authenticated ? "" : "disabled"}>${this.esc(this.t("pub_load_books"))}</button>
-              <button class="btn-3d btn-sm btn-emerald" id="btnPubCreateNew" type="button" ${sp.authenticated ? "" : "disabled"}>+ ${this.esc(this.t("pub_create_new"))}</button>
+              <button class="btn-3d btn-sm btn-emerald" id="btnPubCreateNew" type="button" ${busy || !sp.authenticated ? "disabled" : ""}>+ ${this.esc(this.t("pub_create_new"))}</button>
             </div>
+            ${this.pub.creating ? `<div class="pub-status-banner info" id="pubCreatingBanner">${this.esc(this.t("sp_creating_book"))}</div>` : ""}
             <div class="pub-remote-search-row">
               <div class="pub-remote-search-box">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><path d="M8.2 8.2a4.5 4.5 0 0 1 5.6 0" stroke="var(--ico-cyan)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-indigo)" stroke-width="2.2"/></svg>
@@ -3489,8 +3509,17 @@
               ${this.esc(this.t("pub_sync_meta_btn"))}
             </button>
           </div>
+          ${this.pub.lastError ? `<div class="pub-error-box" id="pubErrorBox" role="alert">
+            <div class="pub-error-head">
+              <strong class="pub-error-title">${this.esc(this.t("sp_push_error_title"))}</strong>
+              <button class="pub-error-close" id="btnPubDismissErr" type="button" title="${this.esc(this.t("close"))}" aria-label="${this.esc(this.t("close"))}">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor"/><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor"/></svg>
+              </button>
+            </div>
+            <div class="pub-error-msg" id="pubErrorMsg">${this.esc(this.pub.lastError)}</div>
+          </div>` : ""}
           ${busy ? `<div class="pub-progress-box" id="pubProgBox">
-            <div id="pubProgTxt" style="font-size:12.5px;font-weight:700">${this.esc(this.pub.progressMsg || this.t("pub_preparing"))}</div>
+            <div id="pubProgTxt" style="font-size:12.5px;font-weight:700">${this.esc(this.pub.progressMsg || this.t(this.pub.creating ? "sp_creating_book" : "pub_preparing"))}</div>
             <div class="progress-track"><div class="progress-fill" id="pubProgFill" style="width:${this.pub.progressPct}%"></div></div>
           </div>` : ""}
           ${this.pub.lastResult ? (() => {
@@ -3532,6 +3561,7 @@
         this.pub.metaEdits = null;
         this.pub.genreOpen = false;
         this.pub.tagOpen = false;
+        this.pub.lastError = "";
         this.pub.lastResult = null;
         this.pub.lastMetaSync = null;
         this.updatePubTargetUi();
@@ -3589,10 +3619,12 @@
       };
       document.getElementById("btnPubLoadRemote").onclick = () => this.ipc("selfpub_list_books", { state: this.pub.remoteState });
       document.getElementById("btnPubCreateNew").onclick = () => {
+        if (this.pub.creating || this.pub.pushing || this.pub.metaSyncing) {
+          window.__stormToast && window.__stormToast("info", this.t("sp_already_running"));
+          return;
+        }
         const b = this.state.books.find((x) => x.id === this.pub.bookId);
-        this.stormPrompt(this.t("field_title"), b ? b.title : "", (title) => {
-          if (title && title.trim()) this.ipc("selfpub_create_book", { title: title.trim(), is_draft: false });
-        });
+        this.openCreateSelfPubBookModal(b ? b.title : "");
       };
       const bindRemotePick = () => {
         root.querySelectorAll("[data-pick-remote]").forEach((el) => {
@@ -3670,26 +3702,46 @@
           action();
         }
       };
-      document.getElementById("btnPubPush").onclick = () => runWithTitleGuard(() => {
-        const opts = this.buildEffectivePubOpts();
-        this.pub.pushing = true;
-        this.pub.lastResult = null;
-        this.pub.lastMetaSync = null;
-        this.pub.progressPct = 5;
-        this.pub.progressMsg = this.t("pub_stage_prepare");
-        this.render();
-        this.ipc("selfpub_push", { book_id: this.pub.bookId, editor_url: this.pub.editorUrl, options: opts });
-      });
-      document.getElementById("btnPubSyncMeta").onclick = () => runWithTitleGuard(() => {
-        const opts = this.buildEffectivePubOpts();
-        this.pub.metaSyncing = true;
-        this.pub.lastResult = null;
-        this.pub.lastMetaSync = null;
-        this.pub.progressPct = 10;
-        this.pub.progressMsg = this.t("pub_stage_prepare");
-        this.render();
-        this.ipc("selfpub_sync_meta", { book_id: this.pub.bookId, editor_url: this.pub.editorUrl, options: opts });
-      });
+      const dismissErrBtn = document.getElementById("btnPubDismissErr");
+      if (dismissErrBtn) dismissErrBtn.onclick = () => {
+        this.pub.lastError = "";
+        const errBox = document.getElementById("pubErrorBox");
+        if (errBox) errBox.remove();
+      };
+      document.getElementById("btnPubPush").onclick = () => {
+        if (this.pub.creating || this.pub.pushing || this.pub.metaSyncing) {
+          window.__stormToast && window.__stormToast("info", this.t("sp_already_running"));
+          return;
+        }
+        runWithTitleGuard(() => {
+          const opts = this.buildEffectivePubOpts();
+          this.pub.pushing = true;
+          this.pub.lastError = "";
+          this.pub.lastResult = null;
+          this.pub.lastMetaSync = null;
+          this.pub.progressPct = 5;
+          this.pub.progressMsg = this.t("pub_stage_prepare");
+          this.render();
+          this.ipc("selfpub_push", { book_id: this.pub.bookId, editor_url: this.pub.editorUrl, options: opts });
+        });
+      };
+      document.getElementById("btnPubSyncMeta").onclick = () => {
+        if (this.pub.creating || this.pub.pushing || this.pub.metaSyncing) {
+          window.__stormToast && window.__stormToast("info", this.t("sp_already_running"));
+          return;
+        }
+        runWithTitleGuard(() => {
+          const opts = this.buildEffectivePubOpts();
+          this.pub.metaSyncing = true;
+          this.pub.lastError = "";
+          this.pub.lastResult = null;
+          this.pub.lastMetaSync = null;
+          this.pub.progressPct = 10;
+          this.pub.progressMsg = this.t("pub_stage_prepare");
+          this.render();
+          this.ipc("selfpub_sync_meta", { book_id: this.pub.bookId, editor_url: this.pub.editorUrl, options: opts });
+        });
+      };
 
       const openSelfPubEditor = (rawTarget, lrOverride) => {
         const url = this.buildSelfPubEditorUrl(
@@ -4375,6 +4427,71 @@
         if (e.key === "Enter") { e.preventDefault(); submit(); }
       };
       setTimeout(() => { inp.focus(); inp.select(); }, 20);
+    },
+
+    openCreateSelfPubBookModal(defaultTitle) {
+      let isDraft = false;
+      this.openModal(`<div class="modal-head"><h3>${this.esc(this.t("pub_create_new"))}</h3></div>
+        <div class="modal-body">
+          <div class="field-block">
+            <label class="hv-field-label" for="spCreateTitle">${this.esc(this.t("field_title"))}</label>
+            <input class="storm-input" id="spCreateTitle" value="${this.esc(defaultTitle || "")}"/>
+          </div>
+          <div class="sp-create-type-grid" role="radiogroup" aria-label="${this.esc(this.t("pub_create_new"))}">
+            <button class="sp-create-type-btn active" id="spTypeRegular" data-sp-draft="0" type="button" role="radio" aria-checked="true">
+              <span class="sp-create-type-dot" aria-hidden="true"></span>
+              <span>${this.esc(this.t("sp_create_type_regular"))}</span>
+            </button>
+            <button class="sp-create-type-btn" id="spTypeDraft" data-sp-draft="1" type="button" role="radio" aria-checked="false">
+              <span class="sp-create-type-dot" aria-hidden="true"></span>
+              <span>${this.esc(this.t("sp_create_type_draft"))}</span>
+            </button>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn-3d btn-ghost" id="mSpCreateCancel" type="button">${this.esc(this.t("cancel"))}</button>
+          <button class="btn-3d btn-primary" id="mSpCreateOk" type="button">${this.esc(this.t("create"))}</button>
+        </div>`, "modal-sm");
+      const inp = document.getElementById("spCreateTitle");
+      const typeBtns = Array.from(document.querySelectorAll(".sp-create-type-btn[data-sp-draft]"));
+      const setDraft = (draftFlag) => {
+        isDraft = Boolean(draftFlag);
+        typeBtns.forEach((btn) => {
+          const active = (btn.dataset.spDraft === "1") === isDraft;
+          btn.classList.toggle("active", active);
+          btn.setAttribute("aria-checked", active ? "true" : "false");
+        });
+      };
+      typeBtns.forEach((btn) => {
+        btn.onclick = () => setDraft(btn.dataset.spDraft === "1");
+      });
+      const submit = () => {
+        const cleanTitle = String(inp ? inp.value : "").trim();
+        if (!cleanTitle) {
+          if (inp) inp.focus();
+          return;
+        }
+        if (this.pub.creating || this.pub.pushing || this.pub.metaSyncing) {
+          window.__stormToast && window.__stormToast("info", this.t("sp_already_running"));
+          return;
+        }
+        this.pub.creating = true;
+        this.pub.lastError = "";
+        this.pub.progressPct = 15;
+        this.pub.progressMsg = this.t("sp_creating_book");
+        this.pub._pendingCreateTitle = cleanTitle;
+        this.closeModal();
+        this.render();
+        this.ipc("selfpub_create_book", { title: cleanTitle, is_draft: isDraft });
+      };
+      document.getElementById("mSpCreateCancel").onclick = () => this.closeModal();
+      document.getElementById("mSpCreateOk").onclick = submit;
+      if (inp) {
+        inp.onkeydown = (e) => {
+          if (e.key === "Enter") { e.preventDefault(); submit(); }
+        };
+        setTimeout(() => { inp.focus(); inp.select(); }, 20);
+      }
     },
 
     openCollectionModal(existing) {
@@ -6291,13 +6408,47 @@
     }
     if (APP.nav === "publish") APP.updatePubTargetUi();
   };
-  window.__stormSelfPubCreated = function (tgt) {
+  window.__stormSelfPubCreated = function (ok, dataOrErr) {
+    APP.pub.creating = false;
+    APP.pub.progressPct = 0;
+    APP.pub.progressMsg = "";
     clearTimeout(APP.pub._statusCheckTimer);
-    APP.pub.editorUrl = tgt.editor_url;
-    APP.pub.targetStatus = null;
+    let isOk = Boolean(ok);
+    let payload = dataOrErr;
+    if (typeof ok === "object" && ok !== null && dataOrErr === undefined) {
+      isOk = true;
+      payload = ok;
+    }
+    if (!isOk) {
+      APP.pub._pendingCreateTitle = "";
+      const errText = APP.localizeBackendText(payload) || String(payload || APP.t("sp_push_error_title"));
+      APP.pub.lastError = errText;
+      window.__stormToast("error", errText);
+      APP.render();
+      return;
+    }
+    const tgt = payload || {};
+    const bookId = Number(tgt.book_id || 0);
+    const createdTitle = String(tgt.title || APP.pub._pendingCreateTitle || "").trim();
+    APP.pub._pendingCreateTitle = "";
+    APP.pub.lastResult = null;
+    APP.pub.lastMetaSync = null;
+    APP.pub.lastError = "";
+    APP.pub.editorUrl = tgt.editor_url || (bookId ? `https://selfpub.ru/books/${bookId}/edit/` : "");
+    APP.pub.remoteState = "unpublished";
+    APP.pub.targetStatus = bookId ? {
+      book_id: bookId,
+      title: createdTitle,
+      book_status: "",
+      is_published: false,
+      is_on_postmoderation: false,
+      can_edit: true,
+      lock_reason: null,
+    } : null;
     APP.pub.targetStatusLoading = false;
     window.__stormToast("success", `SelfPub ID ${tgt.book_id}`);
-    APP.ipc("selfpub_list_books", { state: APP.pub.remoteState });
+    if (bookId) APP.requestSelfPubBookStatus(bookId);
+    APP.ipc("selfpub_list_books", { state: "unpublished" });
     APP.render();
   };
   window.__stormSelfPubPreview = function (pv) {
@@ -6310,16 +6461,32 @@
     if (APP.nav === "publish") APP.renderAutoMetaPanel();
   };
   window.__stormSelfPubProgress = function (stage, done, total, msg) {
-    APP.pub.progressPct = total > 0 ? Math.min(96, Math.round((done / total) * 90) + 5) : 50;
-    const stageKey = "pub_stage_" + String(stage || "prepare");
-    const stageLabel = APP.t(stageKey) !== stageKey ? APP.t(stageKey) : APP.localizeBackendText(msg || stage);
+    const st = String(stage || "prepare").trim();
     const rawMsg = String(msg || "").trim();
+    const effectiveSt = (st === "prepare" && rawMsg === "importing") ? "importing" : st;
+    APP.pub.progressPct = total > 0 ? Math.min(96, Math.round((done / total) * 90) + 5) : 50;
+    const STAGE_KEY_MAP = {
+      init_file: "sp_creating_book",
+      wait_ready: "sp_stage_wait_ready",
+      importing: "sp_stage_wait_ready",
+      create_chapter: "sp_stage_create_chapter",
+    };
+    const mappedKey = STAGE_KEY_MAP[effectiveSt] || ("pub_stage_" + effectiveSt);
+    let stageLabel = APP.t(mappedKey);
+    if (stageLabel === mappedKey) {
+      const altKey = "sp_stage_" + effectiveSt;
+      stageLabel = APP.t(altKey) !== altKey ? APP.t(altKey) : APP.localizeBackendText(rawMsg || effectiveSt);
+    }
     const locMsg = rawMsg ? APP.localizeBackendText(rawMsg) : "";
     const showDetail = Boolean(rawMsg && locMsg && locMsg !== stageLabel && (
       /^\d+\/\d+$/.test(rawMsg) ||
-      stage === "upload_images" ||
-      stage === "patch" ||
-      stage === "verify"
+      effectiveSt === "upload_images" ||
+      effectiveSt === "patch" ||
+      effectiveSt === "verify" ||
+      effectiveSt === "init_file" ||
+      effectiveSt === "wait_ready" ||
+      effectiveSt === "importing" ||
+      effectiveSt === "create_chapter"
     ));
     APP.pub.progressMsg = showDetail ? `${stageLabel} (${locMsg})` : stageLabel;
     const fill = document.getElementById("pubProgFill");
@@ -6334,6 +6501,7 @@
   window.__stormSelfPubDone = function (ok, res) {
     APP.pub.pushing = false;
     if (ok) {
+      APP.pub.lastError = "";
       APP.pub.lastResult = res;
       if (res && res.meta_summary) {
         APP.pub.autoMeta = res.meta_summary;
@@ -6349,13 +6517,16 @@
         const reason = msg.includes("err_sp_postmoderation") ? "postmoderation" : (msg.includes("err_sp_in_moderation") ? "moderation" : "locked");
         APP.pub.targetStatus = { book_id: Number(pid), is_on_postmoderation: reason === "postmoderation", can_edit: false, lock_reason: reason };
       }
-      window.__stormToast("error", APP.localizeBackendText(res));
+      const errText = APP.localizeBackendText(res) || String(res || APP.t("sp_push_error_title"));
+      APP.pub.lastError = errText;
+      window.__stormToast("error", errText);
     }
     APP.render();
   };
   window.__stormSelfPubMetaSyncDone = function (ok, meta, verify) {
     APP.pub.metaSyncing = false;
     if (ok) {
+      APP.pub.lastError = "";
       if (meta) {
         APP.pub.autoMeta = meta;
         APP.initMetaEdits(meta, true);
@@ -6369,7 +6540,9 @@
         const reason = msg.includes("err_sp_postmoderation") ? "postmoderation" : (msg.includes("err_sp_in_moderation") ? "moderation" : "locked");
         APP.pub.targetStatus = { book_id: Number(pid), is_on_postmoderation: reason === "postmoderation", can_edit: false, lock_reason: reason };
       }
-      window.__stormToast("error", APP.localizeBackendText(meta));
+      const errText = APP.localizeBackendText(meta) || String(meta || APP.t("sp_push_error_title"));
+      APP.pub.lastError = errText;
+      window.__stormToast("error", errText);
     }
     APP.render();
   };

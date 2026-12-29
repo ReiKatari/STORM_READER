@@ -21,6 +21,8 @@ static SETTINGS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
 static COLS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
 static ANNS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
 static STATS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+static SELFPUB_PUSH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static SELFPUB_CREATE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 pub static UI_READY_RECEIVED: AtomicBool = AtomicBool::new(false);
 static MIC_PERM_ARMED_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 const MIC_PERM_TTL_MS: u64 = 15_000;
@@ -89,6 +91,40 @@ impl ScanFlightGuard {
 impl Drop for ScanFlightGuard {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Release);
+    }
+}
+
+struct SelfPubPushFlightGuard;
+
+impl SelfPubPushFlightGuard {
+    fn try_acquire() -> Option<Self> {
+        SELFPUB_PUSH_IN_FLIGHT
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Self)
+    }
+}
+
+impl Drop for SelfPubPushFlightGuard {
+    fn drop(&mut self) {
+        SELFPUB_PUSH_IN_FLIGHT.store(false, Ordering::Release);
+    }
+}
+
+struct SelfPubCreateFlightGuard;
+
+impl SelfPubCreateFlightGuard {
+    fn try_acquire() -> Option<Self> {
+        SELFPUB_CREATE_IN_FLIGHT
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Self)
+    }
+}
+
+impl Drop for SelfPubCreateFlightGuard {
+    fn drop(&mut self) {
+        SELFPUB_CREATE_IN_FLIGHT.store(false, Ordering::Release);
     }
 }
 
@@ -1447,6 +1483,10 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             }
         }
         "selfpub_create_book" => {
+            let Some(guard) = SelfPubCreateFlightGuard::try_acquire() else {
+                ctrl.toast("info", "Создание книги в SelfPub уже выполняется...");
+                return;
+            };
             let title = msg
                 .payload
                 .get("title")
@@ -1460,6 +1500,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .unwrap_or(false);
             let ctrl_c = ctrl.clone();
             ctrl.rt.spawn(async move {
+                let _guard = guard;
                 match ctrl_c.selfpub.create_book(&title, is_draft).await {
                     Ok(target) => {
                         let tj = json!({
@@ -1467,9 +1508,11 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                             "editor_url": target.editor_url,
                             "master_url": target.master_url
                         });
-                        ctrl_c.call_ui("__stormSelfPubCreated", vec![tj]);
+                        ctrl_c.call_ui("__stormSelfPubCreated", vec![json!(true), tj]);
                     }
-                    Err(e) => ctrl_c.toast("error", &e),
+                    Err(e) => {
+                        ctrl_c.call_ui("__stormSelfPubCreated", vec![json!(false), json!(e)]);
+                    }
                 }
             });
         }
@@ -1538,6 +1581,12 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             });
         }
         "selfpub_sync_meta" => {
+            let Some(guard) = SelfPubPushFlightGuard::try_acquire() else {
+                ctrl.host.emit_event(UserEvent::SelfPubMetaSyncDone(Err(
+                    "Передача книги в SelfPub уже выполняется".to_string(),
+                )));
+                return;
+            };
             let bid = msg
                 .payload
                 .get("book_id")
@@ -1557,6 +1606,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .unwrap_or_default();
             let ctrl_c = ctrl.clone();
             ctrl.rt.spawn(async move {
+                let _guard = guard;
                 let Some(book) = ctrl_c.library.get_book(&bid) else {
                     ctrl_c
                         .host
@@ -1603,6 +1653,10 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             });
         }
         "selfpub_push" => {
+            let Some(guard) = SelfPubPushFlightGuard::try_acquire() else {
+                ctrl.toast("info", "Передача книги в SelfPub уже выполняется...");
+                return;
+            };
             let bid = msg
                 .payload
                 .get("book_id")
@@ -1622,6 +1676,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .unwrap_or_default();
             let ctrl_c = ctrl.clone();
             ctrl.rt.spawn(async move {
+                let _guard = guard;
                 let Some(book) = ctrl_c.library.get_book(&bid) else {
                     ctrl_c
                         .host
@@ -1838,5 +1893,30 @@ mod tests {
         MIC_PERM_ARMED_UNTIL_MS.store(now_epoch_ms().saturating_sub(1), Ordering::SeqCst);
         assert!(!is_mic_permission_armed());
         disarm_mic_permission();
+    }
+
+    #[test]
+    fn selfpub_flight_guard_prevents_concurrent_push() {
+        let g1 = SelfPubPushFlightGuard::try_acquire();
+        assert!(g1.is_some(), "first push guard acquisition must succeed");
+        assert!(
+            SelfPubPushFlightGuard::try_acquire().is_none(),
+            "second concurrent push acquisition must be blocked"
+        );
+        drop(g1);
+        let g2 = SelfPubPushFlightGuard::try_acquire();
+        assert!(g2.is_some(), "push guard must release cleanly on drop");
+        drop(g2);
+
+        let c1 = SelfPubCreateFlightGuard::try_acquire();
+        assert!(c1.is_some(), "first create guard acquisition must succeed");
+        assert!(
+            SelfPubCreateFlightGuard::try_acquire().is_none(),
+            "second concurrent create acquisition must be blocked"
+        );
+        drop(c1);
+        let c2 = SelfPubCreateFlightGuard::try_acquire();
+        assert!(c2.is_some(), "create guard must release cleanly on drop");
+        drop(c2);
     }
 }

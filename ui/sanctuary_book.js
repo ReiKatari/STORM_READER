@@ -4794,6 +4794,8 @@ class SanctuaryBookEngine {
           seatY: 0.0,
           sinkY: -0.028,
           pitchRad: -0.54,
+          allowSurfaceWalk: true,
+          avoidBox: isBedInHands ? null : { minX: -1.32, maxX: 1.32, minZ: BOOK_Z - 0.92, maxZ: BOOK_Z + 0.92 },
           bounds: { minX: -2.56, maxX: 2.56, minZ: -1.92, maxZ: 2.85 },
         },
         perchX: 3.62, perchY: 0.22, perchZ: -1.35,
@@ -7282,6 +7284,7 @@ class SanctuaryBookEngine {
         exitOffset: 2.6,
       },
       onGone: () => {
+        if (this.deskPerch && this.settings.pet_enabled === false) this.deskPerch.visible = false;
         if (this.active && this.openPopover === "pet") this.renderHud();
       },
     });
@@ -7308,7 +7311,8 @@ class SanctuaryBookEngine {
     const isParrot = this.settings.pet_enabled !== false && this.settings.pet_species === "parrot";
     const placement = this._getPetSurfacePlacement(this.getSurfDef().id);
     if (this.deskPerch) {
-      this.deskPerch.visible = isParrot;
+      const parrotLeaving = Boolean(this.petRig && this.petRig.species === "parrot" && this.petRig.state === "leaving");
+      this.deskPerch.visible = isParrot || parrotLeaving;
       this.deskPerch.position.set(placement.perchX, placement.perchY, placement.perchZ);
     }
     if (this.petRig) {
@@ -8361,7 +8365,8 @@ class SanctuaryBookEngine {
 
     const isParrot = this.settings.pet_enabled !== false && this.settings.pet_species === "parrot";
     if (this.deskPerch) {
-      this.deskPerch.visible = isParrot;
+      const parrotLeaving = Boolean(this.petRig && this.petRig.species === "parrot" && this.petRig.state === "leaving");
+      this.deskPerch.visible = isParrot || parrotLeaving;
     }
 
     // Dirty-flagged shadow map update (autoUpdate = false -> near-zero idle shadow cost)
@@ -9930,10 +9935,12 @@ class SanctuaryBookEngine {
         const sp = b.dataset.sbPetsp;
         if (sp === "none") {
           this.settings.pet_enabled = false;
-          if (this.deskPerch) this.deskPerch.visible = false;
+          const parrotActive = Boolean(this.petRig && this.petRig.species === "parrot" && this.petRig.state !== "gone");
+          if (this.deskPerch && !parrotActive) this.deskPerch.visible = false;
           if (this.petRig) this.petRig.dismiss();
           this.app && this.app.updateSanctuarySettings({ pet_enabled: false }, true);
         } else {
+          const wasGone = !this.settings.pet_enabled || !this.petRig || this.petRig.state === "gone" || this.petRig.state === "leaving";
           this.settings.pet_enabled = true;
           this.settings.pet_species = sp;
           const defB = (PET_BREEDS[sp] || PET_BREEDS.cat)[0].id;
@@ -9950,7 +9957,9 @@ class SanctuaryBookEngine {
               species: sp,
               breed: defB,
               color: this.settings.pet_color || "",
+              immediateRest: !wasGone,
               startX: sp === "parrot" ? placement.perchX : placement.petX,
+              surfaceContext: placement.surfaceContext || null,
             });
           }
           this.app && this.app.updateSanctuarySettings({ pet_enabled: true, pet_species: sp, pet_breed: defB }, true);

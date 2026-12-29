@@ -6231,6 +6231,107 @@ body:not(.theme-day):not(.theme-dream):not(.theme-elements):not(.theme-city) .pu
   margin-top: 2px;
 }
 
+/* Persistent Inline Error Box & Create-Book Type Grid (STORM READER 1.0.28, P1-610) */
+.pub-error-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--err-color);
+  background: color-mix(in srgb, var(--err-color) 12%, var(--surface-solid));
+  color: var(--text);
+}
+.pub-error-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pub-error-title {
+  font-size: 12.6px;
+  font-weight: 800;
+  color: var(--err-color);
+  line-height: 1.3;
+}
+.pub-error-msg {
+  font-size: 12.3px;
+  line-height: 1.45;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+.pub-error-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--err-color) 42%, transparent);
+  background: transparent;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.pub-error-close svg {
+  width: 14px;
+  height: 14px;
+}
+.pub-error-close:hover {
+  background: color-mix(in srgb, var(--err-color) 18%, transparent);
+  border-color: var(--err-color);
+}
+.sp-create-type-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.sp-create-type-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.4px;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.sp-create-type-btn:hover {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+.sp-create-type-btn.active {
+  border: 1.5px solid var(--accent);
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--text);
+}
+.sp-create-type-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  border: 1.5px solid var(--border-strong);
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+.sp-create-type-btn.active .sp-create-type-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--surface-solid);
+}
+
 /* Popovers & Menus strictly above sticky toolbars (z-index: 900 -> 9600) */
 .storm-dropdown-menu,
 .dropdown-menu,

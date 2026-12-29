@@ -3585,6 +3585,8 @@ class LivingBookshelfEngine {
       size: petSize, restX, perchX, darkWoodFloor: Boolean(fl.darkWoodFloor),
       walkMinU, walkMaxU, hearthRestU, hearthApronU, hearthApronX,
       zFront, zBack,
+      roomW: this.W_room,
+      roomHalfH: this.H_room * 0.5,
     };
     if (typeof this.petRig.setFloorBounds === 'function') {
       this.petRig.setFloorBounds(boundsPayload);
@@ -7136,11 +7138,12 @@ class LivingBookshelfEngine {
           }
           this.app && this.app.updateSanctuarySettings({ pet_enabled: false }, true);
         } else {
+          const wasGone = !this.settings.pet_enabled || !this.petRig || this.petRig.state === "gone" || this.petRig.state === "leaving";
           this.settings.pet_enabled = true;
           this.settings.pet_species = sp;
           const defB = (PET_BREEDS[sp] || PET_BREEDS.cat)[0].id;
           this.settings.pet_breed = defB;
-          this._syncShelfPetConfig(true);
+          this._syncShelfPetConfig(!wasGone);
           this.app && this.app.updateSanctuarySettings({ pet_enabled: true, pet_species: sp, pet_breed: defB }, true);
         }
         this.renderHud();

@@ -144,6 +144,20 @@ const BUILTIN_EXISTING_KEYS = new Set([
 
 export const CAN_TALK_BREEDS = new Set(["african_grey", "macaw", "cockatoo", "amazon", "budgie"]);
 
+const BUILTIN_BOBTAIL_BREEDS = new Set(["corgi", "french_bulldog"]);
+const BUILTIN_FLOPPY_EAR_BREEDS = new Set(["golden_retriever", "labrador", "beagle", "dachshund", "poodle", "dalmatian"]);
+const BUILTIN_FOLDED_EAR_BREEDS = new Set(["scottish_fold"]);
+const BUILTIN_PARROT_RIG = {
+  macaw: { clawsFlyV: 0.140, bodyCenterV: 0.387, flapHz: 3.8, glideRatio: 0.42, perchFacing: -1, flapSignL: 1.0, flapSignR: -1.0 },
+  cockatiel: { clawsFlyV: 0.327, bodyCenterV: 0.513, flapHz: 5.6, glideRatio: 0.24, perchFacing: -1, flapSignL: 1.0, flapSignR: -1.0 },
+  budgie: { clawsFlyV: 0.244, bodyCenterV: 0.512, flapHz: 6.8, glideRatio: 0.14, perchFacing: -1, flapSignL: 1.0, flapSignR: -1.0 },
+  african_grey: { clawsFlyV: 0.241, bodyCenterV: 0.415, flapHz: 4.8, glideRatio: 0.30, perchFacing: -1, flapSignL: 1.0, flapSignR: -1.0 },
+  cockatoo: { clawsFlyV: 0.236, bodyCenterV: 0.435, flapHz: 4.2, glideRatio: 0.36, perchFacing: -1, flapSignL: 1.0, flapSignR: -1.0 },
+  lovebird: { clawsFlyV: 0.155, bodyCenterV: 0.475, flapHz: 6.4, glideRatio: 0.16, perchFacing: -1, flapSignL: 1.0, flapSignR: -1.0 },
+  amazon: { clawsFlyV: 0.231, bodyCenterV: 0.440, flapHz: 4.9, glideRatio: 0.28, perchFacing: -1, flapSignL: 1.0, flapSignR: -1.0 },
+  lorikeet: { clawsFlyV: 0.262, bodyCenterV: 0.454, flapHz: 5.8, glideRatio: 0.22, perchFacing: 1, flapSignL: 1.0, flapSignR: -1.0 },
+};
+
 // All 36 breeds map to their OWN dedicated photorealistic studio plate + accurate real-world sizeScale
 // Every parrot species carries its OWN locked flyKey & flyUrl (NEVER falling back to Macaw!)
 export const PET_BREEDS = {
@@ -245,16 +259,29 @@ function getLiveSpeechAmplitude(audio) {
   return -1;
 }
 
-// ZERO-WARP ANATOMICAL SKELETAL SKINNING VERTEX SHADER
+// ZERO-WARP ANATOMICAL SKELETAL SKINNING VERTEX SHADER (40x36 biomechanical rig)
 // Pose modes:
 //   0.0 = rest_floor   (rigid head bone, ear flicks, gentle vertical chest breath, optional free tail)
-//   1.0 = walk_floor   (4-leg 2-segment knee/hock bending gait, weight transfer, spine sway, tail balance)
+//   1.0 = walk_floor   (per-breed leg mask, asymmetric stance/swing legCycle, carpus vs stifle/hock flex, cat/dog gait split)
 //   2.0 = rest_desk    (curled desk sleeping pose, rigid head lift/breath, zero belly shear)
 //   3.0 = parrot_perch (claws 100% locked at uClawsV, rigid head nod/tilt, beak chatter & crest raise, tail bob)
-//   4.0 = parrot_fly   (per-breed shoulder/wingtip articulated dihedral + glide-vs-flap OR own-plate fallback flap)
+//   4.0 = parrot_fly   (asymmetric avian wingbeat, upstroke wrist-fold tuck, primary aero-flex, true V-dihedral glide, landing flare)
 const PET_VERT = `
 uniform float uBaseSize;
 uniform float uAspect;
+uniform float uSpecies;
+uniform float uGaitBlend;
+uniform float uLegTopV;
+uniform vec2 uHipUv;
+uniform vec2 uShoulderUv;
+uniform vec4 uLegSplits;
+uniform vec2 uLegMidU;
+uniform float uStrideNorm;
+uniform float uEarFlopAmt;
+uniform float uTurnSquashX;
+uniform float uLandingFlare;
+uniform vec2 uWingFlapSigns;
+uniform float uPerchFacing;
 uniform vec2 uHeadCenter;
 uniform vec2 uHeadPivot;
 uniform vec2 uHeadRadius;
@@ -326,6 +353,23 @@ vec2 wingBoneWeight(vec2 p, vec2 sh, vec2 tip, float asp, float width) {
   return vec2(w, proj);
 }
 
+// Asymmetric stance/swing quadruped foot cycle:
+// Returns vec3(sweepNorm in [-1..+1], liftY >= 0, swingAmt in [0..1])
+// Stance (t < duty): linear backward ground sweep (+1 -> -1), lift = 0.0
+// Swing (t >= duty): smooth forward recovery with parabolic paw-lift arc
+vec3 legCycle(float ph, float duty, float legTopV) {
+  float t = fract(ph / 6.28318530718);
+  float d = clamp(duty, 0.35, 0.80);
+  if (t < d) {
+    float st = t / d;
+    return vec3(1.0 - 2.0 * st, 0.0, 0.0);
+  }
+  float sw = (t - d) / max(0.05, 1.0 - d);
+  float swSmooth = sw * sw * (3.0 - 2.0 * sw);
+  float lift = pow(sin(3.14159265 * sw), 1.3) * 0.055 * clamp(legTopV * 2.2, 0.55, 1.05);
+  return vec3(-1.0 + 2.0 * swSmooth, lift, sin(3.14159265 * sw));
+}
+
 void main() {
   vUv = uv;
   vec3 pos = position;
@@ -335,20 +379,25 @@ void main() {
 
   if (uPoseMode > 3.5) {
     // 4.0 = parrot_fly
+    float glide = clamp(uGlideFactor, 0.0, 1.0);
+    float flare = clamp(uLandingFlare, 0.0, 1.0);
     if (uFlyFallbackFlap > 0.5) {
       // Species-locked gentle wing-flap shader on the bird's OWN perch plate (NEVER mutates into another species!)
       float bodyBand = smoothstep(0.22, 0.42, vy) * (1.0 - smoothstep(0.68, 0.86, vy));
       float outerSide = smoothstep(0.10, 0.34, abs(ux - 0.50));
       float sideSign = ux < 0.50 ? -1.0 : 1.0;
-      float flapWave = sin(uWingPhase) * mix(1.0, 0.28, clamp(uGlideFactor, 0.0, 1.0));
+      float rawF = sin(uWingPhase) + 0.28 * sin(2.0 * uWingPhase - 0.55);
+      float flapWave = clamp(rawF * 0.85, -1.15, 1.15) * mix(1.0, 0.22, glide);
       float wingFlare = bodyBand * outerSide;
       pos.x += (sideSign * (0.045 + 0.055 * (0.5 + 0.5 * flapWave)) / asp) * wingFlare * uBaseSize;
-      pos.y += (-flapWave * 0.042 + uGlideFactor * 0.022) * wingFlare * uBaseSize;
-      pos.y += (-sin(uWingPhase) * 0.024) * (1.0 - wingFlare * 0.5) * uBaseSize;
+      pos.y += (-flapWave * 0.044 + glide * 0.032) * wingFlare * uBaseSize;
+      pos.y += (sin(uWingPhase - 0.45) * 0.028 * (1.0 - 0.72 * glide)) * (1.0 - wingFlare * 0.5) * uBaseSize;
       float tailBand = (1.0 - smoothstep(0.18, 0.34, vy));
       pos.x += (sin(uWingPhase - 0.6) * 0.018 / asp) * tailBand * uBaseSize;
+      pos.y -= 0.045 * flare * tailBand * uBaseSize;
     } else {
-      // Per-breed articulated wingbeat dihedral + glide-vs-flap cycle using species shoulder/wingtip uniforms
+      // Per-breed articulated avian kinematics: asymmetric wingbeat, upstroke wrist-fold tuck,
+      // primary aero-flex, true upward V-dihedral on glide, lift surge & landing deceleration airbrake
       vec2 shL = uShoulderL;
       vec2 shR = uShoulderR;
       vec2 tipL = uWingTipL;
@@ -362,44 +411,59 @@ void main() {
       // Wing bone projection weights along species-specific shoulders -> wingtips
       vec2 wInfoL = wingBoneWeight(uv, shL, tipL, asp, 0.34);
       vec2 wInfoR = wingBoneWeight(uv, shR, tipR, asp, 0.32);
-      // Disambiguate inner overlap by whichever wing bone is stronger
       float wingL = wInfoL.x * smoothstep(wInfoR.x - 0.08, wInfoR.x + 0.12, wInfoL.x + 0.05) * (1.0 - headProt * 0.92);
       float wingR = wInfoR.x * smoothstep(wInfoL.x - 0.08, wInfoL.x + 0.12, wInfoR.x + 0.05) * (1.0 - headProt * 0.92);
-      float wProjL = wInfoL.y;
-      float wProjR = wInfoR.y;
+      float wProjL = clamp(wInfoL.y, 0.0, 1.25);
+      float wProjR = clamp(wInfoR.y, 0.0, 1.25);
 
-      // Smooth glide-vs-flap modulation + natural feather-tip phase lag + aerodynamic dihedral
-      float glide = clamp(uGlideFactor, 0.0, 1.0);
-      float flapScale = mix(1.0, 0.22, glide);
-      float dihedral = glide * 0.15;
-      float phL = uWingPhase + 0.14 - pow(wProjL, 1.35) * 0.48;
-      float phR = uWingPhase - pow(wProjR, 1.35) * 0.48;
-      float strokeL = sin(phL) * flapScale;
-      float strokeR = sin(phR) * flapScale;
+      // Asymmetric avian waveform (stronger power downstroke, snappy recovery upstroke)
+      float flapScale = mix(1.0, 0.18, glide);
+      float phL = uWingPhase + 0.10 - pow(wProjL, 1.35) * 0.42;
+      float phR = uWingPhase - pow(wProjR, 1.35) * 0.42;
+      float rawL = sin(phL) + 0.28 * sin(2.0 * phL - 0.55);
+      float rawR = sin(phR) + 0.28 * sin(2.0 * phR - 0.55);
+      float strokeL = clamp(rawL * 0.85, -1.15, 1.15) * flapScale;
+      float strokeR = clamp(rawR * 0.85, -1.15, 1.15) * flapScale;
 
-      float angL = (-strokeL * 0.44 + dihedral) * (0.45 + 0.55 * wProjL);
-      float angR = (strokeR * 0.40 - dihedral) * (0.45 + 0.55 * wProjR);
+      // Guaranteed downstroke pushes BOTH wings downward, glide lifts BOTH wings UPWARD into true V-dihedral!
+      float angL = (uWingFlapSigns.x * strokeL * 0.42 - uWingFlapSigns.x * 0.18 * glide) * (0.42 + 0.58 * wProjL);
+      float angR = (uWingFlapSigns.y * strokeR * 0.40 - uWingFlapSigns.y * 0.18 * glide) * (0.42 + 0.58 * wProjR);
       vec2 dL = rotatePivotAspect(uv, shL, asp, angL);
       vec2 dR = rotatePivotAspect(uv, shR, asp, angR);
-      float sweepL = cos(phL) * 0.026 * flapScale * wingL * wProjL;
-      float sweepR = cos(phR) * 0.024 * flapScale * wingR * wProjR;
 
-      pos.x += (dL.x * wingL + dR.x * wingR + (sweepL + sweepR) / asp) * uBaseSize;
-      pos.y += (dL.y * wingL + dR.y * wingR
-             - strokeL * 0.044 * wingL * wProjL
-             - strokeR * 0.040 * wingR * wProjR) * uBaseSize;
+      // Upstroke wrist-fold tuck: retract wing vertices inward toward shoulder during upstroke
+      float upMaskL = smoothstep(0.0, 0.85, -strokeL);
+      float upMaskR = smoothstep(0.0, 0.85, -strokeR);
+      vec2 tuckL = (shL - uv) * (0.18 * upMaskL * pow(wProjL, 1.2)) * wingL;
+      vec2 tuckR = (shR - uv) * (0.18 * upMaskR * pow(wProjR, 1.2)) * wingR;
 
-      // Aerodynamic torso lift on downstroke + stabilized head + trailing tail pitch balance
+      // Primary feather aero-flex: tip lag + upward primary flex under downstroke lift load
+      float downLoadL = max(0.0, strokeL);
+      float downLoadR = max(0.0, strokeR);
+      float aeroFlexL = pow(wProjL, 2.2) * (cos(phL) * 0.055 + downLoadL * 0.028) * flapScale * wingL;
+      float aeroFlexR = pow(wProjR, 2.2) * (cos(phR) * 0.055 + downLoadR * 0.028) * flapScale * wingR;
+
+      float sweepL = cos(phL) * 0.022 * flapScale * wingL * wProjL;
+      float sweepR = cos(phR) * 0.020 * flapScale * wingR * wProjR;
+
+      pos.x += (dL.x * wingL + dR.x * wingR + tuckL.x + tuckR.x + (sweepL + sweepR) / asp) * uBaseSize;
+      pos.y += (dL.y * wingL + dR.y * wingR + tuckL.y + tuckR.y
+             + aeroFlexL + aeroFlexR
+             - strokeL * 0.032 * wingL * wProjL
+             - strokeR * 0.030 * wingR * wProjR
+             + glide * 0.026 * (wingL * wProjL + wingR * wProjR)) * uBaseSize;
+
+      // Vertical lift surge: torso rises right after mid-downstroke; head gaze stays stabilized
       float wingAny = clamp(max(wingL, wingR), 0.0, 1.0);
-      float liftBob = (-sin(uWingPhase) * 0.026 * flapScale + sin(uWingPhase * 0.5) * 0.008 * glide);
+      float liftBob = sin(uWingPhase - 0.45) * 0.034 * (1.0 - 0.72 * glide);
       pos.y += liftBob * (1.0 - wingAny * 0.85) * uBaseSize;
 
       // Stabilized head focus during flight
       vec2 hDeltaF = rotatePivotAspect(uv, uHeadCenter, asp, uHeadTilt * 0.35);
       pos.x += hDeltaF.x * headProt * uBaseSize;
-      pos.y += (hDeltaF.y - liftBob * 0.35) * headProt * uBaseSize;
+      pos.y += (hDeltaF.y - liftBob * 0.78) * headProt * uBaseSize;
 
-      // Per-breed hinged tail balance
+      // Per-breed hinged tail balance + landing flare airbrake spread & drop
       if (uTailWidth > 0.001) {
         vec2 tVecF = uTailTip - uTailPivot;
         float tLen2F = max(0.0004, dot(tVecF, tVecF));
@@ -407,7 +471,18 @@ void main() {
         vec2 tCloseF = uTailPivot + tVecF * clamp(tProjF, 0.0, 1.0);
         float tMaskF = (1.0 - smoothstep(uTailWidth * 0.55, uTailWidth * 1.15, length(uv - tCloseF)))
                      * smoothstep(0.06, 0.28, tProjF) * (1.0 - wingAny) * (1.0 - headProt);
-        pos.y += sin(uWingPhase - 0.62) * 0.022 * flapScale * pow(tProjF, 1.15) * tMaskF * uBaseSize;
+        float tailPitch = sin(uWingPhase - 0.62) * 0.020 * flapScale * pow(tProjF, 1.15);
+        pos.y += (tailPitch - 0.045 * flare * pow(tProjF, 1.05)) * tMaskF * uBaseSize;
+        pos.x += (uv.x - uTailPivot.x) * 0.24 * flare * tMaskF * uBaseSize;
+      }
+
+      // Landing flare: lower belly & talons reach forward to meet perch bar
+      if (flare > 0.005) {
+        float clawReachMask = (1.0 - smoothstep(0.18, 0.44, vy))
+                            * smoothstep(0.30, 0.48, ux) * (1.0 - smoothstep(0.70, 0.88, ux))
+                            * (1.0 - wingAny) * (1.0 - headProt);
+        pos.x += (0.04 * flare / asp) * clawReachMask * uBaseSize;
+        pos.y += (-0.03 * flare) * clawReachMask * uBaseSize;
       }
     }
   } else {
@@ -440,84 +515,128 @@ void main() {
 
     if (uPoseMode > 0.5 && uPoseMode < 1.5) {
       // 1.0 = walk_floor / trot (side profile facing RIGHT, tail LEFT)
-      // Upgraded 2-segment articulated knee/hock bending + weight transfer & spine sway!
-      float legVert = (1.0 - smoothstep(0.28, 0.50, vy)) * (1.0 - headMask * 0.90) * (1.0 - tailMask);
-      float kneeBend = pow(clamp(1.0 - vy / 0.46, 0.0, 1.0), 1.5) * legVert;
-      float pawMask = (1.0 - smoothstep(0.14, 0.40, vy)) * legVert;
+      // Per-breed leg mask using exact rig leg_top_v & inter-leg splits -> ZERO belly slicing or shin tearing!
+      float legTop = clamp(uLegTopV, 0.20, 0.56);
+      float legVert = (1.0 - smoothstep(legTop * 0.72, legTop * 1.12, vy))
+                    * (1.0 - headMask * 0.92)
+                    * (1.0 - tailMask);
 
-      // Rear legs band (ux ~ 0.10..0.50) split into trailing (rearA) & leading (rearB)
-      float rearBand = smoothstep(0.08, 0.18, ux) * (1.0 - smoothstep(0.45, 0.53, ux));
-      float rearSplit = smoothstep(0.26, 0.36, ux);
-      float rearA = rearBand * (1.0 - rearSplit) * legVert;
-      float rearB = rearBand * rearSplit * legVert;
+      // Tight rear/front pair masks centered inside exact inter-leg gaps (+-0.035)
+      float rearBand = smoothstep(uLegSplits.x - 0.035, uLegSplits.x + 0.035, ux)
+                     * (1.0 - smoothstep(uLegMidU.x - 0.025, uLegMidU.x + 0.025, ux));
+      float rearSplit = smoothstep(uLegSplits.y - 0.035, uLegSplits.y + 0.035, ux);
+      float rearL = rearBand * (1.0 - rearSplit) * legVert;
+      float rearR = rearBand * rearSplit * legVert;
 
-      // Front legs band (ux ~ 0.48..0.92) split into trailing (frontA) & leading (frontB)
-      float frontBand = smoothstep(0.46, 0.54, ux) * (1.0 - smoothstep(0.86, 0.96, ux));
-      float frontSplit = smoothstep(0.62, 0.72, ux);
-      float frontA = frontBand * (1.0 - frontSplit) * legVert;
-      float frontB = frontBand * frontSplit * legVert;
+      float frontBand = smoothstep(uLegMidU.y - 0.025, uLegMidU.y + 0.025, ux)
+                      * (1.0 - smoothstep(uLegSplits.w - 0.035, uLegSplits.w + 0.035, ux));
+      float frontSplit = smoothstep(uLegSplits.z - 0.035, uLegSplits.z + 0.035, ux);
+      float frontL = frontBand * (1.0 - frontSplit) * legVert;
+      float frontR = frontBand * frontSplit * legVert;
 
-      float strideAmp = 0.25 * uMoving;
-      // Diagonal quadruped gait coupling: (frontB + rearA) vs (frontA + rearB)
-      float phA = uWalkPhase;
-      float phB = uWalkPhase + 3.14159265;
-      vec2 rearPivot = vec2(0.32, 0.48);
-      vec2 frontPivot = vec2(0.66, 0.46);
+      // Species biomechanics split: Cats (4-beat lateral walk) vs Dogs (4-beat amble -> 2-beat diagonal trot)
+      bool isCat = (uSpecies < 0.5);
+      float gBlend = clamp(uGaitBlend, 0.0, 1.0);
+      float duty = isCat ? 0.68 : mix(0.62, 0.50, gBlend);
 
-      // Upper limb swing around hip & shoulder
-      vec2 dRearA = rotatePivotAspect(uv, rearPivot, asp, sin(phA) * strideAmp);
-      vec2 dRearB = rotatePivotAspect(uv, rearPivot, asp, sin(phB) * strideAmp);
-      vec2 dFrontA = rotatePivotAspect(uv, frontPivot, asp, sin(phB) * strideAmp);
-      vec2 dFrontB = rotatePivotAspect(uv, frontPivot, asp, sin(phA) * strideAmp);
+      float phRL = uWalkPhase;
+      float phFL = isCat ? (uWalkPhase + 1.5707963) : (uWalkPhase + mix(1.45, 3.14159265, gBlend));
+      float phRR = uWalkPhase + 3.14159265;
+      float phFR = isCat ? (uWalkPhase + 4.7123889) : (uWalkPhase + mix(4.59, 6.2831853, gBlend));
 
-      // 2-segment lower limb knee/hock articulation (tucks during swing lift, extends on push-off)
-      float swingRA = max(0.0, cos(phA));
-      float swingRB = max(0.0, cos(phB));
-      float swingFA = max(0.0, cos(phB));
-      float swingFB = max(0.0, cos(phA));
+      vec3 cRL = legCycle(phRL, duty, legTop);
+      vec3 cRR = legCycle(phRR, duty, legTop);
+      vec3 cFL = legCycle(phFL, duty, legTop);
+      vec3 cFR = legCycle(phFR, duty, legTop);
 
-      float hockX = (
-        (-swingRA * 0.036 + max(0.0, -sin(phA)) * 0.014) * rearBand * (1.0 - rearSplit)
-        + (-swingRB * 0.036 + max(0.0, -sin(phB)) * 0.014) * rearBand * rearSplit
-        + (-swingFA * 0.042 + max(0.0, sin(phB)) * 0.012) * frontBand * (1.0 - frontSplit)
-        + (-swingFB * 0.042 + max(0.0, sin(phA)) * 0.012) * frontBand * frontSplit
-      ) * kneeBend * uMoving;
+      vec2 rearPivot = vec2(uHipUv.x, max(0.22, uHipUv.y));
+      vec2 frontPivot = vec2(uShoulderUv.x, max(0.22, uShoulderUv.y));
 
-      float liftY = (
-        swingRA * 0.036 * rearBand * (1.0 - rearSplit)
-        + swingRB * 0.036 * rearBand * rearSplit
-        + swingFA * 0.040 * frontBand * (1.0 - frontSplit)
-        + swingFB * 0.040 * frontBand * frontSplit
-      ) * (0.45 * pawMask + 0.55 * kneeBend) * uMoving;
+      // Distance-locked horizontal paw sweep: planted paw matches -bodySpeed cleanly during stance
+      float sweepHalf = duty * max(0.12, uStrideNorm) * uMoving;
+      float angRL = asin(clamp((cRL.x * sweepHalf) / rearPivot.y, -0.78, 0.78));
+      float angRR = asin(clamp((cRR.x * sweepHalf) / rearPivot.y, -0.78, 0.78));
+      float angFL = asin(clamp((cFL.x * sweepHalf) / frontPivot.y, -0.78, 0.78));
+      float angFR = asin(clamp((cFR.x * sweepHalf) / frontPivot.y, -0.78, 0.78));
 
-      pos.x += (dRearA.x * rearA + dRearB.x * rearB + dFrontA.x * frontA + dFrontB.x * frontB + (hockX / asp)) * uBaseSize;
-      pos.y += (dRearA.y * rearA + dRearB.y * rearB + dFrontA.y * frontA + dFrontB.y * frontB + liftY) * uBaseSize;
+      vec2 dRL = rotatePivotAspect(uv, rearPivot, asp, angRL);
+      vec2 dRR = rotatePivotAspect(uv, rearPivot, asp, angRR);
+      vec2 dFL = rotatePivotAspect(uv, frontPivot, asp, angFL);
+      vec2 dFR = rotatePivotAspect(uv, frontPivot, asp, angFR);
 
-      // Natural whole-body gait cadence bob, forward weight transfer surge & undulating spine sway
-      float upperMask = smoothstep(0.24, 0.52, vy);
-      float bodyBob = abs(sin(uWalkPhase)) * 0.020 * uMoving * uBaseSize;
-      pos.y += bodyBob * (0.40 + 0.60 * upperMask);
-      float weightSurge = cos(uWalkPhase * 2.0) * 0.008 * uMoving * upperMask;
-      float spineWave = sin(uWalkPhase * 2.0 + ux * 2.3) * 0.010 * uMoving * upperMask;
-      pos.y += spineWave * uBaseSize;
+      // Cancel pendulum vertical arc drop at vy=0 during stance -> 100% flat planted paw, ZERO bounce!
+      float stanceArcKeep = smoothstep(0.0, max(0.15, legTop * 0.95), vy);
+      float liftEnv = 1.0 - smoothstep(legTop * 0.55, legTop * 1.05, vy);
+      float dyRL = dRL.y * mix(stanceArcKeep, 1.0, cRL.z) + cRL.y * liftEnv * uMoving;
+      float dyRR = dRR.y * mix(stanceArcKeep, 1.0, cRR.z) + cRR.y * liftEnv * uMoving;
+      float dyFL = dFL.y * mix(stanceArcKeep, 1.0, cFL.z) + cFL.y * liftEnv * uMoving;
+      float dyFR = dFR.y * mix(stanceArcKeep, 1.0, cFR.z) + cFR.y * liftEnv * uMoving;
+
+      // Anatomical 2-segment joint flex (0 at vy=0 so planted paw NEVER drifts):
+      // Front carpus bends backward (-x) during swing lift; rear stifle bends forward (+x upper) & hock extends backward (-x lower)
+      float legFrac = clamp(vy / max(0.15, legTop), 0.0, 1.0);
+      float midShin = sin(legFrac * 3.14159265);
+      float stifleMask = sin(clamp((legFrac - 0.42) / 0.58, 0.0, 1.0) * 3.14159265);
+      float hockMask = sin(clamp(legFrac / 0.58, 0.0, 1.0) * 3.14159265);
+      float rearJointX = (stifleMask * 0.036 - hockMask * 0.038) * (cRL.z * rearL + cRR.z * rearR) * uMoving;
+      float frontCarpusX = (-0.044 * midShin) * (cFL.z * frontL + cFR.z * frontR) * uMoving;
+
+      pos.x += (dRL.x * rearL + dRR.x * rearR + dFL.x * frontL + dFR.x * frontR + ((rearJointX + frontCarpusX) / asp)) * uBaseSize;
+      pos.y += (dyRL * rearL + dyRR * rearR + dyFL * frontL + dyFR * frontR) * uBaseSize;
+
+      // Upper-body biomechanics strictly masked by upperMask so vy=0 NEVER bounces!
+      float upperMask = smoothstep(legTop * 0.45, legTop * 1.15, vy);
+      float bodyBob = abs(sin(uWalkPhase)) * (isCat ? 0.008 : mix(0.020, 0.032, gBlend)) * uMoving * upperMask;
+      float weightSurge = cos(uWalkPhase * 2.0) * (isCat ? 0.006 : 0.009) * uMoving * upperMask;
+      float spineWave = sin(uWalkPhase * 2.0 - ux * 3.0) * (isCat ? 0.012 : 0.008) * uMoving * upperMask * (1.0 - headMask * 0.85);
+
+      // Cat alternating shoulder-blade undulation over planted forelimb (+-0.016)
+      float shUndul = 0.0;
+      if (isCat) {
+        vec2 shTop = vec2(frontPivot.x, frontPivot.y + 0.16);
+        float shZone = exp(-dot((uv - shTop) / vec2(0.14, 0.16), (uv - shTop) / vec2(0.14, 0.16)))
+                     * upperMask * (1.0 - headMask * 0.65);
+        shUndul = sin(uWalkPhase + 1.5707963) * 0.016 * uMoving * shZone;
+      }
+
+      pos.y += (bodyBob + spineWave + shUndul) * uBaseSize;
       pos.x += ((uBodyLeanX * 0.022 + weightSurge) / asp) * upperMask * uBaseSize;
 
-      // Stabilized rigid head focus while walking/trotting
-      vec2 hDelta = rotatePivotAspect(uv, uHeadPivot, asp, uHeadTilt * 0.65);
-      float headStabY = -abs(sin(uWalkPhase)) * 0.008 * uMoving;
-      pos.x += (hDelta.x + (uHeadLookX / asp)) * headMask * uBaseSize;
-      pos.y += (hDelta.y + uHeadLiftY + headStabY) * headMask * uBaseSize;
+      // Head kinematics: 90% gyro-stabilized predatory gaze for cats; cheerful nod for dogs
+      float dogNodY = isCat ? 0.0 : (sin(uWalkPhase * 2.0 - 0.35) * mix(0.010, 0.018, gBlend) * uMoving);
+      float dogNodTilt = isCat ? 0.0 : (cos(uWalkPhase * 2.0) * 0.042 * uMoving);
+      float headStabY = isCat ? (-(bodyBob + spineWave) * 0.90) : (-bodyBob * 0.32 + dogNodY);
+      float sniffY = sin(uSniffPhase) * 0.009 * uSniffAmt - 0.014 * uSniffAmt;
+      float sniffX = cos(uSniffPhase * 0.5) * 0.008 * uSniffAmt;
+      vec2 hDelta = rotatePivotAspect(uv, uHeadPivot, asp, uHeadTilt * 0.72 + dogNodTilt);
+      pos.x += (hDelta.x + ((uHeadLookX + sniffX) / asp)) * headMask * uBaseSize;
+      pos.y += (hDelta.y + uHeadLiftY + headStabY + sniffY) * headMask * uBaseSize;
 
-      // Natural balance sway on free walking tail
+      // Floppy/alert ear bounce out of phase with stride (-0.5 rad) scaled by uEarFlopAmt
+      float earStride = sin(uWalkPhase * 2.0 - 0.5) * uMoving * uEarFlopAmt;
+      if (uEarL.x > 0.01) {
+        float el = exp(-dot((uv - uEarL) / 0.085, (uv - uEarL) / 0.085));
+        pos.y += (earStride * (isCat ? 0.007 : 0.024) + uEarFlickL * 0.004) * el * uBaseSize;
+        pos.x += (earStride * (isCat ? -0.003 : -0.010) / asp) * el * uBaseSize;
+      }
+      if (uEarR.x > 0.01) {
+        float er = exp(-dot((uv - uEarR) / 0.085, (uv - uEarR) / 0.085));
+        pos.y += (earStride * (isCat ? 0.007 : 0.024) + uEarFlickR * 0.004) * er * uBaseSize;
+        pos.x += (earStride * (isCat ? -0.003 : -0.010) / asp) * er * uBaseSize;
+      }
+
+      // Free walking tail ONLY when uTailWidth > 0.001 (ZERO bobtail hindquarters wag on Corgi & Frenchie!)
       if (tailMask > 0.001) {
         vec2 tDir = normalize(vec2(tVec.x * asp, tVec.y));
         vec2 tPerp = vec2(-tDir.y, tDir.x);
-        float wag = sin(uTailPhase) * max(0.024, uTailAmp * 1.35) * uTailWag * pow(proj, 1.15);
+        float wag = isCat
+          ? (sin(uTailPhase - proj * 2.6) * max(0.026, uTailAmp * 1.40) * uTailWag * pow(proj, 1.25))
+          : (sin(uTailPhase) * max(0.028, uTailAmp * 1.45) * uTailWag * pow(proj, 1.15));
         pos.x += (tPerp.x * wag / asp) * tailMask * uBaseSize;
         pos.y += (tPerp.y * wag) * tailMask * uBaseSize;
       }
 
-      float bodyMask = (1.0 - headMask) * (1.0 - tailMask) * smoothstep(0.36, 0.72, vy);
+      float bodyMask = (1.0 - headMask) * (1.0 - tailMask) * smoothstep(legTop * 0.85, legTop * 1.55, vy);
       pos.y += (0.5 - 0.5 * cos(uBreathPhase)) * 0.005 * uBreath * bodyMask * uBaseSize;
       pos.y *= clamp(1.0 + uSquashY, 0.88, 1.12);
     } else if (uPoseMode > 2.5 && uPoseMode < 3.5) {
@@ -542,7 +661,7 @@ void main() {
         float crestLift = (0.015 + 0.010 * abs(sin(uTalkPhase * 3.0))) * uTalkAmt;
         pos.y += crestLift * crestZone * uBaseSize;
 
-        vec2 beakPos = vec2(uHeadCenter.x - 0.06, uHeadCenter.y - 0.04);
+        vec2 beakPos = vec2(uHeadCenter.x + 0.06 * uPerchFacing, uHeadCenter.y - 0.04);
         float beakMask = exp(-dot((uv - beakPos) / vec2(0.08, 0.06), (uv - beakPos) / vec2(0.08, 0.06))) * headMask;
         float chatter = (0.5 - 0.5 * cos(uTalkPhase * 11.5)) * 0.012 * uTalkAmt;
         pos.y -= chatter * beakMask * uBaseSize;
@@ -623,6 +742,11 @@ void main() {
       }
       pos.y *= clamp(1.0 + uSquashY, 0.88, 1.12);
     }
+  }
+
+  // Smooth 3D-like pivot turn foreshortening right before horizontal travel flip
+  if (uTurnSquashX > 0.001) {
+    pos.x *= mix(1.0, 0.22, clamp(uTurnSquashX, 0.0, 1.0));
   }
 
   // Flip X horizontally for travel direction (walk/fly sprites face RIGHT)
@@ -1321,8 +1445,8 @@ export class SanctuaryPetRig {
     this.floorReflMesh.userData.isContactAO = true;
     this.group.add(this.floorReflMesh);
 
-    // Bottom-anchored geometry: local y=0.000 is exact bottom paw edge
-    const geo = new THREE.PlaneGeometry(this._baseSize, this._baseSize, 28, 28);
+    // Bottom-anchored geometry: local y=0.000 is exact bottom paw edge (40x36 biomechanical tessellation)
+    const geo = new THREE.PlaneGeometry(this._baseSize, this._baseSize, 40, 36);
     geo.translate(0, this._baseSize * 0.5, 0);
 
     this.uniforms = {
@@ -1336,6 +1460,19 @@ export class SanctuaryPetRig {
       uQuadAspect: { value: 1.4 },
       uBaseSize: { value: this._baseSize },
       uAspect: { value: 1.4 },
+      uSpecies: { value: 0.0 },
+      uGaitBlend: { value: 0.0 },
+      uLegTopV: { value: 0.34 },
+      uHipUv: { value: new THREE.Vector2(0.30, 0.44) },
+      uShoulderUv: { value: new THREE.Vector2(0.70, 0.43) },
+      uLegSplits: { value: new THREE.Vector4(0.10, 0.28, 0.68, 0.90) },
+      uLegMidU: { value: new THREE.Vector2(0.49, 0.51) },
+      uStrideNorm: { value: 0.25 },
+      uEarFlopAmt: { value: 0.35 },
+      uTurnSquashX: { value: 0.0 },
+      uLandingFlare: { value: 0.0 },
+      uWingFlapSigns: { value: new THREE.Vector2(1.0, -1.0) },
+      uPerchFacing: { value: -1.0 },
       uHeadCenter: { value: new THREE.Vector2(0.25, 0.72) },
       uHeadPivot: { value: new THREE.Vector2(0.25, 0.52) },
       uHeadRadius: { value: new THREE.Vector2(0.18, 0.24) },
@@ -1468,6 +1605,8 @@ export class SanctuaryPetRig {
       sinkY: 0.0,
       pitchRad: -0.50,
       bounds: null,
+      allowSurfaceWalk: false,
+      avoidBox: null,
     };
 
     // Preallocated dirty-check state for zero-GC setLighting()
@@ -1497,6 +1636,73 @@ export class SanctuaryPetRig {
     this.perchPoints = [];
     this.activePerchIdx = 0;
     this.flightArc = null;
+    this.flightPhase = "none";
+    this.flightPhaseTimer = 0.0;
+    this.flightDepthScale = 1.0;
+    this.landingFlare = 0.0;
+    this.takeoffDur = 0.26;
+    this.touchdownDur = 0.30;
+    this.clawsPerchV = 0.30;
+    this.clawsFlyV = 0.24;
+    this.bodyCenterFlyV = 0.45;
+    this.perchFacing = -1;
+    this.flapHz = 5.0;
+    this.glideRatio = 0.26;
+    this.flapSignL = 1.0;
+    this.flapSignR = -1.0;
+    this.rigLegTopV = 0.34;
+    this.rigStrideWorld = 0.38;
+    this.rigEarStyle = "prick";
+    this.gaitBlend = 0.0;
+    this.targetGaitBlend = 0.0;
+    this.turnSquashX = 0.0;
+    this.turnDur = 0.26;
+    this.turnTargetDir = 1;
+    this.turnFlipped = false;
+    this.turnResumeAction = "none";
+    this.poseCrossfadeBlend = 0.0;
+    this.poseCrossfadeDir = 0; // +1: rest->walk, -1: walk->rest, 0: inactive
+    this.walkPauseTimer = 0.0;
+    this.walkPauseKind = "none";
+    this.dismissAccelTimer = 0.0;
+    this._lastStepDist = 0.0;
+    this._lastStepDt = 0.016;
+    this._lastWalkPhaseDelta = 0.0;
+    this._lastEffStride = 0.38;
+    this._lastEffSize = this._baseSize;
+    this._walkPath = {
+      active: false,
+      mode: "floor2d",
+      sx: 0, sd: 0.56, sz: 0,
+      cx: 0, cd: 0.56, cz: 0,
+      ex: 0, ed: 0.56, ez: 0,
+      u: 0, dur: 1.0,
+      isTrot: false,
+      pauseAtU: -1,
+      pausedDone: false,
+    };
+    this._flightCurve = {
+      active: false,
+      isEntering: false,
+      isDismiss: false,
+      targetIdx: 0,
+      p0x: 0, p0y: 0, p0z: 0,
+      p1x: 0, p1y: 0, p1z: 0,
+      p2x: 0, p2y: 0, p2z: 0,
+      p3x: 0, p3y: 0, p3z: 0,
+      u: 0, dur: 1.2,
+      yMatchOffset: 0,
+      prevVx: 0, prevVy: 0,
+    };
+    this._hopState = {
+      active: false,
+      hopsLeft: 0,
+      phase: "crouch",
+      timer: 0,
+      startX: 0,
+      targetX: 0,
+      liftY: 0,
+    };
     this.curStretch = 0.0;
     this.tgtStretch = 0.0;
     this.curBounceY = 0.0;
@@ -1515,6 +1721,7 @@ export class SanctuaryPetRig {
     this.walkScaleFactor = 1.0;
     this.curOpacity = 1.0;
     this.perchHopOffsetX = 0.0;
+    this.perchHopLiftY = 0.0;
     this.baseShadowOpacity = 0.94;
     this.pack = "pet_cat_tabby";
     this.resolvedKeys = { rest: "pet_cat_tabby_rest", walk: "pet_cat_tabby_walk", fly: null, flyUrl: null, blink: null, tongue: null, groom: null };
@@ -1529,7 +1736,7 @@ export class SanctuaryPetRig {
     // Multi-stage locomotion & dismiss state
     this.dismissStage = "none";
     this.dismissTimer = 0;
-    this.dismissPrepareDur = 0.38;
+    this.dismissPrepareDur = 0.36;
     this.dismissPrepareSwapped = false;
     this.dismissStartX = 0;
     this.dismissStartY = 0;
@@ -1539,7 +1746,9 @@ export class SanctuaryPetRig {
     this.transitionTimer = 0;
     this.pendingWalkTargetX = 0;
     this.pendingWalkTargetDepthT = 0.56;
+    this.pendingWalkTargetZ = 0;
     this.pendingWalkTrot = false;
+    this.pendingWalkAllowPause = true;
 
     // Rich autonomous idle animation state
     this.idleState = "relaxed";
@@ -1825,9 +2034,11 @@ export class SanctuaryPetRig {
       return;
     }
     const t = Math.max(0.0, Math.min(1.0, this.floorDepthT));
-    const zBack = this.floorDepthRange ? this.floorDepthRange.zBack : -0.34;
-    const zFront = this.floorDepthRange ? this.floorDepthRange.zFront : -0.06;
+    const zBack = this.floorDepthRange ? Math.max(-0.36, this.floorDepthRange.zBack) : -0.34;
+    const zFront = this.floorDepthRange ? Math.min(0.0, this.floorDepthRange.zFront) : -0.06;
     this.floorZ = zBack + (zFront - zBack) * t;
+    // Apply smooth 3D perspective depth along wooden floorboards
+    this.z = this.floorZ;
     // Subtle atmospheric depth grading (slightly deeper ambient shade toward bookcase, warmer/clearer in foreground)
     this.uniforms.uDepthTint.value = 0.92 + t * 0.09;
     this.y = this.bounds.baseY + this._getFloorDepthYOffset();
@@ -2007,6 +2218,21 @@ export class SanctuaryPetRig {
     } else if (typeof ctx.surface === "string") {
       this.surfaceCtx.pitchRad = ctx.surface === "on_bed" ? -0.54 : -0.50;
     }
+    if (typeof ctx.allowSurfaceWalk === "boolean") {
+      this.surfaceCtx.allowSurfaceWalk = ctx.allowSurfaceWalk;
+    } else if (typeof ctx.surface === "string") {
+      this.surfaceCtx.allowSurfaceWalk = ctx.surface === "on_bed";
+    }
+    if (ctx.avoidBox && typeof ctx.avoidBox === "object") {
+      this.surfaceCtx.avoidBox = {
+        minX: Number(ctx.avoidBox.minX),
+        maxX: Number(ctx.avoidBox.maxX),
+        minZ: Number(ctx.avoidBox.minZ),
+        maxZ: Number(ctx.avoidBox.maxZ),
+      };
+    } else if (ctx.avoidBox === null) {
+      this.surfaceCtx.avoidBox = null;
+    }
     const rawBounds = (ctx.bounds && typeof ctx.bounds === "object") ? ctx.bounds : (
       (ctx.minX !== undefined || ctx.maxX !== undefined || ctx.minZ !== undefined || ctx.maxZ !== undefined)
         ? { minX: ctx.minX, maxX: ctx.maxX, minZ: ctx.minZ, maxZ: ctx.maxZ }
@@ -2027,14 +2253,14 @@ export class SanctuaryPetRig {
     }
     if (typeof ctx.x === "number" && Number.isFinite(ctx.x)) {
       this.bounds.restX = ctx.x;
-      if (this.species !== "parrot" && this.state !== "entering" && this.state !== "leaving") {
+      if (this.species !== "parrot" && this.state !== "entering" && this.state !== "leaving" && this.state !== "walking") {
         this.x = ctx.x;
       }
     }
     if (typeof ctx.z === "number" && Number.isFinite(ctx.z)) {
       this.bounds.restZ = ctx.z;
       this.bounds.z = ctx.z;
-      if (this.species !== "parrot" && this.state !== "entering" && this.state !== "leaving") {
+      if (this.species !== "parrot" && this.state !== "entering" && this.state !== "leaving" && this.state !== "walking") {
         this.z = ctx.z;
       }
     }
@@ -2058,7 +2284,7 @@ export class SanctuaryPetRig {
       ? Math.max(16 / 9, window.innerWidth / window.innerHeight)
       : (16 / 9);
     const estHalfW = Math.max(8.25, baseHalfH * vpAspect);
-    const roomHalfW = Math.max(Number(this.bounds.roomHalfW) || 0, estHalfW);
+    const roomHalfW = Math.max(Number(this.bounds.roomHalfW) || 0, (Number(this.bounds.roomW) || 0) * 0.5, estHalfW);
     const roomHalfH = Math.max(Number(this.bounds.roomHalfH) || 0, baseHalfH);
     return { roomHalfW, roomHalfH };
   }
@@ -2125,7 +2351,9 @@ export class SanctuaryPetRig {
         }
       }
       this._syncFloorDepthMetrics();
-      this.z = this.mode === "desk3d" ? (this.bounds.restZ ?? this.bounds.z ?? 0.0) : Math.max(-0.06, this.bounds.z ?? -0.06);
+      if (this.mode === "desk3d") {
+        this.z = this.bounds.restZ ?? this.bounds.z ?? 0.0;
+      }
     } else if (this.state === "perched" || this.state === "sleeping" || this.state === "petted") {
       this.x = this.perchAnchor.x;
       this.y = this.perchAnchor.barY;
@@ -2145,7 +2373,7 @@ export class SanctuaryPetRig {
     if (typeof x === "number") { this.perchAnchor.x = p.x; this.bounds.perchX = p.x; }
     if (typeof barY === "number") { this.perchAnchor.barY = p.y; this.bounds.perchY = p.y; }
     if (typeof z === "number") { this.perchAnchor.z = p.z; this.bounds.perchZ = p.z; }
-    if (this.species === "parrot" && this.state !== "entering" && this.state !== "leaving") {
+    if (this.species === "parrot" && this.state !== "entering" && this.state !== "leaving" && this.state !== "flying") {
       this.x = this.perchAnchor.x;
       this.y = this.perchAnchor.barY;
       this.z = this.mode === "floor2d" ? Math.max(-0.06, this.perchAnchor.z) : this.perchAnchor.z;
@@ -2181,10 +2409,145 @@ export class SanctuaryPetRig {
     }
   }
 
+  _computeInwardPerchFlipX() {
+    // Face inward toward room center (x=0), respecting species perch_facing (+1 Lorikeet, -1 others)
+    const desiredDir = this.x >= 0.0 ? -1.0 : 1.0;
+    const pf = this.perchFacing >= 0 ? 1.0 : -1.0;
+    return desiredDir * pf;
+  }
+
+  _getPerchTorsoV() {
+    const pm = this.meta && this.meta.pets && this.resolvedKeys.rest
+      ? this.meta.pets[this.resolvedKeys.rest]
+      : null;
+    const hcV = pm && Array.isArray(pm.head_center) && pm.head_center.length >= 2
+      ? (1.0 - Number(pm.head_center[1]))
+      : 0.72;
+    return Math.max(this.clawsPerchV + 0.08, (this.clawsPerchV + hcV) * 0.5);
+  }
+
+  _getEffSizeForKey(key) {
+    const headroomComp = this._computeHeadroomComp(key);
+    return this.size * (this.breedSizeScale || 1.0) * headroomComp;
+  }
+
+  _computeParrotYMatchOffset() {
+    if (!this.hasDedicatedFlyTex || !this.resolvedKeys.fly) return 0.0;
+    const perchEff = this._getEffSizeForKey(this.resolvedKeys.rest);
+    const flyEff = this._getEffSizeForKey(this.resolvedKeys.fly);
+    const perchTorsoAboveBar = (this._getPerchTorsoV() - this.clawsPerchV) * perchEff;
+    const flyTorsoAboveClaw = (this.bodyCenterFlyV - this.clawsFlyV) * flyEff;
+    return perchTorsoAboveBar - flyTorsoAboveClaw;
+  }
+
+  _buildParrotCubicFlight(sx, sy, sz, ex, ey, ez, opts = {}) {
+    const fc = this._flightCurve;
+    const effSize = this._getEffSizeForKey(this.hasDedicatedFlyTex && this.resolvedKeys.fly ? this.resolvedKeys.fly : this.resolvedKeys.rest);
+    const { roomHalfH } = this._getExitFrustumBounds();
+    const maxApexY = roomHalfH - effSize * 0.58;
+    const dx = ex - sx;
+    const dy = ey - sy;
+    const dist = Math.hypot(dx, dy);
+    const speedDiv = this.flapHz ? (1.8 + this.flapHz * 0.14) : 2.4;
+    const dur = opts.dur || Math.max(0.95, Math.min(2.55, dist / speedDiv + 0.52));
+    const flyZ = this.mode === "floor2d" ? 0.18 : (sz + ez) * 0.5;
+    const endZ = this.mode === "floor2d" ? Math.max(-0.06, ez) : ez;
+
+    let p1x, p1y, p2x, p2y;
+    if (opts.isEntering) {
+      // Swooping curved approach from upper entry edge down into upward landing flare
+      p1x = sx + dx * 0.35;
+      p1y = Math.min(maxApexY, Math.max(sy, ey + 0.45));
+      p2x = sx + dx * 0.78;
+      p2y = Math.min(maxApexY, ey - 0.16);
+    } else if (opts.isDismiss) {
+      p1x = sx + dx * 0.25;
+      p1y = sy + Math.max(0.75, (ey - sy) * 0.55);
+      p2x = sx + dx * 0.70;
+      p2y = Math.max(ey - 0.35, sy + 1.45);
+    } else {
+      // Check if flying between two high crown perches -> curve gracefully in a downward swoop valley!
+      const bothHigh = Math.min(sy, ey) > roomHalfH * 0.38 || (Math.max(sy, ey) + 0.42 > maxApexY);
+      if (bothHigh) {
+        const floorMinY = (this.bounds.baseY || -3.8) + effSize * 0.75;
+        const valleyY = Math.max(floorMinY, Math.min(sy, ey) - 0.55);
+        p1x = sx + dx * 0.30;
+        p1y = Math.min(maxApexY, Math.max(floorMinY, sy - 0.36));
+        p2x = sx + dx * 0.72;
+        p2y = Math.min(maxApexY, valleyY);
+      } else {
+        const arcLift = Math.min(1.30, 0.42 + dist * 0.22);
+        const hiY = Math.max(sy, ey);
+        p1x = sx + dx * 0.28;
+        p1y = Math.min(maxApexY, hiY + arcLift * 0.85);
+        p2x = sx + dx * 0.74;
+        p2y = Math.min(maxApexY, hiY + arcLift * 0.92);
+      }
+    }
+
+    fc.active = true;
+    fc.isEntering = Boolean(opts.isEntering);
+    fc.isDismiss = Boolean(opts.isDismiss);
+    fc.targetIdx = typeof opts.targetIdx === "number" ? opts.targetIdx : this.activePerchIdx;
+    fc.p0x = sx; fc.p0y = sy; fc.p0z = this.mode === "floor2d" ? 0.18 : sz;
+    fc.p1x = p1x; fc.p1y = p1y; fc.p1z = flyZ;
+    fc.p2x = p2x; fc.p2y = p2y; fc.p2z = flyZ;
+    fc.p3x = ex; fc.p3y = ey; fc.p3z = endZ;
+    fc.u = 0.0;
+    fc.dur = dur;
+    fc.yMatchOffset = this._computeParrotYMatchOffset();
+    fc.prevVx = dx;
+    fc.prevVy = dy;
+    this.flightArc = fc;
+    return fc;
+  }
+
+  _startFlightTo(dst, targetIdx = -1) {
+    if (!dst || this.species !== "parrot") return false;
+    if (this.state === "gone" || this.state === "leaving") return false;
+    this._unlockAudioSafe();
+    this.forcedBehavior = null;
+    this._hopState.active = false;
+    this.perchHopOffsetX = 0.0;
+    this.perchHopLiftY = 0.0;
+    this.blinkPhase = -1;
+    this.blinkAmt = 0.0;
+
+    const ex = Number(dst.x);
+    const ey = Number(dst.barY !== undefined ? dst.barY : dst.y);
+    const ez = Number(dst.z !== undefined ? dst.z : this.perchAnchor.z);
+    const alreadyAirborne = this.state === "flying" && (this.flightPhase === "climb" || this.flightPhase === "cruise" || this.flightPhase === "landing_flare");
+    this._buildParrotCubicFlight(this.x, this.y, this.z, ex, ey, ez, {
+      targetIdx: targetIdx >= 0 ? targetIdx : this.activePerchIdx,
+      isEntering: false,
+      isDismiss: false,
+    });
+    this.flightCycleTime = 0.0;
+    this.glideFactor = 0.0;
+    this.landingFlare = 0.0;
+    this.walkDir = ex >= this.x ? 1 : -1;
+    this.state = "flying";
+    this.idleState = "relaxed";
+    if (alreadyAirborne) {
+      this.flightPhase = "climb";
+      this.flightPhaseTimer = 0.0;
+      this.animState = "parrot_fly";
+    } else {
+      // Full takeoff anticipation crouch (0.26s) before explosive push-off!
+      this.flightPhase = "takeoff";
+      this.flightPhaseTimer = 0.0;
+      this.takeoffDur = 0.26;
+      this.flightDepthScale = 1.0;
+      this.animState = "parrot_takeoff";
+    }
+    this._syncMetaMetrics(this._currentTexKey());
+    this._applyPoseTexture();
+    return true;
+  }
+
   flyToNextPerch(preferredIdx = -1) {
     if (this.species !== "parrot" || !this.perchPoints || this.perchPoints.length < 2) return false;
     if (this.state === "gone" || this.state === "leaving") return false;
-    this._unlockAudioSafe();
     let nextIdx = preferredIdx;
     if (nextIdx < 0 || nextIdx >= this.perchPoints.length || nextIdx === this.activePerchIdx) {
       const choices = [];
@@ -2195,26 +2558,295 @@ export class SanctuaryPetRig {
     }
     const dst = this.perchPoints[nextIdx];
     if (!dst) return false;
-    const dist = Math.hypot(dst.x - this.x, dst.barY - this.y);
-    const dur = Math.max(0.90, Math.min(2.45, dist / 2.2 + 0.45));
-    const apexY = Math.max(this.y, dst.barY) + Math.min(1.4, 0.42 + dist * 0.24);
-    const flyZ = this.mode === "floor2d" ? 0.18 : (this.z + dst.z) * 0.5;
-    const endZ = this.mode === "floor2d" ? Math.max(-0.06, dst.z) : dst.z;
-    this.flightArc = {
-      sx: this.x, sy: this.y, sz: this.mode === "floor2d" ? 0.18 : this.z,
-      ex: dst.x, ey: dst.barY, ez: endZ,
-      cx: (this.x + dst.x) * 0.5, cy: apexY, cz: flyZ,
-      t: 0, dur, targetIdx: nextIdx,
-    };
-    this.flightCycleTime = 0.0;
-    this.glideFactor = 0.0;
-    this.walkDir = dst.x >= this.x ? 1 : -1;
-    this.state = "flying";
-    this.idleState = "relaxed";
+    return this._startFlightTo(dst, nextIdx);
+  }
+
+  _advanceDistanceLockedWalk(actualDx, actualDy, dt, isTrot) {
+    const effSize = this._getEffectiveSize();
+    const effStride = Math.max(0.14, (this.rigStrideWorld || 0.38) * (effSize / this._baseSize) * (isTrot ? 1.22 : 1.0));
+    const stepDist = Math.hypot(actualDx, actualDy * 0.65);
+    const dPhase = (stepDist / effStride) * Math.PI;
+    const prevStepIdx = Math.floor(this.walkPhase / Math.PI);
+    this.walkPhase += dPhase;
+    const nextStepIdx = Math.floor(this.walkPhase / Math.PI);
+    if (nextStepIdx !== prevStepIdx && stepDist > 1e-4) {
+      this._playPetSfx("paw");
+    }
+    const strideNorm = Math.max(0.14, Math.min(0.46, effStride / Math.max(0.25, effSize)));
+    this.uniforms.uStrideNorm.value = strideNorm;
+    this._lastStepDist = stepDist;
+    this._lastStepDt = Math.max(1e-4, dt);
+    this._lastWalkPhaseDelta = dPhase;
+    this._lastEffStride = effStride;
+    this._lastEffSize = effSize;
+  }
+
+  _computeStancePawSpeedRatio() {
+    if (
+      this.species === "parrot" ||
+      !this._isWalkPoseActive() ||
+      this.transitionStage !== "none" ||
+      this.walkPauseTimer > 0 ||
+      this._lastStepDist <= 1e-5 ||
+      this._lastStepDt <= 1e-5
+    ) {
+      return 0.0;
+    }
+    const bodySpeed = this._lastStepDist / this._lastStepDt;
+    const omega = this._lastWalkPhaseDelta / this._lastStepDt;
+    const duty = this.species === "dog"
+      ? (0.62 + (0.50 - 0.62) * this.gaitBlend)
+      : 0.68;
+    const strideNorm = Number(this.uniforms.uStrideNorm.value) || 0.25;
+    const effSize = this._lastEffSize || this._getEffectiveSize();
+    const pivotV = Math.max(0.22, Number(this.uniforms.uHipUv.value.y) || (this.rigLegTopV + 0.10));
+    const movingFactor = Math.max(0.0, Math.min(1.0, Number(this.uniforms.uMoving.value) || 0.0));
+    const rawSweepHalf = duty * strideNorm * movingFactor;
+    const actualSweepHalf = Math.min(rawSweepHalf, pivotV * 0.78);
+    const vPawLocal = (omega / Math.PI) * (actualSweepHalf * effSize / Math.max(0.20, duty));
+    return bodySpeed > 1e-4 ? Math.abs(bodySpeed - vPawLocal) / bodySpeed : 0.0;
+  }
+
+  _isDeskPathClear(sx, sz, ex, ez) {
+    const b = this.surfaceCtx && this.surfaceCtx.bounds;
+    const ab = this.surfaceCtx && this.surfaceCtx.avoidBox;
+    const padX = 0.42;
+    const padZ = 0.28;
+    if (b) {
+      if (Number.isFinite(b.minX) && Number.isFinite(b.maxX)) {
+        if (ex < b.minX + padX || ex > b.maxX - padX) return false;
+      }
+      if (Number.isFinite(b.minZ) && Number.isFinite(b.maxZ)) {
+        if (ez < b.minZ + padZ || ez > b.maxZ - padZ) return false;
+      }
+    }
+    if (ab && Number.isFinite(ab.minX) && Number.isFinite(ab.maxX) && Number.isFinite(ab.minZ) && Number.isFinite(ab.maxZ)) {
+      const mX = 0.34;
+      const mZ = 0.24;
+      for (let i = 0; i <= 6; i++) {
+        const t = i / 6;
+        const px = sx + (ex - sx) * t;
+        const pz = sz + (ez - sz) * t;
+        if (px > ab.minX - mX && px < ab.maxX + mX && pz > ab.minZ - mZ && pz < ab.maxZ + mZ) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  _pickBedWalkTarget() {
+    if (this.mode !== "desk3d" || !this.surfaceCtx || this.surfaceCtx.surface !== "on_bed" || !this.surfaceCtx.allowSurfaceWalk) {
+      return null;
+    }
+    const candidates = [
+      { x: 1.74, z: -1.12 },
+      { x: 0.15, z: -1.32 },
+      { x: -1.68, z: -1.14 },
+      { x: 1.84, z: 0.22 },
+      { x: -1.82, z: 0.18 },
+      { x: 1.62, z: -0.45 },
+    ];
+    const valid = [];
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (Math.hypot(c.x - this.x, c.z - this.z) < 0.55) continue;
+      if (this._isDeskPathClear(this.x, this.z, c.x, c.z)) {
+        valid.push(c);
+      }
+    }
+    if (!valid.length) return null;
+    return valid[Math.floor(Math.random() * valid.length)];
+  }
+
+  _startPivotTurn(newDir, resumeAction) {
+    this.transitionStage = "turning";
+    this.transitionTimer = 0.0;
+    this.turnDur = 0.26;
+    this.turnTargetDir = newDir >= 0 ? 1 : -1;
+    this.turnFlipped = false;
+    this.turnSquashX = 0.0;
+    this.turnResumeAction = resumeAction || "walk";
+    this.animState = "turning";
+  }
+
+  _launchWalkPath(targetX, targetDepthOrZ, opts = {}) {
+    const wp = this._walkPath;
+    const isDesk = this.mode === "desk3d";
+    const isTrot = Boolean(opts.isTrot);
+    const baseSpeed = this.species === "dog" ? (isTrot ? 1.62 : 1.18) : 0.90;
+
+    if (isDesk) {
+      const ex = targetX;
+      const ez = Number.isFinite(targetDepthOrZ) ? targetDepthOrZ : this.z;
+      const dist = Math.hypot(ex - this.x, ez - this.z);
+      wp.active = true;
+      wp.mode = "desk3d";
+      wp.sx = this.x; wp.sz = this.z; wp.sd = this.floorDepthT;
+      wp.ex = ex; wp.ez = ez; wp.ed = this.floorDepthT;
+      wp.cx = (this.x + ex) * 0.5;
+      wp.cz = (this.z + ez) * 0.5;
+      wp.cd = this.floorDepthT;
+      wp.u = 0.0;
+      wp.dur = Math.max(0.55, Math.min(4.8, dist / Math.max(0.45, baseSpeed)));
+      wp.isTrot = isTrot;
+      wp.pauseAtU = -1;
+      wp.pausedDone = true;
+      this.targetX = ex;
+    } else {
+      const ex = opts.allowOffscreen ? targetX : this._clampFloorX(targetX);
+      const ed = Number.isFinite(targetDepthOrZ) ? Math.max(0.14, Math.min(0.94, targetDepthOrZ)) : this.floorDepthT;
+      const bandY = (this.floorDepthRange && typeof this.floorDepthRange.bandY === "number") ? this.floorDepthRange.bandY : (this.size * 0.22);
+      const dist = Math.hypot(ex - this.x, (ed - this.floorDepthT) * bandY);
+      const curveArc = opts.straight ? 0.0 : ((Math.random() - 0.5) * 0.16);
+      wp.active = true;
+      wp.mode = "floor2d";
+      wp.sx = this.x; wp.sd = this.floorDepthT; wp.sz = this.z;
+      wp.ex = ex; wp.ed = ed; wp.ez = this.z;
+      wp.cx = (this.x + ex) * 0.5;
+      wp.cd = Math.max(0.16, Math.min(0.92, (this.floorDepthT + ed) * 0.5 + curveArc));
+      wp.cz = this.z;
+      wp.u = 0.0;
+      wp.dur = Math.max(0.50, Math.min(5.6, dist / Math.max(0.45, baseSpeed)));
+      wp.isTrot = isTrot;
+      const allowPause = opts.allowPause !== false && !opts.isEntering && dist > 1.25;
+      wp.pauseAtU = (allowPause && Math.random() < 0.35) ? (0.38 + Math.random() * 0.26) : -1;
+      wp.pausedDone = wp.pauseAtU < 0;
+      this.targetX = ex;
+      this.targetDepthT = ed;
+    }
+
+    this.walkPauseTimer = 0.0;
+    this.walkPauseKind = "none";
+    this.targetGaitBlend = (this.species === "dog" && isTrot) ? 1.0 : 0.0;
+    this.walkScaleFactor = this._computeWalkMassComp();
+    this.state = opts.isEntering ? "entering" : "walking";
+    this.animState = opts.isEntering ? "enter" : (isTrot ? "trot" : "walk");
+    this.uniforms.uMoving.value = 1.0;
     this._syncMetaMetrics(this._currentTexKey());
     this._applyPoseTexture();
-    this._playPetSfx("flutter");
+  }
+
+  // Public locomotion command API (P2-612): commands quadruped walk/trot or parrot flight cleanly
+  setTarget(x, depthOrZ, opts = {}) {
+    if (this.state === "gone" || this.state === "leaving") return false;
+    this.forcedBehavior = null;
+    this.blinkPhase = -1;
+    this.blinkAmt = 0.0;
+    this.idleState = "relaxed";
+
+    if (this.species === "parrot") {
+      const tx = Number.isFinite(x) ? x : this.perchAnchor.x;
+      const ty = Number.isFinite(opts.barY)
+        ? opts.barY
+        : (Number.isFinite(opts.y) ? opts.y : (Number.isFinite(depthOrZ) ? depthOrZ : this.perchAnchor.barY));
+      const tz = Number.isFinite(opts.z) ? opts.z : this.perchAnchor.z;
+      return this._startFlightTo({ x: tx, barY: ty, z: tz }, typeof opts.perchIdx === "number" ? opts.perchIdx : -1);
+    }
+
+    const isDesk = this.mode === "desk3d";
+    let tgtX = Number.isFinite(x) ? x : this.x;
+    let tgtDepth = this.floorDepthT;
+    let tgtZ = this.z;
+    if (isDesk) {
+      tgtZ = Number.isFinite(depthOrZ) ? depthOrZ : this.z;
+      const b = this.surfaceCtx && this.surfaceCtx.bounds;
+      if (b) {
+        if (Number.isFinite(b.minX) && Number.isFinite(b.maxX)) {
+          tgtX = Math.max(b.minX + 0.42, Math.min(b.maxX - 0.42, tgtX));
+        }
+        if (Number.isFinite(b.minZ) && Number.isFinite(b.maxZ)) {
+          tgtZ = Math.max(b.minZ + 0.28, Math.min(b.maxZ - 0.28, tgtZ));
+        }
+      }
+      if (!this._isDeskPathClear(this.x, this.z, tgtX, tgtZ) && !opts.ignoreObstacles) {
+        return false;
+      }
+    } else {
+      tgtX = this._clampFloorX(tgtX);
+      tgtDepth = Number.isFinite(depthOrZ) ? Math.max(0.14, Math.min(0.94, depthOrZ)) : this.floorDepthT;
+    }
+
+    const dx = tgtX - this.x;
+    const newDir = Math.abs(dx) > 0.02 ? (dx >= 0 ? 1 : -1) : this.walkDir;
+    const wantTrot = opts.trot !== undefined
+      ? Boolean(opts.trot)
+      : (opts.gait === "trot" ? true : (opts.gait === "walk" ? false : (this.species === "dog" && Math.abs(dx) > 1.8)));
+
+    this.pendingWalkTargetX = tgtX;
+    this.pendingWalkTargetDepthT = tgtDepth;
+    this.pendingWalkTargetZ = tgtZ;
+    this.pendingWalkTrot = wantTrot;
+    this.pendingWalkAllowPause = Boolean(opts.allowPause);
+
+    if (this.state === "walking" || this.state === "entering") {
+      this.walkPauseTimer = 0.0;
+      this.walkPauseKind = "none";
+      if (Math.abs(dx) > 0.04 && newDir !== this.walkDir) {
+        this._startPivotTurn(newDir, "walk");
+      } else {
+        this.walkDir = newDir;
+        this._setFlipX(this.walkDir >= 0 ? 1.0 : -1.0);
+        this._launchWalkPath(tgtX, isDesk ? tgtZ : tgtDepth, {
+          isTrot: wantTrot,
+          allowPause: Boolean(opts.allowPause),
+          straight: Boolean(opts.straight),
+        });
+      }
+      return true;
+    }
+
+    // Currently resting: stand_up (0.42s crossfade) -> turning (if reversing) -> curved walk -> sit_down
+    this.transitionStage = "stand_up";
+    this.transitionTimer = 0.0;
+    this.poseCrossfadeBlend = 0.0;
+    this.poseCrossfadeDir = 1;
+    this.turnTargetDir = newDir;
+    this.animState = "stand_up";
     return true;
+  }
+
+  getLocomotionDebug() {
+    const activeKey = this._currentTexKey();
+    const effSize = this._getEffectiveSize();
+    const isMovingParrot = this.species === "parrot" && this._isWalkPoseActive();
+    let visualY;
+    if (this.species === "parrot") {
+      const torsoV = isMovingParrot ? this.bodyCenterFlyV : this._getPerchTorsoV();
+      visualY = this.group.position.y + (this.mesh ? this.mesh.position.y : 0.0) + torsoV * effSize;
+    } else {
+      visualY = this.group.position.y + (this.mesh ? this.mesh.position.y : 0.0) + 0.5 * effSize;
+    }
+    const subState = this.state === "leaving"
+      ? this.dismissStage
+      : (this.flightPhase !== "none"
+        ? this.flightPhase
+        : (this.transitionStage !== "none"
+          ? this.transitionStage
+          : (this.walkPauseTimer > 0 ? this.walkPauseKind : this.idleState)));
+    return {
+      state: this.state,
+      subState,
+      species: this.species,
+      breed: this.breedId,
+      walkPhase: Number(this.walkPhase.toFixed(4)),
+      gaitBlend: Number(this.gaitBlend.toFixed(4)),
+      turnSquashX: Number(this.turnSquashX.toFixed(4)),
+      landingFlare: Number(this.landingFlare.toFixed(4)),
+      glideFactor: Number(this.glideFactor.toFixed(4)),
+      visualY: Number(visualY.toFixed(4)),
+      meshLocalY: Number((this.mesh ? this.mesh.position.y : 0.0).toFixed(4)),
+      footSkatingRatio: Number(this._computeStancePawSpeedRatio().toFixed(4)),
+      walkDir: this.walkDir,
+      flipX: Number(this.uniforms.uFlipX.value),
+      perchFacing: this.perchFacing,
+      activeKey,
+      x: Number(this.x.toFixed(4)),
+      y: Number(this.y.toFixed(4)),
+      z: Number(this.z.toFixed(4)),
+      floorDepthT: Number(this.floorDepthT.toFixed(4)),
+      floorZ: Number(this.floorZ.toFixed(4)),
+    };
   }
 
   // Talking Parrot live speech, beak chatter, crest raise & STORM HYPERION 2026 speech bubble
@@ -2540,13 +3172,27 @@ export class SanctuaryPetRig {
   }
 
   _isWalkPoseActive() {
-    if (this.state === "entering" || this.state === "walking" || this.state === "flying") return true;
+    if (this.species === "parrot") {
+      if (this.state === "flying") {
+        return this.flightPhase !== "takeoff" && this.flightPhase !== "touchdown";
+      }
+      if (this.state === "entering") {
+        return this.flightPhase !== "touchdown";
+      }
+      if (this.state === "leaving") {
+        if (this.dismissStage === "prepare") return this.dismissPrepareSwapped;
+        return true;
+      }
+      return false;
+    }
+    if (this.state === "entering" || this.state === "walking") return true;
     if (this.state === "leaving") {
       if (this.dismissStage === "prepare") return this.dismissPrepareSwapped;
       return true;
     }
-    if (this.transitionStage === "stand_up") return this.transitionTimer >= 0.14;
-    if (this.transitionStage === "sit_down") return this.transitionTimer < 0.10;
+    if (this.transitionStage === "turning") return true;
+    if (this.transitionStage === "stand_up") return this.transitionTimer >= 0.30;
+    if (this.transitionStage === "sit_down") return this.transitionTimer < 0.32;
     return false;
   }
 
@@ -2576,7 +3222,8 @@ export class SanctuaryPetRig {
       }
       this.alphaBitmapCache.set(tex, bmp);
       return bmp;
-    } catch (_e) {
+    } catch (err) {
+      _logPetCatch("alphaBitmap", err);
       return null;
     }
   }
@@ -2640,7 +3287,9 @@ export class SanctuaryPetRig {
           tx.magFilter = THREE.LinearFilter;
           tx.anisotropy = 4;
           if (tx.image && typeof tx.image.decode === "function") {
-            tx.image.decode().catch(() => {});
+            tx.image.decode().catch((err) => {
+              _logPetCatch("texDecode", err);
+            });
           }
           this._getAlphaBitmap(tx);
           resolve(tx);
@@ -2669,7 +3318,11 @@ export class SanctuaryPetRig {
   }
 
   _syncMetaMetrics(key) {
-    const pm = this.meta && this.meta.pets && key ? this.meta.pets[key] : null;
+    const petsDict = this.meta && this.meta.pets ? this.meta.pets : null;
+    const pm = petsDict && key ? petsDict[key] : null;
+    const spCode = this.species === "parrot" ? 2.0 : (this.species === "dog" ? 1.0 : 0.0);
+    this.uniforms.uSpecies.value = spCode;
+
     if (pm) {
       const el = glUv(pm.eye_l || pm.eye_uv, 0.24, 0.70);
       const er = glUv(pm.eye_r, 0.0, 0.0);
@@ -2696,7 +3349,9 @@ export class SanctuaryPetRig {
       this.uniforms.uEarR.value.set(earr[0], earr[1]);
       this.uniforms.uTailPivot.value.set(tp[0], tp[1]);
       this.uniforms.uTailTip.value.set(tt[0], tt[1]);
-      this.uniforms.uTailWidth.value = typeof pm.tail_width === "number" ? pm.tail_width : 0.14;
+      this.uniforms.uTailWidth.value = typeof pm.tail_width === "number"
+        ? pm.tail_width
+        : (BUILTIN_BOBTAIL_BREEDS.has(this.breedId) ? 0.0 : 0.14);
       this.uniforms.uShoulderL.value.set(shL[0], shL[1]);
       this.uniforms.uShoulderR.value.set(shR[0], shR[1]);
       this.uniforms.uWingTipL.value.set(wgL[0], wgL[1]);
@@ -2726,12 +3381,12 @@ export class SanctuaryPetRig {
       this.uniforms.uHeadCenter.value.set(0.73, 0.62);
       this.uniforms.uHeadPivot.value.set(0.64, 0.51);
       this.uniforms.uHeadRadius.value.set(0.28, 0.32);
-      this.uniforms.uEarL.value.set(0.0, 0.0);
-      this.uniforms.uEarR.value.set(0.0, 0.0);
+      this.uniforms.uEarL.value.set(0.68, 0.70);
+      this.uniforms.uEarR.value.set(0.74, 0.69);
       this.uniforms.uTailPivot.value.set(0.25, 0.48);
       this.uniforms.uTailTip.value.set(0.11, 0.58);
-      this.uniforms.uTailWidth.value = 0.14;
-      this.tailStyle = this.species === "dog" ? "wag" : "swish";
+      this.uniforms.uTailWidth.value = BUILTIN_BOBTAIL_BREEDS.has(this.breedId) ? 0.0 : 0.14;
+      this.tailStyle = BUILTIN_BOBTAIL_BREEDS.has(this.breedId) ? "none" : (this.species === "dog" ? "wag" : "swish");
       this.canBlink = false;
       this.uniforms.uCanBlink.value = 0.0;
     } else {
@@ -2740,12 +3395,60 @@ export class SanctuaryPetRig {
       this.tailStyle = this.species === "dog" ? "wag" : (this.species === "parrot" ? "bob" : "swish");
     }
 
+    // Populate biomechanical quadruped & avian rig uniforms from meta.rig + safe breed defaults
     if (this.species === "parrot") {
-      this.clawsV = this._resolveClawsV(key, pm);
+      const perchMeta = petsDict && this.resolvedKeys.rest ? petsDict[this.resolvedKeys.rest] : null;
+      const flyMeta = petsDict && this.resolvedKeys.fly ? petsDict[this.resolvedKeys.fly] : null;
+      const flyRig = flyMeta && flyMeta.rig && typeof flyMeta.rig === "object" ? flyMeta.rig : null;
+      const builtinP = BUILTIN_PARROT_RIG[this.breedId] || BUILTIN_PARROT_RIG.macaw;
+
+      this.clawsPerchV = this._resolveClawsV(this.resolvedKeys.rest, perchMeta || pm);
+      this.clawsFlyV = flyRig && typeof flyRig.claws_fly_v === "number" ? flyRig.claws_fly_v : builtinP.clawsFlyV;
+      this.bodyCenterFlyV = flyRig && typeof flyRig.body_center_v === "number" ? flyRig.body_center_v : builtinP.bodyCenterV;
+      this.flapHz = flyRig && typeof flyRig.flap_hz === "number" ? flyRig.flap_hz : builtinP.flapHz;
+      this.glideRatio = flyRig && typeof flyRig.glide_ratio === "number" ? flyRig.glide_ratio : builtinP.glideRatio;
+      this.flapSignL = flyRig && typeof flyRig.flap_sign_l === "number" ? flyRig.flap_sign_l : builtinP.flapSignL;
+      this.flapSignR = flyRig && typeof flyRig.flap_sign_r === "number" ? flyRig.flap_sign_r : builtinP.flapSignR;
+      const pfPerch = perchMeta && typeof perchMeta.perch_facing === "number" ? perchMeta.perch_facing : null;
+      const pfFly = flyRig && typeof flyRig.perch_facing === "number" ? flyRig.perch_facing : null;
+      this.perchFacing = pfPerch !== null ? pfPerch : (pfFly !== null ? pfFly : builtinP.perchFacing);
+
+      this.clawsV = this.clawsPerchV;
+      this.uniforms.uClawsV.value = this.clawsPerchV;
+      this.uniforms.uWingFlapSigns.value.set(this.flapSignL, this.flapSignR);
+      this.uniforms.uPerchFacing.value = this.perchFacing >= 0 ? 1.0 : -1.0;
     } else {
+      const walkMeta = petsDict && this.resolvedKeys.walk ? petsDict[this.resolvedKeys.walk] : pm;
+      const rig = (pm && pm.rig && typeof pm.rig === "object")
+        ? pm.rig
+        : (walkMeta && walkMeta.rig && typeof walkMeta.rig === "object" ? walkMeta.rig : null);
+
+      const legTop = rig && typeof rig.leg_top_v === "number" ? rig.leg_top_v : (this.species === "dog" ? 0.36 : 0.30);
+      const hipUv = rig && Array.isArray(rig.hip_uv) && rig.hip_uv.length >= 2 ? rig.hip_uv : [0.30, legTop + 0.10];
+      const shUv = rig && Array.isArray(rig.shoulder_uv) && rig.shoulder_uv.length >= 2 ? rig.shoulder_uv : [0.70, legTop + 0.09];
+      const rearRng = rig && Array.isArray(rig.rear_range_u) && rig.rear_range_u.length >= 2 ? rig.rear_range_u : [0.10, 0.49];
+      const frontRng = rig && Array.isArray(rig.front_range_u) && rig.front_range_u.length >= 2 ? rig.front_range_u : [0.51, 0.90];
+      const rearSplit = rig && typeof rig.rear_split_u === "number" ? rig.rear_split_u : 0.29;
+      const frontSplit = rig && typeof rig.front_split_u === "number" ? rig.front_split_u : 0.69;
+      const earStyle = rig && typeof rig.ear_style === "string"
+        ? rig.ear_style
+        : (BUILTIN_FLOPPY_EAR_BREEDS.has(this.breedId) ? "floppy" : (BUILTIN_FOLDED_EAR_BREEDS.has(this.breedId) ? "folded" : "prick"));
+
+      this.rigLegTopV = legTop;
+      this.rigStrideWorld = rig && typeof rig.stride_world_len === "number" ? rig.stride_world_len : (this.species === "dog" ? 0.42 : 0.37);
+      this.rigEarStyle = earStyle;
+      const earFlopAmt = earStyle === "floppy" ? 1.0 : (earStyle === "folded" ? 0.25 : 0.35);
+
+      this.uniforms.uLegTopV.value = legTop;
+      this.uniforms.uHipUv.value.set(Number(hipUv[0]), Number(hipUv[1]));
+      this.uniforms.uShoulderUv.value.set(Number(shUv[0]), Number(shUv[1]));
+      this.uniforms.uLegSplits.value.set(Number(rearRng[0]), Number(rearSplit), Number(frontSplit), Number(frontRng[1]));
+      this.uniforms.uLegMidU.value.set(Number(rearRng[1]), Number(frontRng[0]));
+      this.uniforms.uEarFlopAmt.value = earFlopAmt;
+      this.uniforms.uStrideNorm.value = Math.max(0.14, Math.min(0.46, this.rigStrideWorld / Math.max(0.5, this._baseSize)));
       this.clawsV = 0.0;
+      this.uniforms.uClawsV.value = 0.0;
     }
-    this.uniforms.uClawsV.value = this.clawsV;
   }
 
   _loadPlan(plan, breedDef, spawnBehavior = null) {
@@ -2793,6 +3496,8 @@ export class SanctuaryPetRig {
       this.altMode = "none";
       this.altBlend = 0.0;
       this.altTargetBlend = 0.0;
+      this.poseCrossfadeBlend = 0.0;
+      this.poseCrossfadeDir = 0;
       this.uniforms.uAltBlend.value = 0.0;
       this.shadowUniforms.uAltBlend.value = 0.0;
       this._syncMetaMetrics(this._currentTexKey());
@@ -2815,6 +3520,19 @@ export class SanctuaryPetRig {
   _placeAtRest(startX) {
     this.dismissStage = "none";
     this.transitionStage = "none";
+    this.flightPhase = "none";
+    this.flightPhaseTimer = 0.0;
+    this.flightDepthScale = 1.0;
+    this.landingFlare = 0.0;
+    this.turnSquashX = 0.0;
+    this.poseCrossfadeBlend = 0.0;
+    this.poseCrossfadeDir = 0;
+    this.walkPauseTimer = 0.0;
+    this.walkPauseKind = "none";
+    this._walkPath.active = false;
+    this._flightCurve.active = false;
+    this._hopState.active = false;
+    this.flightArc = null;
     this.dismissArc = null;
     this.curOpacity = 1.0;
     this.uniforms.uOpacity.value = 1.0;
@@ -2824,6 +3542,7 @@ export class SanctuaryPetRig {
     this.curSniffAmt = 0.0;
     this.walkScaleFactor = 1.0;
     this.perchHopOffsetX = 0.0;
+    this.perchHopLiftY = 0.0;
     if (this.species === "parrot") {
       this.x = this.perchAnchor.x;
       this.y = this.perchAnchor.barY;
@@ -2838,11 +3557,13 @@ export class SanctuaryPetRig {
       const compStartX = typeof startX === "number"
         ? (this.mode === "floor2d" ? startX * this._floorZComp : startX)
         : defaultRestX;
-      this.x = this._clampFloorX(compStartX);
+      this.x = this.mode === "desk3d" ? compStartX : this._clampFloorX(compStartX);
       this.floorDepthT = 0.56;
       this.targetDepthT = 0.56;
       this._syncFloorDepthMetrics();
-      this.z = this.mode === "desk3d" ? (this.bounds.restZ ?? this.bounds.z ?? 0.0) : Math.max(-0.06, this.bounds.z ?? -0.06);
+      if (this.mode === "desk3d") {
+        this.z = this.bounds.restZ ?? this.bounds.z ?? 0.0;
+      }
       this.state = "lying";
       this.animState = "idle";
       this.stateTimer = 9.0 + Math.random() * 8.0;
@@ -2897,17 +3618,24 @@ export class SanctuaryPetRig {
     this.pack = breedDef.pack;
     this._applyCoatTint(breedDef, this.coatColor, plan);
 
+    // Strictly honor cfg.immediateRest when newly summoned from "none"/gone so walk-in/fly-in runs cleanly!
+    const wantImmediate = wasGone
+      ? Boolean(cfg.immediateRest)
+      : (cfg.immediateRest !== undefined ? Boolean(cfg.immediateRest) : speciesChanged);
+
     if (assetsChanged || !this.restTex || !this.walkTex) {
       return this._loadPlan(
         plan,
         breedDef,
-        (wasGone || speciesChanged || cfg.immediateRest) ? { immediateRest: Boolean(cfg.immediateRest || speciesChanged), startX: cfg.startX } : null
+        (wasGone || speciesChanged || cfg.immediateRest !== undefined)
+          ? { immediateRest: wantImmediate, startX: cfg.startX }
+          : null
       );
     }
 
     this._syncMetaMetrics(this._currentTexKey());
     if (wasGone) {
-      if (cfg.immediateRest) {
+      if (wantImmediate) {
         this._placeAtRest(cfg.startX);
       } else {
         this.spawnEnter();
@@ -2923,6 +3651,18 @@ export class SanctuaryPetRig {
     this.forcedBehavior = null;
     this.dismissStage = "none";
     this.transitionStage = "none";
+    this.flightPhase = "none";
+    this.flightPhaseTimer = 0.0;
+    this.flightDepthScale = 1.0;
+    this.landingFlare = 0.0;
+    this.turnSquashX = 0.0;
+    this.poseCrossfadeBlend = 0.0;
+    this.poseCrossfadeDir = 0;
+    this.walkPauseTimer = 0.0;
+    this.walkPauseKind = "none";
+    this._walkPath.active = false;
+    this._flightCurve.active = false;
+    this._hopState.active = false;
     this.dismissArc = null;
     this.curOpacity = 1.0;
     this.uniforms.uOpacity.value = 1.0;
@@ -2931,22 +3671,36 @@ export class SanctuaryPetRig {
     this.curPlayBow = this.tgtPlayBow = 0.0;
     this.curSniffAmt = 0.0;
     this.perchHopOffsetX = 0.0;
+    this.perchHopLiftY = 0.0;
     this.flightCycleTime = 0.0;
     this.glideFactor = 0.0;
+    this.blinkPhase = -1;
+    this.blinkAmt = 0.0;
+
     if (this.species === "parrot") {
-      this.walkDir = Math.random() < 0.5 ? 1 : -1;
-      const { roomHalfW } = this._getExitFrustumBounds();
-      this.x = this.perchAnchor.x - this.walkDir * Math.max(3.0, roomHalfW * 0.45);
-      this.y = this.perchAnchor.barY + 1.55;
-      this.z = this.mode === "floor2d" ? 0.18 : this.perchAnchor.z;
+      // Smooth Cubic Bezier swooping entry arc into landing flare & touchdown (ZERO straight-line entry!)
+      const { roomHalfW, roomHalfH } = this._getExitFrustumBounds();
+      this.walkDir = this.perchAnchor.x >= 0 ? 1 : -1;
+      const sx = this.perchAnchor.x - this.walkDir * Math.max(3.2, roomHalfW * 0.52);
+      const sy = Math.min(roomHalfH - 0.65, this.perchAnchor.barY + 1.55);
+      const sz = this.mode === "floor2d" ? 0.18 : this.perchAnchor.z;
+      this.x = sx;
+      this.y = sy;
+      this.z = sz;
       this.targetX = this.perchAnchor.x;
       this.targetY = this.perchAnchor.barY;
       this.flightPitch = 0.0;
       this.state = "entering";
+      this.flightPhase = "climb";
+      this.flightPhaseTimer = 0.0;
       this.animState = "enter";
       this.stateTimer = 0;
       this.group.visible = true;
       this._syncMetaMetrics(this._currentTexKey());
+      this._buildParrotCubicFlight(sx, sy, sz, this.perchAnchor.x, this.perchAnchor.barY, this.perchAnchor.z, {
+        isEntering: true,
+        targetIdx: this.activePerchIdx,
+      });
       this._applyPoseTexture();
       this._syncPosition();
       this._playPetSfx("flutter");
@@ -2955,30 +3709,44 @@ export class SanctuaryPetRig {
 
     const mid = (this.bounds.minX + this.bounds.maxX) * 0.5;
     if (this.mode === "desk3d") {
-      this.walkDir = -1;
-      this.x = this.bounds.maxX + 1.1;
-      this.targetX = typeof this.bounds.restX === "number" ? this.bounds.restX : mid;
-    } else {
-      this.walkDir = 1;
-      const { roomHalfW } = this._getExitFrustumBounds();
-      this.x = -(roomHalfW + this.size * 1.1);
-      const rawTgt = typeof this.bounds.restX === "number"
-        ? this.bounds.restX
-        : (mid + (Math.random() - 0.5) * (this.bounds.maxX - this.bounds.minX) * 0.4);
-      this.targetX = this._clampFloorX(rawTgt);
+      const restX = typeof this.bounds.restX === "number" ? this.bounds.restX : mid;
+      const restZ = this.bounds.restZ ?? this.bounds.z ?? 0.0;
+      if (this.surfaceCtx && this.surfaceCtx.surface === "on_bed" && this.surfaceCtx.bounds) {
+        // Approach cleanly from outer right duvet edge clear of lamps/book
+        const edgeX = Math.min(this.surfaceCtx.bounds.maxX - 0.25, restX + 0.68);
+        this.x = edgeX;
+        this.z = restZ;
+        this.y = this.bounds.baseY;
+        this.walkDir = restX >= this.x ? 1 : -1;
+        this.group.visible = true;
+        this._launchWalkPath(restX, restZ, { isEntering: true, isTrot: false, allowPause: false, straight: true });
+        this._syncPosition();
+        return;
+      }
+      // On narrow desk/ottoman/side_table, settle softly in place without clipping desk or lamps
+      this._placeAtRest(restX);
+      this.curSquashY = -0.06;
+      return;
     }
-    this.floorDepthT = 0.62;
+
+    this.walkDir = 1;
+    const { roomHalfW } = this._getExitFrustumBounds();
+    this.x = -(roomHalfW + this.size * 1.05);
+    const rawTgt = typeof this.bounds.restX === "number"
+      ? this.bounds.restX
+      : (mid + (Math.random() - 0.5) * (this.bounds.maxX - this.bounds.minX) * 0.4);
+    const tgtX = this._clampFloorX(rawTgt);
+    this.floorDepthT = 0.64;
     this.targetDepthT = 0.56;
     this._syncFloorDepthMetrics();
     this.targetY = this.bounds.baseY;
-    this.z = this.mode === "desk3d" ? (this.bounds.restZ ?? this.bounds.z ?? 0.0) : Math.max(-0.06, this.bounds.z ?? -0.06);
-    this.state = "entering";
-    this.animState = "enter";
-    this.stateTimer = 0;
-    this.walkScaleFactor = this._computeWalkMassComp();
     this.group.visible = true;
-    this._syncMetaMetrics(this._currentTexKey());
-    this._applyPoseTexture();
+    this._launchWalkPath(tgtX, 0.56, {
+      isEntering: true,
+      isTrot: this.species === "dog",
+      allowPause: false,
+      allowOffscreen: false,
+    });
     this._syncPosition();
   }
 
@@ -2987,7 +3755,19 @@ export class SanctuaryPetRig {
     this.enabled = false;
     this.forcedBehavior = null;
     this.transitionStage = "none";
+    this.flightPhase = "none";
+    this.flightPhaseTimer = 0.0;
+    this.landingFlare = 0.0;
+    this.turnSquashX = 0.0;
+    this.poseCrossfadeBlend = 0.0;
+    this.poseCrossfadeDir = 0;
+    this.walkPauseTimer = 0.0;
+    this.walkPauseKind = "none";
+    this._walkPath.active = false;
+    this._hopState.active = false;
+    this.perchHopLiftY = 0.0;
     this.flightArc = null;
+    this._flightCurve.active = false;
     this.hideSpeechBubble();
     if (this.state === "gone" || !this.group.visible) {
       this.state = "gone";
@@ -3002,11 +3782,14 @@ export class SanctuaryPetRig {
     this.altTargetBlend = 0.0;
     this.altBlend = 0.0;
     this.altMode = "none";
+    this.blinkPhase = -1;
+    this.blinkAmt = 0.0;
     this.curOpacity = 1.0;
     this.uniforms.uOpacity.value = 1.0;
     this.flightPitch = 0.0;
     this.flightCycleTime = 0.0;
     this.glideFactor = 0.0;
+    this.dismissAccelTimer = 0.0;
 
     // Warm natural farewell vocalization immediately on dismiss
     this._playPetVoice("farewell");
@@ -3022,19 +3805,15 @@ export class SanctuaryPetRig {
       this.targetX = this.walkDir * (roomHalfW + effSize * 1.75);
       this.targetY = roomHalfH + effSize * 1.45;
       const dist = Math.hypot(this.targetX - this.x, this.targetY - this.y);
-      const dur = Math.max(1.75, Math.min(2.65, dist / 5.4));
-      const ctrlX = this.x + (this.targetX - this.x) * 0.45;
-      const ctrlY = Math.max(this.y + 1.85, roomHalfH * 0.88);
-      const flyZ = this.mode === "floor2d" ? 0.20 : this.z;
-      this.dismissArc = {
-        sx: this.x, sy: this.y, sz: flyZ,
-        ex: this.targetX, ey: this.targetY, ez: flyZ,
-        cx: ctrlX, cy: ctrlY, cz: flyZ,
-        t: 0, dur,
-      };
+      const dur = Math.max(1.65, Math.min(2.55, dist / 5.2));
+      this._buildParrotCubicFlight(this.x, this.y, this.dismissStartZ, this.targetX, this.targetY, this.dismissStartZ, {
+        isDismiss: true,
+        dur,
+      });
+      this.dismissArc = this._flightCurve;
       this.state = "leaving";
       this.dismissStage = "prepare";
-      this.dismissPrepareDur = 0.22;
+      this.dismissPrepareDur = 0.26;
       this.dismissTimer = 0;
       this.dismissPrepareSwapped = false;
       this.animState = "dismiss_prepare";
@@ -3045,33 +3824,36 @@ export class SanctuaryPetRig {
 
     if (this.mode === "desk3d") {
       this.walkDir = this.x >= 0 ? 1 : -1;
-      this.targetX = this.walkDir * (roomHalfW + effSize * 1.55);
+      this.targetX = this.walkDir * (roomHalfW + effSize * 1.95);
     } else {
       // Exit cleanly LEFT across open foreground floor (away from right hearth & never clipping books)
       this.walkDir = -1;
-      this.targetX = this.walkDir * (roomHalfW + effSize * 1.55);
+      this.targetX = this.walkDir * (roomHalfW + effSize * 1.95);
       this.targetDepthT = 0.78;
     }
     this.targetY = this.bounds.baseY;
     this.dismissStartX = this.x;
     this.dismissStartY = this.y;
-    this.dismissStartZ = this.mode === "floor2d" ? Math.max(-0.06, this.z) : this.z;
-    this.z = this.dismissStartZ;
+    this.dismissStartZ = this.z;
     const alreadyWalking = (this.state === "walking" || this.state === "entering");
     this.state = "leaving";
     if (alreadyWalking) {
       this.dismissStage = "exit";
       this.dismissPrepareSwapped = true;
       this.dismissTimer = 0;
+      this.dismissAccelTimer = 0.0;
       this.animState = "dismiss_walk";
       this._syncMetaMetrics(this._currentTexKey());
       this._applyPoseTexture();
       this._playPetSfx("paw");
     } else {
+      // 0.36s dismiss_prepare with smooth 0.18s _rest -> _walk crossfade
       this.dismissStage = "prepare";
-      this.dismissPrepareDur = 0.22;
+      this.dismissPrepareDur = 0.36;
       this.dismissTimer = 0;
       this.dismissPrepareSwapped = false;
+      this.poseCrossfadeBlend = 0.0;
+      this.poseCrossfadeDir = 1;
       this.animState = "dismiss_prepare";
       this._syncMetaMetrics(this._currentTexKey());
       this._applyPoseTexture();
@@ -3112,9 +3894,19 @@ export class SanctuaryPetRig {
       const aspect = img && img.width && img.height ? img.width / img.height : 1.0;
       restAspect = Math.max(0.28, Math.min(2.10, aspect));
     }
-    const altTex = !isMoving
-      ? (this.altMode === "tongue" ? this.tongueTex : (this.altMode === "groom" ? this.groomTex : null))
-      : null;
+
+    // Pose crossfade (_rest <-> _walk) takes priority over tongue/groom alt blend during transitions
+    const isPoseCrossfade = this.species !== "parrot" && this.poseCrossfadeDir !== 0 && this.poseCrossfadeBlend > 0.004;
+    let altTex = null;
+    let effAltBlend = 0.0;
+    if (isPoseCrossfade) {
+      altTex = this.poseCrossfadeDir > 0 ? this.walkTex : this.restTex;
+      effAltBlend = this.poseCrossfadeBlend;
+    } else if (!isMoving) {
+      altTex = this.altMode === "tongue" ? this.tongueTex : (this.altMode === "groom" ? this.groomTex : null);
+      effAltBlend = altTex ? this.altBlend : 0.0;
+    }
+
     let altAspect = restAspect;
     if (altTex && altTex.image && altTex.image.width && altTex.image.height) {
       altAspect = Math.max(0.28, Math.min(2.10, altTex.image.width / altTex.image.height));
@@ -3124,9 +3916,10 @@ export class SanctuaryPetRig {
       this.uniforms.uAltMap.value = tx;
       this.shadowUniforms.uAltMap.value = tx;
     }
-    const showAlt = !isMoving && altTex && this.altBlend > 0.004;
+    const showAlt = Boolean(altTex) && effAltBlend > 0.004;
     const quadAspect = showAlt ? Math.max(restAspect, altAspect) : restAspect;
-    this.mesh.scale.set(quadAspect * sizeScale, sizeScale, 1.0);
+    const depthMul = (this.species === "parrot" && isMoving) ? (this.flightDepthScale || 1.0) : 1.0;
+    this.mesh.scale.set(quadAspect * sizeScale * depthMul, sizeScale * depthMul, 1.0);
     const aspectScale = quadAspect;
     this.uniforms.uRestAspect.value = restAspect;
     this.uniforms.uAltAspect.value = altAspect;
@@ -3134,7 +3927,9 @@ export class SanctuaryPetRig {
     this.uniforms.uAspect.value = restAspect;
     this.uniforms.uBaseSize.value = this._baseSize;
     this.uniforms.uBlinkMap.value = this.blinkTex || tx;
-    this.uniforms.uHasBlinkMap.value = (!isMoving && this.blinkTex) ? 1.0 : 0.0;
+    this.uniforms.uHasBlinkMap.value = (!isMoving && !isPoseCrossfade && this.blinkTex) ? 1.0 : 0.0;
+    this.uniforms.uAltBlend.value = effAltBlend;
+    this.shadowUniforms.uAltBlend.value = effAltBlend;
 
     // Sync silhouette shadow uniforms
     this.shadowUniforms.uRestAspect.value = restAspect;
@@ -3144,7 +3939,7 @@ export class SanctuaryPetRig {
 
     // Keep real 3D PCFSoftShadowMap depth material synced in desk3d
     if (this.depthMat) {
-      const depthTx = (showAlt && this.altBlend > 0.5 && altTex) ? altTex : tx;
+      const depthTx = (showAlt && effAltBlend > 0.5 && altTex) ? altTex : tx;
       if (this.depthMat.map !== (depthTx || null)) {
         this.depthMat.map = depthTx || null;
         this.depthMat.needsUpdate = true;
@@ -3156,24 +3951,63 @@ export class SanctuaryPetRig {
     if (this.species === "parrot") {
       this.shadowUniforms.uIsPerch.value = 1.0;
       if (isMoving) {
+        // Zero takeoff/landing Y teleport: interpolate smoothly from perch claws -> clawsFlyV -> perch claws!
+        const fc = this._flightCurve;
+        const u = fc && fc.active ? Math.max(0.0, Math.min(1.0, fc.u)) : 0.5;
+        let matchEnv = 0.0;
+        if (fc && fc.active) {
+          if (u < 0.25 && !fc.isEntering) {
+            const t0 = u / 0.25;
+            matchEnv = 1.0 - (t0 * t0 * (3.0 - 2.0 * t0));
+          } else if (u > 0.72 && !fc.isDismiss) {
+            const t1 = (u - 0.72) / 0.28;
+            matchEnv = t1 * t1 * (3.0 - 2.0 * t1);
+          }
+        }
+        const flyAnchorY = -(this.hasDedicatedFlyTex ? this.clawsFlyV : this.clawsPerchV) * effSize;
+        const yMatch = fc && fc.active ? (fc.yMatchOffset * matchEnv) : 0.0;
         this.mesh.position.x = 0.0;
-        this.mesh.position.y = 0.0;
-        const baseBank = this.hasDedicatedFlyTex ? -0.06 * this.walkDir : -0.14 * this.walkDir;
+        this.mesh.position.y = flyAnchorY + yMatch;
+        const baseBank = this.hasDedicatedFlyTex ? -0.05 * this.walkDir : -0.12 * this.walkDir;
         this.mesh.rotation.set(0, 0, baseBank + (this.flightPitch || 0.0));
-        this.contactShadowMesh.visible = false;
         this.floorReflMesh.visible = false;
+
+        // Soft altitude-faded ground shadow beneath flying parrots during takeoff/landing!
+        const groundY = (this.mode === "desk3d" && this.surfaceCtx && Number.isFinite(this.surfaceCtx.seatY))
+          ? this.surfaceCtx.seatY
+          : (Number.isFinite(this.bounds.baseY) ? this.bounds.baseY : -3.8);
+        const altitude = Math.max(0.0, this.y - groundY);
+        const airOpacity = Math.exp(-altitude * 0.9) * 0.42 * this.curOpacity;
+        if (tx && airOpacity > 0.015) {
+          this.contactShadowMesh.visible = true;
+          this.shadowUniforms.uOpacity.value = airOpacity;
+          if (this.mode === "desk3d") {
+            this.contactShadowMesh.rotation.set(-Math.PI * 0.5, 0, 0);
+            this.contactShadowMesh.position.set(0.0, groundY - this.y + 0.006, 0.0);
+            const sc = (0.58 + altitude * 0.16) * sizeScale;
+            this.contactShadowMesh.scale.set(sc, sc * 0.72, 1.0);
+          } else {
+            this.contactShadowMesh.rotation.set(0, 0, 0);
+            this.contactShadowMesh.position.set(0.0, groundY - this.y + 0.02, -0.004);
+            this.contactShadowMesh.scale.set((0.46 + altitude * 0.14) * sizeScale, (0.12 + altitude * 0.03) * sizeScale, 1.0);
+          }
+        } else {
+          this.contactShadowMesh.visible = false;
+        }
+        this._setFlipX(this.walkDir >= 0 ? 1.0 : -1.0);
       } else {
         this.mesh.position.x = this.perchHopOffsetX;
-        this.mesh.position.y = -this.clawsV * effSize;
+        this.mesh.position.y = -this.clawsPerchV * effSize + this.perchHopLiftY;
         this.mesh.rotation.set(0, 0, 0);
         this.contactShadowMesh.visible = Boolean(tx);
         this.floorReflMesh.visible = false;
         this.contactShadowMesh.rotation.set(0, 0, 0);
         this.contactShadowMesh.position.set(this.perchHopOffsetX, -0.005 * sizeScale, -0.003);
+        const hopShadowFade = 1.0 - Math.min(0.65, this.perchHopLiftY * 8.0);
         this.contactShadowMesh.scale.set(0.24 * sizeScale, 0.032 * sizeScale, 1.0);
-        this.shadowUniforms.uOpacity.value = this.baseShadowOpacity * 0.42 * this.curOpacity;
+        this.shadowUniforms.uOpacity.value = this.baseShadowOpacity * 0.42 * this.curOpacity * hopShadowFade;
+        this._setFlipX(this._computeInwardPerchFlipX());
       }
-      this._setFlipX(isMoving ? (this.walkDir >= 0 ? 1.0 : -1.0) : 1.0);
       this._layoutSpeechBubble();
       return;
     }
@@ -3182,6 +4016,8 @@ export class SanctuaryPetRig {
     const activeSinkY = (this.mode === "desk3d" && !isMoving && this.surfaceCtx)
       ? (Number(this.surfaceCtx.sinkY) || 0.0)
       : 0.0;
+    const walkShadowPulse = isMoving ? (1.0 + 0.06 * Math.abs(Math.sin(this.walkPhase))) : 1.0;
+    const turnShadowScale = 1.0 - 0.35 * Math.max(0.0, Math.min(1.0, this.turnSquashX));
     this.shadowUniforms.uIsPerch.value = 0.0;
     this.mesh.position.x = 0.0;
     this.mesh.position.y = -bottomGap * effSize + activeSinkY;
@@ -3196,7 +4032,11 @@ export class SanctuaryPetRig {
       // Center contact shadow pool directly beneath tilted torso, paws & hindquarters
       const shadowZ = isMoving ? (-0.08 * sizeScale) : (-0.24 * sizeScale);
       this.contactShadowMesh.position.set(0.02 * sizeScale, 0.003, shadowZ);
-      this.contactShadowMesh.scale.set(aspectScale * sizeScale * 1.48, sizeScale * (isMoving ? 0.98 : 1.24), 1.0);
+      this.contactShadowMesh.scale.set(
+        aspectScale * sizeScale * 1.48 * walkShadowPulse * turnShadowScale,
+        sizeScale * (isMoving ? 0.98 : 1.24),
+        1.0
+      );
       this.floorReflMesh.visible = false;
       this._applySurfaceBoundsClamp();
     } else {
@@ -3206,8 +4046,8 @@ export class SanctuaryPetRig {
       // pawLineV = 0.32 on shadow quad (height = 0.54 * effSize) -> center at y = +0.0972 * effSize puts pawLineV at y = 0.000!
       const shadowH = 0.54 * sizeScale;
       this.contactShadowMesh.position.set(0.0, 0.0972 * effSize, -0.004);
-      this.contactShadowMesh.scale.set(aspectScale * sizeScale * 1.46, shadowH, 1.0);
-      this.floorReflMesh.visible = Boolean(this.bounds.darkWoodFloor) && Boolean(tx) && !isMoving;
+      this.contactShadowMesh.scale.set(aspectScale * sizeScale * 1.46 * walkShadowPulse * turnShadowScale, shadowH, 1.0);
+      this.floorReflMesh.visible = Boolean(this.bounds.darkWoodFloor) && Boolean(tx) && !isMoving && !isPoseCrossfade;
       this.floorReflMesh.position.set(0, -0.16 * sizeScale, -0.003);
       this.floorReflMesh.scale.set(aspectScale * sizeScale, 0.54 * sizeScale, 1.0);
     }
@@ -3470,8 +4310,14 @@ export class SanctuaryPetRig {
     this.uniforms.uGlideFactor.value = this.glideFactor;
     this.uniforms.uTalkPhase.value = this.talkPhase;
     this.uniforms.uTalkAmt.value = this.talkAmt;
-    this.uniforms.uAltBlend.value = this.altBlend;
-    this.shadowUniforms.uAltBlend.value = this.altBlend;
+    const effAlt = (this.species !== "parrot" && this.poseCrossfadeDir !== 0 && this.poseCrossfadeBlend > 0.004)
+      ? this.poseCrossfadeBlend
+      : this.altBlend;
+    this.uniforms.uAltBlend.value = effAlt;
+    this.shadowUniforms.uAltBlend.value = effAlt;
+    this.uniforms.uGaitBlend.value = this.gaitBlend;
+    this.uniforms.uTurnSquashX.value = this.turnSquashX;
+    this.uniforms.uLandingFlare.value = this.landingFlare;
     this.uniforms.uPantPhase.value = this.pantPhase;
     this.uniforms.uPantAmt.value = this.pantAmt;
     this.uniforms.uGroomPhase.value = this.groomPhase;
@@ -3488,6 +4334,19 @@ export class SanctuaryPetRig {
     this.uniforms.uSniffAmt.value = this.curSniffAmt;
     this.uniforms.uOpacity.value = this.curOpacity;
     this.uniforms.uPoseMode.value = this._computePoseMode();
+  }
+
+  _evalCubicBezier(fc, t) {
+    const e = Math.max(0.0, Math.min(1.0, t));
+    const inv = 1.0 - e;
+    const inv2 = inv * inv;
+    const e2 = e * e;
+    const x = inv2 * inv * fc.p0x + 3.0 * inv2 * e * fc.p1x + 3.0 * inv * e2 * fc.p2x + e2 * e * fc.p3x;
+    const y = inv2 * inv * fc.p0y + 3.0 * inv2 * e * fc.p1y + 3.0 * inv * e2 * fc.p2y + e2 * e * fc.p3y;
+    const z = inv2 * inv * fc.p0z + 3.0 * inv2 * e * fc.p1z + 3.0 * inv * e2 * fc.p2z + e2 * e * fc.p3z;
+    const vx = 3.0 * inv2 * (fc.p1x - fc.p0x) + 6.0 * inv * e * (fc.p2x - fc.p1x) + 3.0 * e2 * (fc.p3x - fc.p2x);
+    const vy = 3.0 * inv2 * (fc.p1y - fc.p0y) + 6.0 * inv * e * (fc.p2y - fc.p1y) + 3.0 * e2 * (fc.p3y - fc.p2y);
+    return { x, y, z, vx, vy };
   }
 
   update(dt, _t) {
@@ -3760,8 +4619,25 @@ export class SanctuaryPetRig {
         this.tgtBodyLeanX = 0.24 * this.walkDir;
         this.tgtTailAmp = isDog ? 0.075 : 0.055;
       }
+    } else if (this.species === "parrot" && this.flightPhase === "takeoff") {
+      const p = Math.min(1.0, this.flightPhaseTimer / Math.max(0.05, this.takeoffDur));
+      this.tgtSquashY = -0.14 * Math.sin(p * Math.PI);
+      this.tgtBodyLeanX = 0.22 * this.walkDir;
+      tgtBounce = -0.02 * Math.sin(p * Math.PI);
+      this.tgtHeadLift = 0.020 * (1.0 - p);
+      this.tgtHeadLookX = 0.020 * this.walkDir;
+      this.tgtTailAmp = 0.045;
+    } else if (this.species === "parrot" && this.flightPhase === "touchdown") {
+      const p = Math.min(1.0, this.flightPhaseTimer / Math.max(0.05, this.touchdownDur));
+      this.tgtSquashY = -0.10 * (1.0 - p);
+      this.tgtHeadLift = 0.014 * (1.0 - p);
+      this.tgtTailAmp = 0.038 * (1.0 - p * 0.5);
+    } else if (this.transitionStage === "turning") {
+      this.tgtHeadLookX = 0.022 * this.turnTargetDir;
+      this.tgtBodyLeanX = 0.14 * this.turnTargetDir;
+      this.tgtTailAmp = isDog ? 0.052 : 0.036;
     } else if (this.transitionStage === "stand_up") {
-      const p = Math.min(1.0, this.transitionTimer / 0.26);
+      const p = Math.min(1.0, this.transitionTimer / 0.42);
       const springOut = 1.0 - Math.pow(1.0 - p, 3);
       this.tgtSquashY = p < 0.30 ? -0.06 : 0.05 * springOut;
       this.tgtRiseAmt = 1.0 - Math.abs(p - 0.5) * 2.0;
@@ -3770,10 +4646,22 @@ export class SanctuaryPetRig {
       this.tgtBodyLeanX = 0.20 * this.walkDir;
       this.tgtTailAmp = isDog ? 0.065 : 0.045;
     } else if (this.transitionStage === "sit_down") {
-      const p = Math.min(1.0, this.transitionTimer / 0.26);
+      const p = Math.min(1.0, this.transitionTimer / 0.42);
       this.tgtSquashY = -0.06 * Math.sin(p * Math.PI);
       this.tgtHeadLift = 0.008 * (1.0 - p);
       this.tgtTailAmp = isDog ? 0.048 : 0.035;
+    } else if (this.walkPauseTimer > 0 && this.walkPauseKind !== "none") {
+      if (this.walkPauseKind === "sniff") {
+        tgtSniff = 0.85;
+        this.tgtHeadLift = -0.014;
+        this.tgtHeadTilt = Math.sin(this.sniffPhase * 0.4) * 0.05;
+        this.tgtHeadLookX = 0.014 * this.walkDir;
+      } else {
+        this.tgtHeadLookX = 0.025 * this.walkDir;
+        this.tgtHeadTilt = 0.08 * this.walkDir;
+        this.tgtHeadLift = 0.018;
+      }
+      this.tgtTailAmp = isDog ? 0.050 : 0.030;
     } else if (this.state === "petted") {
       this.animState = "purr_pet";
       this.tgtHeadLift = 0.018 + this.happyLevel * 0.012;
@@ -3827,13 +4715,66 @@ export class SanctuaryPetRig {
       this.tgtHeadLookX = 0.0;
       this.tgtTailAmp = 0.055;
     } else if (this.idleState === "perch_hop") {
-      tgtBounce = Math.abs(Math.sin(this.happyPhase * 2.6)) * 0.052;
-      nextHopOffsetX = Math.sin(this.happyPhase * 1.3) * 0.085;
-      this.tgtBodyLeanX = Math.sin(this.happyPhase * 1.3) * 0.48;
-      this.tgtHeadLift = 0.018;
-      this.tgtHeadTilt = Math.sin(this.happyPhase * 1.3) * 0.09;
-      this.tgtHeadLookX = 0.0;
-      this.tgtTailAmp = 0.040;
+      if (isParrot && !this._isWalkPoseActive()) {
+        const hs = this._hopState;
+        if (!hs.active) {
+          const hopDelta = (Math.random() < 0.5 ? 1 : -1) * (0.045 + Math.random() * 0.045);
+          hs.active = true;
+          hs.hopsLeft = 2 + (Math.random() < 0.5 ? 1 : 0);
+          hs.phase = "crouch";
+          hs.timer = 0.0;
+          hs.startX = this.perchHopOffsetX;
+          hs.targetX = Math.max(-0.095, Math.min(0.095, this.perchHopOffsetX + hopDelta));
+          hs.liftY = 0.0;
+        }
+        hs.timer += stepDt;
+        if (hs.phase === "crouch") {
+          this.tgtSquashY = -0.08;
+          hs.liftY = 0.0;
+          if (hs.timer >= 0.14) {
+            hs.phase = "airborne";
+            hs.timer = 0.0;
+          }
+        } else if (hs.phase === "airborne") {
+          const p = Math.min(1.0, hs.timer / 0.20);
+          nextHopOffsetX = hs.startX + (hs.targetX - hs.startX) * p;
+          hs.liftY = Math.sin(p * Math.PI) * 0.085;
+          this.tgtSquashY = 0.04;
+          if (hs.timer >= 0.20) {
+            hs.phase = "settle";
+            hs.timer = 0.0;
+            hs.liftY = 0.0;
+            this._playPetSfx("paw");
+          }
+        } else {
+          const p = Math.min(1.0, hs.timer / 0.14);
+          nextHopOffsetX = hs.targetX;
+          hs.liftY = 0.0;
+          this.tgtSquashY = -0.05 * (1.0 - p);
+          if (hs.timer >= 0.14) {
+            hs.hopsLeft -= 1;
+            if (hs.hopsLeft > 0) {
+              const hopDelta = (Math.random() < 0.5 ? 1 : -1) * (0.045 + Math.random() * 0.045);
+              hs.phase = "crouch";
+              hs.timer = 0.0;
+              hs.startX = nextHopOffsetX;
+              hs.targetX = Math.max(-0.095, Math.min(0.095, nextHopOffsetX + hopDelta));
+            } else {
+              hs.active = false;
+              this.idleState = "relaxed";
+              this.idleTimer = 2.0 + Math.random() * 1.8;
+            }
+          }
+        }
+        this.tgtBodyLeanX = (hs.targetX - hs.startX) * 3.2;
+        this.tgtHeadLift = 0.018;
+        this.tgtHeadTilt = (hs.targetX >= hs.startX ? 1 : -1) * 0.08;
+        this.tgtHeadLookX = 0.0;
+        this.tgtTailAmp = 0.040;
+      } else {
+        this._hopState.active = false;
+        this._hopState.liftY = 0.0;
+      }
     } else if (this.idleState === "tongue_pant") {
       this.tgtHeadLift = 0.022;
       this.tgtHeadTilt = -0.04;
@@ -3889,12 +4830,26 @@ export class SanctuaryPetRig {
     this.rufflePhase += stepDt * (tgtRuffle > 0.1 ? 10.5 : 3.0);
 
     if (isParrot && !this._isWalkPoseActive()) {
-      const prevHop = this.perchHopOffsetX;
-      this.perchHopOffsetX += (nextHopOffsetX - this.perchHopOffsetX) * (1.0 - Math.exp(-stepDt * 10.0));
-      if (Math.abs(this.perchHopOffsetX - prevHop) > 0.0005) {
-        this.mesh.position.x = this.perchHopOffsetX;
-        this.contactShadowMesh.position.x = this.perchHopOffsetX;
-        this._layoutSpeechBubble();
+      const prevHopX = this.perchHopOffsetX;
+      const prevHopY = this.perchHopLiftY;
+      if (this.idleState === "perch_hop" && this._hopState.active) {
+        if (this._hopState.phase === "airborne") {
+          this.perchHopOffsetX = nextHopOffsetX;
+        } else if (this._hopState.phase === "settle") {
+          this.perchHopOffsetX = this._hopState.targetX;
+        }
+        this.perchHopLiftY = this._hopState.liftY;
+      } else {
+        this._hopState.active = false;
+        this._hopState.liftY = 0.0;
+        const hopEase = 1.0 - Math.exp(-stepDt * 10.0);
+        this.perchHopOffsetX += (0.0 - this.perchHopOffsetX) * hopEase;
+        this.perchHopLiftY += (0.0 - this.perchHopLiftY) * hopEase;
+        if (Math.abs(this.perchHopOffsetX) < 0.0004) this.perchHopOffsetX = 0.0;
+        if (Math.abs(this.perchHopLiftY) < 0.0004) this.perchHopLiftY = 0.0;
+      }
+      if (Math.abs(this.perchHopOffsetX - prevHopX) > 0.0005 || Math.abs(this.perchHopLiftY - prevHopY) > 0.0005) {
+        this._applyPoseTexture();
       }
     }
 
@@ -3910,6 +4865,7 @@ export class SanctuaryPetRig {
     let moving = 0;
     let flying = 0;
     let tgtGlide = 0.0;
+    let tgtFlare = 0.0;
 
     if (this.species === "parrot") {
       if (this.state === "leaving") {
@@ -3917,7 +4873,7 @@ export class SanctuaryPetRig {
           this.animState = "dismiss_prepare";
           this.dismissTimer += stepDt;
           const hopP = Math.min(1.0, this.dismissTimer / Math.max(0.05, this.dismissPrepareDur));
-          if (hopP > 0.55 && !this.dismissPrepareSwapped) {
+          if (hopP >= 0.55 && !this.dismissPrepareSwapped) {
             this.dismissPrepareSwapped = true;
             if (this.mode === "floor2d") this.z = 0.20;
             this._syncMetaMetrics(this._currentTexKey());
@@ -3937,26 +4893,20 @@ export class SanctuaryPetRig {
           moving = 1;
           flying = 1;
           this.animState = "dismiss_fly";
-          const da = this.dismissArc;
-          if (da) {
-            da.t += stepDt / da.dur;
-            const u = Math.min(1.0, da.t);
-            const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-            const inv = 1 - e;
-            const nx = inv * inv * da.sx + 2 * inv * e * da.cx + e * e * da.ex;
-            const ny = inv * inv * da.sy + 2 * inv * e * da.cy + e * e * da.ey;
-            const nz = this.mode === "floor2d" ? 0.20 : (inv * inv * da.sz + 2 * inv * e * da.cz + e * e * da.ez);
-            const dxStep = nx - this.x;
-            const dyStep = ny - this.y;
-            if (Math.abs(dxStep) > 0.001) this.walkDir = dxStep >= 0 ? 1 : -1;
-            const slope = Math.hypot(dxStep, dyStep) > 0.0005
-              ? Math.max(-0.24, Math.min(0.32, Math.atan2(dyStep, Math.abs(dxStep)) * 0.42))
-              : 0.0;
+          const fc = this._flightCurve;
+          if (fc && fc.active) {
+            fc.u = Math.min(1.0, fc.u + stepDt / Math.max(0.2, fc.dur));
+            const e = Math.min(1.0, Math.pow(fc.u, 1.15));
+            const pt = this._evalCubicBezier(fc, e);
+            const nz = this.mode === "floor2d" ? 0.20 : pt.z;
+            if (Math.abs(pt.vx) > 0.02) this.walkDir = pt.vx >= 0 ? 1 : -1;
+            const slope = Math.max(-0.26, Math.min(0.34, Math.atan2(pt.vy, Math.max(0.2, Math.abs(pt.vx))) * 0.42));
             this.flightPitch = slope * this.walkDir;
-            // Brief soar near top of exit arc
-            tgtGlide = (u > 0.42 && u < 0.68) ? 0.72 : 0.0;
-            this.x = nx;
-            this.y = ny;
+            tgtGlide = (fc.u > 0.44 && fc.u < 0.68) ? 0.65 : 0.0;
+            tgtFlare = 0.0;
+            this.flightDepthScale = 1.0 - 0.08 * fc.u;
+            this.x = pt.x;
+            this.y = pt.y;
             this.z = nz;
             this.curOpacity = 1.0;
             this._applyPoseTexture();
@@ -3964,12 +4914,16 @@ export class SanctuaryPetRig {
             const { roomHalfW, roomHalfH } = this._getExitFrustumBounds();
             const effSize = this._getEffectiveSize();
             const offScreen = Math.abs(this.x) > (roomHalfW + effSize * 1.5) || this.y > (roomHalfH + effSize * 1.3);
-            if (offScreen || da.t >= 1.0) {
+            if (offScreen || fc.u >= 1.0) {
+              fc.active = false;
+              this.flightArc = null;
+              this.dismissArc = null;
               this.state = "gone";
               this.animState = "idle";
               this.dismissStage = "none";
-              this.dismissArc = null;
+              this.flightPhase = "none";
               this.flightPitch = 0.0;
+              this.flightDepthScale = 1.0;
               this.group.visible = false;
               this._clearParticles();
               if (this.onGone) this.onGone();
@@ -3977,80 +4931,88 @@ export class SanctuaryPetRig {
             }
           }
         }
-      } else if (this.state === "flying" && this.flightArc) {
-        moving = 1;
-        flying = 1;
-        this.animState = "parrot_fly";
-        const fa = this.flightArc;
-        fa.t += stepDt / fa.dur;
-        if (fa.t >= 1.0) {
-          this.activePerchIdx = fa.targetIdx;
-          const endZ = this.mode === "floor2d" ? Math.max(-0.06, fa.ez) : fa.ez;
-          this.perchAnchor = { x: fa.ex, barY: fa.ey, z: endZ };
-          this.x = fa.ex;
-          this.y = fa.ey;
-          this.z = endZ;
-          this.flightArc = null;
+      } else if (this.state === "flying" || this.state === "entering") {
+        if (this.flightPhase === "takeoff") {
+          this.flightPhaseTimer += stepDt;
+          this.animState = "parrot_takeoff";
+          if (this.flightPhaseTimer >= this.takeoffDur) {
+            this.flightPhase = "climb";
+            this.flightPhaseTimer = 0.0;
+            this.animState = "parrot_fly";
+            this._playPetSfx("flutter");
+            this._syncMetaMetrics(this._currentTexKey());
+            this._applyPoseTexture();
+          }
+        } else if (this.flightPhase === "touchdown") {
+          this.flightPhaseTimer += stepDt;
+          this.animState = "parrot_touchdown";
+          tgtFlare = 0.0;
           this.flightPitch = 0.0;
-          this.glideFactor = 0.0;
-          this.state = "perched";
-          this.idleState = "head_bob";
-          this.animState = "parrot_hop";
-          this.idleTimer = 2.6;
-          this.stateTimer = 7.5 + Math.random() * 7.5;
-          this._syncMetaMetrics(this._currentTexKey());
-          this._applyPoseTexture();
+          this.flightDepthScale = 1.0;
+          if (this.flightPhaseTimer >= this.touchdownDur) {
+            this.state = "perched";
+            this.flightPhase = "none";
+            this.flightPhaseTimer = 0.0;
+            this.idleState = "head_bob";
+            this.animState = "idle";
+            this.idleTimer = 2.4;
+            this.stateTimer = 7.5 + Math.random() * 7.5;
+            this._syncMetaMetrics(this._currentTexKey());
+            this._applyPoseTexture();
+          }
         } else {
-          const u = fa.t;
-          const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-          const inv = 1 - e;
-          const nx = inv * inv * fa.sx + 2 * inv * e * fa.cx + e * e * fa.ex;
-          const ny = inv * inv * fa.sy + 2 * inv * e * fa.cy + e * e * fa.ey;
-          const nz = this.mode === "floor2d" ? 0.18 : (inv * inv * fa.sz + 2 * inv * e * fa.cz + e * e * fa.ez);
-          const dxStep = nx - this.x;
-          const dyStep = ny - this.y;
-          if (Math.abs(dxStep) > 0.001) this.walkDir = dxStep >= 0 ? 1 : -1;
-          const slope = Math.hypot(dxStep, dyStep) > 0.0005
-            ? Math.max(-0.24, Math.min(0.28, Math.atan2(dyStep, Math.abs(dxStep)) * 0.38))
-            : 0.0;
-          this.flightPitch = slope * this.walkDir;
-          // Natural flap-flap-glide-flare flight arc: climb beats -> mid-arc glide -> landing flare
-          tgtGlide = (u > 0.36 && u < 0.68) ? 0.86 : 0.0;
-          this.x = nx;
-          this.y = ny;
-          this.z = nz;
-          this._applyPoseTexture();
+          moving = 1;
+          flying = 1;
+          this.animState = this.state === "entering" ? "enter" : "parrot_fly";
+          const fc = this._flightCurve;
+          if (fc && fc.active) {
+            fc.u = Math.min(1.0, fc.u + stepDt / Math.max(0.2, fc.dur));
+            const e = fc.u < 0.5 ? 2.0 * fc.u * fc.u : 1.0 - Math.pow(-2.0 * fc.u + 2.0, 2.0) / 2.0;
+            if (fc.u < 0.30) {
+              this.flightPhase = "climb";
+              tgtGlide = 0.0;
+              tgtFlare = 0.0;
+            } else if (fc.u < 0.72) {
+              this.flightPhase = "cruise";
+              const glideEnd = 0.36 + Math.max(0.14, this.glideRatio || 0.26) * 1.1;
+              tgtGlide = (fc.u > 0.36 && fc.u < glideEnd) ? 0.88 : 0.0;
+              tgtFlare = 0.0;
+            } else {
+              this.flightPhase = "landing_flare";
+              tgtGlide = 0.0;
+              tgtFlare = Math.min(1.0, (fc.u - 0.72) / 0.24);
+            }
+            const pt = this._evalCubicBezier(fc, e);
+            const endZ = this.mode === "floor2d" ? Math.max(-0.06, fc.p3z) : fc.p3z;
+            if (Math.abs(pt.vx) > 0.02) this.walkDir = pt.vx >= 0 ? 1 : -1;
+            const baseSlope = Math.max(-0.24, Math.min(0.28, Math.atan2(pt.vy, Math.max(0.2, Math.abs(pt.vx))) * 0.38)) * this.walkDir;
+            const flarePitch = 0.24 * this.landingFlare * this.walkDir;
+            this.flightPitch = baseSlope * (1.0 - this.landingFlare * 0.65) + flarePitch;
+            this.flightDepthScale = 1.0 + 0.05 * Math.sin(Math.PI * fc.u);
+            this.x = pt.x;
+            this.y = pt.y;
+            this.z = this.mode === "floor2d" ? 0.18 : pt.z;
+            if (fc.u >= 1.0) {
+              this.activePerchIdx = fc.targetIdx;
+              this.perchAnchor = { x: fc.p3x, barY: fc.p3y, z: endZ };
+              this.x = fc.p3x;
+              this.y = fc.p3y;
+              this.z = endZ;
+              fc.active = false;
+              this.flightArc = null;
+              this.flightPhase = "touchdown";
+              this.flightPhaseTimer = 0.0;
+              this.glideFactor = 0.0;
+              this.flightPitch = 0.0;
+              this.flightDepthScale = 1.0;
+              this.animState = "parrot_touchdown";
+              this._playPetSfx("paw");
+              this._syncMetaMetrics(this._currentTexKey());
+            }
+            this._applyPoseTexture();
+            this._syncPosition();
+          }
         }
-        this._syncPosition();
-      } else if (this.state === "entering") {
-        moving = 1;
-        flying = 1;
-        this.animState = "enter";
-        const speed = 2.4;
-        const dx = this.targetX - this.x;
-        const dy = this.targetY - this.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist <= speed * stepDt * 1.25) {
-          this.x = this.targetX;
-          this.y = this.targetY;
-          this.z = this.mode === "floor2d" ? Math.max(-0.06, this.perchAnchor.z) : this.perchAnchor.z;
-          this.flightPitch = 0.0;
-          this.glideFactor = 0.0;
-          this.state = "perched";
-          this.animState = "idle";
-          this.stateTimer = 7.0 + Math.random() * 6.5;
-          this._syncMetaMetrics(this._currentTexKey());
-          this._applyPoseTexture();
-        } else {
-          this.walkDir = dx >= 0 ? 1 : -1;
-          this.x += (dx / dist) * speed * stepDt;
-          this.y += (dy / dist) * speed * stepDt;
-          if (this.mode === "floor2d") this.z = 0.18;
-          this.flightPitch = Math.max(-0.22, Math.min(0.22, Math.atan2(dy, Math.abs(dx)) * 0.35)) * this.walkDir;
-          tgtGlide = dist > 1.2 && dist < 2.2 ? 0.65 : 0.0;
-          this._applyPoseTexture();
-        }
-        this._syncPosition();
       } else if (this.state === "perched" || this.state === "sleeping") {
         this.stateTimer -= stepDt;
         if (this.state === "sleeping" || this.idleState === "sleeping") {
@@ -4100,47 +5062,53 @@ export class SanctuaryPetRig {
         }
       }
     } else {
-      const baseSpeed = this.species === "dog" ? 1.25 : 0.92;
+      this.gaitBlend += (this.targetGaitBlend - this.gaitBlend) * (1.0 - Math.exp(-stepDt * 6.0));
       if (this.state === "leaving") {
         if (this.dismissStage === "prepare") {
           this.animState = "dismiss_prepare";
           this.dismissTimer += stepDt;
-          if (!this.dismissPrepareSwapped && this.dismissTimer >= this.dismissPrepareDur * 0.45) {
+          this.poseCrossfadeDir = 1;
+          this.poseCrossfadeBlend = Math.min(1.0, this.dismissTimer / 0.18);
+          this._applyPoseTexture();
+          if (!this.dismissPrepareSwapped && this.dismissTimer >= 0.18) {
             this.dismissPrepareSwapped = true;
+            this.poseCrossfadeDir = 0;
+            this.poseCrossfadeBlend = 0.0;
             this.walkScaleFactor = this._computeWalkMassComp();
             this._syncMetaMetrics(this._currentTexKey());
             this._applyPoseTexture();
           }
           if (this.dismissTimer >= this.dismissPrepareDur) {
             this.dismissStage = "exit";
+            this.dismissAccelTimer = 0.0;
+            this.poseCrossfadeDir = 0;
+            this.poseCrossfadeBlend = 0.0;
             this.animState = "dismiss_walk";
             this._playPetSfx("paw");
           }
         } else {
           moving = 1;
           this.animState = "dismiss_walk";
-          const trotSpeed = this.species === "dog" ? 2.95 : 2.45;
-          const dx = this.targetX - this.x;
-          this.walkDir = dx >= 0 ? 1 : -1;
+          this.dismissAccelTimer += stepDt;
+          const ramp = Math.min(1.0, this.dismissAccelTimer / 0.35);
+          const trotSpeed = (isDog ? 2.85 : 2.30) * (0.42 + 0.58 * ramp);
+          this.targetGaitBlend = isDog ? 1.0 : 0.0;
+          if (this.walkDir !== 1 && this.walkDir !== -1) {
+            this.walkDir = (this.targetX - this.x) >= 0 ? 1 : -1;
+          }
+          const prevX = this.x;
+          const prevY = this.y;
           this.x += this.walkDir * trotSpeed * stepDt;
           if (this.mode === "floor2d") {
             this.z = Math.max(-0.06, this.dismissStartZ);
-            // Smoothly step slightly forward onto clear foreground floorboards during walk-out
-            const prevD = this.floorDepthT;
             this.floorDepthT += (this.targetDepthT - this.floorDepthT) * Math.min(1, stepDt * 2.2);
             this._syncFloorDepthMetrics();
-            if (Math.abs(this.floorDepthT - prevD) > 0.001) {
-              this._applyPoseTexture();
-            }
           }
-          const prevWalkPhase = this.walkPhase;
-          this.walkPhase += stepDt * (this.species === "dog" ? 12.2 : 9.8);
+          this._advanceDistanceLockedWalk(this.x - prevX, this.y - prevY, stepDt, isDog);
           this.curOpacity = 1.0;
           this.shadowUniforms.uOpacity.value = this.baseShadowOpacity;
           this._setFlipX(this.walkDir >= 0 ? 1.0 : -1.0);
-          if (Math.floor(prevWalkPhase / Math.PI) !== Math.floor(this.walkPhase / Math.PI)) {
-            this._playPetSfx("paw");
-          }
+          this._applyPoseTexture();
           this._syncPosition();
           const { roomHalfW } = this._getExitFrustumBounds();
           const effSize = this._getEffectiveSize();
@@ -4156,34 +5124,73 @@ export class SanctuaryPetRig {
         }
       } else if (this.transitionStage === "stand_up") {
         this.animState = "stand_up";
+        const prevT = this.transitionTimer;
         this.transitionTimer += stepDt;
-        const swappedBefore = this.transitionTimer - stepDt >= 0.14;
-        const swappedNow = this.transitionTimer >= 0.14;
-        if (!swappedBefore && swappedNow) {
+        if (this.transitionTimer >= 0.16 && prevT < 0.30) {
+          this.poseCrossfadeDir = 1;
+          this.poseCrossfadeBlend = Math.min(1.0, (this.transitionTimer - 0.16) / 0.14);
+          this._applyPoseTexture();
+        }
+        if (prevT < 0.30 && this.transitionTimer >= 0.30) {
+          this.poseCrossfadeDir = 0;
+          this.poseCrossfadeBlend = 0.0;
           this._syncMetaMetrics(this._currentTexKey());
           this._applyPoseTexture();
         }
-        if (this.transitionTimer >= 0.26) {
+        if (this.transitionTimer >= 0.42) {
           this.transitionStage = "none";
-          this.targetX = this._clampFloorX(this.pendingWalkTargetX);
-          this.targetDepthT = Math.max(0.14, Math.min(0.94, this.pendingWalkTargetDepthT));
-          this.walkDir = this.targetX >= this.x ? 1 : -1;
-          this.state = "walking";
-          this.animState = this.pendingWalkTrot ? "trot" : "walk";
-          this._syncMetaMetrics(this._currentTexKey());
-          this._applyPoseTexture();
+          this.poseCrossfadeDir = 0;
+          this.poseCrossfadeBlend = 0.0;
+          if (this.turnTargetDir !== this.walkDir) {
+            this._startPivotTurn(this.turnTargetDir, "walk");
+          } else {
+            this._launchWalkPath(
+              this.pendingWalkTargetX,
+              this.mode === "desk3d" ? this.pendingWalkTargetZ : this.pendingWalkTargetDepthT,
+              { isTrot: this.pendingWalkTrot, allowPause: this.pendingWalkAllowPause }
+            );
+          }
+        }
+      } else if (this.transitionStage === "turning") {
+        this.animState = "turning";
+        this.transitionTimer += stepDt;
+        const p = Math.min(1.0, this.transitionTimer / Math.max(0.05, this.turnDur));
+        this.turnSquashX = Math.sin(p * Math.PI);
+        if (p >= 0.5 && !this.turnFlipped) {
+          this.turnFlipped = true;
+          this.walkDir = this.turnTargetDir;
+          this._setFlipX(this.walkDir >= 0 ? 1.0 : -1.0);
+        }
+        this._applyPoseTexture();
+        if (p >= 1.0) {
+          this.turnSquashX = 0.0;
+          this.transitionStage = "none";
+          moving = 1;
+          this._launchWalkPath(
+            this.pendingWalkTargetX,
+            this.mode === "desk3d" ? this.pendingWalkTargetZ : this.pendingWalkTargetDepthT,
+            { isTrot: this.pendingWalkTrot, allowPause: this.pendingWalkAllowPause }
+          );
         }
       } else if (this.transitionStage === "sit_down") {
         this.animState = "sit_down";
+        const prevT = this.transitionTimer;
         this.transitionTimer += stepDt;
-        const swappedBefore = this.transitionTimer - stepDt >= 0.10;
-        const swappedNow = this.transitionTimer >= 0.10;
-        if (!swappedBefore && swappedNow) {
+        if (this.transitionTimer >= 0.14 && prevT < 0.32) {
+          this.poseCrossfadeDir = -1;
+          this.poseCrossfadeBlend = Math.min(1.0, (this.transitionTimer - 0.14) / 0.18);
+          this._applyPoseTexture();
+        }
+        if (prevT < 0.32 && this.transitionTimer >= 0.32) {
+          this.poseCrossfadeDir = 0;
+          this.poseCrossfadeBlend = 0.0;
           this._syncMetaMetrics(this._currentTexKey());
           this._applyPoseTexture();
         }
-        if (this.transitionTimer >= 0.26) {
+        if (this.transitionTimer >= 0.42) {
           this.transitionStage = "none";
+          this.poseCrossfadeDir = 0;
+          this.poseCrossfadeBlend = 0.0;
           if (this.pendingWalkTrot && this.species === "dog") {
             this.state = "lying";
             this.idleState = "play_bow";
@@ -4203,48 +5210,77 @@ export class SanctuaryPetRig {
           this._applyPoseTexture();
         }
       } else if (this.state === "entering" || this.state === "walking") {
-        moving = 1;
-        const isTrot = this.animState === "trot";
-        const spd = isTrot ? baseSpeed * 1.24 : baseSpeed;
-        const clampedTargetX = this._clampFloorX(this.targetX);
-        this.targetX = clampedTargetX;
-        const dx = clampedTargetX - this.x;
-        const dDepth = this.targetDepthT - this.floorDepthT;
-        const distLeft = Math.abs(dx);
-        const decel = distLeft < 0.35 ? Math.max(0.45, distLeft / 0.35) : 1.0;
-        if (distLeft <= spd * decel * stepDt * 1.25 && Math.abs(dDepth) < 0.03) {
-          this.x = clampedTargetX;
-          this.floorDepthT = this.targetDepthT;
-          this._syncFloorDepthMetrics();
-          this._applyPoseTexture();
-          this.transitionStage = "sit_down";
-          this.transitionTimer = 0;
-          this.animState = "sit_down";
-        } else {
-          if (distLeft > 0.01) {
-            this.walkDir = dx >= 0 ? 1 : -1;
-            const stepX = Math.min(distLeft, spd * decel * stepDt);
-            this.x += this.walkDir * stepX;
+        if (this.walkPauseTimer > 0) {
+          moving = 0;
+          this.walkPauseTimer -= stepDt;
+          this.targetGaitBlend = 0.0;
+          if (this.walkPauseKind === "sniff") {
+            this.curSniffAmt += (0.85 - this.curSniffAmt) * (1.0 - Math.exp(-stepDt * 6.0));
           }
-          if (this.mode === "floor2d") {
-            this.z = Math.max(-0.06, this.bounds.z ?? -0.06);
-            const prevD = this.floorDepthT;
-            const depthStep = Math.sign(dDepth) * Math.min(Math.abs(dDepth), stepDt * 0.42);
-            this.floorDepthT = Math.max(0.14, Math.min(0.94, this.floorDepthT + depthStep));
+          if (this.walkPauseTimer <= 0) {
+            this.walkPauseTimer = 0.0;
+            this.walkPauseKind = "none";
+          }
+        } else if (this._walkPath && this._walkPath.active) {
+          moving = 1;
+          const wp = this._walkPath;
+          const uNorm = wp.u;
+          const speedMul = uNorm < 0.15
+            ? (0.45 + 0.55 * (uNorm / 0.15))
+            : (uNorm > 0.82 ? Math.max(0.38, (1.0 - uNorm) / 0.18) : 1.0);
+          wp.u = Math.min(1.0, wp.u + (stepDt / Math.max(0.2, wp.dur)) * speedMul);
+          if (!wp.pausedDone && wp.pauseAtU > 0 && wp.u >= wp.pauseAtU) {
+            wp.pausedDone = true;
+            this.walkPauseTimer = 0.70 + Math.random() * 0.60;
+            this.walkPauseKind = Math.random() < 0.55 ? "sniff" : "look";
+          }
+          const t = wp.u;
+          const inv = 1.0 - t;
+          const nx = inv * inv * wp.sx + 2.0 * inv * t * wp.cx + t * t * wp.ex;
+          const prevX = this.x;
+          const prevY = this.y;
+          if (wp.mode === "desk3d") {
+            const nz = inv * inv * wp.sz + 2.0 * inv * t * wp.cz + t * t * wp.ez;
+            this.x = nx;
+            this.z = nz;
+            this.y = this.bounds.baseY;
+          } else {
+            const nd = inv * inv * wp.sd + 2.0 * inv * t * wp.cd + t * t * wp.ed;
+            this.x = nx;
+            this.floorDepthT = Math.max(0.14, Math.min(0.94, nd));
             this._syncFloorDepthMetrics();
-            if (Math.abs(this.floorDepthT - prevD) > 0.0008) {
-              this._applyPoseTexture();
-            }
           }
-          const prevWalkPhase = this.walkPhase;
-          const freq = (this.species === "dog" ? 9.8 : 7.8) * (isTrot ? 1.18 : 1.0) * (0.65 + 0.35 * decel);
-          this.walkPhase += stepDt * freq;
-          this._setFlipX(this.walkDir >= 0 ? 1.0 : -1.0);
-          if (Math.floor(prevWalkPhase / Math.PI) !== Math.floor(this.walkPhase / Math.PI)) {
-            this._playPetSfx("paw");
+          const actualDx = this.x - prevX;
+          const actualDy = this.y - prevY;
+          if (Math.abs(actualDx) > 1e-4) {
+            this.walkDir = actualDx >= 0 ? 1 : -1;
+            this._setFlipX(this.walkDir >= 0 ? 1.0 : -1.0);
+          }
+          this.targetGaitBlend = (isDog && wp.isTrot && speedMul > 0.65) ? 1.0 : 0.0;
+          this._advanceDistanceLockedWalk(actualDx, actualDy, stepDt, wp.isTrot);
+          this._applyPoseTexture();
+          this._syncPosition();
+          if (wp.u >= 1.0) {
+            this.x = wp.ex;
+            if (wp.mode === "desk3d") {
+              this.z = wp.ez;
+              this.y = this.bounds.baseY;
+            } else {
+              this.floorDepthT = wp.ed;
+              this._syncFloorDepthMetrics();
+            }
+            wp.active = false;
+            this._lastStepDist = 0.0;
+            this.targetGaitBlend = 0.0;
+            this.transitionStage = "sit_down";
+            this.transitionTimer = 0.0;
+            this.poseCrossfadeBlend = 0.0;
+            this.poseCrossfadeDir = -1;
+            this.animState = "sit_down";
+            this._applyPoseTexture();
+            this._syncPosition();
           }
         }
-        this._syncPosition();
       } else if (this.state === "lying" || this.state === "sleeping") {
         this.stateTimer -= stepDt;
         if (this.state === "sleeping" || this.idleState === "sleeping") {
@@ -4257,7 +5293,14 @@ export class SanctuaryPetRig {
         }
         if (this.stateTimer <= 0 && !this.petCooldown) {
           if (this.mode === "desk3d") {
-            if (Math.random() < 0.35) {
+            if (this.surfaceCtx && this.surfaceCtx.surface === "on_bed" && this.surfaceCtx.allowSurfaceWalk && Math.random() < 0.35) {
+              const bedTgt = this._pickBedWalkTarget();
+              if (bedTgt) {
+                this.setTarget(bedTgt.x, bedTgt.z, { trot: false, allowPause: false });
+              } else {
+                this.stateTimer = 8.0 + Math.random() * 6.0;
+              }
+            } else if (Math.random() < 0.35) {
               this._enterSleepingState(9.0 + Math.random() * 8.0);
             } else {
               this.state = "lying";
@@ -4279,10 +5322,13 @@ export class SanctuaryPetRig {
             } else {
               this.pendingWalkTargetX = nextX;
               this.pendingWalkTargetDepthT = nextDepth;
-              this.pendingWalkTrot = (this.species === "dog" && Math.random() < 0.45);
-              this.walkDir = nextX >= this.x ? 1 : -1;
+              this.pendingWalkTrot = (isDog && Math.random() < 0.48);
+              this.pendingWalkAllowPause = true;
+              this.turnTargetDir = nextX >= this.x ? 1 : -1;
               this.transitionStage = "stand_up";
-              this.transitionTimer = 0;
+              this.transitionTimer = 0.0;
+              this.poseCrossfadeBlend = 0.0;
+              this.poseCrossfadeDir = 1;
               this.animState = "stand_up";
             }
           }
@@ -4290,8 +5336,9 @@ export class SanctuaryPetRig {
       }
     }
 
-    // Smooth glide-vs-flap transition and monotonic phase integration
+    // Smooth glide-vs-flap transition, landing flare & monotonic phase integration
     this.glideFactor += (tgtGlide - this.glideFactor) * (1.0 - Math.exp(-stepDt * 6.5));
+    this.landingFlare += (tgtFlare - this.landingFlare) * (1.0 - Math.exp(-stepDt * 10.0));
     const tailFreq = this.tailStyle === "wag" ? (3.2 + 5.2 * this.happyLevel + (this.idleState === "tail_play" || this.idleState === "play_bow" ? 2.6 : 0))
                    : (this.tailStyle === "bob" ? (1.8 + 1.8 * this.happyLevel) : (1.9 + 2.6 * this.happyLevel + (this.idleState === "tail_play" ? 1.5 : 0)));
     this.breathPhase += stepDt * (isDog ? 1.88 : (isParrot ? 2.38 : 1.6336));
@@ -4300,7 +5347,8 @@ export class SanctuaryPetRig {
     if (flying) {
       this.flightCycleTime += stepDt;
       const prevWingPhase = this.wingPhase;
-      const flapRate = (this.animState === "dismiss_fly" ? 21.0 : 17.5) * (1.0 - this.glideFactor * 0.55);
+      const flapBoost = (this.flightPhase === "climb" || this.flightPhase === "landing_flare" || this.animState === "dismiss_fly") ? 1.14 : 1.0;
+      const flapRate = (this.flapHz || 5.0) * 6.2831853 * flapBoost * (1.0 - this.glideFactor * 0.65);
       this.wingPhase += stepDt * flapRate;
       if (this.glideFactor < 0.48 && Math.floor((prevWingPhase + Math.PI * 0.5) / (Math.PI * 2)) !== Math.floor((this.wingPhase + Math.PI * 0.5) / (Math.PI * 2))) {
         this._playPetSfx("flutter");
@@ -4496,6 +5544,18 @@ export class SanctuaryPetRig {
       walkPhase: Number(this.walkPhase.toFixed(3)),
       wingPhase: Number(this.wingPhase.toFixed(3)),
       glideFactor: Number(this.glideFactor.toFixed(3)),
+      gaitBlend: Number(this.gaitBlend.toFixed(4)),
+      turnSquashX: Number(this.turnSquashX.toFixed(4)),
+      landingFlare: Number(this.landingFlare.toFixed(4)),
+      flightPhase: this.flightPhase,
+      footSkatingRatio: Number(this._computeStancePawSpeedRatio().toFixed(4)),
+      subState: this.state === "leaving"
+        ? this.dismissStage
+        : (this.flightPhase !== "none"
+          ? this.flightPhase
+          : (this.transitionStage !== "none"
+            ? this.transitionStage
+            : (this.walkPauseTimer > 0 ? this.walkPauseKind : this.idleState))),
       clawsV: Number(this.clawsV.toFixed(3)),
       restKey: this.resolvedKeys.rest,
       walkKey: this.resolvedKeys.walk,

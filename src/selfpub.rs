@@ -38,16 +38,60 @@ const ACCOUNT_DEFAULT_AUTHOR_EMAIL_SHA256: &str =
 const MAX_IMAGE_BYTES: usize = 4_800_000;
 const TARGET_IMG_W: u32 = 1280;
 const TARGET_IMG_H: u32 = 720;
-const EMPTY_FB2_XML: &str = r#"<?xml version="1.0" encoding="utf8"?>
-<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:xlink="http://www.w3.org/1999/xlink">
- <description>
- </description>
- <body>
-  <section>
-   <p></p>
-  </section>
- </body>
-</FictionBook>"#;
+fn escape_xml_text(raw: &str) -> String {
+    strip_xml_control_chars(raw)
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+pub(crate) fn build_init_fb2_xml(title: &str) -> String {
+    let cleaned = strip_xml_control_chars(title);
+    let trimmed = cleaned.trim();
+    let effective = if trimmed.is_empty() {
+        "Новая книга"
+    } else {
+        trimmed
+    };
+    let escaped = escape_xml_text(effective);
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">\n\
+          <description>\n\
+           <title-info>\n\
+            <book-title>{escaped}</book-title>\n\
+            <lang>ru</lang>\n\
+           </title-info>\n\
+          </description>\n\
+          <body>\n\
+           <title><p>{escaped}</p></title>\n\
+           <section>\n\
+            <p>&#160;</p>\n\
+           </section>\n\
+          </body>\n\
+         </FictionBook>"
+    )
+}
+
+pub(crate) fn build_empty_chapter_fb2_xml() -> String {
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+     <FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">\n\
+      <description>\n\
+       <title-info>\n\
+        <book-title>Глава</book-title>\n\
+        <lang>ru</lang>\n\
+       </title-info>\n\
+      </description>\n\
+      <body>\n\
+       <section>\n\
+        <p>&#160;</p>\n\
+       </section>\n\
+      </body>\n\
+     </FictionBook>"
+        .to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct StoredSelfPubSession {
@@ -461,30 +505,129 @@ impl SelfPubClient {
             "is_free_fanfic": false,
         })
         .to_string();
-        let resp = self
-            .http
-            .post(format!("{SELFPUB_ORIGIN}/api/books/my_books/"))
-            .headers(self.build_headers(&format!("{SELFPUB_ORIGIN}/books/new"), true, true))
-            .body(body)
-            .timeout(Duration::from_secs(20))
-            .send()
-            .await
-            .map_err(|e| format!("Failed to create book: {e}"))?;
-        self.absorb_cookies(resp.headers());
-        let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(extract_api_errors(&text).unwrap_or_else(|| format!("Create book HTTP {status}")));
+
+        const BACKOFF_MS: [u64; 2] = [700, 1800];
+        let mut last_err = String::new();
+        let mut created_json: Option<Value> = None;
+
+        for attempt in 0..3usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+                if self.csrf_token().is_empty() {
+                    let _ = self.refresh_csrf().await;
+                }
+            }
+            let mut h = self.build_headers(&format!("{SELFPUB_ORIGIN}/books/new"), true, true);
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .post(format!("{SELFPUB_ORIGIN}/api/books/my_books/"))
+                .headers(h)
+                .body(body.clone())
+                .timeout(Duration::from_secs(20))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let status_u16 = status.as_u16();
+                    let text = resp.text().await.unwrap_or_default();
+                    let api_err = extract_api_errors(&text);
+                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 2 {
+                        let _ = self.refresh_csrf().await;
+                        last_err =
+                            api_err.unwrap_or_else(|| format!("Create book HTTP {status}"));
+                        eprintln!(
+                            "[SelfPub] create_book attempt={}/3 status=403 csrf_refresh=true",
+                            attempt + 1
+                        );
+                        continue;
+                    }
+                    if !status.is_success() {
+                        let err =
+                            api_err.unwrap_or_else(|| format!("Create book HTTP {status}"));
+                        if (is_transient_http_status(status) || is_retryable_selfpub_error(&err))
+                            && attempt < 2
+                        {
+                            eprintln!(
+                                "[SelfPub] create_book attempt={}/3 status={} retryable",
+                                attempt + 1,
+                                status_u16
+                            );
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                    if let Some(err) = api_err {
+                        if is_retryable_selfpub_error(&err) && attempt < 2 {
+                            eprintln!(
+                                "[SelfPub] create_book attempt={}/3 status={} retryable_api_err",
+                                attempt + 1,
+                                status_u16
+                            );
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                    let parsed: Value =
+                        serde_json::from_str(&text).map_err(|e| format!("create_book JSON error: {e}"))?;
+                    created_json = Some(parsed);
+                    break;
+                }
+                Err(e) => {
+                    last_err = format!("Failed to create book: {}", format_error_chain(&e));
+                    eprintln!(
+                        "[SelfPub] create_book attempt={}/3 net_err={last_err}",
+                        attempt + 1
+                    );
+                }
+            }
         }
-        let json: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+
+        let json = created_json.ok_or_else(|| {
+            if last_err.is_empty() {
+                "Failed to create book".to_string()
+            } else {
+                last_err
+            }
+        })?;
         let book_id = json
             .pointer("/result/id")
             .or_else(|| json.get("id"))
             .and_then(|v| v.as_u64())
             .ok_or_else(|| "SelfPub create_book response missing book id".to_string())?;
+        let is_chapter_draft = json
+            .pointer("/result/is_chapter_draft")
+            .or_else(|| json.get("is_chapter_draft"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(is_draft);
 
-        // Initialize empty FB2 manuscript so editor-concept is immediately ready
-        let _ = self.init_empty_book_file(book_id, is_draft).await;
+        // Initialize valid UTF-8 FB2 manuscript and wait for SelfPub import/editor readiness
+        if !is_chapter_draft {
+            self.init_empty_book_file(book_id, trimmed, false).await?;
+            if let Err(e) = self.wait_for_book_editor_ready(book_id, false).await {
+                eprintln!("[SelfPub] create_book book={book_id} readiness warning: {e}");
+            }
+        } else {
+            let existing = self.list_draft_chapters(book_id).await.unwrap_or_default();
+            if existing.is_empty() {
+                let known = BTreeSet::new();
+                if let Err(chap_err) = self.create_draft_chapter(book_id, &known).await {
+                    eprintln!(
+                        "[SelfPub] create_book book={book_id} initial chapter create failed ({chap_err}), trying init_empty_book_file"
+                    );
+                    self.init_empty_book_file(book_id, trimmed, true).await?;
+                }
+            }
+            if let Err(e) = self.wait_for_book_editor_ready(book_id, true).await {
+                eprintln!("[SelfPub] create_book book={book_id} chapter-draft readiness warning: {e}");
+            }
+        }
 
         Ok(SelfPubTarget {
             book_id,
@@ -494,68 +637,362 @@ impl SelfPubClient {
         })
     }
 
-    pub async fn init_empty_book_file(&self, book_id: u64, is_draft: bool) -> Result<(), String> {
+    pub async fn init_empty_book_file(
+        &self,
+        book_id: u64,
+        title: &str,
+        is_draft: bool,
+    ) -> Result<(), String> {
+        const BACKOFF_MS: [u64; 3] = [800, 1800, 3500];
         self.ensure_csrf().await?;
-        let boundary = format!("----StormReader{}", gen_block_id());
-        let mut body = Vec::new();
-        append_multipart_field(&mut body, &boundary, "is_draft", if is_draft { "true" } else { "false" });
-        append_multipart_field(&mut body, &boundary, "file_name", &format!("book_{book_id}"));
-        append_multipart_file(
-            &mut body,
-            &boundary,
-            "content",
-            "newbook.fb2",
-            "text/xml",
-            EMPTY_FB2_XML.as_bytes(),
-        );
-        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        let fb2_xml = build_init_fb2_xml(title);
+        let file_name = format!("book_{book_id}.fb2");
+        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}");
+        let url = format!("{SELFPUB_ORIGIN}/api/books/file/{book_id}/");
+        let mut last_err = String::new();
 
-        let mut h = self.build_headers(&format!("{SELFPUB_ORIGIN}/books/{book_id}"), false, true);
-        if let Ok(ct) = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")) {
-            h.insert(CONTENT_TYPE, ct);
+        for attempt in 0..4usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+                if self.csrf_token().is_empty() {
+                    let _ = self.refresh_csrf().await;
+                }
+            }
+            let boundary = format!("----StormReader{}", gen_block_id());
+            let mut body = Vec::with_capacity(fb2_xml.len() + 384);
+            append_multipart_field(
+                &mut body,
+                &boundary,
+                "is_draft",
+                if is_draft { "true" } else { "false" },
+            );
+            append_multipart_field(&mut body, &boundary, "file_name", &file_name);
+            append_multipart_file(
+                &mut body,
+                &boundary,
+                "content",
+                "newbook.fb2",
+                "text/xml",
+                fb2_xml.as_bytes(),
+            );
+            body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+
+            let mut h = self.build_headers(&referer, false, true);
+            if let Ok(ct) = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")) {
+                h.insert(CONTENT_TYPE, ct);
+            }
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .put(&url)
+                .headers(h)
+                .body(body)
+                .timeout(Duration::from_secs(30))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let status_u16 = status.as_u16();
+                    let text = resp.text().await.unwrap_or_default();
+                    let api_err = extract_api_errors(&text);
+                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 3 {
+                        let _ = self.refresh_csrf().await;
+                        last_err = api_err
+                            .unwrap_or_else(|| format!("init_empty_book_file HTTP {status}"));
+                        eprintln!(
+                            "[SelfPub] init_empty_book_file book={book_id} attempt={}/4 status=403 csrf_refresh=true",
+                            attempt + 1
+                        );
+                        continue;
+                    }
+                    if !status.is_success() {
+                        let err = api_err
+                            .unwrap_or_else(|| format!("init_empty_book_file HTTP {status}"));
+                        if (is_transient_http_status(status) || is_retryable_selfpub_error(&err))
+                            && attempt < 3
+                        {
+                            eprintln!(
+                                "[SelfPub] init_empty_book_file book={book_id} attempt={}/4 status={} retryable",
+                                attempt + 1,
+                                status_u16
+                            );
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                    if let Some(err) = api_err {
+                        if is_retryable_selfpub_error(&err) && attempt < 3 {
+                            eprintln!(
+                                "[SelfPub] init_empty_book_file book={book_id} attempt={}/4 status={} retryable_api_err",
+                                attempt + 1,
+                                status_u16
+                            );
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                    return Ok(());
+                }
+                Err(e) => {
+                    last_err = format!("init_empty_book_file failed: {}", format_error_chain(&e));
+                    eprintln!(
+                        "[SelfPub] init_empty_book_file book={book_id} attempt={}/4 net_err={last_err}",
+                        attempt + 1
+                    );
+                }
+            }
         }
-        let resp = self
-            .http
-            .put(format!("{SELFPUB_ORIGIN}/api/books/file/{book_id}/"))
-            .headers(h)
-            .body(body)
-            .timeout(Duration::from_secs(30))
-            .send()
+        Err(last_err)
+    }
+
+    async fn wait_for_book_meta_not_importing(
+        &self,
+        book_id: u64,
+        on_progress: Option<&(dyn Fn(&str, &str) + Send + Sync)>,
+    ) -> Result<(Value, SelfPubBookStatus), String> {
+        const BACKOFF_MS: [u64; 6] = [700, 1200, 2000, 3000, 4000, 5000];
+        for attempt in 0..=BACKOFF_MS.len() {
+            let meta = self.get_book_meta(book_id).await?;
+            let st = parse_book_edit_status(book_id, &meta);
+            if !is_transient_import_lock(&st) {
+                return Ok((meta, st));
+            }
+            if attempt >= BACKOFF_MS.len() {
+                return Ok((meta, st));
+            }
+            let wait_ms = BACKOFF_MS[attempt];
+            eprintln!(
+                "[SelfPub] wait_for_book_not_importing book={book_id} attempt={}/{} status=importing wait_ms={wait_ms}",
+                attempt + 1,
+                BACKOFF_MS.len() + 1
+            );
+            if let Some(cb) = on_progress {
+                cb("prepare", "importing");
+            }
+            tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+        }
+        let meta = self.get_book_meta(book_id).await?;
+        let st = parse_book_edit_status(book_id, &meta);
+        Ok((meta, st))
+    }
+
+    async fn wait_for_book_not_importing(
+        &self,
+        book_id: u64,
+        on_progress: Option<&(dyn Fn(&str, &str) + Send + Sync)>,
+    ) -> Result<SelfPubBookStatus, String> {
+        self.wait_for_book_meta_not_importing(book_id, on_progress)
             .await
-            .map_err(|e| format!("init_empty_book_file failed: {e}"))?;
-        self.absorb_cookies(resp.headers());
-        if !resp.status().is_success() {
-            return Err(format!("init_empty_book_file HTTP {}", resp.status()));
+            .map(|(_, st)| st)
+    }
+
+    async fn wait_for_book_editor_ready(
+        &self,
+        book_id: u64,
+        is_chapter_draft: bool,
+    ) -> Result<(), String> {
+        let st = self.wait_for_book_not_importing(book_id, None).await?;
+        if !st.can_edit {
+            return Err(book_status_error_code(&st));
         }
-        Ok(())
+
+        const PROBE_BACKOFF_MS: [u64; 4] = [600, 1200, 2000, 3000];
+        let mut last_err = String::new();
+        for attempt in 0..=PROBE_BACKOFF_MS.len() {
+            if is_chapter_draft {
+                match self.list_draft_chapters_once(book_id, attempt > 0).await {
+                    Ok(chs) if !chs.is_empty() => {
+                        let cid = chs[0].id;
+                        let chap_target = SelfPubTarget {
+                            book_id,
+                            chapter_id: Some(cid),
+                            editor_url: format!(
+                                "{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?chapterId={cid}"
+                            ),
+                            master_url: format!("{SELFPUB_ORIGIN}/books/{book_id}"),
+                        };
+                        match self.get_editor_blocks_once(&chap_target, attempt > 0).await {
+                            Ok(_) => return Ok(()),
+                            Err((status, err)) => {
+                                if err != "ERR:err_sp_not_auth"
+                                    && (status == 0 || is_retryable_chapter_op_error(status, &err))
+                                    && attempt < PROBE_BACKOFF_MS.len()
+                                {
+                                    eprintln!(
+                                        "[SelfPub] wait_for_book_editor_ready book={book_id} ch={cid} attempt={}/{} status={status} waiting",
+                                        attempt + 1,
+                                        PROBE_BACKOFF_MS.len() + 1
+                                    );
+                                    last_err = err;
+                                    tokio::time::sleep(Duration::from_millis(
+                                        PROBE_BACKOFF_MS[attempt],
+                                    ))
+                                    .await;
+                                    continue;
+                                }
+                                return Err(err);
+                            }
+                        }
+                    }
+                    Ok(_) => {
+                        if attempt < PROBE_BACKOFF_MS.len() {
+                            tokio::time::sleep(Duration::from_millis(PROBE_BACKOFF_MS[attempt]))
+                                .await;
+                            continue;
+                        }
+                        return Ok(());
+                    }
+                    Err((status, err)) => {
+                        if err != "ERR:err_sp_not_auth"
+                            && (status == 0 || is_retryable_chapter_op_error(status, &err))
+                            && attempt < PROBE_BACKOFF_MS.len()
+                        {
+                            eprintln!(
+                                "[SelfPub] wait_for_book_editor_ready book={book_id} chapters attempt={}/{} status={status} waiting",
+                                attempt + 1,
+                                PROBE_BACKOFF_MS.len() + 1
+                            );
+                            last_err = err;
+                            tokio::time::sleep(Duration::from_millis(PROBE_BACKOFF_MS[attempt]))
+                                .await;
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                }
+            } else {
+                let target = SelfPubTarget {
+                    book_id,
+                    chapter_id: None,
+                    editor_url: format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?"),
+                    master_url: format!("{SELFPUB_ORIGIN}/books/{book_id}"),
+                };
+                match self.get_editor_blocks_once(&target, attempt > 0).await {
+                    Ok(blocks) if !blocks.is_empty() => return Ok(()),
+                    Ok(_) => {
+                        if attempt < PROBE_BACKOFF_MS.len() {
+                            eprintln!(
+                                "[SelfPub] wait_for_book_editor_ready book={book_id} attempt={}/{} blocks=0 waiting",
+                                attempt + 1,
+                                PROBE_BACKOFF_MS.len() + 1
+                            );
+                            tokio::time::sleep(Duration::from_millis(PROBE_BACKOFF_MS[attempt]))
+                                .await;
+                            continue;
+                        }
+                        return Ok(());
+                    }
+                    Err((status, err)) => {
+                        if err != "ERR:err_sp_not_auth"
+                            && (status == 0 || is_retryable_chapter_op_error(status, &err))
+                            && attempt < PROBE_BACKOFF_MS.len()
+                        {
+                            eprintln!(
+                                "[SelfPub] wait_for_book_editor_ready book={book_id} attempt={}/{} status={status} waiting",
+                                attempt + 1,
+                                PROBE_BACKOFF_MS.len() + 1
+                            );
+                            last_err = err;
+                            tokio::time::sleep(Duration::from_millis(PROBE_BACKOFF_MS[attempt]))
+                                .await;
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                }
+            }
+        }
+        if last_err.is_empty() {
+            Ok(())
+        } else {
+            Err(last_err)
+        }
     }
 
     pub async fn get_book_meta(&self, book_id: u64) -> Result<Value, String> {
-        let resp = self
-            .http
-            .get(format!("{SELFPUB_ORIGIN}/api/books/master/meta/{book_id}/"))
-            .headers(self.build_headers(&format!("{SELFPUB_ORIGIN}/books/{book_id}"), false, false))
-            .timeout(Duration::from_secs(15))
-            .send()
-            .await
-            .map_err(|e| format!("get_book_meta failed: {}", format_error_chain(&e)))?;
-        self.absorb_cookies(resp.headers());
-        let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        if matches!(
-            status,
-            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
-        ) {
-            return Err("ERR:err_sp_not_auth".to_string());
+        const BACKOFF_MS: [u64; 2] = [600, 1500];
+        let url = format!("{SELFPUB_ORIGIN}/api/books/master/meta/{book_id}/");
+        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}");
+        let mut last_err = String::new();
+
+        for attempt in 0..3usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+            }
+            let mut h = self.build_headers(&referer, false, false);
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .get(&url)
+                .headers(h)
+                .timeout(Duration::from_secs(15))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let status_u16 = status.as_u16();
+                    let text = resp.text().await.unwrap_or_default();
+                    if matches!(
+                        status,
+                        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+                    ) {
+                        return Err("ERR:err_sp_not_auth".to_string());
+                    }
+                    let api_err = extract_api_errors(&text);
+                    if !status.is_success() {
+                        let err = api_err
+                            .unwrap_or_else(|| format!("get_book_meta HTTP {status}"));
+                        if (is_transient_http_status(status) || is_retryable_selfpub_error(&err))
+                            && attempt < 2
+                        {
+                            eprintln!(
+                                "[SelfPub] get_book_meta book={book_id} attempt={}/3 status={} retryable",
+                                attempt + 1,
+                                status_u16
+                            );
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                    if let Some(err) = api_err {
+                        if err != "ERR:err_sp_not_auth"
+                            && is_retryable_selfpub_error(&err)
+                            && attempt < 2
+                        {
+                            eprintln!(
+                                "[SelfPub] get_book_meta book={book_id} attempt={}/3 status={} retryable_api_err",
+                                attempt + 1,
+                                status_u16
+                            );
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                    let json: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+                    return Ok(json.get("result").cloned().unwrap_or(json));
+                }
+                Err(e) => {
+                    last_err = format!("get_book_meta failed: {}", format_error_chain(&e));
+                    eprintln!(
+                        "[SelfPub] get_book_meta book={book_id} attempt={}/3 net_err={last_err}",
+                        attempt + 1
+                    );
+                }
+            }
         }
-        if !status.is_success() {
-            return Err(extract_api_errors(&text).unwrap_or_else(|| format!("get_book_meta HTTP {status}")));
-        }
-        if let Some(err) = extract_api_errors(&text) {
-            return Err(err);
-        }
-        let json: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        Ok(json.get("result").cloned().unwrap_or(json))
+        Err(last_err)
     }
 
     pub async fn get_book_edit_status(&self, book_id: u64) -> Result<SelfPubBookStatus, String> {
@@ -618,91 +1055,125 @@ impl SelfPubClient {
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
-    async fn get_editor_blocks(&self, target: &SelfPubTarget) -> Result<Vec<Value>, String> {
-        const BACKOFF_MS: [u64; 2] = [500, 1200];
+    async fn get_editor_blocks_once(
+        &self,
+        target: &SelfPubTarget,
+        close_conn: bool,
+    ) -> Result<Vec<Value>, (u16, String)> {
         let url = match target.chapter_id {
-            Some(cid) => format!("{SELFPUB_ORIGIN}/api/editor/{}/?chapterId={cid}", target.book_id),
+            Some(cid) => format!(
+                "{SELFPUB_ORIGIN}/api/editor/{}/?chapterId={cid}",
+                target.book_id
+            ),
             None => format!("{SELFPUB_ORIGIN}/api/editor/{}/", target.book_id),
         };
+        let mut h = self.build_headers(&target.editor_url, false, false);
+        if close_conn {
+            h.insert(CONNECTION, HeaderValue::from_static("close"));
+        }
+        match self
+            .http
+            .get(&url)
+            .headers(h)
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                self.absorb_cookies(resp.headers());
+                let status = resp.status();
+                let status_u16 = status.as_u16();
+                let text = resp.text().await.unwrap_or_default();
+                let api_err = extract_api_errors(&text);
+                if !status.is_success() {
+                    let err =
+                        api_err.unwrap_or_else(|| format!("GET editor HTTP {status}"));
+                    return Err((status_u16, err));
+                }
+                if let Some(err) = api_err {
+                    return Err((status_u16, err));
+                }
+                let json: Value = serde_json::from_str(&text)
+                    .map_err(|e| (status_u16, format!("Editor JSON error: {e}")))?;
+                Ok(json
+                    .get("result")
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default())
+            }
+            Err(e) => Err((0, format!("GET editor blocks failed: {}", format_error_chain(&e)))),
+        }
+    }
+
+    async fn get_editor_blocks(&self, target: &SelfPubTarget) -> Result<Vec<Value>, String> {
+        const BACKOFF_MS: [u64; 3] = [600, 1400, 2800];
         let mut last_err = String::new();
 
-        for attempt in 0..3usize {
+        for attempt in 0..4usize {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
             }
-            let mut h = self.build_headers(&target.editor_url, false, false);
-            if attempt > 0 {
-                h.insert(CONNECTION, HeaderValue::from_static("close"));
-            }
-            match self
-                .http
-                .get(&url)
-                .headers(h)
-                .timeout(Duration::from_secs(30))
-                .send()
-                .await
-            {
-                Ok(resp) => {
-                    self.absorb_cookies(resp.headers());
-                    let status = resp.status();
-                    let text = resp.text().await.unwrap_or_default();
-                    if is_transient_http_status(status) && attempt < 2 {
-                        last_err = extract_api_errors(&text)
-                            .unwrap_or_else(|| format!("GET editor HTTP {status}"));
-                        continue;
-                    }
-                    if !status.is_success() {
-                        return Err(extract_api_errors(&text)
-                            .unwrap_or_else(|| format!("GET editor HTTP {status}")));
-                    }
-                    if let Some(err) = extract_api_errors(&text) {
-                        if is_retryable_selfpub_error(&err) && attempt < 2 {
-                            last_err = err;
-                            continue;
-                        }
+            match self.get_editor_blocks_once(target, attempt > 0).await {
+                Ok(blocks) => return Ok(blocks),
+                Err((status, err)) => {
+                    if err == "ERR:err_sp_not_auth" || status == 401 {
                         return Err(err);
                     }
-                    let json: Value = serde_json::from_str(&text)
-                        .map_err(|e| format!("Editor JSON error: {e}"))?;
-                    return Ok(json
-                        .get("result")
-                        .and_then(|v| v.as_array())
-                        .cloned()
-                        .unwrap_or_default());
-                }
-                Err(e) => {
-                    last_err = format!("GET editor blocks failed: {}", format_error_chain(&e));
-                    eprintln!(
-                        "[SelfPub] get_editor_blocks attempt {}/3 failed: {last_err}",
-                        attempt + 1
-                    );
+                    if attempt < 3 && (status == 0 || is_retryable_chapter_op_error(status, &err)) {
+                        if status == 403 {
+                            let _ = self.refresh_csrf().await;
+                        }
+                        eprintln!(
+                            "[SelfPub] get_editor_blocks book={} ch={:?} attempt={}/4 status={} retryable",
+                            target.book_id,
+                            target.chapter_id,
+                            attempt + 1,
+                            status
+                        );
+                        last_err = err;
+                        continue;
+                    }
+                    return Err(err);
                 }
             }
         }
         Err(last_err)
     }
 
-    pub async fn list_draft_chapters(&self, book_id: u64) -> Result<Vec<DraftChapterInfo>, String> {
+    async fn list_draft_chapters_once(
+        &self,
+        book_id: u64,
+        close_conn: bool,
+    ) -> Result<Vec<DraftChapterInfo>, (u16, String)> {
         let url = format!("{SELFPUB_ORIGIN}/api/books/{book_id}/chapters/");
         let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?");
+        let mut h = self.build_headers(&referer, false, false);
+        if close_conn {
+            h.insert(CONNECTION, HeaderValue::from_static("close"));
+        }
         let resp = self
             .http
             .get(&url)
-            .headers(self.build_headers(&referer, false, false))
+            .headers(h)
             .timeout(Duration::from_secs(20))
             .send()
             .await
-            .map_err(|e| format!("list_draft_chapters failed: {}", format_error_chain(&e)))?;
+            .map_err(|e| (0, format!("list_draft_chapters failed: {}", format_error_chain(&e))))?;
         self.absorb_cookies(resp.headers());
         let status = resp.status();
+        let status_u16 = status.as_u16();
         let text = resp.text().await.unwrap_or_default();
+        let api_err = extract_api_errors(&text);
         if !status.is_success() {
-            return Err(extract_api_errors(&text).unwrap_or_else(|| format!("list_draft_chapters HTTP {status}")));
+            let err =
+                api_err.unwrap_or_else(|| format!("list_draft_chapters HTTP {status}"));
+            return Err((status_u16, err));
         }
-        if let Some(err) = extract_api_errors(&text) {
-            return Err(err);
+        if let Some(err) = api_err {
+            return Err((status_u16, err));
         }
-        let json: Value = serde_json::from_str(&text).map_err(|e| format!("Chapters JSON error: {e}"))?;
+        let json: Value = serde_json::from_str(&text)
+            .map_err(|e| (status_u16, format!("Chapters JSON error: {e}")))?;
         let arr = json
             .get("result")
             .and_then(|v| v.as_array())
@@ -733,29 +1204,83 @@ impl SelfPubClient {
         Ok(out)
     }
 
-    pub async fn create_draft_chapter(&self, book_id: u64) -> Result<u64, String> {
+    pub async fn list_draft_chapters(&self, book_id: u64) -> Result<Vec<DraftChapterInfo>, String> {
         const BACKOFF_MS: [u64; 2] = [600, 1500];
-        let url = format!("{SELFPUB_ORIGIN}/api/books/{book_id}/chapters/");
-        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?");
-        self.ensure_csrf().await?;
         let mut last_err = String::new();
-
         for attempt in 0..3usize {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+            }
+            match self.list_draft_chapters_once(book_id, attempt > 0).await {
+                Ok(chs) => return Ok(chs),
+                Err((status, err)) => {
+                    if err == "ERR:err_sp_not_auth" || status == 401 {
+                        return Err(err);
+                    }
+                    if attempt < 2 && (status == 0 || is_retryable_chapter_op_error(status, &err)) {
+                        if status == 403 {
+                            let _ = self.refresh_csrf().await;
+                        }
+                        eprintln!(
+                            "[SelfPub] list_draft_chapters book={book_id} attempt={}/3 status={status} retryable",
+                            attempt + 1
+                        );
+                        last_err = err;
+                        continue;
+                    }
+                    return Err(err);
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    pub async fn create_draft_chapter(
+        &self,
+        book_id: u64,
+        known_ids: &BTreeSet<u64>,
+    ) -> Result<u64, String> {
+        const BACKOFF_MS: [u64; 4] = [1000, 2500, 4500, 7500];
+        let url = format!("{SELFPUB_ORIGIN}/api/books/{book_id}/chapters/");
+        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?");
+        let empty_chap_xml = build_empty_chapter_fb2_xml();
+        self.ensure_csrf().await?;
+        let mut last_err = String::new();
+        let mut check_adopted_chapter = false;
+
+        for attempt in 0..5usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+                if check_adopted_chapter {
+                    check_adopted_chapter = false;
+                    if let Ok(current) = self.list_draft_chapters(book_id).await {
+                        if let Some(adopted) = current
+                            .iter()
+                            .filter(|c| !known_ids.contains(&c.id))
+                            .max_by_key(|c| c.id)
+                        {
+                            eprintln!(
+                                "[SelfPub] create_draft_chapter book={book_id} adopted chapter={} on retry={}",
+                                adopted.id,
+                                attempt + 1
+                            );
+                            return Ok(adopted.id);
+                        }
+                    }
+                }
                 if self.csrf_token().is_empty() {
                     let _ = self.refresh_csrf().await;
                 }
             }
             let boundary = format!("----StormChap{}", gen_block_id());
-            let mut body = Vec::with_capacity(EMPTY_FB2_XML.len() + 256);
+            let mut body = Vec::with_capacity(empty_chap_xml.len() + 256);
             append_multipart_file(
                 &mut body,
                 &boundary,
                 "file",
                 "newChapter.fb2",
                 "text/xml",
-                EMPTY_FB2_XML.as_bytes(),
+                empty_chap_xml.as_bytes(),
             );
             body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
             let mut h = self.build_headers(&referer, false, true);
@@ -777,23 +1302,51 @@ impl SelfPubClient {
                 Ok(resp) => {
                     self.absorb_cookies(resp.headers());
                     let status = resp.status();
+                    let status_u16 = status.as_u16();
                     let text = resp.text().await.unwrap_or_default();
-                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 2 {
+                    let api_err = extract_api_errors(&text);
+                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 4 {
                         let _ = self.refresh_csrf().await;
-                        last_err = extract_api_errors(&text)
+                        last_err = api_err
                             .unwrap_or_else(|| format!("create_draft_chapter HTTP {status}"));
-                        continue;
-                    }
-                    if is_transient_http_status(status) && attempt < 2 {
-                        last_err = extract_api_errors(&text)
-                            .unwrap_or_else(|| format!("create_draft_chapter HTTP {status}"));
+                        eprintln!(
+                            "[SelfPub] create_draft_chapter book={book_id} attempt={}/5 status=403 csrf_refresh=true",
+                            attempt + 1
+                        );
                         continue;
                     }
                     if !status.is_success() {
-                        return Err(extract_api_errors(&text)
-                            .unwrap_or_else(|| format!("create_draft_chapter HTTP {status}")));
+                        let err = api_err
+                            .unwrap_or_else(|| format!("create_draft_chapter HTTP {status}"));
+                        if err != "ERR:err_sp_not_auth"
+                            && is_retryable_chapter_op_error(status_u16, &err)
+                            && attempt < 4
+                        {
+                            check_adopted_chapter = status.is_server_error()
+                                || status == reqwest::StatusCode::REQUEST_TIMEOUT;
+                            eprintln!(
+                                "[SelfPub] create_draft_chapter book={book_id} attempt={}/5 status={} retryable",
+                                attempt + 1,
+                                status_u16
+                            );
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
                     }
-                    if let Some(err) = extract_api_errors(&text) {
+                    if let Some(err) = api_err {
+                        if err != "ERR:err_sp_not_auth"
+                            && is_retryable_chapter_op_error(status_u16, &err)
+                            && attempt < 4
+                        {
+                            eprintln!(
+                                "[SelfPub] create_draft_chapter book={book_id} attempt={}/5 status={} retryable_api_err",
+                                attempt + 1,
+                                status_u16
+                            );
+                            last_err = err;
+                            continue;
+                        }
                         return Err(err);
                     }
                     let json: Value = serde_json::from_str(&text)
@@ -809,7 +1362,11 @@ impl SelfPubClient {
                 }
                 Err(e) => {
                     last_err = format!("create_draft_chapter failed: {}", format_error_chain(&e));
-                    eprintln!("[SelfPub] create_draft_chapter attempt {}/3 failed: {last_err}", attempt + 1);
+                    check_adopted_chapter = true;
+                    eprintln!(
+                        "[SelfPub] create_draft_chapter book={book_id} attempt={}/5 net_err={last_err}",
+                        attempt + 1
+                    );
                 }
             }
         }
@@ -826,58 +1383,164 @@ impl SelfPubClient {
         if trimmed.is_empty() {
             return Ok(());
         }
+        const BACKOFF_MS: [u64; 3] = [700, 1600, 3200];
         self.ensure_csrf().await?;
         let url = format!("{SELFPUB_ORIGIN}/api/books/{book_id}/chapters/{chapter_id}/");
         let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?chapterId={chapter_id}");
+        let mut last_err = String::new();
+        let mut need_csrf_refresh = false;
 
-        let boundary = format!("----StormChapName{}", gen_block_id());
-        let mut body = Vec::with_capacity(trimmed.len() + 192);
-        append_multipart_field(&mut body, &boundary, "name", trimmed);
-        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
-        let mut h = self.build_headers(&referer, false, true);
-        if let Ok(ct) = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")) {
-            h.insert(CONTENT_TYPE, ct);
-        }
-        let resp = self
-            .http
-            .patch(&url)
-            .headers(h)
-            .body(body)
-            .timeout(Duration::from_secs(20))
-            .send()
-            .await
-            .map_err(|e| format!("save_draft_chapter_name failed: {}", format_error_chain(&e)))?;
-        self.absorb_cookies(resp.headers());
-        let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        if status.is_success() {
-            if let Some(err) = extract_api_errors(&text) {
-                return Err(err);
+        for attempt in 0..4usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+                if need_csrf_refresh || self.csrf_token().is_empty() {
+                    let _ = self.refresh_csrf().await;
+                    need_csrf_refresh = false;
+                }
             }
-            return Ok(());
-        }
+            let boundary = format!("----StormChapName{}", gen_block_id());
+            let mut body = Vec::with_capacity(trimmed.len() + 192);
+            append_multipart_field(&mut body, &boundary, "name", trimmed);
+            body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+            let mut h = self.build_headers(&referer, false, true);
+            if let Ok(ct) = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")) {
+                h.insert(CONTENT_TYPE, ct);
+            }
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .patch(&url)
+                .headers(h)
+                .body(body)
+                .timeout(Duration::from_secs(20))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let status_u16 = status.as_u16();
+                    let text = resp.text().await.unwrap_or_default();
+                    let api_err = extract_api_errors(&text);
+                    if status.is_success() {
+                        if let Some(err) = api_err {
+                            if err != "ERR:err_sp_not_auth"
+                                && is_retryable_chapter_op_error(status_u16, &err)
+                                && attempt < 3
+                            {
+                                eprintln!(
+                                    "[SelfPub] save_draft_chapter_name book={book_id} ch={chapter_id} attempt={}/4 status={} retryable_api_err",
+                                    attempt + 1,
+                                    status_u16
+                                );
+                                last_err = err;
+                                continue;
+                            }
+                            return Err(err);
+                        }
+                        return Ok(());
+                    }
+                    let err = api_err
+                        .unwrap_or_else(|| format!("save_draft_chapter_name HTTP {status}"));
+                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 3 {
+                        need_csrf_refresh = true;
+                        eprintln!(
+                            "[SelfPub] save_draft_chapter_name book={book_id} ch={chapter_id} attempt={}/4 status=403 csrf_refresh=true",
+                            attempt + 1
+                        );
+                        last_err = err;
+                        continue;
+                    }
+                    if err != "ERR:err_sp_not_auth"
+                        && is_retryable_chapter_op_error(status_u16, &err)
+                        && attempt < 3
+                    {
+                        eprintln!(
+                            "[SelfPub] save_draft_chapter_name book={book_id} ch={chapter_id} attempt={}/4 status={} retryable",
+                            attempt + 1,
+                            status_u16
+                        );
+                        last_err = err;
+                        continue;
+                    }
 
-        // JSON fallback if multipart is rejected
-        let json_resp = self
-            .http
-            .patch(&url)
-            .headers(self.build_headers(&referer, true, true))
-            .body(json!({ "name": trimmed }).to_string())
-            .timeout(Duration::from_secs(20))
-            .send()
-            .await
-            .map_err(|e| format!("save_draft_chapter_name JSON failed: {}", format_error_chain(&e)))?;
-        self.absorb_cookies(json_resp.headers());
-        let jstatus = json_resp.status();
-        let jtext = json_resp.text().await.unwrap_or_default();
-        if !jstatus.is_success() {
-            return Err(extract_api_errors(&jtext)
-                .unwrap_or_else(|| format!("save_draft_chapter_name HTTP {jstatus}")));
+                    // JSON fallback if multipart is rejected
+                    let mut jh = self.build_headers(&referer, true, true);
+                    if attempt > 0 {
+                        jh.insert(CONNECTION, HeaderValue::from_static("close"));
+                    }
+                    match self
+                        .http
+                        .patch(&url)
+                        .headers(jh)
+                        .body(json!({ "name": trimmed }).to_string())
+                        .timeout(Duration::from_secs(20))
+                        .send()
+                        .await
+                    {
+                        Ok(json_resp) => {
+                            self.absorb_cookies(json_resp.headers());
+                            let jstatus = json_resp.status();
+                            let jstatus_u16 = jstatus.as_u16();
+                            let jtext = json_resp.text().await.unwrap_or_default();
+                            let japi_err = extract_api_errors(&jtext);
+                            if jstatus.is_success() {
+                                if let Some(jerr) = japi_err {
+                                    if jerr != "ERR:err_sp_not_auth"
+                                        && is_retryable_chapter_op_error(jstatus_u16, &jerr)
+                                        && attempt < 3
+                                    {
+                                        last_err = jerr;
+                                        continue;
+                                    }
+                                    return Err(jerr);
+                                }
+                                return Ok(());
+                            }
+                            let jerr = japi_err.unwrap_or_else(|| {
+                                format!("save_draft_chapter_name HTTP {jstatus}")
+                            });
+                            if jstatus == reqwest::StatusCode::FORBIDDEN && attempt < 3 {
+                                need_csrf_refresh = true;
+                                last_err = jerr;
+                                continue;
+                            }
+                            if jerr != "ERR:err_sp_not_auth"
+                                && is_retryable_chapter_op_error(jstatus_u16, &jerr)
+                                && attempt < 3
+                            {
+                                last_err = jerr;
+                                continue;
+                            }
+                            return Err(jerr);
+                        }
+                        Err(e) => {
+                            last_err = format!(
+                                "save_draft_chapter_name JSON failed: {}",
+                                format_error_chain(&e)
+                            );
+                            eprintln!(
+                                "[SelfPub] save_draft_chapter_name book={book_id} ch={chapter_id} attempt={}/4 json_net_err={last_err}",
+                                attempt + 1
+                            );
+                        }
+                    }
+                }
+                Err(e) => {
+                    last_err = format!(
+                        "save_draft_chapter_name failed: {}",
+                        format_error_chain(&e)
+                    );
+                    eprintln!(
+                        "[SelfPub] save_draft_chapter_name book={book_id} ch={chapter_id} attempt={}/4 net_err={last_err}",
+                        attempt + 1
+                    );
+                }
+            }
         }
-        if let Some(err) = extract_api_errors(&jtext) {
-            return Err(err);
-        }
-        Ok(())
+        Err(last_err)
     }
 
     pub async fn delete_draft_chapter(&self, book_id: u64, chapter_id: u64) -> Result<(), String> {
@@ -938,25 +1601,52 @@ impl SelfPubClient {
                 Ok(resp) => {
                     self.absorb_cookies(resp.headers());
                     let status = resp.status();
+                    let status_u16 = status.as_u16();
                     let text = resp.text().await.unwrap_or_default();
+                    let api_err = extract_api_errors(&text);
                     if status == reqwest::StatusCode::FORBIDDEN && attempt < 3 {
                         let _ = self.refresh_csrf().await;
-                        last_err = extract_api_errors(&text)
+                        last_err = api_err
                             .unwrap_or_else(|| format!("Image upload HTTP {status}"));
-                        eprintln!("[SelfPub] upload_image attempt {}/4 got 403, refreshed CSRF: {last_err}", attempt + 1);
-                        continue;
-                    }
-                    if is_transient_http_status(status) && attempt < 3 {
-                        last_err = extract_api_errors(&text)
-                            .unwrap_or_else(|| format!("Image upload HTTP {status}"));
-                        eprintln!("[SelfPub] upload_image attempt {}/4 transient HTTP: {last_err}", attempt + 1);
+                        eprintln!(
+                            "[SelfPub] upload_image book={} attempt={}/4 status=403 csrf_refresh=true",
+                            target.book_id,
+                            attempt + 1
+                        );
                         continue;
                     }
                     if !status.is_success() {
-                        return Err(extract_api_errors(&text)
-                            .unwrap_or_else(|| format!("Image upload HTTP {status}")));
+                        let err = api_err
+                            .unwrap_or_else(|| format!("Image upload HTTP {status}"));
+                        if err != "ERR:err_sp_not_auth"
+                            && (is_transient_http_status(status) || is_retryable_selfpub_error(&err))
+                            && attempt < 3
+                        {
+                            eprintln!(
+                                "[SelfPub] upload_image book={} attempt={}/4 status={} retryable",
+                                target.book_id,
+                                attempt + 1,
+                                status_u16
+                            );
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
                     }
-                    if let Some(err) = extract_api_errors(&text) {
+                    if let Some(err) = api_err {
+                        if err != "ERR:err_sp_not_auth"
+                            && is_retryable_selfpub_error(&err)
+                            && attempt < 3
+                        {
+                            eprintln!(
+                                "[SelfPub] upload_image book={} attempt={}/4 status={} retryable_api_err",
+                                target.book_id,
+                                attempt + 1,
+                                status_u16
+                            );
+                            last_err = err;
+                            continue;
+                        }
                         return Err(err);
                     }
                     let json: Value = serde_json::from_str(&text)
@@ -1346,110 +2036,365 @@ impl SelfPubClient {
         Ok(chosen)
     }
 
+    async fn get_json_with_retry(&self, url: &str, referer: &str) -> Option<Value> {
+        const BACKOFF_MS: [u64; 2] = [500, 1200];
+        for attempt in 0..3usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+            }
+            let mut h = self.build_headers(referer, false, false);
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .get(url)
+                .headers(h)
+                .timeout(Duration::from_secs(15))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    if status.is_success() {
+                        if let Ok(json) = resp.json::<Value>().await {
+                            return Some(json);
+                        }
+                        return None;
+                    }
+                    if is_transient_http_status(status) && attempt < 2 {
+                        eprintln!(
+                            "[SelfPub] get_json_with_retry attempt={}/3 status={} retryable",
+                            attempt + 1,
+                            status.as_u16()
+                        );
+                        continue;
+                    }
+                    return None;
+                }
+                Err(e) => {
+                    eprintln!(
+                        "[SelfPub] get_json_with_retry attempt={}/3 net_err={}",
+                        attempt + 1,
+                        format_error_chain(&e)
+                    );
+                }
+            }
+        }
+        None
+    }
+
     pub async fn upload_cover_and_set_source(
         &self,
         book_id: u64,
         cover_jpeg: Option<&[u8]>,
     ) -> Result<Value, String> {
+        const BACKOFF_MS: [u64; 3] = [800, 1800, 3500];
         self.ensure_csrf().await?;
         let url = format!("{SELFPUB_ORIGIN}/api/books/cover/{book_id}/");
         let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}");
 
         if let Some(bytes) = cover_jpeg {
-            let boundary = format!("----StormCov{}", gen_block_id());
-            let mut body = Vec::with_capacity(bytes.len() * 2 + 1024);
-            append_multipart_file(&mut body, &boundary, "user_image", "cover.jpeg", "image/jpeg", bytes);
-            append_multipart_file(
-                &mut body,
-                &boundary,
-                "user_background_image",
-                "cover.jpeg",
-                "image/jpeg",
-                bytes,
-            );
-            append_multipart_field(&mut body, &boundary, "name", "cover.jpeg");
-            append_multipart_field(&mut body, &boundary, "is_constructor", "false");
-            body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+            let mut last_err = String::new();
+            let mut need_csrf_refresh = false;
+            let mut cover_ok = false;
 
-            let mut h = self.build_headers(&referer, false, true);
-            if let Ok(ct) = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")) {
-                h.insert(CONTENT_TYPE, ct);
+            for attempt in 0..4usize {
+                if attempt > 0 {
+                    tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+                    if need_csrf_refresh || self.csrf_token().is_empty() {
+                        let _ = self.refresh_csrf().await;
+                        need_csrf_refresh = false;
+                    }
+                }
+                let boundary = format!("----StormCov{}", gen_block_id());
+                let mut body = Vec::with_capacity(bytes.len() * 2 + 1024);
+                append_multipart_file(&mut body, &boundary, "user_image", "cover.jpeg", "image/jpeg", bytes);
+                append_multipart_file(
+                    &mut body,
+                    &boundary,
+                    "user_background_image",
+                    "cover.jpeg",
+                    "image/jpeg",
+                    bytes,
+                );
+                append_multipart_field(&mut body, &boundary, "name", "cover.jpeg");
+                append_multipart_field(&mut body, &boundary, "is_constructor", "false");
+                body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+
+                let mut h = self.build_headers(&referer, false, true);
+                if let Ok(ct) = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")) {
+                    h.insert(CONTENT_TYPE, ct);
+                }
+                if attempt > 0 {
+                    h.insert(CONNECTION, HeaderValue::from_static("close"));
+                }
+                match self
+                    .http
+                    .patch(&url)
+                    .headers(h)
+                    .body(body)
+                    .timeout(Duration::from_secs(60))
+                    .send()
+                    .await
+                {
+                    Ok(resp) => {
+                        self.absorb_cookies(resp.headers());
+                        let status = resp.status();
+                        let status_u16 = status.as_u16();
+                        let text = resp.text().await.unwrap_or_default();
+                        let api_err = extract_api_errors(&text);
+                        if status.is_success() && api_err.is_none() {
+                            cover_ok = true;
+                            break;
+                        }
+                        let err = api_err
+                            .unwrap_or_else(|| format!("Cover upload HTTP {status}"));
+                        if err == "ERR:err_sp_not_auth" || status == reqwest::StatusCode::UNAUTHORIZED {
+                            return Err(err);
+                        }
+                        if status == reqwest::StatusCode::FORBIDDEN && attempt < 3 {
+                            need_csrf_refresh = true;
+                            eprintln!(
+                                "[SelfPub] upload_cover book={book_id} attempt={}/4 status=403 csrf_refresh=true",
+                                attempt + 1
+                            );
+                            last_err = err;
+                            continue;
+                        }
+                        if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR
+                            || is_file_content_backend_error(&err)
+                        {
+                            if let Ok(st) = self.get_book_edit_status(book_id).await {
+                                if is_transient_import_lock(&st) {
+                                    let st2 = self
+                                        .wait_for_book_not_importing(book_id, None)
+                                        .await
+                                        .unwrap_or(st);
+                                    if !st2.can_edit && !is_transient_import_lock(&st2) {
+                                        return Err(book_status_error_code(&st2));
+                                    }
+                                } else if !st.can_edit {
+                                    return Err(book_status_error_code(&st));
+                                }
+                            }
+                        }
+                        if (is_transient_http_status(status) || is_retryable_selfpub_error(&err))
+                            && attempt < 3
+                        {
+                            eprintln!(
+                                "[SelfPub] upload_cover book={book_id} attempt={}/4 status={} retryable",
+                                attempt + 1,
+                                status_u16
+                            );
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                    Err(e) => {
+                        last_err = format!("Cover upload failed: {}", format_error_chain(&e));
+                        eprintln!(
+                            "[SelfPub] upload_cover book={book_id} attempt={}/4 net_err={last_err}",
+                            attempt + 1
+                        );
+                    }
+                }
             }
-            let resp = self
-                .http
-                .patch(&url)
-                .headers(h)
-                .body(body)
-                .timeout(Duration::from_secs(60))
-                .send()
-                .await
-                .map_err(|e| format!("Cover upload failed: {e}"))?;
-            self.absorb_cookies(resp.headers());
-            let status = resp.status();
-            let text = resp.text().await.unwrap_or_default();
-            if !status.is_success() {
-                return Err(extract_api_errors(&text).unwrap_or_else(|| format!("Cover upload HTTP {status}")));
-            }
-            if let Some(err) = extract_api_errors(&text) {
-                return Err(err);
+            if !cover_ok {
+                return Err(last_err);
             }
         }
 
         // Always set proof_choice = OWNER_ARCHIVE ("Нарисовал сам или фото из личного архива")
         let body = json!({ "proof_choice": PROOF_CHOICE_OWNER_ARCHIVE }).to_string();
-        let resp = self
-            .http
-            .patch(&url)
-            .headers(self.build_headers(&referer, true, true))
-            .body(body)
-            .timeout(Duration::from_secs(20))
-            .send()
-            .await
-            .map_err(|e| format!("proof_choice PATCH failed: {e}"))?;
-        self.absorb_cookies(resp.headers());
-        let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(extract_api_errors(&text).unwrap_or_else(|| format!("proof_choice HTTP {status}")));
+        let mut last_err = String::new();
+        let mut need_csrf_refresh = false;
+        for attempt in 0..4usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+                if need_csrf_refresh || self.csrf_token().is_empty() {
+                    let _ = self.refresh_csrf().await;
+                    need_csrf_refresh = false;
+                }
+            }
+            let mut h = self.build_headers(&referer, true, true);
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .patch(&url)
+                .headers(h)
+                .body(body.clone())
+                .timeout(Duration::from_secs(20))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let status_u16 = status.as_u16();
+                    let text = resp.text().await.unwrap_or_default();
+                    let api_err = extract_api_errors(&text);
+                    if status.is_success() && api_err.is_none() {
+                        return Ok(serde_json::from_str(&text).unwrap_or(Value::Null));
+                    }
+                    let err = api_err
+                        .unwrap_or_else(|| format!("proof_choice HTTP {status}"));
+                    if err == "ERR:err_sp_not_auth" || status == reqwest::StatusCode::UNAUTHORIZED {
+                        return Err(err);
+                    }
+                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 3 {
+                        need_csrf_refresh = true;
+                        eprintln!(
+                            "[SelfPub] proof_choice book={book_id} attempt={}/4 status=403 csrf_refresh=true",
+                            attempt + 1
+                        );
+                        last_err = err;
+                        continue;
+                    }
+                    if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR
+                        || is_file_content_backend_error(&err)
+                    {
+                        if let Ok(st) = self.get_book_edit_status(book_id).await {
+                            if is_transient_import_lock(&st) {
+                                let st2 = self
+                                    .wait_for_book_not_importing(book_id, None)
+                                    .await
+                                    .unwrap_or(st);
+                                if !st2.can_edit && !is_transient_import_lock(&st2) {
+                                    return Err(book_status_error_code(&st2));
+                                }
+                            } else if !st.can_edit {
+                                return Err(book_status_error_code(&st));
+                            }
+                        }
+                    }
+                    if (is_transient_http_status(status) || is_retryable_selfpub_error(&err))
+                        && attempt < 3
+                    {
+                        eprintln!(
+                            "[SelfPub] proof_choice book={book_id} attempt={}/4 status={} retryable",
+                            attempt + 1,
+                            status_u16
+                        );
+                        last_err = err;
+                        continue;
+                    }
+                    return Err(err);
+                }
+                Err(e) => {
+                    last_err = format!("proof_choice PATCH failed: {}", format_error_chain(&e));
+                    eprintln!(
+                        "[SelfPub] proof_choice book={book_id} attempt={}/4 net_err={last_err}",
+                        attempt + 1
+                    );
+                }
+            }
         }
-        if let Some(err) = extract_api_errors(&text) {
-            return Err(err);
-        }
-        Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+        Err(last_err)
     }
 
     pub async fn patch_book_master_full(&self, book_id: u64, payload: &Value) -> Result<Value, String> {
+        const BACKOFF_MS: [u64; 3] = [800, 1800, 3500];
         self.ensure_csrf().await?;
-        let resp = self
-            .http
-            .patch(format!("{SELFPUB_ORIGIN}/api/books/master/meta/{book_id}/"))
-            .headers(self.build_headers(&format!("{SELFPUB_ORIGIN}/books/{book_id}"), true, true))
-            .body(payload.to_string())
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await
-            .map_err(|e| format!("Master meta PATCH failed: {e}"))?;
-        self.absorb_cookies(resp.headers());
-        let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        if !status.is_success() {
-            if let Some(api_err) = extract_api_errors(&text) {
-                return Err(api_err);
-            }
-            if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR {
-                if let Ok(st) = self.get_book_edit_status(book_id).await {
-                    if !st.can_edit {
-                        return Err(book_status_error_code(&st));
-                    }
+        let url = format!("{SELFPUB_ORIGIN}/api/books/master/meta/{book_id}/");
+        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}");
+        let body = payload.to_string();
+        let mut last_err = String::new();
+        let mut need_csrf_refresh = false;
+
+        for attempt in 0..4usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+                if need_csrf_refresh || self.csrf_token().is_empty() {
+                    let _ = self.refresh_csrf().await;
+                    need_csrf_refresh = false;
                 }
-                return Err("ERR:err_sp_patch_500".to_string());
             }
-            return Err(format!("Master meta HTTP {status}"));
+            let mut h = self.build_headers(&referer, true, true);
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .patch(&url)
+                .headers(h)
+                .body(body.clone())
+                .timeout(Duration::from_secs(30))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let status_u16 = status.as_u16();
+                    let text = resp.text().await.unwrap_or_default();
+                    let api_err = extract_api_errors(&text);
+                    if status.is_success() && api_err.is_none() {
+                        return Ok(serde_json::from_str(&text).unwrap_or(Value::Null));
+                    }
+                    let err = api_err.unwrap_or_else(|| {
+                        if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR {
+                            "ERR:err_sp_patch_500".to_string()
+                        } else {
+                            format!("Master meta HTTP {status}")
+                        }
+                    });
+                    if err == "ERR:err_sp_not_auth" || status == reqwest::StatusCode::UNAUTHORIZED {
+                        return Err(err);
+                    }
+                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 3 {
+                        need_csrf_refresh = true;
+                        eprintln!(
+                            "[SelfPub] patch_book_master_full book={book_id} attempt={}/4 status=403 csrf_refresh=true",
+                            attempt + 1
+                        );
+                        last_err = err;
+                        continue;
+                    }
+                    if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR
+                        || is_file_content_backend_error(&err)
+                    {
+                        if let Ok(st) = self.get_book_edit_status(book_id).await {
+                            if is_transient_import_lock(&st) {
+                                let st2 = self
+                                    .wait_for_book_not_importing(book_id, None)
+                                    .await
+                                    .unwrap_or(st);
+                                if !st2.can_edit && !is_transient_import_lock(&st2) {
+                                    return Err(book_status_error_code(&st2));
+                                }
+                            } else if !st.can_edit {
+                                return Err(book_status_error_code(&st));
+                            }
+                        }
+                    }
+                    if (is_transient_http_status(status) || is_retryable_selfpub_error(&err))
+                        && attempt < 3
+                    {
+                        eprintln!(
+                            "[SelfPub] patch_book_master_full book={book_id} attempt={}/4 status={} retryable",
+                            attempt + 1,
+                            status_u16
+                        );
+                        last_err = err;
+                        continue;
+                    }
+                    return Err(err);
+                }
+                Err(e) => {
+                    last_err = format!("Master meta PATCH failed: {}", format_error_chain(&e));
+                    eprintln!(
+                        "[SelfPub] patch_book_master_full book={book_id} attempt={}/4 net_err={last_err}",
+                        attempt + 1
+                    );
+                }
+            }
         }
-        if let Some(err) = extract_api_errors(&text) {
-            return Err(err);
-        }
-        Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+        Err(last_err)
     }
 
     async fn create_selfpub_employee(
@@ -1458,6 +2403,7 @@ impl SelfPubClient {
         first_name: &str,
         last_name: &str,
     ) -> Result<u64, String> {
+        const BACKOFF_MS: [u64; 2] = [700, 1800];
         self.ensure_csrf().await?;
         let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}");
         let body = json!({
@@ -1468,43 +2414,89 @@ impl SelfPubClient {
         .to_string();
 
         let mut last_err = String::new();
-        for attempt in 0..2usize {
+        let mut need_csrf_refresh = false;
+        for attempt in 0..3usize {
             if attempt > 0 {
-                let _ = self.refresh_csrf().await;
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+                if need_csrf_refresh || self.csrf_token().is_empty() {
+                    let _ = self.refresh_csrf().await;
+                    need_csrf_refresh = false;
+                }
             }
-            let resp = self
+            let mut h = self.build_headers(&referer, true, true);
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
                 .http
                 .post(format!("{SELFPUB_ORIGIN}/api/authors/employees/"))
-                .headers(self.build_headers(&referer, true, true))
+                .headers(h)
                 .body(body.clone())
                 .timeout(Duration::from_secs(20))
                 .send()
                 .await
-                .map_err(|e| format!("create_selfpub_employee failed: {e}"))?;
-            self.absorb_cookies(resp.headers());
-            let status = resp.status();
-            let text = resp.text().await.unwrap_or_default();
-            if status == reqwest::StatusCode::FORBIDDEN && attempt == 0 {
-                last_err = extract_api_errors(&text)
-                    .unwrap_or_else(|| format!("create_selfpub_employee HTTP {status}"));
-                continue;
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let status_u16 = status.as_u16();
+                    let text = resp.text().await.unwrap_or_default();
+                    let api_err = extract_api_errors(&text);
+                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 2 {
+                        need_csrf_refresh = true;
+                        last_err = api_err
+                            .unwrap_or_else(|| format!("create_selfpub_employee HTTP {status}"));
+                        eprintln!(
+                            "[SelfPub] create_selfpub_employee book={book_id} attempt={}/3 status=403 csrf_refresh=true",
+                            attempt + 1
+                        );
+                        continue;
+                    }
+                    if !status.is_success() {
+                        let err = api_err
+                            .unwrap_or_else(|| format!("create_selfpub_employee HTTP {status}"));
+                        if err != "ERR:err_sp_not_auth"
+                            && (is_transient_http_status(status) || is_retryable_selfpub_error(&err))
+                            && attempt < 2
+                        {
+                            eprintln!(
+                                "[SelfPub] create_selfpub_employee book={book_id} attempt={}/3 status={} retryable",
+                                attempt + 1,
+                                status_u16
+                            );
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                    if let Some(err) = api_err {
+                        if err != "ERR:err_sp_not_auth"
+                            && is_retryable_selfpub_error(&err)
+                            && attempt < 2
+                        {
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                    let json: Value = serde_json::from_str(&text)
+                        .map_err(|e| format!("create_selfpub_employee JSON error: {e}"))?;
+                    return json
+                        .pointer("/result/id")
+                        .and_then(json_u64)
+                        .or_else(|| json.pointer("/result/employee_id").and_then(json_u64))
+                        .or_else(|| json.get("id").and_then(json_u64))
+                        .or_else(|| json.get("employee_id").and_then(json_u64))
+                        .ok_or_else(|| "create_selfpub_employee response missing employee id".to_string());
+                }
+                Err(e) => {
+                    last_err = format!("create_selfpub_employee failed: {}", format_error_chain(&e));
+                    eprintln!(
+                        "[SelfPub] create_selfpub_employee book={book_id} attempt={}/3 net_err={last_err}",
+                        attempt + 1
+                    );
+                }
             }
-            if !status.is_success() {
-                return Err(extract_api_errors(&text)
-                    .unwrap_or_else(|| format!("create_selfpub_employee HTTP {status}")));
-            }
-            if let Some(err) = extract_api_errors(&text) {
-                return Err(err);
-            }
-            let json: Value = serde_json::from_str(&text)
-                .map_err(|e| format!("create_selfpub_employee JSON error: {e}"))?;
-            return json
-                .pointer("/result/id")
-                .and_then(json_u64)
-                .or_else(|| json.pointer("/result/employee_id").and_then(json_u64))
-                .or_else(|| json.get("id").and_then(json_u64))
-                .or_else(|| json.get("employee_id").and_then(json_u64))
-                .ok_or_else(|| "create_selfpub_employee response missing employee id".to_string());
         }
         Err(last_err)
     }
@@ -1529,22 +2521,10 @@ impl SelfPubClient {
             format!("{SELFPUB_ORIGIN}/api/authors/types/"),
             format!("{SELFPUB_ORIGIN}/api/authors/employees/roles/"),
         ] {
-            if let Ok(resp) = self
-                .http
-                .get(&url)
-                .headers(self.build_headers(&referer, false, false))
-                .timeout(Duration::from_secs(15))
-                .send()
-                .await
-            {
-                self.absorb_cookies(resp.headers());
-                if resp.status().is_success() {
-                    if let Ok(json) = resp.json::<Value>().await {
-                        if let Some(tid) = parse_author_role_type_id(&json) {
-                            author_type_id = Some(tid);
-                            break;
-                        }
-                    }
+            if let Some(json) = self.get_json_with_retry(&url, &referer).await {
+                if let Some(tid) = parse_author_role_type_id(&json) {
+                    author_type_id = Some(tid);
+                    break;
                 }
             }
         }
@@ -1560,20 +2540,8 @@ impl SelfPubClient {
         let book_authors_url = format!(
             "{SELFPUB_ORIGIN}/api/authors/?art_id={book_id}&type_id={author_type_id}&art_type=book"
         );
-        if let Ok(resp) = self
-            .http
-            .get(&book_authors_url)
-            .headers(self.build_headers(&referer, false, false))
-            .timeout(Duration::from_secs(15))
-            .send()
-            .await
-        {
-            self.absorb_cookies(resp.headers());
-            if resp.status().is_success() {
-                if let Ok(json) = resp.json::<Value>().await {
-                    employee_id = find_matching_employee_id(&json, first_name, last_name);
-                }
-            }
+        if let Some(json) = self.get_json_with_retry(&book_authors_url, &referer).await {
+            employee_id = find_matching_employee_id(&json, first_name, last_name);
         }
 
         if employee_id.is_none() {
@@ -1587,21 +2555,7 @@ impl SelfPubClient {
                 if !visited.insert(url.clone()) {
                     break;
                 }
-                let Ok(resp) = self
-                    .http
-                    .get(&url)
-                    .headers(self.build_headers(&referer, false, false))
-                    .timeout(Duration::from_secs(15))
-                    .send()
-                    .await
-                else {
-                    break;
-                };
-                self.absorb_cookies(resp.headers());
-                if !resp.status().is_success() {
-                    break;
-                }
-                let Ok(json) = resp.json::<Value>().await else {
+                let Some(json) = self.get_json_with_retry(&url, &referer).await else {
                     break;
                 };
                 if let Some(eid) = find_matching_employee_id(&json, first_name, last_name) {
@@ -1850,7 +2804,7 @@ impl SelfPubClient {
         if !self.status().authenticated {
             return Err("ERR:err_sp_not_auth".to_string());
         }
-        if let Ok(st) = self.get_book_edit_status(book_id).await {
+        if let Ok(st) = self.wait_for_book_not_importing(book_id, None).await {
             if !st.can_edit {
                 return Err(book_status_error_code(&st));
             }
@@ -2046,19 +3000,26 @@ impl SelfPubClient {
         title_l1_block: Option<Value>,
         blocks: &[PlannedBlock],
         uploaded_urls: &BTreeMap<String, String>,
+        existing_was_empty: bool,
+        book_title_for_recovery: &str,
     ) -> Result<PatchBlocksOutcome, String> {
         let patch_url = match target.chapter_id {
             Some(cid) => format!("{SELFPUB_ORIGIN}/api/editor/{}/?chapterId={cid}", target.book_id),
             None => format!("{SELFPUB_ORIGIN}/api/editor/{}/", target.book_id),
         };
-        const BACKOFF_MS: [u64; 3] = [900, 1800, 3200];
+        const MAX_ATTEMPTS: usize = 7;
+        const BACKOFF_MS: [u64; 6] = [1200, 2200, 3800, 5200, 6800, 8500];
         let mut last_err = String::new();
         let mut fallback_level: u8 = 0;
+        let mut need_csrf_refresh = false;
+        let mut did_single_doc_init_recovery = false;
 
-        for attempt in 0..4usize {
+        for attempt in 0..MAX_ATTEMPTS {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
-                let _ = self.refresh_csrf().await;
+                if need_csrf_refresh || self.csrf_token().is_empty() {
+                    let _ = self.refresh_csrf().await;
+                }
             }
             let (final_blocks, chapters_count, paragraphs_count, images_count) =
                 build_editor_payload_blocks(
@@ -2085,72 +3046,117 @@ impl SelfPubClient {
                 Ok(resp) => {
                     self.absorb_cookies(resp.headers());
                     let status = resp.status();
+                    let status_u16 = status.as_u16();
                     let text = resp.text().await.unwrap_or_default();
-                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 3 {
-                        let _ = self.refresh_csrf().await;
-                        last_err = extract_api_errors(&text)
-                            .unwrap_or_else(|| format!("PATCH editor HTTP {status}"));
-                        continue;
+                    let api_err = extract_api_errors(&text);
+
+                    if status.is_success() && api_err.is_none() {
+                        let returned_blocks = serde_json::from_str::<Value>(&text)
+                            .ok()
+                            .and_then(|j| j.get("result").and_then(|v| v.as_array()).cloned());
+                        return Ok(PatchBlocksOutcome {
+                            chapters_count,
+                            paragraphs_count,
+                            images_count,
+                            total_blocks: final_blocks.len(),
+                            fallback_level,
+                            retries_used: attempt as u32,
+                            returned_blocks,
+                        });
                     }
-                    if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR {
+
+                    let err = api_err.unwrap_or_else(|| {
+                        if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR {
+                            "ERR:err_sp_patch_500".to_string()
+                        } else {
+                            format!("PATCH editor HTTP {status}")
+                        }
+                    });
+
+                    if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR
+                        || is_file_content_backend_error(&err)
+                    {
                         if let Ok(st) = self.get_book_edit_status(target.book_id).await {
-                            if !st.can_edit {
+                            if is_transient_import_lock(&st) {
+                                let st2 = self
+                                    .wait_for_book_not_importing(target.book_id, None)
+                                    .await
+                                    .unwrap_or(st);
+                                if !st2.can_edit && !is_transient_import_lock(&st2) {
+                                    return Err(book_status_error_code(&st2));
+                                }
+                            } else if !st.can_edit {
                                 return Err(book_status_error_code(&st));
                             }
                         }
-                        let err = extract_api_errors(&text)
-                            .unwrap_or_else(|| "ERR:err_sp_patch_500".to_string());
-                        if attempt < 3 {
-                            if attempt >= 1 && is_file_content_backend_error(&err) {
-                                fallback_level = (fallback_level + 1).min(2);
-                            }
-                            last_err = err;
-                            continue;
-                        }
-                        return Err(err);
                     }
-                    if is_transient_http_status(status) && attempt < 3 {
-                        last_err = extract_api_errors(&text)
-                            .unwrap_or_else(|| format!("PATCH editor HTTP {status}"));
+
+                    if target.chapter_id.is_none()
+                        && attempt == 1
+                        && existing_was_empty
+                        && !did_single_doc_init_recovery
+                        && is_file_content_backend_error(&err)
+                    {
+                        did_single_doc_init_recovery = true;
+                        let chs = self
+                            .list_draft_chapters(target.book_id)
+                            .await
+                            .unwrap_or_default();
+                        if chs.is_empty() {
+                            eprintln!(
+                                "[SelfPub] patch_editor_blocks book={} single-doc empty recovery via init_empty_book_file",
+                                target.book_id
+                            );
+                            if self
+                                .init_empty_book_file(target.book_id, book_title_for_recovery, false)
+                                .await
+                                .is_ok()
+                            {
+                                let _ = self
+                                    .wait_for_book_editor_ready(target.book_id, false)
+                                    .await;
+                            }
+                        }
+                    }
+
+                    let (should_retry, next_fb, csrf_flag) = decide_patch_retry(
+                        status_u16,
+                        &err,
+                        attempt,
+                        MAX_ATTEMPTS,
+                        fallback_level,
+                    );
+                    if should_retry {
+                        eprintln!(
+                            "[SelfPub] patch_editor_blocks book={} ch={:?} attempt={}/{} status={} fallback={}->{} csrf_refresh={}",
+                            target.book_id,
+                            target.chapter_id,
+                            attempt + 1,
+                            MAX_ATTEMPTS,
+                            status_u16,
+                            fallback_level,
+                            next_fb,
+                            csrf_flag
+                        );
+                        fallback_level = next_fb;
+                        need_csrf_refresh = csrf_flag;
+                        last_err = err;
                         continue;
                     }
-                    if !status.is_success() {
-                        let err = extract_api_errors(&text)
-                            .unwrap_or_else(|| format!("PATCH editor HTTP {status}"));
-                        if is_retryable_selfpub_error(&err) && attempt < 3 {
-                            if attempt >= 1 && is_file_content_backend_error(&err) {
-                                fallback_level = (fallback_level + 1).min(2);
-                            }
-                            last_err = err;
-                            continue;
-                        }
-                        return Err(err);
-                    }
-                    if let Some(err) = extract_api_errors(&text) {
-                        if is_retryable_selfpub_error(&err) && attempt < 3 {
-                            if attempt >= 1 && is_file_content_backend_error(&err) {
-                                fallback_level = (fallback_level + 1).min(2);
-                            }
-                            last_err = err;
-                            continue;
-                        }
-                        return Err(err);
-                    }
-                    let returned_blocks = serde_json::from_str::<Value>(&text)
-                        .ok()
-                        .and_then(|j| j.get("result").and_then(|v| v.as_array()).cloned());
-                    return Ok(PatchBlocksOutcome {
-                        chapters_count,
-                        paragraphs_count,
-                        images_count,
-                        total_blocks: final_blocks.len(),
-                        fallback_level,
-                        returned_blocks,
-                    });
+                    return Err(err);
                 }
                 Err(e) => {
                     last_err = format!("PATCH editor failed: {}", format_error_chain(&e));
-                    eprintln!("[SelfPub] patch_editor_blocks attempt {}/4 failed: {last_err}", attempt + 1);
+                    eprintln!(
+                        "[SelfPub] patch_editor_blocks book={} ch={:?} attempt={}/{} net_err={} fallback={}",
+                        target.book_id,
+                        target.chapter_id,
+                        attempt + 1,
+                        MAX_ATTEMPTS,
+                        last_err,
+                        fallback_level
+                    );
+                    need_csrf_refresh = false;
                 }
             }
         }
@@ -2182,15 +3188,9 @@ impl SelfPubClient {
             return Err("ERR:err_sp_empty_content".to_string());
         }
 
+        let mut known_ids: BTreeSet<u64> = existing_chapters.iter().map(|c| c.id).collect();
         let mut cids: Vec<u64> = Vec::with_capacity(groups.len());
-        for ch in existing_chapters.iter().take(groups.len()) {
-            cids.push(ch.id);
-        }
-        for _ in existing_chapters.len()..groups.len() {
-            let cid = self.create_draft_chapter(book_id).await?;
-            cids.push(cid);
-            tokio::time::sleep(Duration::from_millis(280)).await;
-        }
+        let mut adaptive_cooldown_ms: u64 = 650;
 
         let mut total_chapters = 0usize;
         let mut total_paragraphs = 0usize;
@@ -2199,11 +3199,27 @@ impl SelfPubClient {
         let mut max_fallback_level = 0u8;
         let mut patch_returned_blocks: Vec<Option<Vec<Value>>> = Vec::with_capacity(groups.len());
 
-        for (idx, ((chap_title, chap_blocks), &cid)) in groups.iter().zip(cids.iter()).enumerate() {
-            if idx > 0 {
-                tokio::time::sleep(Duration::from_millis(220)).await;
-            }
-            progress_cb("patch".to_string(), idx + 1, groups.len(), format!("{}/{}", idx + 1, groups.len()));
+        for (idx, (chap_title, chap_blocks)) in groups.iter().enumerate() {
+            progress_cb(
+                "patch".to_string(),
+                idx + 1,
+                groups.len(),
+                format!("{}/{}", idx + 1, groups.len()),
+            );
+
+            let cid = if let Some(ex) = existing_chapters.get(idx) {
+                ex.id
+            } else {
+                let new_cid = self
+                    .create_draft_chapter(book_id, &known_ids)
+                    .await
+                    .map_err(|e| format!("Глава {}/{}: {e}", idx + 1, groups.len()))?;
+                known_ids.insert(new_cid);
+                tokio::time::sleep(Duration::from_millis(550)).await;
+                new_cid
+            };
+            cids.push(cid);
+
             let chap_target = SelfPubTarget {
                 book_id,
                 chapter_id: Some(cid),
@@ -2211,6 +3227,7 @@ impl SelfPubClient {
                 master_url: format!("{SELFPUB_ORIGIN}/books/{book_id}"),
             };
             let existing_chap_blocks = self.get_editor_blocks(&chap_target).await.unwrap_or_default();
+            let existing_empty = existing_chap_blocks.is_empty();
             let title_l1_block = extract_chapter_l1_block(
                 &existing_chap_blocks,
                 &content.title,
@@ -2218,8 +3235,16 @@ impl SelfPubClient {
             );
 
             let patch_out = self
-                .patch_editor_blocks(&chap_target, title_l1_block, chap_blocks, uploaded_urls)
-                .await?;
+                .patch_editor_blocks(
+                    &chap_target,
+                    title_l1_block,
+                    chap_blocks,
+                    uploaded_urls,
+                    existing_empty,
+                    &content.title,
+                )
+                .await
+                .map_err(|e| format!("Глава {}/{}: {e}", idx + 1, groups.len()))?;
             total_chapters += patch_out.chapters_count.max(1);
             total_paragraphs += patch_out.paragraphs_count;
             total_images_included += patch_out.images_count;
@@ -2227,12 +3252,28 @@ impl SelfPubClient {
             max_fallback_level = max_fallback_level.max(patch_out.fallback_level);
             patch_returned_blocks.push(patch_out.returned_blocks);
 
+            tokio::time::sleep(Duration::from_millis(300)).await;
             if let Err(e) = self.save_draft_chapter_name(book_id, cid, chap_title).await {
-                warnings.push(format!("ERR:warn_sp_chap_name|{e}"));
+                warnings.push(format!(
+                    "ERR:warn_sp_chap_name|Глава {}/{}: {e}",
+                    idx + 1,
+                    groups.len()
+                ));
+            }
+
+            adaptive_cooldown_ms =
+                next_adaptive_chapter_cooldown(adaptive_cooldown_ms, patch_out.retries_used);
+            if idx + 1 < groups.len() {
+                tokio::time::sleep(Duration::from_millis(adaptive_cooldown_ms)).await;
             }
         }
 
-        for ex in existing_chapters.iter().skip(groups.len()) {
+        let used_cids: BTreeSet<u64> = cids.iter().copied().collect();
+        let fresh_chapters = self
+            .list_draft_chapters(book_id)
+            .await
+            .unwrap_or_else(|_| existing_chapters.clone());
+        for ex in fresh_chapters.iter().filter(|c| !used_cids.contains(&c.id)) {
             if ex.is_published {
                 warnings.push(format!(
                     "Глава '{}' (id {}) уже опубликована и не удалена",
@@ -2336,24 +3377,39 @@ impl SelfPubClient {
 
         self.ensure_csrf().await?;
 
-        let meta = self.get_book_meta(target.book_id).await?;
-        let st = parse_book_edit_status(target.book_id, &meta);
+        let progress_cb = Arc::new(on_progress);
+        progress_cb("prepare".to_string(), 0, 1, String::new());
+
+        let prog_for_wait = Arc::clone(&progress_cb);
+        let wait_cb = move |stage: &str, detail: &str| {
+            prog_for_wait(stage.to_string(), 0, 1, detail.to_string());
+        };
+        let (meta, st) = self
+            .wait_for_book_meta_not_importing(target.book_id, Some(&wait_cb))
+            .await?;
         if !st.can_edit {
             return Err(book_status_error_code(&st));
         }
 
-        let existing_chapters = if target.chapter_id.is_none()
-            && meta.get("is_chapter_draft").and_then(|v| v.as_bool()) != Some(false)
-        {
-            self.list_draft_chapters(target.book_id).await.unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        let meta_is_chapter_draft = meta.get("is_chapter_draft").and_then(|v| v.as_bool());
+        let existing_chapters =
+            if target.chapter_id.is_none() && meta_is_chapter_draft != Some(false) {
+                match self.list_draft_chapters(target.book_id).await {
+                    Ok(chs) => chs,
+                    Err(e) if meta_is_chapter_draft == Some(true) => return Err(e),
+                    Err(e) => {
+                        eprintln!(
+                            "[SelfPub] push_book_to_editor book={} list_draft_chapters probe err={e}",
+                            target.book_id
+                        );
+                        Vec::new()
+                    }
+                }
+            } else {
+                Vec::new()
+            };
         let use_chapter_draft =
             should_use_chapter_draft(&meta, target.chapter_id, existing_chapters.len());
-
-        let progress_cb = Arc::new(on_progress);
-        progress_cb("prepare".to_string(), 0, 1, String::new());
 
         let mut warnings = plan.warnings.clone();
 
@@ -2421,13 +3477,26 @@ impl SelfPubClient {
             .await?
         } else {
             let existing_blocks = match self.get_editor_blocks(&target).await {
-                Ok(b) => b,
-                Err(_) if target.chapter_id.is_none() => {
-                    let _ = self.init_empty_book_file(target.book_id, false).await;
+                Ok(b) if !b.is_empty() || target.chapter_id.is_some() => b,
+                Ok(_) | Err(_) if target.chapter_id.is_none() => {
+                    eprintln!(
+                        "[SelfPub] push_book_to_editor book={} single-doc empty/unreadable, initializing FB2 stub",
+                        target.book_id
+                    );
+                    self.init_empty_book_file(target.book_id, &content.title, false)
+                        .await?;
+                    if let Err(e) = self.wait_for_book_editor_ready(target.book_id, false).await {
+                        eprintln!(
+                            "[SelfPub] push_book_to_editor book={} readiness warning after init: {e}",
+                            target.book_id
+                        );
+                    }
                     self.get_editor_blocks(&target).await?
                 }
+                Ok(b) => b,
                 Err(e) => return Err(e),
             };
+            let existing_empty = existing_blocks.is_empty();
             let title_l1_block = if target.chapter_id.is_some() {
                 extract_chapter_l1_block(&existing_blocks, &content.title, opts.update_title_block)
             } else {
@@ -2440,7 +3509,14 @@ impl SelfPubClient {
 
             progress_cb("patch".to_string(), 1, 1, String::new());
             let patch_out = self
-                .patch_editor_blocks(&target, title_l1_block, &plan.blocks, &uploaded_urls)
+                .patch_editor_blocks(
+                    &target,
+                    title_l1_block,
+                    &plan.blocks,
+                    &uploaded_urls,
+                    existing_empty,
+                    &content.title,
+                )
                 .await?;
 
             // Mandatory GET readback verification for single-doc mode
@@ -2542,6 +3618,7 @@ impl SelfPubClient {
         let mut meta_summary = None;
         let mut verification = None;
         if opts.sync_cover || opts.sync_annotation || opts.sync_genres_tags || opts.sync_ratings_flags {
+            tokio::time::sleep(Duration::from_millis(450)).await;
             progress_cb("verify".to_string(), 1, 1, String::new());
             match self
                 .sync_book_master_card(
@@ -2665,6 +3742,10 @@ pub fn book_status_error_code(st: &SelfPubBookStatus) -> String {
         Some("moderation") => "ERR:err_sp_in_moderation".to_string(),
         _ => "ERR:err_sp_edit_locked".to_string(),
     }
+}
+
+pub(crate) fn is_transient_import_lock(st: &SelfPubBookStatus) -> bool {
+    st.lock_reason.as_deref() == Some("importing")
 }
 
 pub fn parse_editor_url(input: &str) -> Result<SelfPubTarget, String> {
@@ -2931,7 +4012,58 @@ pub fn is_retryable_selfpub_error(err: &str) -> bool {
 
 fn is_file_content_backend_error(err: &str) -> bool {
     let lc = err.to_lowercase();
-    lc.contains("selfpub_backend_errors") || lc.contains("обновлении содержимого файла")
+    lc.contains("selfpub_backend_errors")
+        || lc.contains("обновлении содержимого файла")
+        || lc.contains("попробуйте позже")
+}
+
+pub(crate) fn is_retryable_chapter_op_error(status: u16, err: &str) -> bool {
+    let transient_code = reqwest::StatusCode::from_u16(status)
+        .map(is_transient_http_status)
+        .unwrap_or(false);
+    status == 403 || transient_code || is_retryable_selfpub_error(err)
+}
+
+pub(crate) fn next_adaptive_chapter_cooldown(cur_ms: u64, retries_used: u32) -> u64 {
+    if retries_used > 0 {
+        (cur_ms.max(1200) + 600).min(3000)
+    } else {
+        cur_ms.saturating_sub(250).max(650)
+    }
+}
+
+pub(crate) fn decide_patch_retry(
+    status: u16,
+    err: &str,
+    attempt: usize,
+    max_attempts: usize,
+    cur_fallback: u8,
+) -> (bool, u8, bool) {
+    if attempt + 1 >= max_attempts {
+        return (false, cur_fallback, false);
+    }
+    if err == "ERR:err_sp_not_auth" || status == 401 {
+        return (false, cur_fallback, false);
+    }
+    if status == 403 {
+        return (true, cur_fallback, true);
+    }
+    if is_file_content_backend_error(err) {
+        let next_fb = match attempt {
+            0..=2 => cur_fallback,
+            3 => cur_fallback.max(1),
+            4 => cur_fallback.max(2),
+            _ => cur_fallback.max(3),
+        };
+        return (true, next_fb, false);
+    }
+    let transient_code = reqwest::StatusCode::from_u16(status)
+        .map(is_transient_http_status)
+        .unwrap_or(false);
+    if transient_code || is_retryable_selfpub_error(err) {
+        return (true, cur_fallback, false);
+    }
+    (false, cur_fallback, false)
 }
 
 pub fn extract_chapter_l1_block(
@@ -2965,24 +4097,50 @@ pub fn extract_chapter_l1_block(
     }))
 }
 
-fn extract_l1_title_block(existing_blocks: &[Value], book_title: &str, update_title_block: bool) -> Value {
+pub(crate) fn extract_l1_title_block(
+    existing_blocks: &[Value],
+    book_title: &str,
+    update_title_block: bool,
+) -> Value {
+    let clean_book_title = sanitize_header_text(book_title);
+    let fallback_title = if clean_book_title.is_empty() {
+        "Без названия".to_string()
+    } else {
+        clean_book_title
+    };
+
     if let Some(first) = existing_blocks.first() {
         let is_l1 = first.get("type").and_then(|v| v.as_str()) == Some("header")
             && first.pointer("/data/level").and_then(|v| v.as_u64()) == Some(1);
-        if is_l1 && !update_title_block {
-            return first.clone();
+        if is_l1 {
+            let preserved_id = first
+                .get("id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_else(gen_block_id);
+            let existing_text = first
+                .pointer("/data/text")
+                .and_then(|v| v.as_str())
+                .map(sanitize_header_text)
+                .unwrap_or_default();
+            let final_text = if !update_title_block && !existing_text.is_empty() {
+                existing_text
+            } else {
+                fallback_title
+            };
+            return json!({
+                "id": preserved_id,
+                "type": "header",
+                "data": { "text": final_text, "level": 1 }
+            });
         }
     }
-    let clean_title = sanitize_header_text(book_title);
-    let final_title = if clean_title.is_empty() {
-        "Untitled".to_string()
-    } else {
-        clean_title
-    };
+
     json!({
         "id": gen_block_id(),
         "type": "header",
-        "data": { "text": final_title, "level": 1 }
+        "data": { "text": fallback_title, "level": 1 }
     })
 }
 
@@ -3000,6 +4158,7 @@ struct PatchBlocksOutcome {
     images_count: usize,
     total_blocks: usize,
     fallback_level: u8,
+    retries_used: u32,
     returned_blocks: Option<Vec<Value>>,
 }
 
@@ -3032,9 +4191,28 @@ pub fn should_use_chapter_draft(
     }
 }
 
+fn is_selfpub_hosted_url(url_lc: &str) -> bool {
+    let Some(rest) = url_lc
+        .strip_prefix("https://")
+        .or_else(|| url_lc.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    host == "selfpub.ru" || host.ends_with(".selfpub.ru")
+}
+
 pub fn resolve_editor_image_url<'a>(
     source_ref: &'a str,
     uploaded_urls: &'a BTreeMap<String, String>,
+) -> Option<&'a str> {
+    resolve_editor_image_url_with_policy(source_ref, uploaded_urls, true)
+}
+
+pub(crate) fn resolve_editor_image_url_with_policy<'a>(
+    source_ref: &'a str,
+    uploaded_urls: &'a BTreeMap<String, String>,
+    allow_external_un_uploaded: bool,
 ) -> Option<&'a str> {
     if let Some(uploaded) = uploaded_urls.get(source_ref) {
         let trimmed = uploaded.trim();
@@ -3062,7 +4240,9 @@ pub fn resolve_editor_image_url<'a>(
     }
     let lower = trimmed.to_ascii_lowercase();
     if lower.starts_with("https://") || lower.starts_with("http://") {
-        return Some(trimmed);
+        if allow_external_un_uploaded || is_selfpub_hosted_url(&lower) {
+            return Some(trimmed);
+        }
     }
     None
 }
@@ -3098,6 +4278,9 @@ fn build_editor_payload_blocks(
     let mut paragraphs_count = 0usize;
     let mut chapters_count = 0usize;
     let mut images_count = 0usize;
+    let mut seen_l2_header = false;
+    let allow_external_un_uploaded = fallback_level < 3;
+
     for blk in blocks {
         match blk {
             PlannedBlock::Header { id, level, text } => {
@@ -3105,13 +4288,19 @@ fn build_editor_payload_blocks(
                 if clean_h.is_empty() {
                     continue;
                 }
-                if *level == 2 {
+                let eff_level = if fallback_level >= 3 && *level == 3 && !seen_l2_header {
+                    2
+                } else {
+                    *level
+                };
+                if eff_level == 2 {
+                    seen_l2_header = true;
                     chapters_count += 1;
                 }
                 final_blocks.push(json!({
                     "id": id,
                     "type": "header",
-                    "data": { "text": clean_h, "level": level }
+                    "data": { "text": clean_h, "level": eff_level }
                 }));
             }
             PlannedBlock::Paragraph { id, text } => {
@@ -3131,54 +4320,115 @@ fn build_editor_payload_blocks(
                 main_text,
                 secondary_text,
             } => {
-                let clean_main = sanitize_payload_inline(main_text, fallback_level, true);
-                if formats::strip_html_tags(&clean_main).trim().is_empty() {
-                    continue;
+                if fallback_level >= 3 {
+                    let clean_main = plain_xml_text_fallback(main_text, false);
+                    if clean_main.trim().is_empty() {
+                        continue;
+                    }
+                    let clean_sec = plain_xml_text_fallback(secondary_text, false);
+                    let combined = if clean_sec.is_empty() {
+                        clean_main
+                    } else {
+                        format!("{clean_main} - {clean_sec}")
+                    };
+                    paragraphs_count += 1;
+                    final_blocks.push(json!({
+                        "id": id,
+                        "type": "paragraph",
+                        "data": { "text": combined }
+                    }));
+                } else {
+                    let clean_main = sanitize_payload_inline(main_text, fallback_level, true);
+                    if formats::strip_html_tags(&clean_main).trim().is_empty() {
+                        continue;
+                    }
+                    paragraphs_count += 1;
+                    let clean_sec = sanitize_payload_inline(secondary_text, fallback_level, false);
+                    final_blocks.push(json!({
+                        "id": id,
+                        "type": "epigraph",
+                        "data": { "mainText": clean_main, "secondaryText": clean_sec }
+                    }));
                 }
-                paragraphs_count += 1;
-                let clean_sec = sanitize_payload_inline(secondary_text, fallback_level, false);
-                final_blocks.push(json!({
-                    "id": id,
-                    "type": "epigraph",
-                    "data": { "mainText": clean_main, "secondaryText": clean_sec }
-                }));
             }
             PlannedBlock::Poem {
                 id,
                 main_text,
                 secondary_text,
             } => {
-                let clean_main = sanitize_payload_inline(main_text, fallback_level, true);
-                if formats::strip_html_tags(&clean_main).trim().is_empty() {
-                    continue;
+                if fallback_level >= 3 {
+                    let clean_main = plain_xml_text_fallback(main_text, false);
+                    if clean_main.trim().is_empty() {
+                        continue;
+                    }
+                    let clean_sec = plain_xml_text_fallback(secondary_text, false);
+                    let combined = if clean_sec.is_empty() {
+                        clean_main
+                    } else {
+                        format!("{clean_main} - {clean_sec}")
+                    };
+                    paragraphs_count += 1;
+                    final_blocks.push(json!({
+                        "id": id,
+                        "type": "paragraph",
+                        "data": { "text": combined }
+                    }));
+                } else {
+                    let clean_main = sanitize_payload_inline(main_text, fallback_level, true);
+                    if formats::strip_html_tags(&clean_main).trim().is_empty() {
+                        continue;
+                    }
+                    paragraphs_count += 1;
+                    let clean_sec = sanitize_payload_inline(secondary_text, fallback_level, false);
+                    final_blocks.push(json!({
+                        "id": id,
+                        "type": "poem",
+                        "data": { "mainText": clean_main, "secondaryText": clean_sec }
+                    }));
                 }
-                paragraphs_count += 1;
-                let clean_sec = sanitize_payload_inline(secondary_text, fallback_level, false);
-                final_blocks.push(json!({
-                    "id": id,
-                    "type": "poem",
-                    "data": { "mainText": clean_main, "secondaryText": clean_sec }
-                }));
             }
             PlannedBlock::Quote {
                 id,
                 main_text,
                 secondary_text,
             } => {
-                let clean_main = sanitize_payload_inline(main_text, fallback_level, true);
-                if formats::strip_html_tags(&clean_main).trim().is_empty() {
-                    continue;
+                if fallback_level >= 3 {
+                    let clean_main = plain_xml_text_fallback(main_text, false);
+                    if clean_main.trim().is_empty() {
+                        continue;
+                    }
+                    let clean_sec = plain_xml_text_fallback(secondary_text, false);
+                    let combined = if clean_sec.is_empty() {
+                        clean_main
+                    } else {
+                        format!("{clean_main} - {clean_sec}")
+                    };
+                    paragraphs_count += 1;
+                    final_blocks.push(json!({
+                        "id": id,
+                        "type": "paragraph",
+                        "data": { "text": combined }
+                    }));
+                } else {
+                    let clean_main = sanitize_payload_inline(main_text, fallback_level, true);
+                    if formats::strip_html_tags(&clean_main).trim().is_empty() {
+                        continue;
+                    }
+                    paragraphs_count += 1;
+                    let clean_sec = sanitize_payload_inline(secondary_text, fallback_level, false);
+                    final_blocks.push(json!({
+                        "id": id,
+                        "type": "quote",
+                        "data": { "mainText": clean_main, "secondaryText": clean_sec }
+                    }));
                 }
-                paragraphs_count += 1;
-                let clean_sec = sanitize_payload_inline(secondary_text, fallback_level, false);
-                final_blocks.push(json!({
-                    "id": id,
-                    "type": "quote",
-                    "data": { "mainText": clean_main, "secondaryText": clean_sec }
-                }));
             }
             PlannedBlock::Image { id, source_ref, .. } => {
-                if let Some(resolved_url) = resolve_editor_image_url(source_ref, uploaded_urls) {
+                if let Some(resolved_url) = resolve_editor_image_url_with_policy(
+                    source_ref,
+                    uploaded_urls,
+                    allow_external_un_uploaded,
+                ) {
                     images_count += 1;
                     final_blocks.push(json!({
                         "id": id,
@@ -7160,5 +8410,268 @@ mod tests {
 
         let v_ok = build_editor_verify_items(1, 20, 1, 20, 1, 1, true);
         assert!(v_ok.iter().all(|it| it.ok));
+    }
+
+    #[test]
+    fn build_init_fb2_xml_is_valid_utf8_fb2_with_escaped_title_and_no_fake_author() {
+        let xml = build_init_fb2_xml("Дом & <Зеркало> \"Тест\" '1'");
+        assert!(xml.starts_with(r#"<?xml version="1.0" encoding="UTF-8"?>"#));
+        assert!(!xml.contains(r#"encoding="utf8""#));
+        assert!(xml.contains(r#"<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0""#));
+        assert!(xml.contains("<book-title>Дом &amp; &lt;Зеркало&gt; &quot;Тест&quot; &apos;1&apos;</book-title>"));
+        assert!(xml.contains("<lang>ru</lang>"));
+        assert!(xml.contains("<title><p>Дом &amp; &lt;Зеркало&gt; &quot;Тест&quot; &apos;1&apos;</p></title>"));
+        assert!(xml.contains("<section>\n   <p>&#160;</p>\n  </section>") || xml.contains("<p>&#160;</p>"));
+        assert!(!xml.contains("<author"));
+
+        let fallback_xml = build_init_fb2_xml("   \x00\x07  ");
+        assert!(fallback_xml.contains("<book-title>Новая книга</book-title>"));
+        assert!(fallback_xml.contains("<title><p>Новая книга</p></title>"));
+        assert!(!fallback_xml.contains("<author"));
+
+        let chap_xml = build_empty_chapter_fb2_xml();
+        assert!(chap_xml.starts_with(r#"<?xml version="1.0" encoding="UTF-8"?>"#));
+        assert!(!chap_xml.contains(r#"encoding="utf8""#));
+        assert!(chap_xml.contains("<book-title>Глава</book-title>"));
+        assert!(chap_xml.contains("<lang>ru</lang>"));
+        assert!(chap_xml.contains("<p>&#160;</p>"));
+        assert!(!chap_xml.contains("<author"));
+    }
+
+    #[test]
+    fn extract_l1_title_block_never_drops_empty_existing_l1_and_preserves_id() {
+        let existing_empty_l1 = vec![
+            json!({ "id": "SRV_L1_ID", "type": "header", "data": { "text": "", "level": 1 } }),
+            json!({ "id": "P1", "type": "paragraph", "data": { "text": " " } }),
+        ];
+        let fixed = extract_l1_title_block(&existing_empty_l1, "Моя новая книга", false);
+        assert_eq!(fixed.get("id").and_then(|v| v.as_str()), Some("SRV_L1_ID"));
+        assert_eq!(fixed.pointer("/data/level").and_then(|v| v.as_u64()), Some(1));
+        assert_eq!(fixed.pointer("/data/text").and_then(|v| v.as_str()), Some("Моя новая книга"));
+
+        // Payload builder must NOT drop the recovered L1 block
+        let (payload, _, _, _) = build_editor_payload_blocks(Some(&fixed), &[], &BTreeMap::new(), false, 0);
+        assert_eq!(payload.len(), 1);
+        assert_eq!(payload[0].get("id").and_then(|v| v.as_str()), Some("SRV_L1_ID"));
+        assert_eq!(payload[0].pointer("/data/text").and_then(|v| v.as_str()), Some("Моя новая книга"));
+
+        // Empty existing L1 + empty book_title falls back to "Без названия" preserving id
+        let existing_nbsp_l1 = vec![
+            json!({ "id": "SRV_L2_ID", "type": "header", "data": { "text": "  &nbsp; ", "level": 1 } }),
+        ];
+        let fallback = extract_l1_title_block(&existing_nbsp_l1, "   ", false);
+        assert_eq!(fallback.get("id").and_then(|v| v.as_str()), Some("SRV_L2_ID"));
+        assert_eq!(fallback.pointer("/data/text").and_then(|v| v.as_str()), Some("Без названия"));
+
+        // update_title_block=true preserves server L1 id while updating text
+        let existing_named = vec![
+            json!({ "id": "SRV_L3_ID", "type": "header", "data": { "text": "Старое", "level": 1 } }),
+        ];
+        let updated = extract_l1_title_block(&existing_named, "Новое", true);
+        assert_eq!(updated.get("id").and_then(|v| v.as_str()), Some("SRV_L3_ID"));
+        assert_eq!(updated.pointer("/data/text").and_then(|v| v.as_str()), Some("Новое"));
+
+        // update_title_block=false keeps non-empty existing text and id
+        let kept = extract_l1_title_block(&existing_named, "Новое", false);
+        assert_eq!(kept.get("id").and_then(|v| v.as_str()), Some("SRV_L3_ID"));
+        assert_eq!(kept.pointer("/data/text").and_then(|v| v.as_str()), Some("Старое"));
+    }
+
+    #[test]
+    fn retry_policy_matches_http_400_selfpub_backend_errors_and_preserves_formatting_on_early_retries() {
+        let be = "selfpub_backend_errors: Ошибка при обновлении содержимого файла. Пожалуйста, попробуйте позже";
+        // Attempts 0, 1, 2 keep fallback=0 (preserve rich formatting during transient locks)
+        assert_eq!(decide_patch_retry(400, be, 0, 7, 0), (true, 0, false));
+        assert_eq!(decide_patch_retry(400, be, 1, 7, 0), (true, 0, false));
+        assert_eq!(decide_patch_retry(400, be, 2, 7, 0), (true, 0, false));
+        // Escalates to fallback 1 -> 2 -> 3 on attempts 3, 4, 5
+        assert_eq!(decide_patch_retry(400, be, 3, 7, 0), (true, 1, false));
+        assert_eq!(decide_patch_retry(400, be, 4, 7, 1), (true, 2, false));
+        assert_eq!(decide_patch_retry(400, be, 5, 7, 2), (true, 3, false));
+        // Final attempt stops retrying
+        assert_eq!(decide_patch_retry(400, be, 6, 7, 3), (false, 3, false));
+
+        // 403 triggers CSRF refresh only
+        assert_eq!(decide_patch_retry(403, "CSRF failed", 0, 7, 0), (true, 0, true));
+        // 503 retries without CSRF refresh or fallback downgrade
+        assert_eq!(decide_patch_retry(503, "Service Unavailable", 1, 7, 0), (true, 0, false));
+        // Non-retryable validation error / 401 fails fast
+        assert_eq!(decide_patch_retry(400, "title: Too short", 0, 7, 0), (false, 0, false));
+        assert_eq!(decide_patch_retry(401, "ERR:err_sp_not_auth", 0, 7, 0), (false, 0, false));
+    }
+
+    #[test]
+    fn create_draft_chapter_retry_classifier_retries_400_selfpub_backend_errors() {
+        assert!(is_retryable_chapter_op_error(
+            400,
+            "selfpub_backend_errors: Ошибка при обновлении содержимого файла. Пожалуйста, попробуйте позже"
+        ));
+        assert!(is_retryable_chapter_op_error(
+            200,
+            "selfpub_backend_errors: Пожалуйста, попробуйте позже"
+        ));
+        assert!(is_retryable_chapter_op_error(403, "Forbidden"));
+        assert!(is_retryable_chapter_op_error(429, "Too Many Requests"));
+        assert!(is_retryable_chapter_op_error(500, "Internal Server Error"));
+        assert!(is_retryable_chapter_op_error(502, "Bad Gateway"));
+        assert!(is_retryable_chapter_op_error(503, "Service Unavailable"));
+        assert!(is_retryable_chapter_op_error(504, "Gateway Timeout"));
+        assert!(!is_retryable_chapter_op_error(400, "file: Unsupported format"));
+        assert!(!is_retryable_chapter_op_error(401, "ERR:err_sp_not_auth"));
+    }
+
+    #[test]
+    fn build_editor_payload_blocks_fallback_level_3_flattens_complex_blocks_and_blocks_external_urls() {
+        let mut uploaded = BTreeMap::new();
+        uploaded.insert("local_img".to_string(), "/media/editor/uploaded.jpg".to_string());
+
+        let blocks = vec![
+            PlannedBlock::Header {
+                id: "h3_orphan".to_string(),
+                level: 3,
+                text: "Пролог".to_string(),
+            },
+            PlannedBlock::Header {
+                id: "h2_main".to_string(),
+                level: 2,
+                text: "Глава 1".to_string(),
+            },
+            PlannedBlock::Header {
+                id: "h3_sub".to_string(),
+                level: 3,
+                text: "Часть 1".to_string(),
+            },
+            PlannedBlock::Epigraph {
+                id: "ep1".to_string(),
+                main_text: "<i>Строка эпиграфа</i> &amp; тест".to_string(),
+                secondary_text: "Автор".to_string(),
+            },
+            PlannedBlock::Poem {
+                id: "pm1".to_string(),
+                main_text: "Первая строка<br>Вторая строка".to_string(),
+                secondary_text: String::new(),
+            },
+            PlannedBlock::Quote {
+                id: "qt1".to_string(),
+                main_text: "<b>Цитата</b>".to_string(),
+                secondary_text: "Дневник".to_string(),
+            },
+            PlannedBlock::Image {
+                id: "img_up".to_string(),
+                source_ref: "local_img".to_string(),
+                caption: String::new(),
+            },
+            PlannedBlock::Image {
+                id: "img_sp".to_string(),
+                source_ref: "https://cdn.selfpub.ru/already.jpg".to_string(),
+                caption: String::new(),
+            },
+            PlannedBlock::Image {
+                id: "img_ext".to_string(),
+                source_ref: "https://external.example.com/hotlink.jpg".to_string(),
+                caption: String::new(),
+            },
+        ];
+
+        // Level 0 preserves complex block types, orphan H3, and external URL
+        let (b0, ch0, p0, img0) = build_editor_payload_blocks(None, &blocks, &uploaded, false, 0);
+        assert_eq!(ch0, 1);
+        assert_eq!(p0, 3);
+        assert_eq!(img0, 3);
+        assert_eq!(b0[0].pointer("/data/level").and_then(|v| v.as_u64()), Some(3));
+        assert!(b0.iter().any(|b| b.get("type").and_then(|v| v.as_str()) == Some("epigraph")));
+        assert!(b0.iter().any(|b| b.get("type").and_then(|v| v.as_str()) == Some("poem")));
+        assert!(b0.iter().any(|b| b.get("type").and_then(|v| v.as_str()) == Some("quote")));
+
+        // Level 3 flattens Epigraph/Poem/Quote -> paragraph, promotes orphan H3 -> H2, strips external URL
+        let (b3, ch3, p3, img3) = build_editor_payload_blocks(None, &blocks, &uploaded, false, 3);
+        assert_eq!(ch3, 2); // promoted orphan h3 + h2_main
+        assert_eq!(p3, 3);
+        assert_eq!(img3, 2); // uploaded + SelfPub URL kept; external non-SelfPub URL stripped
+        assert_eq!(b3[0].pointer("/data/level").and_then(|v| v.as_u64()), Some(2));
+        assert_eq!(b3[1].pointer("/data/level").and_then(|v| v.as_u64()), Some(2));
+        assert_eq!(b3[2].pointer("/data/level").and_then(|v| v.as_u64()), Some(3));
+        assert!(!b3.iter().any(|b| matches!(
+            b.get("type").and_then(|v| v.as_str()),
+            Some("epigraph" | "poem" | "quote")
+        )));
+        for blk in b3.iter().filter(|b| b.get("type").and_then(|v| v.as_str()) == Some("paragraph")) {
+            let txt = blk.pointer("/data/text").and_then(|v| v.as_str()).unwrap_or("");
+            assert!(!txt.contains('<'), "level 3 paragraph must not contain HTML tags: {txt}");
+        }
+        assert!(b3.iter().any(|b| b.pointer("/data/file/url").and_then(|v| v.as_str()) == Some("/media/editor/uploaded.jpg")));
+        assert!(b3.iter().any(|b| b.pointer("/data/file/url").and_then(|v| v.as_str()) == Some("https://cdn.selfpub.ru/already.jpg")));
+        assert!(!b3.iter().any(|b| b.pointer("/data/file/url").and_then(|v| v.as_str()) == Some("https://external.example.com/hotlink.jpg")));
+    }
+
+    #[test]
+    fn book_edit_status_distinguishes_transient_importing_from_permanent_locks() {
+        let importing = parse_book_edit_status(
+            10,
+            &json!({ "title": "New", "book_status": "importing", "is_published": false }),
+        );
+        assert!(!importing.can_edit);
+        assert_eq!(importing.lock_reason.as_deref(), Some("importing"));
+        assert!(is_transient_import_lock(&importing));
+
+        let moderation = parse_book_edit_status(
+            11,
+            &json!({ "title": "Mod", "book_status": "in_progress", "is_published": false }),
+        );
+        assert!(!moderation.can_edit);
+        assert!(!is_transient_import_lock(&moderation));
+
+        let postmod = parse_book_edit_status(
+            12,
+            &json!({ "title": "Post", "is_on_postmoderation": true, "is_published": true }),
+        );
+        assert!(!postmod.can_edit);
+        assert!(!is_transient_import_lock(&postmod));
+
+        let unpub = parse_book_edit_status(
+            13,
+            &json!({ "title": "Unpub", "book_status": "unpublishing", "is_published": false }),
+        );
+        assert!(!unpub.can_edit);
+        assert!(!is_transient_import_lock(&unpub));
+
+        let locked = parse_book_edit_status(
+            14,
+            &json!({ "title": "Locked", "book_status": "draft", "can_edit": false }),
+        );
+        assert!(!locked.can_edit);
+        assert!(!is_transient_import_lock(&locked));
+
+        let editable = parse_book_edit_status(
+            15,
+            &json!({ "title": "Ready", "book_status": "draft", "can_edit": true }),
+        );
+        assert!(editable.can_edit);
+        assert!(!is_transient_import_lock(&editable));
+    }
+
+    #[test]
+    fn adaptive_chapter_pacing_escalates_on_retries_and_decays_on_clean_chapters() {
+        let mut cd = 650u64;
+        // Clean chapter stays at floor 650ms
+        cd = next_adaptive_chapter_cooldown(cd, 0);
+        assert_eq!(cd, 650);
+        // First retry jumps to 1800ms
+        cd = next_adaptive_chapter_cooldown(cd, 1);
+        assert_eq!(cd, 1800);
+        // Repeated retries escalate up to 3000ms cap
+        cd = next_adaptive_chapter_cooldown(cd, 2);
+        assert_eq!(cd, 2400);
+        cd = next_adaptive_chapter_cooldown(cd, 1);
+        assert_eq!(cd, 3000);
+        cd = next_adaptive_chapter_cooldown(cd, 3);
+        assert_eq!(cd, 3000);
+        // Clean chapters decay smoothly back down to 650ms floor
+        cd = next_adaptive_chapter_cooldown(cd, 0);
+        assert_eq!(cd, 2750);
+        for _ in 0..20 {
+            cd = next_adaptive_chapter_cooldown(cd, 0);
+        }
+        assert_eq!(cd, 650);
     }
 }

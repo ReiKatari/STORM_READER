@@ -97,49 +97,74 @@
       "aspect": 1.151,
       "pose": "walk",
       "head_center": [
-        0.724,
-        0.3867
+        0.7671,
+        0.4956
       ],
       "head_pivot": [
-        0.6378,
-        0.4889
+        0.6571,
+        0.5756
       ],
       "head_r": [
         0.32,
         0.36
       ],
       "eye_l": [
-        0.7584,
-        0.3611
+        0.8021,
+        0.4706
       ],
       "eye_r": [
         0.0,
         0.0
       ],
       "eye_size": [
-        0.0224,
-        0.0256
+        0.022,
+        0.022
       ],
       "ear_l": [
-        0.0,
-        0.0
+        0.7008,
+        0.4161
       ],
       "ear_r": [
-        0.0,
-        0.0
+        0.7608,
+        0.4261
       ],
       "tail_pivot": [
-        0.2588,
-        0.523
+        0.278,
+        0.5556
       ],
       "tail_tip": [
-        0.121,
-        0.4548
+        0.0743,
+        0.2934
       ],
-      "tail_width": 0.15,
+      "tail_width": 0.12,
       "tail_style": "swish",
-      "can_blink": false,
-      "_padded_headroom_v3": true
+      "can_blink": true,
+      "_padded_headroom_v3": true,
+      "head_radius": 0.19,
+      "ear_radius": 0.055,
+      "rig": {
+        "leg_top_v": 0.2865,
+        "hip_uv": [
+          0.2574,
+          0.3865
+        ],
+        "shoulder_uv": [
+          0.7215,
+          0.3765
+        ],
+        "rear_split_u": 0.2599,
+        "front_split_u": 0.6757,
+        "rear_range_u": [
+          0.0817,
+          0.4332
+        ],
+        "front_range_u": [
+          0.5421,
+          0.901
+        ],
+        "stride_world_len": 0.363,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_fluffy_rest": {
       "w": 404,
@@ -205,49 +230,74 @@
       "aspect": 1.398,
       "pose": "walk",
       "head_center": [
-        0.724,
-        0.3846
+        0.7747,
+        0.4791
       ],
       "head_pivot": [
-        0.6378,
-        0.4872
+        0.6647,
+        0.5591
       ],
       "head_r": [
         0.32,
         0.36
       ],
       "eye_l": [
-        0.7584,
-        0.359
+        0.8097,
+        0.4541
       ],
       "eye_r": [
         0.0,
         0.0
       ],
       "eye_size": [
-        0.0224,
-        0.0256
+        0.022,
+        0.022
       ],
       "ear_l": [
-        0.0,
-        0.0
+        0.7008,
+        0.3756
       ],
       "ear_r": [
-        0.0,
-        0.0
+        0.7608,
+        0.3856
       ],
       "tail_pivot": [
-        0.2588,
-        0.5214
+        0.278,
+        0.4014
       ],
       "tail_tip": [
-        0.121,
-        0.453
+        0.0743,
+        0.2042
       ],
-      "tail_width": 0.15,
+      "tail_width": 0.12,
       "tail_style": "swish",
-      "can_blink": false,
-      "_padded_headroom_v3": true
+      "can_blink": true,
+      "_padded_headroom_v3": true,
+      "head_radius": 0.19,
+      "ear_radius": 0.055,
+      "rig": {
+        "leg_top_v": 0.28,
+        "hip_uv": [
+          0.3378,
+          0.38
+        ],
+        "shoulder_uv": [
+          0.7092,
+          0.37
+        ],
+        "rear_split_u": 0.3391,
+        "front_split_u": 0.5941,
+        "rear_range_u": [
+          0.1832,
+          0.4925
+        ],
+        "front_range_u": [
+          0.5025,
+          0.9158
+        ],
+        "stride_world_len": 0.359,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_sleek_rest": {
       "w": 404,
@@ -313,49 +363,74 @@
       "aspect": 1.661,
       "pose": "walk",
       "head_center": [
-        0.7242,
-        0.3858
+        0.7603,
+        0.4216
       ],
       "head_pivot": [
-        0.638,
-        0.4882
+        0.6503,
+        0.5016
       ],
       "head_r": [
         0.32,
         0.36
       ],
       "eye_l": [
-        0.7587,
-        0.3602
+        0.7953,
+        0.3966
       ],
       "eye_r": [
         0.0,
         0.0
       ],
       "eye_size": [
-        0.0224,
-        0.0256
+        0.022,
+        0.022
       ],
       "ear_l": [
-        0.0,
-        0.0
+        0.6909,
+        0.289
       ],
       "ear_r": [
-        0.0,
-        0.0
+        0.7509,
+        0.299
       ],
       "tail_pivot": [
-        0.2585,
-        0.5223
+        0.2777,
+        0.6531
       ],
       "tail_tip": [
-        0.1205,
-        0.454
+        0.0737,
+        0.649
       ],
-      "tail_width": 0.15,
+      "tail_width": 0.12,
       "tail_style": "swish",
-      "can_blink": false,
-      "_padded_headroom_v3": true
+      "can_blink": true,
+      "_padded_headroom_v3": true,
+      "head_radius": 0.19,
+      "ear_radius": 0.055,
+      "rig": {
+        "leg_top_v": 0.3643,
+        "hip_uv": [
+          0.2887,
+          0.4643
+        ],
+        "shoulder_uv": [
+          0.7052,
+          0.4543
+        ],
+        "rear_split_u": 0.2285,
+        "front_split_u": 0.5921,
+        "rear_range_u": [
+          0.0835,
+          0.4938
+        ],
+        "front_range_u": [
+          0.5038,
+          0.9066
+        ],
+        "stride_world_len": 0.413,
+        "ear_style": "prick"
+      }
     },
     "pet_dog_corgi_rest": {
       "w": 403,
@@ -421,49 +496,74 @@
       "aspect": 1.366,
       "pose": "walk",
       "head_center": [
-        0.7239,
-        0.3849
+        0.746,
+        0.4215
       ],
       "head_pivot": [
-        0.6378,
-        0.4875
+        0.636,
+        0.5015
       ],
       "head_r": [
         0.32,
         0.36
       ],
       "eye_l": [
-        0.7583,
-        0.3593
+        0.781,
+        0.3965
       ],
       "eye_r": [
         0.0,
         0.0
       ],
       "eye_size": [
-        0.0224,
-        0.0256
+        0.022,
+        0.022
       ],
       "ear_l": [
-        0.0,
-        0.0
+        0.6925,
+        0.2773
       ],
       "ear_r": [
-        0.0,
-        0.0
+        0.7525,
+        0.2873
       ],
       "tail_pivot": [
-        0.2589,
-        0.5216
+        0.1763,
+        0.5324
       ],
       "tail_tip": [
-        0.1211,
-        0.4533
+        0.1423,
+        0.5324
       ],
-      "tail_width": 0.15,
-      "tail_style": "wag",
-      "can_blink": false,
-      "_padded_headroom_v3": true
+      "tail_width": 0.0,
+      "tail_style": "none",
+      "can_blink": true,
+      "_padded_headroom_v3": true,
+      "head_radius": 0.19,
+      "ear_radius": 0.055,
+      "rig": {
+        "leg_top_v": 0.27,
+        "hip_uv": [
+          0.2816,
+          0.37
+        ],
+        "shoulder_uv": [
+          0.6526,
+          0.36
+        ],
+        "rear_split_u": 0.196,
+        "front_split_u": 0.6253,
+        "rear_range_u": [
+          0.0695,
+          0.4938
+        ],
+        "front_range_u": [
+          0.5038,
+          0.8015
+        ],
+        "stride_world_len": 0.364,
+        "ear_style": "prick"
+      }
     },
     "pet_dog_retriever_rest": {
       "w": 407,
@@ -529,49 +629,74 @@
       "aspect": 1.622,
       "pose": "walk",
       "head_center": [
-        0.724,
-        0.3841
+        0.745,
+        0.3921
       ],
       "head_pivot": [
-        0.6378,
-        0.4867
+        0.635,
+        0.4721
       ],
       "head_r": [
         0.32,
         0.36
       ],
       "eye_l": [
-        0.7584,
-        0.3584
+        0.78,
+        0.3671
       ],
       "eye_r": [
         0.0,
         0.0
       ],
       "eye_size": [
-        0.0224,
-        0.0257
+        0.022,
+        0.022
       ],
       "ear_l": [
-        0.0,
-        0.0
+        0.6884,
+        0.2609
       ],
       "ear_r": [
-        0.0,
-        0.0
+        0.7484,
+        0.2709
       ],
       "tail_pivot": [
-        0.2588,
-        0.521
+        0.278,
+        0.4378
       ],
       "tail_tip": [
-        0.121,
-        0.4525
+        0.0743,
+        0.3293
       ],
-      "tail_width": 0.15,
+      "tail_width": 0.12,
       "tail_style": "wag",
-      "can_blink": false,
-      "_padded_headroom_v3": true
+      "can_blink": true,
+      "_padded_headroom_v3": true,
+      "head_radius": 0.19,
+      "ear_radius": 0.075,
+      "rig": {
+        "leg_top_v": 0.3753,
+        "hip_uv": [
+          0.3428,
+          0.4753
+        ],
+        "shoulder_uv": [
+          0.677,
+          0.4653
+        ],
+        "rear_split_u": 0.3366,
+        "front_split_u": 0.6584,
+        "rear_range_u": [
+          0.1931,
+          0.4925
+        ],
+        "front_range_u": [
+          0.5025,
+          0.8515
+        ],
+        "stride_world_len": 0.435,
+        "ear_style": "floppy"
+      }
     },
     "pet_dog_husky_rest": {
       "w": 404,
@@ -637,49 +762,74 @@
       "aspect": 1.448,
       "pose": "walk",
       "head_center": [
-        0.724,
-        0.3858
+        0.7442,
+        0.4137
       ],
       "head_pivot": [
-        0.6378,
-        0.4882
+        0.6342,
+        0.4937
       ],
       "head_r": [
         0.32,
         0.36
       ],
       "eye_l": [
-        0.7584,
-        0.3602
+        0.7792,
+        0.3887
       ],
       "eye_r": [
         0.0,
         0.0
       ],
       "eye_size": [
-        0.0224,
-        0.0256
+        0.022,
+        0.022
       ],
       "ear_l": [
-        0.0,
-        0.0
+        0.6859,
+        0.2909
       ],
       "ear_r": [
-        0.0,
-        0.0
+        0.7459,
+        0.3009
       ],
       "tail_pivot": [
-        0.2588,
-        0.5223
+        0.278,
+        0.4265
       ],
       "tail_tip": [
-        0.121,
-        0.4541
+        0.0743,
+        0.2652
       ],
-      "tail_width": 0.15,
+      "tail_width": 0.12,
       "tail_style": "wag",
-      "can_blink": false,
-      "_padded_headroom_v3": true
+      "can_blink": true,
+      "_padded_headroom_v3": true,
+      "head_radius": 0.19,
+      "ear_radius": 0.055,
+      "rig": {
+        "leg_top_v": 0.3941,
+        "hip_uv": [
+          0.3156,
+          0.4941
+        ],
+        "shoulder_uv": [
+          0.6795,
+          0.4841
+        ],
+        "rear_split_u": 0.4134,
+        "front_split_u": 0.6436,
+        "rear_range_u": [
+          0.1386,
+          0.4925
+        ],
+        "front_range_u": [
+          0.5025,
+          0.8564
+        ],
+        "stride_world_len": 0.448,
+        "ear_style": "prick"
+      }
     },
     "pet_dog_dachshund_rest": {
       "w": 404,
@@ -745,49 +895,74 @@
       "aspect": 1.866,
       "pose": "walk",
       "head_center": [
-        0.724,
-        0.3829
+        0.7482,
+        0.3903
       ],
       "head_pivot": [
-        0.6379,
-        0.4857
+        0.6382,
+        0.4703
       ],
       "head_r": [
         0.32,
         0.36
       ],
       "eye_l": [
-        0.7585,
-        0.3571
+        0.7832,
+        0.3653
       ],
       "eye_r": [
         0.0,
         0.0
       ],
       "eye_size": [
-        0.0224,
-        0.0257
+        0.022,
+        0.022
       ],
       "ear_l": [
-        0.0,
-        0.0
+        0.6967,
+        0.2566
       ],
       "ear_r": [
-        0.0,
-        0.0
+        0.7567,
+        0.2666
       ],
       "tail_pivot": [
-        0.2587,
-        0.52
+        0.2798,
+        0.6406
       ],
       "tail_tip": [
-        0.1208,
-        0.4514
+        0.0765,
+        0.6682
       ],
-      "tail_width": 0.15,
+      "tail_width": 0.12,
       "tail_style": "wag",
-      "can_blink": false,
-      "_padded_headroom_v3": true
+      "can_blink": true,
+      "_padded_headroom_v3": true,
+      "head_radius": 0.1898,
+      "ear_radius": 0.075,
+      "rig": {
+        "leg_top_v": 0.27,
+        "hip_uv": [
+          0.337,
+          0.37
+        ],
+        "shoulder_uv": [
+          0.6642,
+          0.36
+        ],
+        "rear_split_u": 0.3062,
+        "front_split_u": 0.679,
+        "rear_range_u": [
+          0.1802,
+          0.4938
+        ],
+        "front_range_u": [
+          0.5038,
+          0.8247
+        ],
+        "stride_world_len": 0.364,
+        "ear_style": "floppy"
+      }
     },
     "pet_dog_frenchie_rest": {
       "w": 404,
@@ -853,49 +1028,74 @@
       "aspect": 1.295,
       "pose": "walk",
       "head_center": [
-        0.724,
-        0.3862
+        0.753,
+        0.4155
       ],
       "head_pivot": [
-        0.6378,
-        0.4885
+        0.643,
+        0.4955
       ],
       "head_r": [
         0.32,
         0.36
       ],
       "eye_l": [
-        0.7584,
-        0.3606
+        0.788,
+        0.3905
       ],
       "eye_r": [
         0.0,
         0.0
       ],
       "eye_size": [
-        0.0224,
-        0.0256
+        0.022,
+        0.022
       ],
       "ear_l": [
-        0.0,
-        0.0
+        0.6934,
+        0.2868
       ],
       "ear_r": [
-        0.0,
-        0.0
+        0.7534,
+        0.2968
       ],
       "tail_pivot": [
-        0.2588,
-        0.5226
+        0.1761,
+        0.5349
       ],
       "tail_tip": [
-        0.121,
-        0.4544
+        0.1422,
+        0.5349
       ],
-      "tail_width": 0.15,
-      "tail_style": "wag",
-      "can_blink": false,
-      "_padded_headroom_v3": true
+      "tail_width": 0.0,
+      "tail_style": "none",
+      "can_blink": true,
+      "_padded_headroom_v3": true,
+      "head_radius": 0.19,
+      "ear_radius": 0.055,
+      "rig": {
+        "leg_top_v": 0.35,
+        "hip_uv": [
+          0.2797,
+          0.45
+        ],
+        "shoulder_uv": [
+          0.6659,
+          0.44
+        ],
+        "rear_split_u": 0.2376,
+        "front_split_u": 0.7401,
+        "rear_range_u": [
+          0.0668,
+          0.4925
+        ],
+        "front_range_u": [
+          0.5025,
+          0.8292
+        ],
+        "stride_world_len": 0.418,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_tabby_desk": {
       "w": 488,
@@ -1015,49 +1215,74 @@
         0.3619
       ],
       "head_center": [
-        0.7238,
-        0.3874
+        0.7486,
+        0.3904
       ],
       "head_pivot": [
-        0.6377,
-        0.4895
+        0.6386,
+        0.4704
       ],
       "head_r": [
         0.32,
         0.36
       ],
       "eye_l": [
-        0.7582,
-        0.3619
+        0.7836,
+        0.3654
       ],
       "eye_r": [
         0.0,
         0.0
       ],
       "eye_size": [
-        0.0224,
-        0.0255
+        0.022,
+        0.022
       ],
       "ear_l": [
-        0.0,
-        0.0
+        0.6939,
+        0.2555
       ],
       "ear_r": [
-        0.0,
-        0.0
+        0.7539,
+        0.2655
       ],
       "tail_pivot": [
-        0.259,
-        0.5235
+        0.2768,
+        0.4558
       ],
       "tail_tip": [
-        0.1213,
-        0.4555
+        0.0717,
+        0.3149
       ],
-      "tail_width": 0.15,
+      "tail_width": 0.12,
       "tail_style": "wag",
-      "can_blink": false,
-      "_padded_headroom_v3": true
+      "can_blink": true,
+      "_padded_headroom_v3": true,
+      "head_radius": 0.19,
+      "ear_radius": 0.075,
+      "rig": {
+        "leg_top_v": 0.3732,
+        "hip_uv": [
+          0.2926,
+          0.4732
+        ],
+        "shoulder_uv": [
+          0.6818,
+          0.4632
+        ],
+        "rear_split_u": 0.4016,
+        "front_split_u": 0.6414,
+        "rear_range_u": [
+          0.0922,
+          0.493
+        ],
+        "front_range_u": [
+          0.503,
+          0.8607
+        ],
+        "stride_world_len": 0.434,
+        "ear_style": "floppy"
+      }
     },
     "pet_cat_siberian_rest": {
       "w": 488,
@@ -1275,7 +1500,8 @@
       "tail_style": "bob",
       "can_blink": true,
       "_padded_headroom_v3": true,
-      "claws_v_space": "gl_bottom_up"
+      "claws_v_space": "gl_bottom_up",
+      "perch_facing": -1
     },
     "pet_parrot_cockatiel_perch": {
       "w": 171,
@@ -1331,7 +1557,8 @@
       "tail_style": "bob",
       "can_blink": true,
       "_padded_headroom_v3": true,
-      "claws_v_space": "gl_bottom_up"
+      "claws_v_space": "gl_bottom_up",
+      "perch_facing": -1
     },
     "pet_parrot_budgie_perch": {
       "w": 264,
@@ -1387,7 +1614,8 @@
       "tail_style": "bob",
       "can_blink": true,
       "_padded_headroom_v3": true,
-      "claws_v_space": "gl_bottom_up"
+      "claws_v_space": "gl_bottom_up",
+      "perch_facing": -1
     },
     "pet_parrot_grey_perch": {
       "w": 290,
@@ -1443,7 +1671,8 @@
       "tail_style": "bob",
       "can_blink": true,
       "_padded_headroom_v3": true,
-      "claws_v_space": "gl_bottom_up"
+      "claws_v_space": "gl_bottom_up",
+      "perch_facing": -1
     },
     "pet_parrot_fly": {
       "w": 488,
@@ -1518,7 +1747,24 @@
       "tail_width": 0.16,
       "tail_style": "bob",
       "can_blink": false,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "wing_dir_l": [
+          -0.6616,
+          0.7498
+        ],
+        "wing_dir_r": [
+          0.6317,
+          0.7752
+        ],
+        "flap_sign_l": 1.0,
+        "flap_sign_r": -1.0,
+        "claws_fly_v": 0.14,
+        "body_center_v": 0.3872,
+        "flap_hz": 3.8,
+        "glide_ratio": 0.42,
+        "perch_facing": -1
+      }
     },
     "pet_dog_poodle_blink": {
       "w": 488,
@@ -1659,8 +1905,8 @@
         0.9047,
         0.8219
       ],
-      "tail_width": 0.1,
-      "tail_style": "wag",
+      "tail_width": 0.0,
+      "tail_style": "none",
       "can_blink": false,
       "w": 403,
       "h": 408,
@@ -1875,8 +2121,8 @@
         0.879,
         0.6779
       ],
-      "tail_width": 0.1,
-      "tail_style": "wag",
+      "tail_width": 0.0,
+      "tail_style": "none",
       "can_blink": false,
       "w": 404,
       "h": 289,
@@ -3171,7 +3417,8 @@
       "claws_v": 0.228,
       "_padded_headroom_v3": true,
       "claws_v_space": "gl_bottom_up",
-      "can_blink": true
+      "can_blink": true,
+      "perch_facing": -1
     },
     "pet_parrot_lovebird_perch": {
       "w": 376,
@@ -3219,7 +3466,8 @@
       "_padded_headroom_v3": true,
       "claws_v_space": "gl_bottom_up",
       "tail_style": "none",
-      "can_blink": true
+      "can_blink": true,
+      "perch_facing": -1
     },
     "pet_parrot_amazon_perch": {
       "w": 308,
@@ -3266,7 +3514,8 @@
       "claws_v": 0.185,
       "_padded_headroom_v3": true,
       "claws_v_space": "gl_bottom_up",
-      "can_blink": true
+      "can_blink": true,
+      "perch_facing": -1
     },
     "pet_parrot_lorikeet_perch": {
       "w": 320,
@@ -3314,7 +3563,8 @@
       "_padded_headroom_v3": true,
       "claws_v_space": "gl_bottom_up",
       "tail_style": "bob",
-      "can_blink": true
+      "can_blink": true,
+      "perch_facing": 1
     },
     "pet_parrot_cockatoo_fly": {
       "w": 768,
@@ -3389,7 +3639,24 @@
       "tail_width": 0.16,
       "tail_style": "bob",
       "can_blink": false,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "wing_dir_l": [
+          -0.817,
+          0.5767
+        ],
+        "wing_dir_r": [
+          0.9062,
+          -0.4229
+        ],
+        "flap_sign_l": 1.0,
+        "flap_sign_r": -1.0,
+        "claws_fly_v": 0.2357,
+        "body_center_v": 0.4349,
+        "flap_hz": 4.2,
+        "glide_ratio": 0.36,
+        "perch_facing": -1
+      }
     },
     "pet_parrot_grey_fly": {
       "w": 768,
@@ -3464,7 +3731,24 @@
       "tail_width": 0.16,
       "tail_style": "bob",
       "can_blink": false,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "wing_dir_l": [
+          -0.7944,
+          0.6074
+        ],
+        "wing_dir_r": [
+          0.921,
+          0.3896
+        ],
+        "flap_sign_l": 1.0,
+        "flap_sign_r": -1.0,
+        "claws_fly_v": 0.2409,
+        "body_center_v": 0.4154,
+        "flap_hz": 4.8,
+        "glide_ratio": 0.3,
+        "perch_facing": -1
+      }
     },
     "pet_parrot_cockatiel_fly": {
       "w": 768,
@@ -3539,7 +3823,24 @@
       "tail_width": 0.16,
       "tail_style": "bob",
       "can_blink": false,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "wing_dir_l": [
+          -0.8,
+          0.6
+        ],
+        "wing_dir_r": [
+          0.9285,
+          0.3714
+        ],
+        "flap_sign_l": 1.0,
+        "flap_sign_r": -1.0,
+        "claws_fly_v": 0.3268,
+        "body_center_v": 0.513,
+        "flap_hz": 5.6,
+        "glide_ratio": 0.24,
+        "perch_facing": -1
+      }
     },
     "pet_parrot_budgie_fly": {
       "w": 768,
@@ -3614,7 +3915,24 @@
       "tail_width": 0.16,
       "tail_style": "bob",
       "can_blink": false,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "wing_dir_l": [
+          -0.6823,
+          0.7311
+        ],
+        "wing_dir_r": [
+          0.4472,
+          0.8944
+        ],
+        "flap_sign_l": 1.0,
+        "flap_sign_r": -1.0,
+        "claws_fly_v": 0.2435,
+        "body_center_v": 0.5117,
+        "flap_hz": 6.8,
+        "glide_ratio": 0.14,
+        "perch_facing": -1
+      }
     },
     "pet_parrot_amazon_fly": {
       "w": 768,
@@ -3689,7 +4007,24 @@
       "tail_width": 0.16,
       "tail_style": "bob",
       "can_blink": false,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "wing_dir_l": [
+          -0.8087,
+          0.5882
+        ],
+        "wing_dir_r": [
+          0.9487,
+          0.3162
+        ],
+        "flap_sign_l": 1.0,
+        "flap_sign_r": -1.0,
+        "claws_fly_v": 0.2305,
+        "body_center_v": 0.4401,
+        "flap_hz": 4.9,
+        "glide_ratio": 0.28,
+        "perch_facing": -1
+      }
     },
     "pet_parrot_lovebird_fly": {
       "w": 768,
@@ -3764,7 +4099,24 @@
       "tail_width": 0.16,
       "tail_style": "bob",
       "can_blink": false,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "wing_dir_l": [
+          -0.7071,
+          0.7071
+        ],
+        "wing_dir_r": [
+          -0.124,
+          0.9923
+        ],
+        "flap_sign_l": 1.0,
+        "flap_sign_r": -1.0,
+        "claws_fly_v": 0.1549,
+        "body_center_v": 0.4753,
+        "flap_hz": 6.4,
+        "glide_ratio": 0.16,
+        "perch_facing": -1
+      }
     },
     "pet_parrot_lorikeet_fly": {
       "w": 768,
@@ -3839,7 +4191,24 @@
       "tail_width": 0.16,
       "tail_style": "bob",
       "can_blink": false,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "wing_dir_l": [
+          -0.7498,
+          0.6616
+        ],
+        "wing_dir_r": [
+          0.7372,
+          0.6757
+        ],
+        "flap_sign_l": 1.0,
+        "flap_sign_r": -1.0,
+        "claws_fly_v": 0.2617,
+        "body_center_v": 0.4544,
+        "flap_hz": 5.8,
+        "glide_ratio": 0.22,
+        "perch_facing": 1
+      }
     },
     "pet_cat_bengal_walk": {
       "w": 768,
@@ -3894,7 +4263,30 @@
       "tail_width": 0.14,
       "tail_style": "swish",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.2915,
+        "hip_uv": [
+          0.2669,
+          0.3915
+        ],
+        "shoulder_uv": [
+          0.7298,
+          0.3815
+        ],
+        "rear_split_u": 0.2891,
+        "front_split_u": 0.7096,
+        "rear_range_u": [
+          0.0938,
+          0.4401
+        ],
+        "front_range_u": [
+          0.5846,
+          0.875
+        ],
+        "stride_world_len": 0.367,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_black_walk": {
       "w": 768,
@@ -3949,7 +4341,30 @@
       "tail_width": 0.14,
       "tail_style": "swish",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.2966,
+        "hip_uv": [
+          0.306,
+          0.3966
+        ],
+        "shoulder_uv": [
+          0.7337,
+          0.3866
+        ],
+        "rear_split_u": 0.3242,
+        "front_split_u": 0.7201,
+        "rear_range_u": [
+          0.1315,
+          0.4805
+        ],
+        "front_range_u": [
+          0.5846,
+          0.8828
+        ],
+        "stride_world_len": 0.37,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_british_walk": {
       "w": 663,
@@ -4004,7 +4419,30 @@
       "tail_width": 0.14,
       "tail_style": "swish",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.3295,
+        "hip_uv": [
+          0.3203,
+          0.4295
+        ],
+        "shoulder_uv": [
+          0.7061,
+          0.4195
+        ],
+        "rear_split_u": 0.2353,
+        "front_split_u": 0.5958,
+        "rear_range_u": [
+          0.1463,
+          0.4942
+        ],
+        "front_range_u": [
+          0.5042,
+          0.908
+        ],
+        "stride_world_len": 0.391,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_calico_walk": {
       "w": 768,
@@ -4059,7 +4497,30 @@
       "tail_width": 0.14,
       "tail_style": "swish",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.2907,
+        "hip_uv": [
+          0.2812,
+          0.3907
+        ],
+        "shoulder_uv": [
+          0.7292,
+          0.3807
+        ],
+        "rear_split_u": 0.2891,
+        "front_split_u": 0.7096,
+        "rear_range_u": [
+          0.1107,
+          0.4518
+        ],
+        "front_range_u": [
+          0.5703,
+          0.888
+        ],
+        "stride_world_len": 0.366,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_mainecoon_walk": {
       "w": 768,
@@ -4114,7 +4575,30 @@
       "tail_width": 0.14,
       "tail_style": "swish",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.28,
+        "hip_uv": [
+          0.3444,
+          0.38
+        ],
+        "shoulder_uv": [
+          0.7591,
+          0.37
+        ],
+        "rear_split_u": 0.3099,
+        "front_split_u": 0.7396,
+        "rear_range_u": [
+          0.1953,
+          0.4935
+        ],
+        "front_range_u": [
+          0.5846,
+          0.9336
+        ],
+        "stride_world_len": 0.359,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_persian_walk": {
       "w": 768,
@@ -4169,7 +4653,30 @@
       "tail_width": 0.14,
       "tail_style": "swish",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.28,
+        "hip_uv": [
+          0.3392,
+          0.38
+        ],
+        "shoulder_uv": [
+          0.75,
+          0.37
+        ],
+        "rear_split_u": 0.3385,
+        "front_split_u": 0.7357,
+        "rear_range_u": [
+          0.1771,
+          0.5013
+        ],
+        "front_range_u": [
+          0.5651,
+          0.9349
+        ],
+        "stride_world_len": 0.359,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_ragdoll_walk": {
       "w": 768,
@@ -4224,7 +4731,30 @@
       "tail_width": 0.14,
       "tail_style": "swish",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.28,
+        "hip_uv": [
+          0.3523,
+          0.38
+        ],
+        "shoulder_uv": [
+          0.7024,
+          0.37
+        ],
+        "rear_split_u": 0.3594,
+        "front_split_u": 0.5938,
+        "rear_range_u": [
+          0.2109,
+          0.4937
+        ],
+        "front_range_u": [
+          0.5037,
+          0.901
+        ],
+        "stride_world_len": 0.359,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_russianblue_walk": {
       "w": 768,
@@ -4279,7 +4809,30 @@
       "tail_width": 0.14,
       "tail_style": "swish",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.2989,
+        "hip_uv": [
+          0.2728,
+          0.3989
+        ],
+        "shoulder_uv": [
+          0.709,
+          0.3889
+        ],
+        "rear_split_u": 0.2891,
+        "front_split_u": 0.776,
+        "rear_range_u": [
+          0.1016,
+          0.444
+        ],
+        "front_range_u": [
+          0.5742,
+          0.8438
+        ],
+        "stride_world_len": 0.371,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_scottish_walk": {
       "w": 768,
@@ -4334,7 +4887,30 @@
       "tail_width": 0.14,
       "tail_style": "swish",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.281,
+        "hip_uv": [
+          0.278,
+          0.381
+        ],
+        "shoulder_uv": [
+          0.7467,
+          0.371
+        ],
+        "rear_split_u": 0.2812,
+        "front_split_u": 0.7109,
+        "rear_range_u": [
+          0.112,
+          0.444
+        ],
+        "front_range_u": [
+          0.5794,
+          0.9141
+        ],
+        "stride_world_len": 0.36,
+        "ear_style": "folded"
+      }
     },
     "pet_cat_sib_maine_walk": {
       "w": 768,
@@ -4389,7 +4965,30 @@
       "tail_width": 0.14,
       "tail_style": "swish",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.28,
+        "hip_uv": [
+          0.3478,
+          0.38
+        ],
+        "shoulder_uv": [
+          0.7082,
+          0.37
+        ],
+        "rear_split_u": 0.3464,
+        "front_split_u": 0.5964,
+        "rear_range_u": [
+          0.2005,
+          0.495
+        ],
+        "front_range_u": [
+          0.505,
+          0.9115
+        ],
+        "stride_world_len": 0.359,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_siberian_walk": {
       "w": 768,
@@ -4444,7 +5043,30 @@
       "tail_width": 0.14,
       "tail_style": "swish",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.28,
+        "hip_uv": [
+          0.3047,
+          0.38
+        ],
+        "shoulder_uv": [
+          0.7487,
+          0.37
+        ],
+        "rear_split_u": 0.276,
+        "front_split_u": 0.7253,
+        "rear_range_u": [
+          0.151,
+          0.4583
+        ],
+        "front_range_u": [
+          0.5807,
+          0.9167
+        ],
+        "stride_world_len": 0.359,
+        "ear_style": "prick"
+      }
     },
     "pet_cat_sphynx_walk": {
       "w": 691,
@@ -4499,7 +5121,30 @@
       "tail_width": 0.14,
       "tail_style": "swish",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.3394,
+        "hip_uv": [
+          0.3227,
+          0.4394
+        ],
+        "shoulder_uv": [
+          0.7243,
+          0.4294
+        ],
+        "rear_split_u": 0.3285,
+        "front_split_u": 0.7858,
+        "rear_range_u": [
+          0.1679,
+          0.4776
+        ],
+        "front_range_u": [
+          0.5991,
+          0.8495
+        ],
+        "stride_world_len": 0.397,
+        "ear_style": "prick"
+      }
     },
     "pet_dog_beagle_walk": {
       "w": 752,
@@ -4554,7 +5199,30 @@
       "tail_width": 0.14,
       "tail_style": "wag",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.36,
+        "hip_uv": [
+          0.2827,
+          0.46
+        ],
+        "shoulder_uv": [
+          0.6607,
+          0.45
+        ],
+        "rear_split_u": 0.2473,
+        "front_split_u": 0.7367,
+        "rear_range_u": [
+          0.0718,
+          0.4937
+        ],
+        "front_range_u": [
+          0.5037,
+          0.8178
+        ],
+        "stride_world_len": 0.425,
+        "ear_style": "floppy"
+      }
     },
     "pet_dog_dalmatian_walk": {
       "w": 710,
@@ -4609,7 +5277,30 @@
       "tail_width": 0.14,
       "tail_style": "wag",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.467,
+        "hip_uv": [
+          0.3257,
+          0.567
+        ],
+        "shoulder_uv": [
+          0.6814,
+          0.557
+        ],
+        "rear_split_u": 0.3296,
+        "front_split_u": 0.7676,
+        "rear_range_u": [
+          0.1577,
+          0.4936
+        ],
+        "front_range_u": [
+          0.5036,
+          0.8592
+        ],
+        "stride_world_len": 0.498,
+        "ear_style": "floppy"
+      }
     },
     "pet_dog_labrador_walk": {
       "w": 768,
@@ -4664,7 +5355,30 @@
       "tail_width": 0.14,
       "tail_style": "wag",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.4221,
+        "hip_uv": [
+          0.3432,
+          0.5221
+        ],
+        "shoulder_uv": [
+          0.647,
+          0.5121
+        ],
+        "rear_split_u": 0.3464,
+        "front_split_u": 0.5664,
+        "rear_range_u": [
+          0.1927,
+          0.4937
+        ],
+        "front_range_u": [
+          0.5037,
+          0.7904
+        ],
+        "stride_world_len": 0.467,
+        "ear_style": "floppy"
+      }
     },
     "pet_dog_pomeranian_walk": {
       "w": 768,
@@ -4719,7 +5433,30 @@
       "tail_width": 0.14,
       "tail_style": "wag",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.2989,
+        "hip_uv": [
+          0.2801,
+          0.3989
+        ],
+        "shoulder_uv": [
+          0.6822,
+          0.3889
+        ],
+        "rear_split_u": 0.3958,
+        "front_split_u": 0.7695,
+        "rear_range_u": [
+          0.0664,
+          0.4937
+        ],
+        "front_range_u": [
+          0.5037,
+          0.8607
+        ],
+        "stride_world_len": 0.383,
+        "ear_style": "prick"
+      }
     },
     "pet_dog_samoyed_walk": {
       "w": 752,
@@ -4774,7 +5511,30 @@
       "tail_width": 0.14,
       "tail_style": "wag",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.3528,
+        "hip_uv": [
+          0.2801,
+          0.4528
+        ],
+        "shoulder_uv": [
+          0.6707,
+          0.4428
+        ],
+        "rear_split_u": 0.3949,
+        "front_split_u": 0.7513,
+        "rear_range_u": [
+          0.0665,
+          0.4937
+        ],
+        "front_range_u": [
+          0.5037,
+          0.8378
+        ],
+        "stride_world_len": 0.42,
+        "ear_style": "prick"
+      }
     },
     "pet_dog_shepherd_walk": {
       "w": 768,
@@ -4829,7 +5589,30 @@
       "tail_width": 0.14,
       "tail_style": "wag",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.3757,
+        "hip_uv": [
+          0.3178,
+          0.4757
+        ],
+        "shoulder_uv": [
+          0.7056,
+          0.4657
+        ],
+        "rear_split_u": 0.3698,
+        "front_split_u": 0.6849,
+        "rear_range_u": [
+          0.1406,
+          0.495
+        ],
+        "front_range_u": [
+          0.505,
+          0.9062
+        ],
+        "stride_world_len": 0.435,
+        "ear_style": "prick"
+      }
     },
     "pet_dog_shiba_walk": {
       "w": 711,
@@ -4884,7 +5667,30 @@
       "tail_width": 0.14,
       "tail_style": "wag",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.3698,
+        "hip_uv": [
+          0.2781,
+          0.4698
+        ],
+        "shoulder_uv": [
+          0.6649,
+          0.4598
+        ],
+        "rear_split_u": 0.384,
+        "front_split_u": 0.7426,
+        "rear_range_u": [
+          0.0633,
+          0.4929
+        ],
+        "front_range_u": [
+          0.5029,
+          0.827
+        ],
+        "stride_world_len": 0.431,
+        "ear_style": "prick"
+      }
     },
     "pet_dog_yorkie_walk": {
       "w": 768,
@@ -4939,7 +5745,30 @@
       "tail_width": 0.14,
       "tail_style": "wag",
       "can_blink": true,
-      "_padded_headroom_v3": true
+      "_padded_headroom_v3": true,
+      "rig": {
+        "leg_top_v": 0.32,
+        "hip_uv": [
+          0.3002,
+          0.42
+        ],
+        "shoulder_uv": [
+          0.6614,
+          0.41
+        ],
+        "rear_split_u": 0.4049,
+        "front_split_u": 0.737,
+        "rear_range_u": [
+          0.1068,
+          0.4937
+        ],
+        "front_range_u": [
+          0.5037,
+          0.819
+        ],
+        "stride_world_len": 0.398,
+        "ear_style": "prick"
+      }
     }
   },
   "pet_sprite_metrics": {
