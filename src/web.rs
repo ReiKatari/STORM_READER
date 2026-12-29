@@ -49,6 +49,7 @@ const VENDOR_PDF_WORKER_MJS: &[u8] = include_bytes!("../ui/vendor/pdf.worker.min
 const VENDOR_DJVU_JS: &[u8] = include_bytes!("../ui/vendor/djvu.js");
 const VENDOR_THREE_MJS: &[u8] = include_bytes!("../ui/vendor/three.module.min.js");
 const UI_SANCTUARY_AUDIO_JS: &str = include_str!("../ui/sanctuary_audio.js");
+const UI_SANCTUARY_INTERIORS_JS: &str = include_str!("../ui/sanctuary_interiors.js");
 const UI_SANCTUARY_SHELF_JS: &str = include_str!("../ui/sanctuary_shelf.js");
 const UI_SANCTUARY_PETS_JS: &str = include_str!("../ui/sanctuary_pets.js");
 const UI_SANCTUARY_PROPS_3D_JS: &str = include_str!("../ui/sanctuary_props_3d.js");
@@ -317,11 +318,13 @@ pub async fn start_local_server(
         .route("/vendor/djvu.js", get(serve_djvu_js))
         .route("/vendor/three.module.min.js", get(serve_three_mjs))
         .route("/sanctuary_audio.js", get(serve_sanctuary_audio_js))
+        .route("/sanctuary_interiors.js", get(serve_sanctuary_interiors_js))
         .route("/sanctuary_shelf.js", get(serve_sanctuary_shelf_js))
         .route("/sanctuary_pets.js", get(serve_sanctuary_pets_js))
         .route("/sanctuary_props_3d.js", get(serve_sanctuary_props_3d_js))
         .route("/sanctuary_book.js", get(serve_sanctuary_book_js))
         .route("/sanctuary/tex/{file}", get(serve_sanctuary_tex))
+        .route("/api/sanctuary/asset/{file}", get(serve_sanctuary_tex))
         .route("/api/ipc", post(handle_api_ipc))
         .route("/api/folders/sync", post(handle_folders_sync))
         .route("/api/events", get(handle_api_events))
@@ -618,6 +621,16 @@ async fn serve_sanctuary_audio_js() -> Response {
     )
         .into_response()
 }
+async fn serve_sanctuary_interiors_js() -> Response {
+    (
+        [
+            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (CACHE_CONTROL, "no-cache"),
+        ],
+        UI_SANCTUARY_INTERIORS_JS,
+    )
+        .into_response()
+}
 async fn serve_sanctuary_shelf_js() -> Response {
     (
         [
@@ -793,6 +806,25 @@ async fn serve_sanctuary_tex(AxumPath(file): AxumPath<String>) -> Response {
         "pet_cat_black_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_black_walk.webp"))),
         "pet_cat_bengal_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_bengal_walk.webp"))),
         "pet_cat_calico_walk.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_cat_calico_walk.webp"))),
+        "vista_walnut_study.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/vista_walnut_study.webp"))),
+        "vista_scandi_oak.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/vista_scandi_oak.webp"))),
+        "vista_gothic_castle.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/vista_gothic_castle.webp"))),
+        "vista_pine_cabin.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/vista_pine_cabin.webp"))),
+        "vista_victorian_velvet.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/vista_victorian_velvet.webp"))),
+        "vista_botanical_emerald.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/vista_botanical_emerald.webp"))),
+        "vista_ivory_loft.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/vista_ivory_loft.webp"))),
+        "vista_midnight_observatory.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/vista_midnight_observatory.webp"))),
+        "vista_autumn_manor.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/vista_autumn_manor.webp"))),
+        "vista_moonlit_salon.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/vista_moonlit_salon.webp"))),
+        "vista_japanese_zen.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/vista_japanese_zen.webp"))),
+        "vista_cozy_attic.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/vista_cozy_attic.webp"))),
+        "pet_parrot_cockatoo_fly.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_cockatoo_fly.webp"))),
+        "pet_parrot_grey_fly.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_grey_fly.webp"))),
+        "pet_parrot_cockatiel_fly.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_cockatiel_fly.webp"))),
+        "pet_parrot_budgie_fly.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_budgie_fly.webp"))),
+        "pet_parrot_amazon_fly.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_amazon_fly.webp"))),
+        "pet_parrot_lovebird_fly.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_lovebird_fly.webp"))),
+        "pet_parrot_lorikeet_fly.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_lorikeet_fly.webp"))),
         _ => None,
     };
     match entry {
@@ -1585,5 +1617,85 @@ mod tests {
 
         srv.join.abort();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[tokio::test]
+    async fn sanctuary_vistas_and_parrot_flight_assets_served_on_both_routes() {
+        let lib = LibraryEngine::empty_for_test();
+        let srv = start_local_server(lib, None).await.unwrap();
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .pool_max_idle_per_host(0)
+            .build()
+            .unwrap();
+        let assets = [
+            "vista_walnut_study.webp",
+            "vista_scandi_oak.webp",
+            "vista_gothic_castle.webp",
+            "vista_pine_cabin.webp",
+            "vista_victorian_velvet.webp",
+            "vista_botanical_emerald.webp",
+            "vista_ivory_loft.webp",
+            "vista_midnight_observatory.webp",
+            "vista_autumn_manor.webp",
+            "vista_moonlit_salon.webp",
+            "vista_japanese_zen.webp",
+            "vista_cozy_attic.webp",
+            "pet_parrot_cockatoo_fly.webp",
+            "pet_parrot_grey_fly.webp",
+            "pet_parrot_cockatiel_fly.webp",
+            "pet_parrot_budgie_fly.webp",
+            "pet_parrot_amazon_fly.webp",
+            "pet_parrot_lovebird_fly.webp",
+            "pet_parrot_lorikeet_fly.webp",
+        ];
+        for name in assets {
+            let r1 = client
+                .get(format!("http://127.0.0.1:{}/sanctuary/tex/{name}", srv.port))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r1.status(), StatusCode::OK, "/sanctuary/tex/{name}");
+            assert_eq!(r1.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()), Some("image/webp"));
+            assert!(!r1.bytes().await.unwrap().is_empty());
+
+            let r2 = client
+                .get(format!("http://127.0.0.1:{}/api/sanctuary/asset/{name}", srv.port))
+                .header(COOKIE, format!("storm_sid={}", srv.token))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r2.status(), StatusCode::OK, "/api/sanctuary/asset/{name}");
+            assert_eq!(r2.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()), Some("image/webp"));
+            assert!(!r2.bytes().await.unwrap().is_empty());
+        }
+        srv.join.abort();
+    }
+
+    #[tokio::test]
+    async fn sanctuary_interiors_module_served_as_javascript() {
+        let lib = LibraryEngine::empty_for_test();
+        let srv = start_local_server(lib, None).await.unwrap();
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .pool_max_idle_per_host(0)
+            .build()
+            .unwrap();
+        let resp = client
+            .get(format!("http://127.0.0.1:{}/sanctuary_interiors.js", srv.port))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+            Some("application/javascript; charset=utf-8")
+        );
+        let body = resp.text().await.unwrap();
+        assert!(body.contains("export const INTERIORS"));
+        assert!(body.contains("export function getInteriorById"));
+        assert!(body.contains("STORM_INTERIORS_CATALOG"));
+        srv.join.abort();
     }
 }

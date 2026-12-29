@@ -12,6 +12,7 @@ use crate::formats::{
     read_zip_entry_bytes, resolve_relative_zip_path, sanitize_html, strip_html_tags,
 };
 use crate::models::{estimate_pages, BookChapter, BookContent, ParsedMeta, TocEntry};
+use crate::selfpub_meta;
 
 struct SpineItem {
     idref: String,
@@ -29,11 +30,64 @@ struct OpfData {
     isbn: Option<String>,
     description: Option<String>,
     genres: Vec<String>,
+    age_rating: Option<u8>,
     manifest: BTreeMap<String, (String, String, String)>, // id -> (href, media_type, properties)
     spine: Vec<SpineItem>,
     cover_id: Option<String>,
     ncx_id: Option<String>,
     nav_href: Option<String>,
+}
+
+fn update_max_age(slot: &mut Option<u8>, candidate: Option<u8>) {
+    if let Some(a) = candidate {
+        *slot = Some(slot.map_or(a, |prev| prev.max(a)));
+    }
+}
+
+fn is_ignored_opf_meta_key(key_low: &str) -> bool {
+    matches!(
+        key_low,
+        "cover"
+            | "calibre:series_index"
+            | "calibre:timestamp"
+            | "calibre:rating"
+            | "dcterms:modified"
+            | "generator"
+            | "sigil version"
+    ) || key_low.contains("date")
+        || key_low.contains("timestamp")
+        || key_low.contains("uuid")
+        || key_low.contains("isbn")
+}
+
+fn is_explicit_age_opf_meta_key(key_low: &str) -> bool {
+    key_low == "age"
+        || key_low.contains("age_rating")
+        || key_low.contains("age-rating")
+        || key_low.contains("agerating")
+        || key_low.contains("age_restriction")
+        || key_low.contains("age-restriction")
+        || key_low.contains("typicalagerange")
+        || key_low.contains("target_age")
+        || key_low.contains("rars")
+}
+
+fn extract_opf_meta_age(m_name: &str, m_prop: &str, value: &str) -> Option<u8> {
+    let key_low = if !m_name.trim().is_empty() {
+        m_name.trim().to_ascii_lowercase()
+    } else {
+        m_prop.trim().to_ascii_lowercase()
+    };
+    if is_ignored_opf_meta_key(&key_low) {
+        return None;
+    }
+    if let Some(a) = selfpub_meta::extract_explicit_age_marker(value) {
+        return Some(a);
+    }
+    if is_explicit_age_opf_meta_key(&key_low) {
+        return selfpub_meta::extract_age_from_dedicated_field(value);
+    }
+    None
 }
 
 fn find_opf_path(path: &Path) -> Result<String, String> {
@@ -83,6 +137,7 @@ fn parse_opf(path: &Path) -> Result<OpfData, String> {
         isbn: None,
         description: None,
         genres: Vec::new(),
+        age_rating: None,
         manifest: BTreeMap::new(),
         spine: Vec::new(),
         cover_id: None,
@@ -93,6 +148,7 @@ fn parse_opf(path: &Path) -> Result<OpfData, String> {
     let mut buf = Vec::new();
     let mut current_tag = String::new();
     let mut current_meta_prop = String::new();
+    let mut current_meta_name = String::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -119,8 +175,14 @@ fn parse_opf(path: &Path) -> Result<OpfData, String> {
                         data.series = Some(m_content);
                     } else if m_name == "calibre:series_index" {
                         data.series_index = m_content.parse::<f64>().ok();
+                    } else if !m_content.is_empty() {
+                        update_max_age(
+                            &mut data.age_rating,
+                            extract_opf_meta_age(&m_name, &m_prop, &m_content),
+                        );
                     }
                     current_meta_prop = m_prop;
+                    current_meta_name = m_name;
                 } else if local == "spine" {
                     for attr in e.attributes().flatten() {
                         if attr.key.as_ref() == b"toc" {
@@ -218,12 +280,14 @@ fn parse_opf(path: &Path) -> Result<OpfData, String> {
                 } else if local == "meta" {
                     let mut m_name = String::new();
                     let mut m_content = String::new();
+                    let mut m_prop = String::new();
                     for attr in e.attributes().flatten() {
                         let k = String::from_utf8_lossy(attr.key.as_ref()).to_ascii_lowercase();
                         let v = attr.unescape_value().map(|x| x.into_owned()).unwrap_or_default();
                         match k.as_str() {
                             "name" => m_name = v,
                             "content" => m_content = v,
+                            "property" => m_prop = v,
                             _ => {}
                         }
                     }
@@ -233,6 +297,11 @@ fn parse_opf(path: &Path) -> Result<OpfData, String> {
                         data.series = Some(m_content);
                     } else if m_name == "calibre:series_index" {
                         data.series_index = m_content.parse::<f64>().ok();
+                    } else if !m_content.is_empty() {
+                        update_max_age(
+                            &mut data.age_rating,
+                            extract_opf_meta_age(&m_name, &m_prop, &m_content),
+                        );
                     }
                 }
             }
@@ -253,10 +322,28 @@ fn parse_opf(path: &Path) -> Result<OpfData, String> {
                     "identifier" if data.isbn.is_none() && (text.contains("978") || text.contains("979") || text.len() == 10) => {
                         data.isbn = Some(text);
                     }
-                    "description" if data.description.is_none() => {
-                        data.description = Some(strip_html_tags(&text).trim().to_string());
+                    "description" => {
+                        let clean_desc = strip_html_tags(&text).trim().to_string();
+                        update_max_age(
+                            &mut data.age_rating,
+                            selfpub_meta::extract_explicit_age_marker(&clean_desc),
+                        );
+                        if data.description.is_none() && !clean_desc.is_empty() {
+                            data.description = Some(clean_desc);
+                        }
+                    }
+                    "rights" => {
+                        let clean_rights = strip_html_tags(&text);
+                        update_max_age(
+                            &mut data.age_rating,
+                            selfpub_meta::extract_explicit_age_marker(&clean_rights),
+                        );
                     }
                     "subject" => {
+                        update_max_age(
+                            &mut data.age_rating,
+                            selfpub_meta::extract_explicit_age_marker(&text),
+                        );
                         if data.genres.len() < 8 && !data.genres.contains(&text) {
                             data.genres.push(text);
                         }
@@ -266,7 +353,53 @@ fn parse_opf(path: &Path) -> Result<OpfData, String> {
                             data.series = Some(text);
                         } else if current_meta_prop == "group-position" && data.series_index.is_none() {
                             data.series_index = text.parse::<f64>().ok();
+                        } else {
+                            update_max_age(
+                                &mut data.age_rating,
+                                extract_opf_meta_age(&current_meta_name, &current_meta_prop, &text),
+                            );
                         }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::CData(e)) => {
+                let text = String::from_utf8_lossy(e.as_ref()).trim().to_string();
+                if text.is_empty() {
+                    continue;
+                }
+                match current_tag.as_str() {
+                    "description" => {
+                        let clean_desc = strip_html_tags(&text).trim().to_string();
+                        update_max_age(
+                            &mut data.age_rating,
+                            selfpub_meta::extract_explicit_age_marker(&clean_desc),
+                        );
+                        if data.description.is_none() && !clean_desc.is_empty() {
+                            data.description = Some(clean_desc);
+                        }
+                    }
+                    "rights" => {
+                        let clean_rights = strip_html_tags(&text);
+                        update_max_age(
+                            &mut data.age_rating,
+                            selfpub_meta::extract_explicit_age_marker(&clean_rights),
+                        );
+                    }
+                    "subject" => {
+                        update_max_age(
+                            &mut data.age_rating,
+                            selfpub_meta::extract_explicit_age_marker(&text),
+                        );
+                        if data.genres.len() < 8 && !data.genres.contains(&text) {
+                            data.genres.push(text);
+                        }
+                    }
+                    "meta" => {
+                        update_max_age(
+                            &mut data.age_rating,
+                            extract_opf_meta_age(&current_meta_name, &current_meta_prop, &text),
+                        );
                     }
                     _ => {}
                 }
@@ -274,6 +407,7 @@ fn parse_opf(path: &Path) -> Result<OpfData, String> {
             Ok(Event::End(_)) => {
                 current_tag.clear();
                 current_meta_prop.clear();
+                current_meta_name.clear();
             }
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
@@ -307,6 +441,10 @@ fn find_cover_bytes(path: &Path, opf: &OpfData) -> (Option<Vec<u8>>, Option<Stri
     (None, None)
 }
 
+pub fn extract_opf_age_rating(path: &Path) -> Option<u8> {
+    parse_opf(path).ok().and_then(|opf| opf.age_rating)
+}
+
 pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
     let opf = parse_opf(path)?;
     let (cover_bytes, cover_ext) = find_cover_bytes(path, &opf);
@@ -329,6 +467,20 @@ pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
         }
     }
 
+    let mut genres = opf.genres;
+    if let Some(age) = opf.age_rating {
+        let existing_max = genres
+            .iter()
+            .filter_map(|g| selfpub_meta::extract_explicit_age_marker(g))
+            .max();
+        if existing_max.map_or(true, |m| m < age) {
+            let marker = format!("{age}+");
+            if !genres.contains(&marker) {
+                genres.push(marker);
+            }
+        }
+    }
+
     Ok(ParsedMeta {
         format: "epub".to_string(),
         title: opf.title.filter(|t| !t.is_empty()).unwrap_or_else(|| fallback_title_from_path(path)),
@@ -339,7 +491,7 @@ pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
         publisher: opf.publisher,
         isbn: opf.isbn,
         description: opf.description,
-        genres: opf.genres,
+        genres,
         word_count: words,
         total_pages: estimate_pages(words),
         cover_bytes,
@@ -906,7 +1058,13 @@ pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
                         head_t.clone()
                     }
                     (Some(ht), _) => ht.clone(),
-                    (None, Some(head_t)) if !is_generic_or_filename_title(head_t, &opf_title_norm) => {
+                    (None, Some(head_t))
+                        if !is_generic_or_filename_title(head_t, &opf_title_norm)
+                            || (!is_frontmatter_cover_or_annotation(&item.idref, &full)
+                                && wc >= 25
+                                && !opf_title_norm.is_empty()
+                                && head_t.trim().to_lowercase() == opf_title_norm) =>
+                    {
                         head_t.clone()
                     }
                     _ => format!("Chapter {}", chapter_idx + 1),
@@ -1299,5 +1457,91 @@ mod tests {
         assert_eq!(content.chapters.len(), 2);
         assert_eq!(content.chapters[0].title, "Обложка");
         assert_eq!(content.chapters[1].title, "Глава 1");
+    }
+
+    #[test]
+    fn epub_opf_extracts_highest_explicit_age_and_preserves_chapterless_story() {
+        let tmp = std::env::temp_dir().join(format!(
+            "storm_reader_epub_age_story_{}.epub",
+            std::process::id()
+        ));
+        {
+            let file = fs::File::create(&tmp).unwrap();
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = SimpleFileOptions::default();
+
+            zw.start_file("META-INF/container.xml", opts).unwrap();
+            zw.write_all(
+                br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#,
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/content.opf", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Дом чёрного зеркала</dc:title>
+    <dc:language>ru</dc:language>
+    <dc:subject>Мистика</dc:subject>
+    <dc:subject>16+</dc:subject>
+    <dc:rights>Возрастное ограничение: 18+</dc:rights>
+    <meta name="age_rating" content="12+"/>
+    <meta property="dcterms:modified">2026-12-29T10:00:06+03:00</meta>
+  </metadata>
+  <manifest>
+    <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>
+    <item id="annot" href="annotation.xhtml" media-type="application/xhtml+xml"/>
+    <item id="story" href="story.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="cover"/>
+    <itemref idref="annot"/>
+    <itemref idref="story"/>
+  </spine>
+</package>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/cover.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><body><img src="cover.jpg"/></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/annotation.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><head><title>Аннотация</title></head><body><h2>Аннотация</h2><p>Усадьба Вересковый Ключ хранит мрачную тайну черного зеркала.</p></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            let body_p = "<p>Холодный ветер гулял по коридорам старой усадьбы Вересковый Ключ, где темное зеркало отражало не живых людей, а зловещие тени прошлого.</p>".repeat(30);
+            zw.start_file("OEBPS/story.xhtml", opts).unwrap();
+            zw.write_all(
+                format!(
+                    r#"<?xml version="1.0" encoding="utf-8"?><html><head><title>Дом чёрного зеркала</title></head><body>{body_p}</body></html>"#
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+
+            zw.finish().unwrap();
+        }
+
+        let meta = parse_metadata(&tmp).unwrap();
+        assert_eq!(extract_opf_age_rating(&tmp), Some(18));
+        assert!(meta.genres.iter().any(|g| g == "18+"), "Expected 18+ in genres: {:?}", meta.genres);
+
+        let content = load_content("epub-mirror", &tmp).unwrap();
+        let _ = fs::remove_file(&tmp);
+
+        assert_eq!(content.chapters.len(), 3);
+        assert_eq!(content.chapters[0].title, "Обложка");
+        assert_eq!(content.chapters[1].title, "Аннотация");
+        assert_eq!(content.chapters[2].title, "Дом чёрного зеркала");
+        assert!(content.chapters[2].word_count >= 500);
     }
 }

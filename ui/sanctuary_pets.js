@@ -1,14 +1,15 @@
-/* STORM READER - PC-Only Photorealistic Animated Living Pets Module (v4)
+/* STORM READER - PC-Only Photorealistic Animated Living Pets Module (v5 Wave 4)
  * 14 cat breeds + 14 dog breeds + 8 parrot breeds on studio chroma-matted plates
- * + Rigid-head skeletal skinning (ZERO cheek warping), ear-tip flicks, hinged tail wag/swish
- * + Real fur-sampled almond eyelid blinking, 4-tap alpha-contour rim relighting
- * + Silhouette-projected contact shadows (PET_SHADOW_FRAG) + subtle dark-wood floor reflection (PET_REFL_FRAG)
- * + Autonomous living idle behaviors (relaxed, alert_look, tail_play, drowsy, sleeping) + cursor/alert reactivity
- * + Bottom-paw (minY=0) & perch-claw (claws_v) grounding + floor2d/desk3d modes
+ * + Species-locked flight plates for ALL 8 parrot breeds (ZERO Macaw fallback mutation!)
+ * + Flat wooden floor & hearth apron bounds clamping + 2D floor depth & perspective scaling
+ * + Two-layer silhouette-projected paw contact AO + directional cast shadow (PET_SHADOW_FRAG)
+ * + Room atmosphere lighting integration (window key + fireplace flank rim/bounce + shadow side)
+ * + 2-segment knee/hock bending, spine sway, per-breed wingbeat dihedral + glide-vs-flap
+ * + Talking parrot live beak chatter, crest raise & STORM HYPERION 2026 glass speech bubble
  */
 import * as THREE from "/vendor/three.module.min.js";
 
-// Verified built-in pet sprites present on disk before props_pets_meta.json arrives
+// Verified built-in .webp pet sprites present on disk before props_pets_meta.json arrives
 const BUILTIN_WEBP_KEYS = new Set([
   "pet_cat_mainecoon_rest",
   "pet_cat_british_rest",
@@ -32,6 +33,14 @@ const BUILTIN_WEBP_KEYS = new Set([
   "pet_parrot_lovebird_perch",
   "pet_parrot_amazon_perch",
   "pet_parrot_lorikeet_perch",
+  // 7 dedicated species-locked parrot _fly.webp plates (Macaw uses pet_parrot_fly.png)
+  "pet_parrot_cockatoo_fly",
+  "pet_parrot_grey_fly",
+  "pet_parrot_cockatiel_fly",
+  "pet_parrot_budgie_fly",
+  "pet_parrot_amazon_fly",
+  "pet_parrot_lovebird_fly",
+  "pet_parrot_lorikeet_fly",
   // 20 dedicated breed _walk.webp side-profile sprites
   "pet_cat_siberian_walk",
   "pet_cat_sib_maine_walk",
@@ -127,18 +136,10 @@ const BUILTIN_EXISTING_KEYS = new Set([
   ...BUILTIN_WEBP_KEYS,
 ]);
 
-const PARROT_FALLBACK_ORDER = [
-  "pet_parrot_macaw_perch",
-  "pet_parrot_cockatiel_perch",
-  "pet_parrot_budgie_perch",
-  "pet_parrot_grey_perch",
-  "pet_parrot_cockatoo_perch",
-  "pet_parrot_lovebird_perch",
-  "pet_parrot_amazon_perch",
-  "pet_parrot_lorikeet_perch",
-];
+export const CAN_TALK_BREEDS = new Set(["african_grey", "macaw", "cockatoo", "amazon", "budgie"]);
 
 // All 36 breeds map to their OWN dedicated photorealistic studio plate + accurate real-world sizeScale
+// Every parrot species carries its OWN locked flyKey & flyUrl (NEVER falling back to Macaw!)
 export const PET_BREEDS = {
   cat: [
     { id: "siberian", nameKey: "sanc_breed_siberian", optPack: "pet_cat_siberian", pack: "pet_cat_fluffy", tint: "", blend: 0.0, sizeScale: 1.00, walkFallback: "pet_cat_fluffy_walk" },
@@ -173,14 +174,14 @@ export const PET_BREEDS = {
     { id: "dalmatian", nameKey: "sanc_breed_dalmatian", optPack: "pet_dog_dalmatian", pack: "pet_dog_retriever", tint: "", blend: 0.0, sizeScale: 1.22, walkFallback: "pet_dog_retriever_walk" },
   ],
   parrot: [
-    { id: "macaw", nameKey: "sanc_breed_macaw", optPack: "pet_parrot_macaw_perch", pack: "pet_parrot_macaw_perch", tint: "", blend: 0.0, sizeScale: 0.82 },
-    { id: "cockatiel", nameKey: "sanc_breed_cockatiel", optPack: "pet_parrot_cockatiel_perch", pack: "pet_parrot_cockatiel_perch", tint: "", blend: 0.0, sizeScale: 0.58 },
-    { id: "budgie", nameKey: "sanc_breed_budgie", optPack: "pet_parrot_budgie_perch", pack: "pet_parrot_budgie_perch", tint: "", blend: 0.0, sizeScale: 0.50 },
-    { id: "african_grey", nameKey: "sanc_breed_african_grey", optPack: "pet_parrot_grey_perch", pack: "pet_parrot_grey_perch", tint: "", blend: 0.0, sizeScale: 0.68 },
-    { id: "cockatoo", nameKey: "sanc_breed_cockatoo", optPack: "pet_parrot_cockatoo_perch", pack: "pet_parrot_cockatoo_perch", tint: "", blend: 0.0, sizeScale: 0.76 },
-    { id: "lovebird", nameKey: "sanc_breed_lovebird", optPack: "pet_parrot_lovebird_perch", pack: "pet_parrot_lovebird_perch", tint: "", blend: 0.0, sizeScale: 0.54 },
-    { id: "amazon", nameKey: "sanc_breed_amazon", optPack: "pet_parrot_amazon_perch", pack: "pet_parrot_amazon_perch", tint: "", blend: 0.0, sizeScale: 0.68 },
-    { id: "lorikeet", nameKey: "sanc_breed_lorikeet", optPack: "pet_parrot_lorikeet_perch", pack: "pet_parrot_lorikeet_perch", tint: "", blend: 0.0, sizeScale: 0.62 },
+    { id: "macaw", nameKey: "sanc_breed_macaw", optPack: "pet_parrot_macaw_perch", pack: "pet_parrot_macaw_perch", flyKey: "pet_parrot_fly", flyUrl: "/sanctuary/tex/pet_parrot_fly.png", tint: "", blend: 0.0, sizeScale: 0.82 },
+    { id: "cockatiel", nameKey: "sanc_breed_cockatiel", optPack: "pet_parrot_cockatiel_perch", pack: "pet_parrot_cockatiel_perch", flyKey: "pet_parrot_cockatiel_fly", flyUrl: "/sanctuary/tex/pet_parrot_cockatiel_fly.webp", tint: "", blend: 0.0, sizeScale: 0.58 },
+    { id: "budgie", nameKey: "sanc_breed_budgie", optPack: "pet_parrot_budgie_perch", pack: "pet_parrot_budgie_perch", flyKey: "pet_parrot_budgie_fly", flyUrl: "/sanctuary/tex/pet_parrot_budgie_fly.webp", tint: "", blend: 0.0, sizeScale: 0.50 },
+    { id: "african_grey", nameKey: "sanc_breed_african_grey", optPack: "pet_parrot_grey_perch", pack: "pet_parrot_grey_perch", flyKey: "pet_parrot_grey_fly", flyUrl: "/sanctuary/tex/pet_parrot_grey_fly.webp", tint: "", blend: 0.0, sizeScale: 0.68 },
+    { id: "cockatoo", nameKey: "sanc_breed_cockatoo", optPack: "pet_parrot_cockatoo_perch", pack: "pet_parrot_cockatoo_perch", flyKey: "pet_parrot_cockatoo_fly", flyUrl: "/sanctuary/tex/pet_parrot_cockatoo_fly.webp", tint: "", blend: 0.0, sizeScale: 0.76 },
+    { id: "lovebird", nameKey: "sanc_breed_lovebird", optPack: "pet_parrot_lovebird_perch", pack: "pet_parrot_lovebird_perch", flyKey: "pet_parrot_lovebird_fly", flyUrl: "/sanctuary/tex/pet_parrot_lovebird_fly.webp", tint: "", blend: 0.0, sizeScale: 0.54 },
+    { id: "amazon", nameKey: "sanc_breed_amazon", optPack: "pet_parrot_amazon_perch", pack: "pet_parrot_amazon_perch", flyKey: "pet_parrot_amazon_fly", flyUrl: "/sanctuary/tex/pet_parrot_amazon_fly.webp", tint: "", blend: 0.0, sizeScale: 0.68 },
+    { id: "lorikeet", nameKey: "sanc_breed_lorikeet", optPack: "pet_parrot_lorikeet_perch", pack: "pet_parrot_lorikeet_perch", flyKey: "pet_parrot_lorikeet_fly", flyUrl: "/sanctuary/tex/pet_parrot_lorikeet_fly.webp", tint: "", blend: 0.0, sizeScale: 0.62 },
   ],
 };
 
@@ -207,13 +208,18 @@ function glUv(arr, fallbackX, fallbackY) {
   return [fallbackX, fallbackY];
 }
 
+function getSanctuaryAudio() {
+  if (typeof window === "undefined") return null;
+  return window.StormSanctuaryAudio || window.STORM_SANCTUARY_AUDIO || null;
+}
+
 // ZERO-WARP ANATOMICAL SKELETAL SKINNING VERTEX SHADER
 // Pose modes:
 //   0.0 = rest_floor   (rigid head bone, ear flicks, gentle vertical chest breath, optional free tail)
-//   1.0 = walk_floor   (4-leg articulated kinematic pendulum gait, natural cadence bob, tail balance)
+//   1.0 = walk_floor   (4-leg 2-segment knee/hock bending gait, weight transfer, spine sway, tail balance)
 //   2.0 = rest_desk    (curled desk sleeping pose, rigid head lift/breath, zero belly shear)
-//   3.0 = parrot_perch (claws 100% locked at uClawsV, rigid head nod/tilt, tail bob)
-//   4.0 = parrot_fly   (articulated shoulder-pivoted wingbeat + aerodynamic body lift bob)
+//   3.0 = parrot_perch (claws 100% locked at uClawsV, rigid head nod/tilt, beak chatter & crest raise, tail bob)
+//   4.0 = parrot_fly   (per-breed shoulder/wingtip articulated dihedral + glide-vs-flap OR own-plate fallback flap)
 const PET_VERT = `
 uniform float uBaseSize;
 uniform float uAspect;
@@ -231,6 +237,14 @@ uniform vec2 uTailPivot;
 uniform vec2 uTailTip;
 uniform float uTailWidth;
 uniform float uTailAmp;
+uniform vec2 uShoulderL;
+uniform vec2 uShoulderR;
+uniform vec2 uWingTipL;
+uniform vec2 uWingTipR;
+uniform float uFlyFallbackFlap;
+uniform float uGlideFactor;
+uniform float uTalkPhase;
+uniform float uTalkAmt;
 uniform float uBreathPhase;
 uniform float uTailPhase;
 uniform float uHappyPhase;
@@ -268,6 +282,18 @@ vec2 rotatePivotAspect(vec2 uvPt, vec2 pivot, float asp, float angle) {
   return vec2(d.x / asp, d.y);
 }
 
+// Compute bone projection weight [0..1] along shoulder -> wingtip segment in aspect-corrected space
+vec2 wingBoneWeight(vec2 p, vec2 sh, vec2 tip, float asp, float width) {
+  vec2 seg = vec2((tip.x - sh.x) * asp, tip.y - sh.y);
+  float len2 = max(0.001, dot(seg, seg));
+  vec2 rel = vec2((p.x - sh.x) * asp, p.y - sh.y);
+  float proj = clamp(dot(rel, seg) / len2, 0.0, 1.35);
+  vec2 closest = seg * clamp(proj, 0.0, 1.15);
+  float perpD = length(rel - closest);
+  float w = smoothstep(0.06, 0.30, proj) * (1.0 - smoothstep(width * 0.45, width * 1.15, perpD));
+  return vec2(w, proj);
+}
+
 void main() {
   vUv = uv;
   vec3 pos = position;
@@ -276,33 +302,82 @@ void main() {
   float asp = max(0.28, uAspect);
 
   if (uPoseMode > 3.5) {
-    // 4.0 = parrot_fly: articulated shoulder-pivoted left & right wingbeat + aerodynamic lift bob
-    vec2 shL = vec2(0.58, 0.48);
-    vec2 shR = vec2(0.64, 0.48);
-    float distL = length(vec2((ux - shL.x) * asp, vy - shL.y));
-    float distR = length(vec2((ux - shR.x) * asp, vy - shR.y));
-    float wingL = smoothstep(0.05, 0.34, distL)
-                * smoothstep(0.38, 0.56, vy)
-                * (1.0 - smoothstep(0.54, 0.65, ux));
-    float wingR = smoothstep(0.05, 0.32, distR)
-                * smoothstep(0.42, 0.58, vy)
-                * smoothstep(0.55, 0.66, ux);
+    // 4.0 = parrot_fly
+    if (uFlyFallbackFlap > 0.5) {
+      // Species-locked gentle wing-flap shader on the bird's OWN perch plate (NEVER mutates into another species!)
+      float bodyBand = smoothstep(0.22, 0.42, vy) * (1.0 - smoothstep(0.68, 0.86, vy));
+      float outerSide = smoothstep(0.10, 0.34, abs(ux - 0.50));
+      float sideSign = ux < 0.50 ? -1.0 : 1.0;
+      float flapWave = sin(uWingPhase) * mix(1.0, 0.28, clamp(uGlideFactor, 0.0, 1.0));
+      float wingFlare = bodyBand * outerSide;
+      pos.x += (sideSign * (0.045 + 0.055 * (0.5 + 0.5 * flapWave)) / asp) * wingFlare * uBaseSize;
+      pos.y += (-flapWave * 0.042 + uGlideFactor * 0.022) * wingFlare * uBaseSize;
+      pos.y += (-sin(uWingPhase) * 0.024) * (1.0 - wingFlare * 0.5) * uBaseSize;
+      float tailBand = (1.0 - smoothstep(0.18, 0.34, vy));
+      pos.x += (sin(uWingPhase - 0.6) * 0.018 / asp) * tailBand * uBaseSize;
+    } else {
+      // Per-breed articulated wingbeat dihedral + glide-vs-flap cycle using species shoulder/wingtip uniforms
+      vec2 shL = uShoulderL;
+      vec2 shR = uShoulderR;
+      vec2 tipL = uWingTipL;
+      vec2 tipR = uWingTipR;
 
-    float strokeL = sin(uWingPhase + 0.16);
-    float strokeR = sin(uWingPhase);
-    // Downstroke sweeps wingtips forcefully downward and forward; upstroke lifts cleanly
-    vec2 dL = rotatePivotAspect(uv, shL, asp, -strokeL * 0.42);
-    vec2 dR = rotatePivotAspect(uv, shR, asp, strokeR * 0.38);
-    float sweepL = cos(uWingPhase + 0.16) * 0.030 * wingL;
-    float sweepR = cos(uWingPhase) * 0.028 * wingR;
-    pos.x += (dL.x * wingL + dR.x * wingR + (sweepL + sweepR) / asp) * uBaseSize;
-    pos.y += (dL.y * wingL + dR.y * wingR - strokeL * 0.048 * wingL - strokeR * 0.044 * wingR) * uBaseSize;
+      // Protect head & beak from wing deformation
+      vec2 hRadF = max(uHeadRadius, vec2(0.16, 0.18));
+      float hDistF = length((uv - uHeadCenter) / hRadF);
+      float headProt = 1.0 - smoothstep(0.68, 1.05, hDistF);
 
-    // Aerodynamic body lift rises smoothly on wing downstroke; tail balances pitch
-    float wingAny = clamp(max(wingL, wingR), 0.0, 1.0);
-    pos.y += (-strokeR * 0.026) * (1.0 - wingAny) * uBaseSize;
-    float tailFly = (1.0 - smoothstep(0.38, 0.54, ux)) * (1.0 - smoothstep(0.28, 0.44, vy));
-    pos.y += sin(uWingPhase - 0.55) * 0.018 * tailFly * uBaseSize;
+      // Wing bone projection weights along species-specific shoulders -> wingtips
+      vec2 wInfoL = wingBoneWeight(uv, shL, tipL, asp, 0.34);
+      vec2 wInfoR = wingBoneWeight(uv, shR, tipR, asp, 0.32);
+      // Disambiguate inner overlap by whichever wing bone is stronger
+      float wingL = wInfoL.x * smoothstep(wInfoR.x - 0.08, wInfoR.x + 0.12, wInfoL.x + 0.05) * (1.0 - headProt * 0.92);
+      float wingR = wInfoR.x * smoothstep(wInfoL.x - 0.08, wInfoL.x + 0.12, wInfoR.x + 0.05) * (1.0 - headProt * 0.92);
+      float wProjL = wInfoL.y;
+      float wProjR = wInfoR.y;
+
+      // Smooth glide-vs-flap modulation + natural feather-tip phase lag + aerodynamic dihedral
+      float glide = clamp(uGlideFactor, 0.0, 1.0);
+      float flapScale = mix(1.0, 0.22, glide);
+      float dihedral = glide * 0.15;
+      float phL = uWingPhase + 0.14 - pow(wProjL, 1.35) * 0.48;
+      float phR = uWingPhase - pow(wProjR, 1.35) * 0.48;
+      float strokeL = sin(phL) * flapScale;
+      float strokeR = sin(phR) * flapScale;
+
+      float angL = (-strokeL * 0.44 + dihedral) * (0.45 + 0.55 * wProjL);
+      float angR = (strokeR * 0.40 - dihedral) * (0.45 + 0.55 * wProjR);
+      vec2 dL = rotatePivotAspect(uv, shL, asp, angL);
+      vec2 dR = rotatePivotAspect(uv, shR, asp, angR);
+      float sweepL = cos(phL) * 0.026 * flapScale * wingL * wProjL;
+      float sweepR = cos(phR) * 0.024 * flapScale * wingR * wProjR;
+
+      pos.x += (dL.x * wingL + dR.x * wingR + (sweepL + sweepR) / asp) * uBaseSize;
+      pos.y += (dL.y * wingL + dR.y * wingR
+             - strokeL * 0.044 * wingL * wProjL
+             - strokeR * 0.040 * wingR * wProjR) * uBaseSize;
+
+      // Aerodynamic torso lift on downstroke + stabilized head + trailing tail pitch balance
+      float wingAny = clamp(max(wingL, wingR), 0.0, 1.0);
+      float liftBob = (-sin(uWingPhase) * 0.026 * flapScale + sin(uWingPhase * 0.5) * 0.008 * glide);
+      pos.y += liftBob * (1.0 - wingAny * 0.85) * uBaseSize;
+
+      // Stabilized head focus during flight
+      vec2 hDeltaF = rotatePivotAspect(uv, uHeadCenter, asp, uHeadTilt * 0.35);
+      pos.x += hDeltaF.x * headProt * uBaseSize;
+      pos.y += (hDeltaF.y - liftBob * 0.35) * headProt * uBaseSize;
+
+      // Per-breed hinged tail balance
+      if (uTailWidth > 0.001) {
+        vec2 tVecF = uTailTip - uTailPivot;
+        float tLen2F = max(0.0004, dot(tVecF, tVecF));
+        float tProjF = clamp(dot(uv - uTailPivot, tVecF) / tLen2F, 0.0, 1.25);
+        vec2 tCloseF = uTailPivot + tVecF * clamp(tProjF, 0.0, 1.0);
+        float tMaskF = (1.0 - smoothstep(uTailWidth * 0.55, uTailWidth * 1.15, length(uv - tCloseF)))
+                     * smoothstep(0.06, 0.28, tProjF) * (1.0 - wingAny) * (1.0 - headProt);
+        pos.y += sin(uWingPhase - 0.62) * 0.022 * flapScale * pow(tProjF, 1.15) * tMaskF * uBaseSize;
+      }
+    }
   } else {
     // Wide rigid head+ears bone mask (1.0 out to 1.12 -> ZERO ear-tip shearing or clipping)
     vec2 hRad = max(uHeadRadius, vec2(0.24, 0.28));
@@ -333,50 +408,67 @@ void main() {
 
     if (uPoseMode > 0.5 && uPoseMode < 1.5) {
       // 1.0 = walk_floor / trot (side profile facing RIGHT, tail LEFT)
-      // Articulated 4-leg kinematic pendulum gait pivoting cleanly at hips & shoulders
-      float legVert = (1.0 - smoothstep(0.26, 0.48, vy)) * (1.0 - headMask * 0.90) * (1.0 - tailMask);
-      float pawMask = (1.0 - smoothstep(0.14, 0.42, vy)) * legVert;
+      // Upgraded 2-segment articulated knee/hock bending + weight transfer & spine sway!
+      float legVert = (1.0 - smoothstep(0.28, 0.50, vy)) * (1.0 - headMask * 0.90) * (1.0 - tailMask);
+      float kneeBend = pow(clamp(1.0 - vy / 0.46, 0.0, 1.0), 1.5) * legVert;
+      float pawMask = (1.0 - smoothstep(0.14, 0.40, vy)) * legVert;
 
-      // Rear legs band (ux ~ 0.12..0.48) split cleanly into trailing (rearA) & leading (rearB)
+      // Rear legs band (ux ~ 0.10..0.50) split into trailing (rearA) & leading (rearB)
       float rearBand = smoothstep(0.08, 0.18, ux) * (1.0 - smoothstep(0.45, 0.53, ux));
       float rearSplit = smoothstep(0.26, 0.36, ux);
       float rearA = rearBand * (1.0 - rearSplit) * legVert;
       float rearB = rearBand * rearSplit * legVert;
 
-      // Front legs band (ux ~ 0.48..0.90) split cleanly into trailing (frontA) & leading (frontB)
+      // Front legs band (ux ~ 0.48..0.92) split into trailing (frontA) & leading (frontB)
       float frontBand = smoothstep(0.46, 0.54, ux) * (1.0 - smoothstep(0.86, 0.96, ux));
       float frontSplit = smoothstep(0.62, 0.72, ux);
       float frontA = frontBand * (1.0 - frontSplit) * legVert;
       float frontB = frontBand * frontSplit * legVert;
 
-      float strideAmp = 0.27 * uMoving;
+      float strideAmp = 0.25 * uMoving;
       // Diagonal quadruped gait coupling: (frontB + rearA) vs (frontA + rearB)
       float phA = uWalkPhase;
       float phB = uWalkPhase + 3.14159265;
       vec2 rearPivot = vec2(0.32, 0.48);
       vec2 frontPivot = vec2(0.66, 0.46);
 
+      // Upper limb swing around hip & shoulder
       vec2 dRearA = rotatePivotAspect(uv, rearPivot, asp, sin(phA) * strideAmp);
       vec2 dRearB = rotatePivotAspect(uv, rearPivot, asp, sin(phB) * strideAmp);
       vec2 dFrontA = rotatePivotAspect(uv, frontPivot, asp, sin(phB) * strideAmp);
       vec2 dFrontB = rotatePivotAspect(uv, frontPivot, asp, sin(phA) * strideAmp);
 
-      float liftRearA = max(0.0, cos(phA)) * 0.032 * uMoving * pawMask * rearBand * (1.0 - rearSplit);
-      float liftRearB = max(0.0, cos(phB)) * 0.032 * uMoving * pawMask * rearBand * rearSplit;
-      float liftFrontA = max(0.0, cos(phB)) * 0.034 * uMoving * pawMask * frontBand * (1.0 - frontSplit);
-      float liftFrontB = max(0.0, cos(phA)) * 0.034 * uMoving * pawMask * frontBand * frontSplit;
+      // 2-segment lower limb knee/hock articulation (tucks during swing lift, extends on push-off)
+      float swingRA = max(0.0, cos(phA));
+      float swingRB = max(0.0, cos(phB));
+      float swingFA = max(0.0, cos(phB));
+      float swingFB = max(0.0, cos(phA));
 
-      pos.x += (dRearA.x * rearA + dRearB.x * rearB + dFrontA.x * frontA + dFrontB.x * frontB) * uBaseSize;
-      pos.y += (dRearA.y * rearA + dRearB.y * rearB + dFrontA.y * frontA + dFrontB.y * frontB
-             + liftRearA + liftRearB + liftFrontA + liftFrontB) * uBaseSize;
+      float hockX = (
+        (-swingRA * 0.036 + max(0.0, -sin(phA)) * 0.014) * rearBand * (1.0 - rearSplit)
+        + (-swingRB * 0.036 + max(0.0, -sin(phB)) * 0.014) * rearBand * rearSplit
+        + (-swingFA * 0.042 + max(0.0, sin(phB)) * 0.012) * frontBand * (1.0 - frontSplit)
+        + (-swingFB * 0.042 + max(0.0, sin(phA)) * 0.012) * frontBand * frontSplit
+      ) * kneeBend * uMoving;
 
-      // Natural whole-body gait cadence bob + subtle forward lean & spine pitch
-      float upperMask = smoothstep(0.24, 0.50, vy);
-      float bodyBob = abs(sin(uWalkPhase)) * 0.022 * uMoving * uBaseSize;
-      pos.y += bodyBob * (0.45 + 0.55 * upperMask);
-      float spinePitch = sin(uWalkPhase * 2.0) * 0.008 * uMoving * (ux - 0.5) * upperMask;
-      pos.y += spinePitch * uBaseSize;
-      pos.x += (uBodyLeanX * 0.022 / asp) * upperMask * uBaseSize;
+      float liftY = (
+        swingRA * 0.036 * rearBand * (1.0 - rearSplit)
+        + swingRB * 0.036 * rearBand * rearSplit
+        + swingFA * 0.040 * frontBand * (1.0 - frontSplit)
+        + swingFB * 0.040 * frontBand * frontSplit
+      ) * (0.45 * pawMask + 0.55 * kneeBend) * uMoving;
+
+      pos.x += (dRearA.x * rearA + dRearB.x * rearB + dFrontA.x * frontA + dFrontB.x * frontB + (hockX / asp)) * uBaseSize;
+      pos.y += (dRearA.y * rearA + dRearB.y * rearB + dFrontA.y * frontA + dFrontB.y * frontB + liftY) * uBaseSize;
+
+      // Natural whole-body gait cadence bob, forward weight transfer surge & undulating spine sway
+      float upperMask = smoothstep(0.24, 0.52, vy);
+      float bodyBob = abs(sin(uWalkPhase)) * 0.020 * uMoving * uBaseSize;
+      pos.y += bodyBob * (0.40 + 0.60 * upperMask);
+      float weightSurge = cos(uWalkPhase * 2.0) * 0.008 * uMoving * upperMask;
+      float spineWave = sin(uWalkPhase * 2.0 + ux * 2.3) * 0.010 * uMoving * upperMask;
+      pos.y += spineWave * uBaseSize;
+      pos.x += ((uBodyLeanX * 0.022 + weightSurge) / asp) * upperMask * uBaseSize;
 
       // Stabilized rigid head focus while walking/trotting
       vec2 hDelta = rotatePivotAspect(uv, uHeadPivot, asp, uHeadTilt * 0.65);
@@ -403,10 +495,26 @@ void main() {
       float breath = 0.5 - 0.5 * cos(uBreathPhase);
       pos.y += breath * 0.0075 * min(1.12, uBreath) * chestMask * uBaseSize;
 
+      // Talking parrot joyful head-bob, crest-raise & rhythmic beak chatter
+      float talkBobY = sin(uTalkPhase * 2.4) * 0.018 * uTalkAmt;
+      float talkTilt = sin(uTalkPhase * 1.2) * 0.11 * uTalkAmt;
+
       // Rigid curious head lift + tilt around neck pivot
-      vec2 hDelta = rotatePivotAspect(uv, uHeadPivot, asp, uHeadTilt);
+      vec2 hDelta = rotatePivotAspect(uv, uHeadPivot, asp, uHeadTilt + talkTilt);
       pos.x += (hDelta.x + (uHeadLookX / asp)) * headMask * uBaseSize;
-      pos.y += (hDelta.y + uHeadLiftY + sin(uHappyPhase) * 0.012 * uPetHappy) * headMask * uBaseSize;
+      pos.y += (hDelta.y + uHeadLiftY + talkBobY + sin(uHappyPhase) * 0.012 * uPetHappy) * headMask * uBaseSize;
+
+      // Crest-raise on top crown & subtle beak-chatter pulse while speaking
+      if (uTalkAmt > 0.01) {
+        float crestZone = smoothstep(uHeadCenter.y + 0.03, uHeadCenter.y + 0.13, vy) * headMask;
+        float crestLift = (0.015 + 0.010 * abs(sin(uTalkPhase * 3.0))) * uTalkAmt;
+        pos.y += crestLift * crestZone * uBaseSize;
+
+        vec2 beakPos = vec2(uHeadCenter.x - 0.06, uHeadCenter.y - 0.04);
+        float beakMask = exp(-dot((uv - beakPos) / vec2(0.08, 0.06), (uv - beakPos) / vec2(0.08, 0.06))) * headMask;
+        float chatter = (0.5 - 0.5 * cos(uTalkPhase * 11.5)) * 0.012 * uTalkAmt;
+        pos.y -= chatter * beakMask * uBaseSize;
+      }
 
       // Subtle feather preen shimmer & head-bob dance (strictly above claws)
       float rufWave = sin(uRufflePhase * 3.0) * 0.010 * uRuffleAmt * perchUpper;
@@ -494,6 +602,7 @@ void main() {
 }
 `;
 
+// Photorealistic Room-Integrated Fragment Shader (directional window key + warm orange fireplace rim/bounce + shadow side + ambient room tint)
 const PET_FRAG = `
 uniform sampler2D uMap;
 uniform sampler2D uBlinkMap;
@@ -515,6 +624,7 @@ uniform vec3 uWinColor;
 uniform float uWinAmt;
 uniform vec3 uGroundTint;
 uniform float uContactAO;
+uniform float uDepthTint;
 uniform float uBlink;
 uniform float uCanBlink;
 uniform float uPetHappy;
@@ -553,7 +663,6 @@ vec3 applyRealBlinkCurtain(vec3 openCol, sampler2D blinkTex, vec2 uv, vec2 eyeC,
   float lidAmt = clamp(max(upperClosed, lowerClosed), 0.0, 1.0);
   float orbitMask = 1.0 - smoothstep(0.76, 1.32, ed);
 
-  // Subtle thin corneal shadow directly beneath moving upper eyelid during mid-blink
   float openZone = (1.0 - upperClosed) * (1.0 - lowerClosed);
   float shadowDist = clamp((upperY - e.y) / 0.34, 0.0, 1.0);
   float midFade = smoothstep(0.06, 0.28, blink) * (1.0 - smoothstep(0.84, 0.99, blink));
@@ -564,7 +673,7 @@ vec3 applyRealBlinkCurtain(vec3 openCol, sampler2D blinkTex, vec2 uv, vec2 eyeC,
   return mix(shadedOpen, shutCol, lidAmt * orbitMask);
 }
 
-// Tier 2 (universal anatomical upper-eyelid sweep - ZERO UV stretching or texture tearing!)
+// Tier 2 (universal anatomical upper-eyelid sweep - ZERO UV stretching or texture tearing)
 vec3 applyAnatomicalEyelidBlink(vec3 col, sampler2D tex, vec2 uv, vec2 eyeC, vec2 eyeR, float blink) {
   if (eyeC.x < 0.01 || blink < 0.015) return col;
   vec2 rad = max(eyeR, vec2(0.014));
@@ -572,13 +681,11 @@ vec3 applyAnatomicalEyelidBlink(vec3 col, sampler2D tex, vec2 uv, vec2 eyeC, vec
   float ed = length(vec2(e.x * 0.88, e.y * 0.98));
   if (ed > 1.28) return col;
 
-  // Curved natural upper eyelid margin sweeping smoothly downward from +1.05 to -0.85
   float archCurve = 0.18 * e.x * e.x;
   float lidEdgeY = mix(1.05, -0.85, blink) + archCurve;
   float eyeOrbit = 1.0 - smoothstep(0.78, 1.18, ed);
   float lidMask = smoothstep(lidEdgeY - 0.18, lidEdgeY + 0.14, e.y) * eyeOrbit;
 
-  // Smoothly sample natural forehead/brow fur directly above this eye (3-tap silky blend)
   vec2 browBase = vec2(eyeC.x + (uv.x - eyeC.x) * 0.35, clamp(eyeC.y + rad.y * 1.35, 0.0, 1.0));
   vec3 furC = sampleInBounds(tex, browBase).rgb;
   vec3 furL = sampleInBounds(tex, browBase - vec2(rad.x * 0.35, 0.0)).rgb;
@@ -587,14 +694,12 @@ vec3 applyAnatomicalEyelidBlink(vec3 col, sampler2D tex, vec2 uv, vec2 eyeC, vec
   float lidShade = mix(0.87, 0.93, smoothstep(-0.75, 0.95, e.y));
   vec3 lidColor = furColor * lidShade;
 
-  // Delicate corneal shadow just beneath the advancing eyelid over open eye
   float belowLid = (1.0 - smoothstep(lidEdgeY - 0.14, lidEdgeY + 0.08, e.y))
                  * smoothstep(lidEdgeY - 0.52, lidEdgeY - 0.04, e.y)
                  * eyeOrbit * smoothstep(0.08, 0.35, blink) * (1.0 - smoothstep(0.88, 1.0, blink));
   vec3 outCol = mix(col, col * 0.78, belowLid * 0.62);
   outCol = mix(outCol, lidColor, lidMask);
 
-  // Thin soft dark lash crease along the moving bottom edge of the eyelid
   float hFade = 1.0 - smoothstep(0.58, 1.06, abs(e.x));
   float lashBand = (1.0 - smoothstep(0.0, 0.22, abs(e.y - lidEdgeY))) * hFade * eyeOrbit * smoothstep(0.10, 0.36, blink);
   return mix(outCol, furColor * 0.38, lashBand * 0.85);
@@ -610,7 +715,6 @@ void main() {
   if (tex.a < 0.04) discard;
 
   vec3 colA = texA.rgb;
-  // Apply realistic blinking strictly onto rest sprite before crossfade
   float blinkAmt = clamp(max(uBlink, uPetHappy * 0.22), 0.0, 1.0);
   if (uCanBlink > 0.5 && blinkAmt > 0.015 && uAltBlend < 0.85) {
     if (uHasBlinkMap > 0.5) {
@@ -635,7 +739,7 @@ void main() {
     col = mix(col, clamp(tinted, 0.0, 1.0), uTintBlend * mask);
   }
 
-  // Stable inward-feathered fur rim lighting (ZERO lighting jump when petting or blinking!)
+  // 8-tap inward-feathered fur contour normal for directional room rim lighting
   vec2 rimUv = uAltBlend > 0.80 ? altUv : restUv;
   float r1 = 0.016;
   float r2 = 0.032;
@@ -651,38 +755,58 @@ void main() {
   float gLen = length(grad);
   vec2 edgeN = gLen > 0.001 ? grad / gLen : vec2(0.0, 1.0);
   float minNeigh = min(min(aR2, aL2), min(aU2, aD2));
-  float rimBand = (1.0 - smoothstep(0.15, 0.92, minNeigh)) * smoothstep(0.42, 0.95, tex.a) * 0.72;
+  float rimBand = (1.0 - smoothstep(0.14, 0.92, minNeigh)) * smoothstep(0.42, 0.95, tex.a) * 0.82;
 
-  // Scene-matched exposure & directional side lighting
-  float fireSideW = smoothstep(0.15, 0.92, uFireDirX > 0.0 ? vUv.x : (1.0 - vUv.x));
-  float winSideW = 1.0 - fireSideW;
-  vec3 roomEnv = (uAmbientGain * uAmbientTint)
-    + uFireColor * (uFireAmt * (0.14 + 0.56 * fireSideW))
-    + uWinColor * (uWinAmt * (0.12 + 0.42 * winSideW));
-  col *= clamp(roomEnv, vec3(0.24), vec3(1.34));
-
+  // Volumetric cylindrical room shading: world-space flank normal facing window vs fireplace
+  float worldU = uFlipX < 0.0 ? (1.0 - vUv.x) : vUv.x;
+  float surfNx = clamp((worldU - 0.5) * 2.0, -1.0, 1.0);
   float worldNx = edgeN.x * (uFlipX < 0.0 ? -1.0 : 1.0);
-  float fireRim = clamp(worldNx * uFireDirX * 0.85 + edgeN.y * 0.25, 0.0, 1.0) * rimBand;
-  float winRim = clamp(-worldNx * uFireDirX * 0.7 + edgeN.y * 0.60, 0.0, 1.0) * rimBand;
-  col += mix(col * 0.8 + vec3(0.15), vec3(1.0), 0.35) * uFireColor * (fireRim * uFireAmt * 0.36);
-  col += mix(col * 0.8 + vec3(0.12), vec3(1.0), 0.28) * uWinColor * (winRim * uWinAmt * 0.26);
 
-  // Preserve exact room lighting during petting (zero harsh sheen or brightness shift!)
+  // 1) Directional window key light (left window in shelf rooms, opposite fireplace)
+  float winFace = clamp(-surfNx * uFireDirX * 0.68 + 0.34, 0.0, 1.0);
+  float topCatch = smoothstep(0.18, 0.92, vUv.y);
+  vec3 windowKey = uWinColor * (uWinAmt * (0.14 + 0.52 * winFace * (0.65 + 0.35 * topCatch)));
 
-  // Ground-contact bounce color & deep bottom occlusion (kills floating sticker cutout look!)
-  bool isGroundedPose = (uPoseMode < 0.5 || (uPoseMode > 1.5 && uPoseMode < 2.5));
+  // 2) Warm orange fireplace flank bounce (wraps warmly around hearth-facing side, strongest low/mid)
+  float fireFace = clamp(surfNx * uFireDirX * 0.84 + 0.22, 0.0, 1.0);
+  float hearthHeight = 1.0 - smoothstep(0.30, 0.98, vUv.y) * 0.35;
+  vec3 fireBounce = uFireColor * (uFireAmt * (0.12 + 0.64 * pow(fireFace, 1.25) * hearthHeight));
+
+  // 3) Subtle opposite-side shadow darkening + volumetric underside wrap so pet never looks pasted-on
+  float domDir = clamp(uFireDirX * (uFireAmt * 0.95 - uWinAmt * 0.85), -1.0, 1.0);
+  float awayFromKey = clamp(-surfNx * domDir, 0.0, 1.0);
+  float shadowSide = mix(1.04, 0.78, awayFromKey * clamp(max(uFireAmt, uWinAmt), 0.15, 1.0));
+  float underWrap = mix(0.86, 1.0, smoothstep(0.0, 0.28, vUv.y));
+
+  // 4) Combine warm ambient room atmosphere + subtle floor-depth atmospheric grading
+  vec3 roomEnv = ((uAmbientGain * uAmbientTint) + windowKey + fireBounce) * shadowSide * underWrap * uDepthTint;
+  col *= clamp(roomEnv, vec3(0.20), vec3(1.30));
+
+  // Subtle colored ambient fill in deep shadows matching room/hearth tone (kills sterile black studio shadows)
+  float darkShadowMask = 1.0 - smoothstep(0.06, 0.34, lum);
+  vec3 roomFill = mix(uAmbientTint * 0.12, uFireColor * 0.16, clamp(uFireAmt * 0.8, 0.0, 1.0));
+  col += roomFill * darkShadowMask * (0.18 * uAmbientGain);
+
+  // Silky directional fur silhouette rim highlights (warm orange hearth rim + cool/golden window rim)
+  float fireRim = clamp(worldNx * uFireDirX * 0.90 + edgeN.y * 0.22, 0.0, 1.0) * rimBand;
+  float winRim = clamp(-worldNx * uFireDirX * 0.76 + edgeN.y * 0.58, 0.0, 1.0) * rimBand;
+  col += mix(col * 0.78 + vec3(0.16), vec3(1.0), 0.38) * uFireColor * (fireRim * uFireAmt * 0.44);
+  col += mix(col * 0.78 + vec3(0.14), vec3(1.0), 0.30) * uWinColor * (winRim * uWinAmt * 0.30);
+
+  // Ground-contact floor bounce & tight bottom paw occlusion for BOTH resting & walking floor pets!
+  bool isGroundedPose = (uPoseMode < 2.5);
   if (isGroundedPose) {
-    float gBounce = 1.0 - smoothstep(0.0, 0.16, vUv.y);
-    col = mix(col, col * 0.85 + uGroundTint * 0.15, gBounce * 0.72);
-    float footAO = mix(uContactAO, 1.0, smoothstep(0.0, 0.13, vUv.y));
+    float gBounce = 1.0 - smoothstep(0.0, 0.18, vUv.y);
+    col = mix(col, col * 0.82 + uGroundTint * 0.18, gBounce * 0.72);
+    float footAO = mix(uContactAO, 1.0, smoothstep(0.0, 0.14, vUv.y));
     col *= footAO;
   }
 
-  gl_FragColor = vec4(clamp(col, 0.0, 1.35), tex.a * uOpacity);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.32), tex.a * uOpacity);
 }
 `;
 
-// Real GLSL silhouette-projected contact shadow + directional cast shadow + cushion dip
+// Real GLSL silhouette-projected contact AO + directional cast shadow (floor2d & desk3d)
 const PET_SHADOW_VERT = `
 varying vec2 vUv;
 void main() {
@@ -695,25 +819,38 @@ const PET_SHADOW_FRAG = `
 uniform sampler2D uMap;
 uniform sampler2D uAltMap;
 uniform float uAltBlend;
+uniform float uRestAspect;
+uniform float uAltAspect;
+uniform float uQuadAspect;
+uniform float uBottomGap;
 uniform float uMode; // 0 = floor2d, 1 = desk3d
+uniform float uIsPerch; // 1 = parrot perch talon contact strip
 uniform vec2 uLightSkew;
 uniform float uOpacity;
 uniform vec3 uShadowColor;
 uniform float uFlipX;
 varying vec2 vUv;
 
+vec2 mapAspectUv(vec2 qUv, float sprAspect, float quadAspect) {
+  float sx = quadAspect / max(0.05, sprAspect);
+  return vec2((qUv.x - 0.5) * sx + 0.5, qUv.y);
+}
+
 float sampleTexAlpha(vec2 p) {
   vec2 q = vec2(uFlipX < 0.0 ? (1.0 - p.x) : p.x, p.y);
-  vec2 c = clamp(q, vec2(0.0), vec2(1.0));
-  if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return 0.0;
-  float aA = texture2D(uMap, c).a;
+  vec2 rUv = mapAspectUv(q, uRestAspect, uQuadAspect);
+  float aA = (rUv.x >= 0.0 && rUv.x <= 1.0 && rUv.y >= 0.0 && rUv.y <= 1.0)
+    ? texture2D(uMap, rUv).a
+    : 0.0;
   if (uAltBlend <= 0.01) return aA;
-  float aB = texture2D(uAltMap, c).a;
+  vec2 aUv = mapAspectUv(q, uAltAspect, uQuadAspect);
+  float aB = (aUv.x >= 0.0 && aUv.x <= 1.0 && aUv.y >= 0.0 && aUv.y <= 1.0)
+    ? texture2D(uAltMap, aUv).a
+    : 0.0;
   return mix(aA, aB, clamp(uAltBlend, 0.0, 1.0));
 }
 
 float sampleBlurAlpha(vec2 p, float spread) {
-  if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 0.0;
   float a = sampleTexAlpha(p) * 0.36;
   a += sampleTexAlpha(p + vec2(spread, 0.0)) * 0.16;
   a += sampleTexAlpha(p - vec2(spread, 0.0)) * 0.16;
@@ -724,37 +861,59 @@ float sampleBlurAlpha(vec2 p, float spread) {
 
 void main() {
   float alpha = 0.0;
-  if (uMode > 0.5) {
-    // 1.0 = desk3d horizontal shadow plane hugging exact pet paws & body!
-    // Map plane uv -> pet sprite coordinates slightly inset so blurred cast stays unclipped
+  if (uIsPerch > 0.5) {
+    // Tight subtle talon shadow right along the wooden perch bar
+    vec2 dp = (vUv - vec2(0.50, 0.52)) * vec2(2.15, 2.50);
+    float r2 = dot(dp, dp);
+    alpha = exp(-r2 * 3.6) * smoothstep(1.0, 0.40, sqrt(r2)) * 0.72;
+  } else if (uMode > 0.5) {
+    // 1.0 = desk3d horizontal shadow plane hugging exact pet paws & body
     vec2 sp = vec2((vUv.x - 0.5) * 1.40 + 0.5, (vUv.y - 0.5) * 1.24 + 0.5);
 
-    // (a) Tight dark paw/belly contact AO strictly near bottom pet contour
-    vec2 contactUv = vec2(sp.x, sp.y * 0.55 + 0.02);
-    float rawContact = sampleBlurAlpha(contactUv, 0.028);
+    vec2 contactUv = vec2(sp.x, sp.y * 0.55 + uBottomGap + 0.01);
+    float rawContact = sampleBlurAlpha(contactUv, 0.026);
     float bandFade = smoothstep(0.0, 0.22, sp.y) * (1.0 - smoothstep(0.38, 0.90, sp.y));
     float contact = rawContact * bandFade * 0.88;
 
-    // (b) Directional projected silhouette cast shadow skewed away from candle/window
-    vec2 castUv = vec2(sp.x - uLightSkew.x * (sp.y - 0.18), (sp.y - 0.04) * 0.88 + 0.02);
-    float castSil = sampleBlurAlpha(castUv - vec2(uLightSkew.x * 0.12, uLightSkew.y * 0.12), 0.048);
+    vec2 castUv = vec2(sp.x - uLightSkew.x * (sp.y - 0.18), (sp.y - 0.04) * 0.88 + uBottomGap);
+    float castSil = sampleBlurAlpha(castUv - vec2(uLightSkew.x * 0.12, uLightSkew.y * 0.12), 0.046);
     float castMask = castSil * smoothstep(0.0, 0.14, sp.y) * (1.0 - smoothstep(0.75, 1.05, sp.y)) * 0.42;
 
-    // (c) Soft cushion/mattress weight depression pool beneath curled body
     vec2 d = (vUv - vec2(0.5, 0.48)) * vec2(2.05, 2.35);
     float pool = exp(-dot(d, d) * 2.2) * 0.24;
 
     alpha = max(contact, castMask);
     alpha = clamp(alpha + pool * (1.0 - alpha), 0.0, 0.92);
   } else {
-    // 0.0 = floor2d soft flat elliptical floor contact AO strictly at the pet's paw baseline
-    // Zero vertical floating shadow disc; fades smoothly to 0.0 well before quad edges
-    vec2 d = (vUv - vec2(0.50, 0.52)) * vec2(2.08, 2.38);
-    float r2 = dot(d, d);
-    float edgeFade = smoothstep(1.0, 0.42, sqrt(r2));
-    float core = exp(-r2 * 4.2) * 0.58;
-    float penumbra = exp(-r2 * 1.45) * 0.34;
-    alpha = clamp((core + penumbra) * edgeFade, 0.0, 0.86);
+    // 0.0 = floor2d: Two-layer silhouette-projected paw contact AO + directional cast shadow!
+    // Map wider shadow quad (1.46x) cleanly back into sprite U coordinates
+    float spU = (vUv.x - 0.5) * 1.46 + 0.5;
+    float pawLineV = 0.34;
+    float relY = vUv.y - pawLineV;
+
+    // Layer 1: Tight dark paw & belly contact ambient occlusion hugging bottom pixels (v < 0.22 above base)
+    float baseV = clamp(uBottomGap, 0.0, 0.14);
+    float s0 = sampleBlurAlpha(vec2(spU, baseV + 0.015), 0.010);
+    float s1 = sampleBlurAlpha(vec2(spU, baseV + 0.055), 0.014);
+    float s2 = sampleBlurAlpha(vec2(spU, baseV + 0.115), 0.020);
+    float s3 = sampleBlurAlpha(vec2(spU, baseV + 0.190), 0.026);
+    float baseContactSil = s0 * 0.44 + s1 * 0.30 + s2 * 0.17 + s3 * 0.09;
+    float contactBand = exp(-pow((relY + 0.020) / 0.115, 2.0));
+    float contactAO = clamp(baseContactSil * 1.55, 0.0, 1.0) * contactBand * 0.90;
+
+    // Layer 2: Soft directional silhouette cast shadow sheared away from active window/fireplace light
+    float dFloor = clamp((relY + 0.06) / 0.62, 0.0, 1.0);
+    float castV = clamp(baseV + dFloor * (0.92 - baseV), 0.0, 0.99);
+    float castU = spU - uLightSkew.x * dFloor * 0.58;
+    float castBlur = 0.016 + dFloor * 0.044;
+    float castSil = sampleBlurAlpha(vec2(castU, castV), castBlur);
+    float heightFade = smoothstep(-0.08, 0.05, relY) * (1.0 - smoothstep(0.32, 0.94, dFloor));
+    float castShadow = castSil * heightFade * 0.44;
+
+    // Smooth quad-edge fade guarantees zero rectangular clipping artifacts
+    float edgeFade = smoothstep(0.0, 0.11, vUv.x) * smoothstep(1.0, 0.89, vUv.x)
+                   * smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.82, vUv.y);
+    alpha = clamp(max(contactAO, castShadow) + contactAO * castShadow * 0.18, 0.0, 0.92) * edgeFade;
   }
   alpha *= uOpacity;
   if (alpha < 0.008) discard;
@@ -770,12 +929,10 @@ uniform vec3 uFloorTint;
 uniform float uFlipX;
 varying vec2 vUv;
 void main() {
-  // vUv.y = 1.0 touches paw baseline, vUv.y = 0.0 fades down into dark wood floor
   float down = 1.0 - vUv.y;
   float rx = uFlipX < 0.0 ? (1.0 - vUv.x) : vUv.x;
   vec2 refUv = vec2(rx, clamp(down * 0.82, 0.0, 1.0));
   vec4 c = texture2D(uMap, refUv);
-  // Subtle horizontal polish blur
   vec3 col = c.rgb * 0.50
     + texture2D(uMap, clamp(refUv + vec2(0.014, 0.0), vec2(0.0), vec2(1.0))).rgb * 0.25
     + texture2D(uMap, clamp(refUv - vec2(0.014, 0.0), vec2(0.0), vec2(1.0))).rgb * 0.25;
@@ -828,7 +985,156 @@ function makeZzzTex() {
   return tx;
 }
 
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
+function detectHyperionBubbleTheme() {
+  let isDark = true;
+  let accent = "#4da3ff";
+  try {
+    if (typeof document !== "undefined" && document.documentElement) {
+      const ds = document.documentElement.dataset || {};
+      const theme = String(ds.theme || "").toLowerCase();
+      if (theme === "day" || theme === "storm_day" || theme === "light") {
+        isDark = false;
+      }
+      const cs = window.getComputedStyle ? window.getComputedStyle(document.documentElement) : null;
+      if (cs) {
+        const bg = cs.getPropertyValue("--bg") || cs.getPropertyValue("--surface") || "";
+        const m = bg.match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+        if (m) {
+          const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
+          isDark = lum < 138;
+        }
+        const acc = (cs.getPropertyValue("--accent") || "").trim();
+        if (acc) accent = acc;
+      }
+    }
+  } catch {}
+  return { isDark, accent };
+}
+
+function makeSpeechBubbleTexture(text, isReaction) {
+  const cv = document.createElement("canvas");
+  cv.width = 640;
+  cv.height = 192;
+  const g = cv.getContext("2d");
+  if (!g) return { tex: null, aspect: 3.33 };
+
+  const { isDark, accent } = detectHyperionBubbleTheme();
+  const clean = String(text || "").trim().slice(0, 88);
+  const fontStyle = isReaction ? "italic 600 28px 'Century Gothic', 'Segoe UI', sans-serif" : "600 30px 'Century Gothic', 'Segoe UI', sans-serif";
+  g.font = fontStyle;
+
+  // Word-wrap into 1 or 2 crisp lines
+  const maxTextW = 540;
+  const words = clean.split(/\s+/);
+  const lines = [];
+  let cur = "";
+  for (let i = 0; i < words.length; i++) {
+    const test = cur ? (cur + " " + words[i]) : words[i];
+    if (g.measureText(test).width <= maxTextW || !cur) {
+      cur = test;
+    } else {
+      lines.push(cur);
+      cur = words[i];
+      if (lines.length >= 1) break;
+    }
+  }
+  if (cur) lines.push(cur);
+  if (lines.length > 2) lines.length = 2;
+
+  let widest = 0;
+  for (let i = 0; i < lines.length; i++) {
+    widest = Math.max(widest, g.measureText(lines[i]).width);
+  }
+  const padX = 36;
+  const padY = 24;
+  const lineH = 38;
+  const boxW = Math.max(196, Math.min(608, Math.ceil(widest + padX * 2)));
+  const boxH = Math.ceil(lines.length * lineH + padY * 2);
+  const bx = Math.round((cv.width - boxW) * 0.5);
+  const by = Math.round((cv.height - 24 - boxH) * 0.5);
+
+  // Soft ambient glass drop shadow
+  g.save();
+  g.shadowColor = isDark ? "rgba(0, 0, 0, 0.55)" : "rgba(18, 24, 38, 0.24)";
+  g.shadowBlur = 18;
+  g.shadowOffsetY = 6;
+
+  // STORM HYPERION 2026 frosted glass card (<= 8px logical radius = 14px at 2x DPI, ZERO capsules)
+  drawRoundedRectPath(g, bx, by, boxW, boxH, 14);
+  const grad = g.createLinearGradient(bx, by, bx, by + boxH);
+  if (isDark) {
+    grad.addColorStop(0, "rgba(22, 26, 36, 0.90)");
+    grad.addColorStop(1, "rgba(14, 17, 24, 0.94)");
+  } else {
+    grad.addColorStop(0, "rgba(255, 255, 255, 0.94)");
+    grad.addColorStop(1, "rgba(242, 245, 250, 0.92)");
+  }
+  g.fillStyle = grad;
+  g.fill();
+  g.restore();
+
+  // Bottom pointer caret
+  const cx = cv.width * 0.5;
+  const caretBaseY = by + boxH - 1;
+  g.beginPath();
+  g.moveTo(cx - 13, caretBaseY);
+  g.lineTo(cx, caretBaseY + 15);
+  g.lineTo(cx + 13, caretBaseY);
+  g.closePath();
+  g.fillStyle = isDark ? "rgba(14, 17, 24, 0.94)" : "rgba(242, 245, 250, 0.93)";
+  g.fill();
+
+  // Crisp 1px STORM HYPERION 2026 bevel border + subtle accent top highlight
+  drawRoundedRectPath(g, bx + 1, by + 1, boxW - 2, boxH - 2, 13);
+  g.strokeStyle = isDark ? "rgba(255, 255, 255, 0.22)" : "rgba(15, 23, 42, 0.18)";
+  g.lineWidth = 2;
+  g.stroke();
+
+  g.beginPath();
+  g.moveTo(bx + 16, by + 2);
+  g.lineTo(bx + boxW - 16, by + 2);
+  g.strokeStyle = accent;
+  g.globalAlpha = isDark ? 0.55 : 0.45;
+  g.lineWidth = 2.5;
+  g.stroke();
+  g.globalAlpha = 1.0;
+
+  // High-contrast crisp text (#ffffff dark / #000000 light)
+  g.font = fontStyle;
+  g.fillStyle = isDark ? "#ffffff" : "#000000";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  const textStartY = by + boxH * 0.5 - ((lines.length - 1) * lineH) * 0.5;
+  for (let i = 0; i < lines.length; i++) {
+    g.fillText(lines[i], cx, textStartY + i * lineH);
+  }
+
+  const tx = new THREE.CanvasTexture(cv);
+  tx.colorSpace = THREE.SRGBColorSpace;
+  tx.minFilter = THREE.LinearFilter;
+  tx.magFilter = THREE.LinearFilter;
+  tx.needsUpdate = true;
+  return { tex: tx, aspect: cv.width / cv.height };
+}
+
 export class SanctuaryPetRig {
+  static CAN_TALK_BREEDS = CAN_TALK_BREEDS;
+
   constructor(opts = {}) {
     this.mode = opts.mode === "desk3d" ? "desk3d" : "floor2d";
     const isFloor2d = this.mode === "floor2d";
@@ -844,6 +1150,7 @@ export class SanctuaryPetRig {
         restZ: 0.0,
         exitOffset: 2.8,
         darkWoodFloor: true,
+        floorWalk: null,
       },
       opts.bounds || {}
     );
@@ -857,17 +1164,28 @@ export class SanctuaryPetRig {
     this.group = new THREE.Group();
     this.group.visible = false;
 
+    // True 2D floor depth & perspective scaling state (0 = further back near bookcase, 1 = foreground)
+    this.floorDepthT = 0.56;
+    this.targetDepthT = 0.56;
+    this.floorDepthRange = { zFront: -0.06, zBack: -0.34, bandY: 0.34 };
+    this.floorZ = -0.18;
+
     this.texCache = new Map();
     this.meta = null;
     this.loader = new THREE.TextureLoader();
 
-    // Soft elliptical floor contact shadow (floor2d) / silhouette cast (desk3d)
+    // Two-layer silhouette-projected paw contact AO + directional cast shadow (floor2d & desk3d)
     this.shadowUniforms = {
       uMap: { value: null },
       uAltMap: { value: null },
       uAltBlend: { value: 0.0 },
+      uRestAspect: { value: 1.4 },
+      uAltAspect: { value: 1.4 },
+      uQuadAspect: { value: 1.4 },
+      uBottomGap: { value: 0.0 },
       uMode: { value: this.mode === "desk3d" ? 1.0 : 0.0 },
-      uLightSkew: { value: new THREE.Vector2(this.mode === "desk3d" ? 0.14 : -0.34, this.mode === "desk3d" ? 0.44 : 0.0) },
+      uIsPerch: { value: 0.0 },
+      uLightSkew: { value: new THREE.Vector2(this.mode === "desk3d" ? 0.14 : -0.26, this.mode === "desk3d" ? 0.44 : 0.0) },
       uOpacity: { value: 0.90 },
       uShadowColor: { value: new THREE.Color("#180e07") },
       uFlipX: { value: 1.0 },
@@ -943,6 +1261,16 @@ export class SanctuaryPetRig {
       uTailTip: { value: new THREE.Vector2(0.60, 0.14) },
       uTailWidth: { value: 0.14 },
       uTailAmp: { value: 0.022 },
+      // Per-breed parrot flight wing & shoulder rig uniforms
+      uShoulderL: { value: new THREE.Vector2(0.56, 0.48) },
+      uShoulderR: { value: new THREE.Vector2(0.64, 0.48) },
+      uWingTipL: { value: new THREE.Vector2(0.22, 0.78) },
+      uWingTipR: { value: new THREE.Vector2(0.88, 0.74) },
+      uFlyFallbackFlap: { value: 0.0 },
+      uGlideFactor: { value: 0.0 },
+      // Live talking parrot beak & crest animation
+      uTalkPhase: { value: 0.0 },
+      uTalkAmt: { value: 0.0 },
       uBreathPhase: { value: 0 },
       uTailPhase: { value: 0 },
       uHappyPhase: { value: 0 },
@@ -967,6 +1295,7 @@ export class SanctuaryPetRig {
       uWinAmt: { value: 0.28 },
       uGroundTint: { value: new THREE.Color("#2b1c12") },
       uContactAO: { value: 0.42 },
+      uDepthTint: { value: 1.0 },
       uBlink: { value: 0 },
       uCanBlink: { value: 1.0 },
       uPantPhase: { value: 0.0 },
@@ -1007,6 +1336,21 @@ export class SanctuaryPetRig {
     this.particles = [];
     this.particleGroup = new THREE.Group();
     this.group.add(this.particleGroup);
+
+    // Talking parrot STORM HYPERION 2026 frosted-glass speech bubble sprite
+    this.speechBubbleSprite = null;
+    this.speechBubbleTex = null;
+    this.speechBubbleOpacity = 0.0;
+    this.speechBubbleTargetOpacity = 0.0;
+    this.speechBubbleFadeTimer = 0.0;
+    this.isSpeaking = false;
+    this.currentSpeechText = "";
+    this.talkPhase = 0.0;
+    this.talkAmt = 0.0;
+    this.speechCooldown = 0.0;
+    this.glideFactor = 0.0;
+    this.flightCycleTime = 0.0;
+
     if (isFloor2d) {
       this.setRenderOrder(32);
     }
@@ -1045,17 +1389,17 @@ export class SanctuaryPetRig {
     this.perchHopOffsetX = 0.0;
     this.baseShadowOpacity = 0.94;
     this.pack = "pet_cat_tabby";
-    this.resolvedKeys = { rest: "pet_cat_tabby_rest", walk: "pet_cat_tabby_walk", fly: null, blink: null, tongue: null, groom: null };
+    this.resolvedKeys = { rest: "pet_cat_tabby_rest", walk: "pet_cat_tabby_walk", fly: null, flyUrl: null, blink: null, tongue: null, groom: null };
     this.hasDedicatedFlyTex = false;
     this.isFallbackNonParrot = false;
     this.clawsV = 0.30;
     this.canBlink = true;
-    this.state = "gone"; // "gone" | "entering" | "walking" | "flying" | "lying" | "sleeping" | "perched" | "petted" | "leaving"
-    this.animState = "idle"; // enter | idle | stand_up | walk | trot | sit_down | groom | stretch | play_bow | sniff | alert | pant | sleep_deep | purr_pet | parrot_hop | parrot_preen | parrot_fly | dismiss_prepare | dismiss_walk | dismiss_fly
+    this.state = "gone";
+    this.animState = "idle";
     this.stateTimer = 0;
 
     // Multi-stage locomotion & dismiss state
-    this.dismissStage = "none"; // "none" | "prepare" | "exit"
+    this.dismissStage = "none";
     this.dismissTimer = 0;
     this.dismissPrepareDur = 0.38;
     this.dismissPrepareSwapped = false;
@@ -1063,17 +1407,18 @@ export class SanctuaryPetRig {
     this.dismissStartY = 0;
     this.dismissStartZ = 0;
     this.dismissArc = null;
-    this.transitionStage = "none"; // "none" | "stand_up" | "sit_down"
+    this.transitionStage = "none";
     this.transitionTimer = 0;
     this.pendingWalkTargetX = 0;
+    this.pendingWalkTargetDepthT = 0.56;
     this.pendingWalkTrot = false;
 
     // Rich autonomous idle animation state
-    this.idleState = "relaxed"; // "relaxed" | "alert_look" | "tail_play" | "tongue_pant" | "grooming" | "drowsy" | "sleeping" | "stretching" | "play_bow" | "sniff" | "kneading" | "excited_hop" | "head_bob" | "feather_ruffle" | "perch_hop"
+    this.idleState = "relaxed";
     this.idleTimer = 3.2;
     this.altBlend = 0.0;
     this.altTargetBlend = 0.0;
-    this.altMode = "none"; // "none" | "tongue" | "groom"
+    this.altMode = "none";
     this.pantPhase = 0.0;
     this.pantAmt = 0.0;
     this.groomPhase = 0.0;
@@ -1098,7 +1443,7 @@ export class SanctuaryPetRig {
 
     // Double-blink queue
     this.blinkTimer = 2.2;
-    this.blinkPhase = -1; // >=0 active blink pulse
+    this.blinkPhase = -1;
     this.blinkDur = 0.24;
     this.doubleBlinkQueued = false;
     this.blinkAmt = 0;
@@ -1106,7 +1451,7 @@ export class SanctuaryPetRig {
     // External cursor / alert triggers
     this.cursorNdcX = 0;
     this.cursorNdcY = 0;
-    this.cursorNear = 0; // 0..1
+    this.cursorNear = 0;
     this.alertTimer = 0;
     this.alertStrength = 0;
     this.forcedBehavior = null;
@@ -1144,7 +1489,22 @@ export class SanctuaryPetRig {
     this.loadSeq = 0;
     this.lastCfg = null;
 
+    if (opts.bounds && opts.bounds.floorWalk) {
+      this._applyFloorWalkConfig(opts.bounds.floorWalk, opts.bounds);
+    }
     this._layoutShadows();
+  }
+
+  get breed() {
+    return this.breedId;
+  }
+
+  set breed(v) {
+    this.breedId = v;
+  }
+
+  get speechSprite() {
+    return this.speechBubbleSprite;
   }
 
   _hasAssetKey(key) {
@@ -1160,58 +1520,27 @@ export class SanctuaryPetRig {
     return BUILTIN_EXISTING_KEYS.has(key);
   }
 
-  _findAnyParrotPerchKey() {
-    for (const k of PARROT_FALLBACK_ORDER) {
-      if (this._hasAssetKey(k)) return k;
-    }
-    if (this.meta && this.meta.pets) {
-      for (const k of Object.keys(this.meta.pets)) {
-        if (/^pet_parrot_.*_perch$/.test(k)) return k;
-      }
-    }
-    return null;
-  }
-
   _resolveSpritePlan(species, breedDef) {
     const fallbackRest = `${breedDef.pack}_rest`;
     const fallbackWalk = `${breedDef.pack}_walk`;
 
     if (species === "parrot") {
-      let perchKey = null;
-      let usedOpt = false;
-      if (breedDef.optPack && this._hasAssetKey(breedDef.optPack)) {
-        perchKey = breedDef.optPack;
-        usedOpt = true;
-      } else {
-        perchKey = this._findAnyParrotPerchKey();
-      }
-      if (perchKey) {
-        const flyCandidate = perchKey.replace(/_perch$/, "_fly");
-        const resolvedFlyKey = this._hasAssetKey(flyCandidate)
-          ? flyCandidate
-          : (this._hasAssetKey("pet_parrot_fly") ? "pet_parrot_fly" : null);
-        return {
-          restKey: perchKey,
-          walkKey: resolvedFlyKey || perchKey,
-          flyKey: resolvedFlyKey,
-          blinkKey: null,
-          tongueKey: null,
-          groomKey: null,
-          usedOpt,
-          usedDeskOpt: false,
-          isFallbackNonParrot: false,
-        };
-      }
+      // P0-409 STRICT SPECIES LOCK: EVERY parrot breed uses its OWN perch & flight plates!
+      // NEVER fall back to pet_parrot_fly (Macaw) for any non-Macaw breed!
+      const perchKey = breedDef.optPack || breedDef.pack;
+      const ownFlyKey = breedDef.flyKey || (breedDef.id === "macaw" ? "pet_parrot_fly" : perchKey.replace(/_perch$/, "_fly"));
+      const ownFlyUrl = breedDef.flyUrl || null;
       return {
-        restKey: fallbackRest,
-        walkKey: this._hasAssetKey(fallbackWalk) ? fallbackWalk : fallbackRest,
-        flyKey: null,
+        restKey: perchKey,
+        walkKey: ownFlyKey,
+        flyKey: ownFlyKey,
+        flyUrl: ownFlyUrl,
         blinkKey: null,
         tongueKey: null,
         groomKey: null,
-        usedOpt: false,
+        usedOpt: true,
         usedDeskOpt: false,
-        isFallbackNonParrot: true,
+        isFallbackNonParrot: false,
       };
     }
 
@@ -1226,7 +1555,7 @@ export class SanctuaryPetRig {
       restKey = fallbackRest;
     }
 
-    // Resolve dedicated breed _walk first, then breed walkFallback, then pack walk (never lying _rest when walking!)
+    // Resolve dedicated breed _walk first, then breed walkFallback, then pack walk
     const ownWalkKey = `${basePack}_walk`;
     let walkKey = restKey;
     if (this._hasAssetKey(ownWalkKey)) {
@@ -1236,9 +1565,8 @@ export class SanctuaryPetRig {
     } else if (this._hasAssetKey(fallbackWalk)) {
       walkKey = fallbackWalk;
     }
-    const usedDeskOpt = false;
 
-    // Bind blink/tongue/groom STRICTLY to matching basePack so one breed NEVER morphs into another breed!
+    // Bind blink/tongue/groom STRICTLY to matching basePack so one breed NEVER morphs into another breed
     const blinkKey = this._hasAssetKey(`${basePack}_blink`) ? `${basePack}_blink` : null;
     const tongueKey = (species === "dog" && this._hasAssetKey(`${basePack}_tongue`)) ? `${basePack}_tongue` : null;
     const groomKey = (species === "cat" && this._hasAssetKey(`${basePack}_groom`)) ? `${basePack}_groom` : null;
@@ -1246,11 +1574,12 @@ export class SanctuaryPetRig {
       restKey,
       walkKey,
       flyKey: null,
+      flyUrl: null,
       blinkKey,
       tongueKey,
       groomKey,
       usedOpt,
-      usedDeskOpt,
+      usedDeskOpt: false,
       isFallbackNonParrot: false,
     };
   }
@@ -1300,33 +1629,35 @@ export class SanctuaryPetRig {
     if (this.floorReflMesh) this.floorReflMesh.renderOrder = b - 3;
     if (this.mesh) this.mesh.renderOrder = b;
     if (this.particleGroup) this.particleGroup.renderOrder = b + 1;
+    if (this.speechBubbleSprite) this.speechBubbleSprite.renderOrder = b + 4;
   }
 
   _unlockAudioSafe() {
-    if (typeof window !== "undefined" && window.STORM_SANCTUARY_AUDIO && typeof window.STORM_SANCTUARY_AUDIO.unlock === "function") {
+    const audio = getSanctuaryAudio();
+    if (audio && typeof audio.unlock === "function") {
       try {
-        window.STORM_SANCTUARY_AUDIO.unlock();
+        audio.unlock();
       } catch (_e) {}
     }
   }
 
   _playPetVoice(kind) {
-    if (typeof window === "undefined" || !window.STORM_SANCTUARY_AUDIO) return;
-    const audio = window.STORM_SANCTUARY_AUDIO;
+    const audio = getSanctuaryAudio();
+    if (!audio) return;
     if (typeof audio.playPetVoice === "function") {
-      audio.playPetVoice(this.species, kind);
+      audio.playPetVoice(this.species, kind, this.breedId);
     } else if (typeof audio.playPetSound === "function") {
-      audio.playPetSound(this.species, kind);
+      audio.playPetSound(this.species, kind, this.breedId);
     }
   }
 
   _playPetSfx(kind) {
-    if (typeof window === "undefined" || !window.STORM_SANCTUARY_AUDIO) return;
-    const audio = window.STORM_SANCTUARY_AUDIO;
+    const audio = getSanctuaryAudio();
+    if (!audio) return;
     if (typeof audio.playPetSfx === "function") {
-      audio.playPetSfx(kind, this.species);
+      audio.playPetSfx(kind, this.species, this.breedId);
     } else if (typeof audio.playPetSound === "function") {
-      audio.playPetSound(this.species, kind);
+      audio.playPetSound(this.species, kind, this.breedId);
     }
   }
 
@@ -1340,11 +1671,107 @@ export class SanctuaryPetRig {
     return { x, y, z: safeZ };
   }
 
+  _getFloorPerspectiveScale() {
+    if (this.mode !== "floor2d" || this.species === "parrot") return 1.0;
+    // Perspective scaling along wooden floorboards: smaller further back (0.88x), larger near foreground (1.08x)
+    return 0.88 + Math.max(0.0, Math.min(1.0, this.floorDepthT)) * 0.20;
+  }
+
+  _getFloorDepthYOffset() {
+    if (this.mode !== "floor2d" || this.species === "parrot") return 0.0;
+    // Back toward bookcase = higher screen Y along perspective floor; foreground = lower screen Y
+    const bandY = (this.floorDepthRange && typeof this.floorDepthRange.bandY === "number")
+      ? this.floorDepthRange.bandY
+      : (this.size * 0.22);
+    return (0.56 - Math.max(0.0, Math.min(1.0, this.floorDepthT))) * bandY;
+  }
+
+  _syncFloorDepthMetrics() {
+    if (this.mode !== "floor2d" || this.species === "parrot") {
+      this.uniforms.uDepthTint.value = 1.0;
+      return;
+    }
+    const t = Math.max(0.0, Math.min(1.0, this.floorDepthT));
+    const zBack = this.floorDepthRange ? this.floorDepthRange.zBack : -0.34;
+    const zFront = this.floorDepthRange ? this.floorDepthRange.zFront : -0.06;
+    this.floorZ = zBack + (zFront - zBack) * t;
+    // Subtle atmospheric depth grading (slightly deeper ambient shade toward bookcase, warmer/clearer in foreground)
+    this.uniforms.uDepthTint.value = 0.92 + t * 0.09;
+    this.y = this.bounds.baseY + this._getFloorDepthYOffset();
+  }
+
+  _clampFloorX(rawX) {
+    const minX = typeof this.bounds.minX === "number" ? this.bounds.minX : -3.5;
+    let maxX = typeof this.bounds.maxX === "number" ? this.bounds.maxX : 3.5;
+    if (typeof this.bounds.hearthApronX === "number") {
+      // Strictly keep resting & walking paws on flat wooden floor, NEVER straddling raised stone hearth apron!
+      const halfFootMargin = Math.max(0.32, this._getEffectiveSize() * 0.34);
+      maxX = Math.min(maxX, this.bounds.hearthApronX - halfFootMargin);
+    }
+    if (maxX < minX + 0.4) maxX = minX + 0.4;
+    return Math.max(minX, Math.min(maxX, rawX));
+  }
+
+  _applyFloorWalkConfig(fw, parentBounds) {
+    if (!fw || typeof fw !== "object") return;
+    this.bounds.floorWalk = Object.assign({}, fw);
+    const zFront = typeof fw.zFront === "number" ? fw.zFront : -0.06;
+    const zBack = typeof fw.zBack === "number" ? fw.zBack : -0.36;
+    const spanZ = Math.abs(zFront - zBack);
+    const bandY = typeof fw.bandY === "number"
+      ? fw.bandY
+      : Math.max(0.18, Math.min(0.48, spanZ * 0.95));
+    this.floorDepthRange = { zFront, zBack, bandY };
+
+    // Resolve normalized U coordinates [0..1] into world X whenever roomW or existing bounds let us map cleanly
+    const roomW = typeof fw.roomW === "number"
+      ? fw.roomW
+      : (typeof parentBounds.roomW === "number"
+        ? parentBounds.roomW
+        : (typeof parentBounds.roomHalfW === "number" ? parentBounds.roomHalfW * 2.0 : null));
+    const camZ = typeof fw.baseCamZ === "number" ? fw.baseCamZ : 14.0;
+    const planeZ = typeof fw.planeZ === "number" ? fw.planeZ : -1.0;
+    const zProj = Math.max(0.85, (camZ - Math.max(-0.06, zFront)) / Math.max(1.0, camZ - planeZ));
+
+    if (roomW && roomW > 1.0) {
+      const uToX = (u) => (u - 0.5) * roomW * zProj;
+      const apronU = typeof fw.hearthApronU === "number" ? fw.hearthApronU : null;
+      const rawMaxU = typeof fw.maxU === "number" ? fw.maxU : 0.74;
+      const safeMaxU = apronU !== null ? Math.min(rawMaxU, apronU - 0.025) : rawMaxU;
+      if (typeof fw.minU === "number") this.bounds.minX = uToX(fw.minU);
+      this.bounds.maxX = uToX(safeMaxU);
+      if (apronU !== null) this.bounds.hearthApronX = uToX(apronU);
+      if (typeof fw.hearthRestU === "number") {
+        const clampedRestU = apronU !== null ? Math.min(fw.hearthRestU, safeMaxU) : fw.hearthRestU;
+        this.bounds.restX = uToX(clampedRestU);
+      }
+    } else if (typeof this.bounds.minX === "number" && typeof this.bounds.maxX === "number") {
+      // Infer U -> X linear scale from existing minX..maxX if minU/maxU provided without roomW
+      if (typeof fw.minU === "number" && typeof fw.maxU === "number" && fw.maxU > fw.minU + 0.05) {
+        const scale = (this.bounds.maxX - this.bounds.minX) / (fw.maxU - fw.minU);
+        const uToX = (u) => this.bounds.minX + (u - fw.minU) * scale;
+        if (typeof this.bounds.hearthApronX !== "number" && typeof fw.hearthApronU === "number") {
+          this.bounds.hearthApronX = uToX(fw.hearthApronU);
+        }
+        if (typeof this.bounds.hearthApronX === "number") {
+          this.bounds.maxX = Math.min(this.bounds.maxX, this.bounds.hearthApronX - 0.35);
+        }
+        if (typeof parentBounds.restX !== "number" && typeof fw.hearthRestU === "number") {
+          this.bounds.restX = this._clampFloorX(uToX(fw.hearthRestU));
+        }
+      }
+    }
+    if (typeof this.bounds.restX === "number") {
+      this.bounds.restX = this._clampFloorX(this.bounds.restX);
+    }
+  }
+
   _getEffectiveSize() {
     const activeKey = this._currentTexKey();
     const headroomComp = this._computeHeadroomComp(activeKey);
     const massComp = (this.species !== "parrot" && this._isWalkPoseActive()) ? this.walkScaleFactor : 1.0;
-    return this.size * (this.breedSizeScale || 1.0) * headroomComp * massComp;
+    const perspComp = this._getFloorPerspectiveScale();
+    return this.size * (this.breedSizeScale || 1.0) * headroomComp * massComp * perspComp;
   }
 
   _getExitFrustumBounds() {
@@ -1367,7 +1794,11 @@ export class SanctuaryPetRig {
     if (typeof nextBounds.size === "number" && nextBounds.size > 0.1) {
       this.size = nextBounds.size;
     }
-    const keys = ["minX", "maxX", "baseY", "z", "restZ", "exitOffset", "restX", "perchX", "perchY", "perchZ", "darkWoodFloor", "roomHalfW", "roomHalfH"];
+    const keys = [
+      "minX", "maxX", "baseY", "z", "restZ", "exitOffset", "restX",
+      "perchX", "perchY", "perchZ", "darkWoodFloor", "roomHalfW", "roomHalfH",
+      "roomW", "hearthApronX", "floorWalk",
+    ];
     for (const k of keys) {
       if (nextBounds[k] !== undefined) {
         this.bounds[k] = nextBounds[k];
@@ -1385,9 +1816,29 @@ export class SanctuaryPetRig {
         if (typeof nextBounds.baseY === "number") this.bounds.baseY = nextBounds.baseY * comp;
         if (typeof nextBounds.restX === "number") this.bounds.restX = nextBounds.restX * comp;
         if (typeof nextBounds.perchX === "number") this.bounds.perchX = nextBounds.perchX * comp;
+        if (typeof nextBounds.hearthApronX === "number") this.bounds.hearthApronX = nextBounds.hearthApronX * comp;
       }
       this.setRenderOrder(this._renderOrderBase || 32);
     }
+
+    // Apply explicit floorWalk config (or flat walkMinU/walkMaxU/hearthApronU/zFront/zBack fields)
+    const fw = nextBounds.floorWalk || (
+      (nextBounds.hearthApronU !== undefined || nextBounds.zFront !== undefined || nextBounds.zBack !== undefined)
+        ? {
+            minU: nextBounds.minU ?? nextBounds.walkMinU,
+            maxU: nextBounds.maxU ?? nextBounds.walkMaxU,
+            hearthRestU: nextBounds.hearthRestU,
+            hearthApronU: nextBounds.hearthApronU,
+            zFront: nextBounds.zFront,
+            zBack: nextBounds.zBack,
+            roomW: nextBounds.roomW,
+          }
+        : null
+    );
+    if (fw) {
+      this._applyFloorWalkConfig(fw, nextBounds);
+    }
+
     if (typeof this.bounds.perchX === "number") this.perchAnchor.x = this.bounds.perchX;
     if (typeof nextBounds.perchY === "number") this.perchAnchor.barY = nextBounds.perchY * (this.mode === "floor2d" ? this._floorZComp : 1.0);
     if (typeof nextBounds.perchZ === "number") this.perchAnchor.z = this.mode === "floor2d" ? Math.max(-0.06, nextBounds.perchZ) : nextBounds.perchZ;
@@ -1395,16 +1846,13 @@ export class SanctuaryPetRig {
     if (this.species !== "parrot") {
       if (this.state === "lying" || this.state === "sleeping" || this.state === "sitting" || this.state === "petted") {
         if (typeof this.bounds.restX === "number") {
-          this.x = this.bounds.restX;
+          this.x = this._clampFloorX(this.bounds.restX);
         } else {
-          this.x = Math.max(this.bounds.minX, Math.min(this.bounds.maxX, this.x));
+          this.x = this._clampFloorX(this.x);
         }
-        this.y = this.bounds.baseY;
-        this.z = this.mode === "desk3d" ? (this.bounds.restZ ?? this.bounds.z ?? 0.0) : Math.max(-0.06, this.bounds.z ?? -0.06);
-      } else {
-        this.y = this.bounds.baseY;
-        this.z = this.mode === "desk3d" ? (this.bounds.restZ ?? this.bounds.z ?? 0.0) : Math.max(-0.06, this.bounds.z ?? -0.06);
       }
+      this._syncFloorDepthMetrics();
+      this.z = this.mode === "desk3d" ? (this.bounds.restZ ?? this.bounds.z ?? 0.0) : Math.max(-0.06, this.bounds.z ?? -0.06);
     } else if (this.state === "perched" || this.state === "sleeping" || this.state === "petted") {
       this.x = this.perchAnchor.x;
       this.y = this.perchAnchor.barY;
@@ -1475,7 +1923,7 @@ export class SanctuaryPetRig {
     const dst = this.perchPoints[nextIdx];
     if (!dst) return false;
     const dist = Math.hypot(dst.x - this.x, dst.barY - this.y);
-    const dur = Math.max(0.85, Math.min(2.4, dist / 2.2 + 0.45));
+    const dur = Math.max(0.90, Math.min(2.45, dist / 2.2 + 0.45));
     const apexY = Math.max(this.y, dst.barY) + Math.min(1.4, 0.42 + dist * 0.24);
     const flyZ = this.mode === "floor2d" ? 0.18 : (this.z + dst.z) * 0.5;
     const endZ = this.mode === "floor2d" ? Math.max(-0.06, dst.z) : dst.z;
@@ -1485,6 +1933,8 @@ export class SanctuaryPetRig {
       cx: (this.x + dst.x) * 0.5, cy: apexY, cz: flyZ,
       t: 0, dur, targetIdx: nextIdx,
     };
+    this.flightCycleTime = 0.0;
+    this.glideFactor = 0.0;
     this.walkDir = dst.x >= this.x ? 1 : -1;
     this.state = "flying";
     this.idleState = "relaxed";
@@ -1492,6 +1942,140 @@ export class SanctuaryPetRig {
     this._applyPoseTexture();
     this._playPetSfx("flutter");
     return true;
+  }
+
+  // Talking Parrot live speech, beak chatter, crest raise & STORM HYPERION 2026 speech bubble
+  speak(text, opts = {}) {
+    if (this.state === "gone" || this.state === "leaving") {
+      return Promise.resolve({ spoken: false, reason: "inactive" });
+    }
+    this._unlockAudioSafe();
+    const audio = getSanctuaryAudio();
+
+    if (this.species !== "parrot") {
+      this._playPetVoice("greeting");
+      return Promise.resolve({ spoken: false, reason: "not_parrot" });
+    }
+
+    const activeBreed = (opts && opts.breed) ? opts.breed : this.breedId;
+    const canTalk = CAN_TALK_BREEDS.has(activeBreed);
+    const displayText = (typeof text === "string" && text.trim().length > 0)
+      ? text.trim()
+      : (audio && typeof audio.getParrotPhrase === "function"
+        ? audio.getParrotPhrase(activeBreed, opts.lang, opts.bookQuote)
+        : (canTalk ? "Привет!" : "*весёлый свист!*"));
+
+    // Show 3D STORM HYPERION 2026 glass speech bubble synchronously so callers detect speechSprite.visible
+    this.isSpeaking = true;
+    this.currentSpeechText = displayText;
+    this.talkPhase = 0.0;
+    this.speechBubbleFadeTimer = 0.0;
+    this.speechBubbleTargetOpacity = 1.0;
+    this.idleState = "head_bob";
+    this.idleTimer = Math.max(this.idleTimer, 2.8);
+    this._showSpeechBubble(displayText, !canTalk);
+
+    return new Promise((resolve) => {
+      let resolved = false;
+      const done = (meta) => {
+        if (resolved) return;
+        resolved = true;
+        this.isSpeaking = false;
+        this.speechBubbleFadeTimer = 0.85;
+        resolve(Object.assign({ spoken: true, text: displayText, canTalk, breed: activeBreed }, meta || {}));
+      };
+
+      const startVisuals = (actualText) => {
+        const txt = actualText || displayText;
+        this.isSpeaking = true;
+        this.talkPhase = 0.0;
+        this.speechBubbleFadeTimer = 0.0;
+        this.speechBubbleTargetOpacity = 1.0;
+        if (txt !== this.currentSpeechText) {
+          this.currentSpeechText = txt;
+          this._showSpeechBubble(txt, !canTalk);
+        }
+      };
+
+      if (audio && typeof audio.speakParrot === "function") {
+        audio.speakParrot(displayText, activeBreed, {
+          lang: opts.lang,
+          volume: opts.volume,
+          onStart: (tOut) => startVisuals(tOut),
+          onEnd: (_tOut, info) => done(info),
+        });
+      } else {
+        setTimeout(() => done({ engine: "visual_only" }), 1800);
+      }
+    });
+  }
+
+  _showSpeechBubble(text, isReaction = false) {
+    if (typeof document === "undefined") return;
+    try {
+      const built = makeSpeechBubbleTexture(text, isReaction);
+      if (!built || !built.tex) return;
+      if (this.speechBubbleTex) {
+        this.speechBubbleTex.dispose();
+        this.speechBubbleTex = null;
+      }
+      this.speechBubbleTex = built.tex;
+      if (!this.speechBubbleSprite) {
+        const mat = new THREE.SpriteMaterial({
+          map: this.speechBubbleTex,
+          transparent: true,
+          depthTest: this.mode !== "floor2d",
+          depthWrite: false,
+          opacity: 0.0,
+        });
+        this.speechBubbleSprite = new THREE.Sprite(mat);
+        this.speechBubbleSprite.renderOrder = (this._renderOrderBase || 32) + 4;
+        this.group.add(this.speechBubbleSprite);
+      } else {
+        this.speechBubbleSprite.material.map = this.speechBubbleTex;
+        this.speechBubbleSprite.material.needsUpdate = true;
+      }
+      this.speechBubbleSprite.visible = true;
+      this._layoutSpeechBubble();
+    } catch {}
+  }
+
+  _layoutSpeechBubble() {
+    if (!this.speechBubbleSprite || !this.speechBubbleSprite.visible) return;
+    const effSize = this._getEffectiveSize();
+    const bw = Math.max(1.45, Math.min(2.35, effSize * 1.65));
+    const bh = bw / 3.33;
+    const popScale = 0.88 + 0.12 * this.speechBubbleOpacity;
+    this.speechBubbleSprite.scale.set(bw * popScale, bh * popScale, 1.0);
+
+    // Position cleanly above the parrot's head; clamp inward when perched near top crown or edges
+    let offsetY = this.mesh.position.y + effSize * 1.06 + bh * 0.42;
+    let offsetX = this.perchHopOffsetX;
+    if (this.mode === "floor2d") {
+      const { roomHalfW, roomHalfH } = this._getExitFrustumBounds();
+      if (this.y + offsetY + bh * 0.5 > roomHalfH * 0.92) {
+        offsetY = this.mesh.position.y + effSize * 0.62;
+        offsetX += (this.x > 0 ? -bw * 0.56 : bw * 0.56);
+      }
+      if (this.x + offsetX + bw * 0.5 > roomHalfW * 0.94) {
+        offsetX = roomHalfW * 0.94 - bw * 0.5 - this.x;
+      } else if (this.x + offsetX - bw * 0.5 < -roomHalfW * 0.94) {
+        offsetX = -roomHalfW * 0.94 + bw * 0.5 - this.x;
+      }
+    }
+    this.speechBubbleSprite.position.set(offsetX, offsetY, 0.14);
+    this.speechBubbleSprite.material.opacity = this.speechBubbleOpacity;
+  }
+
+  hideSpeechBubble() {
+    this.isSpeaking = false;
+    this.speechBubbleTargetOpacity = 0.0;
+    this.speechBubbleFadeTimer = 0.0;
+    this.speechBubbleOpacity = 0.0;
+    if (this.speechBubbleSprite) {
+      this.speechBubbleSprite.visible = false;
+      this.speechBubbleSprite.material.opacity = 0.0;
+    }
   }
 
   setCursorLook(ndcX, ndcY, nearDist = 0) {
@@ -1656,7 +2240,7 @@ export class SanctuaryPetRig {
 
   _computeBottomGap(key) {
     const m = this._getSpriteMetric(key);
-    return m && typeof m.bottom_gap === "number" ? Math.max(0.0, Math.min(0.15, m.bottom_gap)) : 0.0;
+    return m && typeof m.bottom_gap === "number" ? Math.max(0.0, Math.min(0.20, m.bottom_gap)) : 0.0;
   }
 
   _computeWalkMassComp() {
@@ -1673,7 +2257,6 @@ export class SanctuaryPetRig {
   _resolveClawsV(key, pm) {
     const bottomGap = this._computeBottomGap(key);
     if (pm && typeof pm.claws_v === "number" && pm.claws_v > 0.0 && pm.claws_v < 0.95) {
-      // Exact bottom-up GL UV (0.0 = image bottom, 1.0 = image top)
       const cv = pm.claws_v_space === "top_down" ? (1.0 - pm.claws_v) : pm.claws_v;
       return Math.max(bottomGap, cv);
     }
@@ -1723,8 +2306,8 @@ export class SanctuaryPetRig {
   }
 
   _layoutShadows() {
-    const comp = this._computeHeadroomComp(this._currentTexKey());
-    const s = (this.size * (this.breedSizeScale || 1.0) * comp) / this._baseSize;
+    const effSize = this._getEffectiveSize();
+    const s = effSize / this._baseSize;
     if (this.mode === "desk3d") {
       this.contactShadowMesh.rotation.set(-Math.PI * 0.5, 0, 0);
       this.contactShadowMesh.position.set(0.02 * s, 0.0025, 0.02 * s);
@@ -1733,25 +2316,40 @@ export class SanctuaryPetRig {
       this.shadowUniforms.uLightSkew.value.set(0.14, 0.44);
     } else {
       this.contactShadowMesh.rotation.set(0, 0, 0);
-      this.contactShadowMesh.position.set(0.0, 0.012 * s, -0.004);
+      this.contactShadowMesh.position.set(0.0, 0.06 * s, -0.004);
       this.floorReflMesh.position.set(0.0, -0.18 * s, -0.003);
       this.floorReflMesh.visible = Boolean(this.bounds.darkWoodFloor) && this.species !== "parrot";
       this.shadowUniforms.uMode.value = 0.0;
-      this.shadowUniforms.uLightSkew.value.set(-0.20, 0.0);
+      this._updateDirectionalShadowSkew();
     }
   }
 
-  _loadTex(key) {
-    let file = key;
-    if (!/\.(png|webp|jpg|jpeg)$/i.test(file)) {
-      const m = this._getSpriteMetric(key);
-      const isWebp = BUILTIN_WEBP_KEYS.has(key) || (m && m.ext === "webp");
-      file = isWebp ? `${key}.webp` : `${key}.png`;
+  _updateDirectionalShadowSkew() {
+    if (this.mode !== "floor2d") return;
+    // Shear floor cast shadow gently away from dominant active light source (window vs fireplace)
+    const fireW = Math.max(0, Number(this.uniforms.uFireAmt.value) || 0);
+    const winW = Math.max(0, Number(this.uniforms.uWinAmt.value) || 0);
+    const dirX = this.uniforms.uFireDirX.value >= 0 ? 1.0 : -1.0;
+    const netLightX = dirX * (fireW * 0.95 - winW * 0.85);
+    const skewX = Math.max(-0.42, Math.min(0.42, -netLightX * 0.42));
+    this.shadowUniforms.uLightSkew.value.set(skewX, 0.0);
+  }
+
+  _loadTex(key, explicitUrl = null) {
+    let url = explicitUrl;
+    if (!url) {
+      let file = key;
+      if (!/\.(png|webp|jpg|jpeg)$/i.test(file)) {
+        const m = this._getSpriteMetric(key);
+        const isWebp = BUILTIN_WEBP_KEYS.has(key) || (m && m.ext === "webp");
+        file = isWebp ? `${key}.webp` : `${key}.png`;
+      }
+      url = `/sanctuary/tex/${file}`;
     }
-    if (this.texCache.has(file)) return this.texCache.get(file);
+    if (this.texCache.has(url)) return this.texCache.get(url);
     const p = new Promise((resolve) => {
       this.loader.load(
-        `/sanctuary/tex/${file}`,
+        url,
         (tx) => {
           tx.colorSpace = THREE.SRGBColorSpace;
           tx.minFilter = THREE.LinearMipmapLinearFilter;
@@ -1767,14 +2365,16 @@ export class SanctuaryPetRig {
         () => resolve(null)
       );
     });
-    this.texCache.set(file, p);
+    this.texCache.set(url, p);
     return p;
   }
 
   _currentTexKey() {
     const isMoving = this._isWalkPoseActive();
     if (this.species === "parrot") {
-      return isMoving && this.resolvedKeys.fly ? this.resolvedKeys.fly : this.resolvedKeys.rest;
+      return (isMoving && this.hasDedicatedFlyTex && this.resolvedKeys.fly)
+        ? this.resolvedKeys.fly
+        : this.resolvedKeys.rest;
     }
     return isMoving ? this.resolvedKeys.walk : this.resolvedKeys.rest;
   }
@@ -1786,12 +2386,16 @@ export class SanctuaryPetRig {
       const er = glUv(pm.eye_r, 0.0, 0.0);
       const es = Array.isArray(pm.eye_size) && pm.eye_size.length >= 2 ? pm.eye_size : [0.032, 0.038];
       const hc = glUv(pm.head_center, 0.26, 0.72);
-      const hp = glUv(pm.head_pivot, 0.26, 0.50);
+      const hp = glUv(pm.head_pivot, hc[0], Math.max(0.12, hc[1] - 0.14));
       const hr = Array.isArray(pm.head_r) && pm.head_r.length >= 2 ? pm.head_r : [0.18, 0.24];
       const earl = glUv(pm.ear_l, 0.0, 0.0);
       const earr = glUv(pm.ear_r, 0.0, 0.0);
-      const tp = glUv(pm.tail_pivot, 0.90, 0.26);
-      const tt = glUv(pm.tail_tip, 0.60, 0.14);
+      const tp = glUv(pm.tail_pivot || pm.tail, 0.90, 0.26);
+      const tt = glUv(pm.tail_tip || pm.tail, 0.60, 0.14);
+      const shL = glUv(pm.shoulder_l, 0.48, 0.50);
+      const shR = glUv(pm.shoulder_r, 0.64, 0.50);
+      const wgL = glUv(pm.wing_l, 0.14, 0.74);
+      const wgR = glUv(pm.wing_r, 0.88, 0.70);
 
       this.uniforms.uEyeL.value.set(el[0], el[1]);
       this.uniforms.uEyeR.value.set(er[0], er[1]);
@@ -1804,11 +2408,29 @@ export class SanctuaryPetRig {
       this.uniforms.uTailPivot.value.set(tp[0], tp[1]);
       this.uniforms.uTailTip.value.set(tt[0], tt[1]);
       this.uniforms.uTailWidth.value = typeof pm.tail_width === "number" ? pm.tail_width : 0.14;
+      this.uniforms.uShoulderL.value.set(shL[0], shL[1]);
+      this.uniforms.uShoulderR.value.set(shR[0], shR[1]);
+      this.uniforms.uWingTipL.value.set(wgL[0], wgL[1]);
+      this.uniforms.uWingTipR.value.set(wgR[0], wgR[1]);
       this.tailStyle = pm.tail_style || (this.species === "dog" ? "wag" : (this.species === "parrot" ? "bob" : "swish"));
       this.canBlink = pm.can_blink !== false;
       this.uniforms.uCanBlink.value = this.canBlink ? 1.0 : 0.0;
+    } else if (key && key.endsWith("_fly")) {
+      // Balanced default flight rig for newly loading species plates (gl bottom-up)
+      this.uniforms.uHeadCenter.value.set(0.62, 0.50);
+      this.uniforms.uHeadPivot.value.set(0.56, 0.44);
+      this.uniforms.uHeadRadius.value.set(0.18, 0.20);
+      this.uniforms.uShoulderL.value.set(0.45, 0.50);
+      this.uniforms.uShoulderR.value.set(0.64, 0.52);
+      this.uniforms.uWingTipL.value.set(0.10, 0.76);
+      this.uniforms.uWingTipR.value.set(0.92, 0.66);
+      this.uniforms.uTailPivot.value.set(0.40, 0.34);
+      this.uniforms.uTailTip.value.set(0.28, 0.22);
+      this.uniforms.uTailWidth.value = 0.16;
+      this.tailStyle = "bob";
+      this.canBlink = false;
+      this.uniforms.uCanBlink.value = 0.0;
     } else if (key && key.endsWith("_walk")) {
-      // Standardized side-profile walk rig (head RIGHT, tail LEFT) for all 20 _walk.webp plates
       this.uniforms.uEyeL.value.set(0.76, 0.64);
       this.uniforms.uEyeR.value.set(0.0, 0.0);
       this.uniforms.uEyeSize.value.set(0.024, 0.028);
@@ -1843,25 +2465,37 @@ export class SanctuaryPetRig {
       rest: plan.restKey,
       walk: plan.walkKey,
       fly: plan.flyKey,
+      flyUrl: plan.flyUrl || null,
       blink: plan.blinkKey || null,
       tongue: plan.tongueKey || null,
       groom: plan.groomKey || null,
     };
-    this.hasDedicatedFlyTex = Boolean(plan.flyKey);
+    this.hasDedicatedFlyTex = false;
     this.isFallbackNonParrot = Boolean(plan.isFallbackNonParrot);
 
-    // Preload BOTH rest and walk (or perch and fly) textures simultaneously for instant transitions
-    const loads = [this._loadTex(plan.restKey)];
-    loads.push(plan.walkKey && plan.walkKey !== plan.restKey ? this._loadTex(plan.walkKey) : loads[0]);
-    loads.push(plan.blinkKey ? this._loadTex(plan.blinkKey) : Promise.resolve(null));
-    loads.push(plan.tongueKey ? this._loadTex(plan.tongueKey) : Promise.resolve(null));
-    loads.push(plan.groomKey ? this._loadTex(plan.groomKey) : Promise.resolve(null));
+    // Preload BOTH rest and species-locked walk/fly textures simultaneously
+    const restLoad = this._loadTex(plan.restKey);
+    const secondLoad = this.species === "parrot"
+      ? (plan.flyKey ? this._loadTex(plan.flyKey, plan.flyUrl) : Promise.resolve(null))
+      : (plan.walkKey && plan.walkKey !== plan.restKey ? this._loadTex(plan.walkKey) : restLoad);
+    const blinkLoad = plan.blinkKey ? this._loadTex(plan.blinkKey) : Promise.resolve(null);
+    const tongueLoad = plan.tongueKey ? this._loadTex(plan.tongueKey) : Promise.resolve(null);
+    const groomLoad = plan.groomKey ? this._loadTex(plan.groomKey) : Promise.resolve(null);
 
-    this.readyPromise = Promise.all(loads).then(([rt, wt, bt, tt, gt]) => {
+    this.readyPromise = Promise.all([restLoad, secondLoad, blinkLoad, tongueLoad, groomLoad]).then(([rt, wt, bt, tt, gt]) => {
       if (seq !== this.loadSeq) return;
       this.restTex = rt || wt;
-      this.walkTex = wt || rt;
-      this.flyTex = this.species === "parrot" ? (wt || rt) : null;
+      if (this.species === "parrot") {
+        // Strictly species-locked: if THIS breed's own fly plate failed to load, flyTex stays null
+        // and flight uses gentle wing-flap shader on THIS breed's own perch plate!
+        this.flyTex = wt || null;
+        this.hasDedicatedFlyTex = Boolean(wt);
+        this.walkTex = this.flyTex || this.restTex;
+      } else {
+        this.walkTex = wt || rt;
+        this.flyTex = null;
+        this.hasDedicatedFlyTex = false;
+      }
       this.blinkTex = bt || null;
       this.tongueTex = tt || null;
       this.groomTex = gt || null;
@@ -1915,8 +2549,10 @@ export class SanctuaryPetRig {
       const compStartX = typeof startX === "number"
         ? (this.mode === "floor2d" ? startX * this._floorZComp : startX)
         : defaultRestX;
-      this.x = compStartX;
-      this.y = this.bounds.baseY;
+      this.x = this._clampFloorX(compStartX);
+      this.floorDepthT = 0.56;
+      this.targetDepthT = 0.56;
+      this._syncFloorDepthMetrics();
       this.z = this.mode === "desk3d" ? (this.bounds.restZ ?? this.bounds.z ?? 0.0) : Math.max(-0.06, this.bounds.z ?? -0.06);
       this.state = "lying";
       this.animState = "idle";
@@ -1957,13 +2593,17 @@ export class SanctuaryPetRig {
     const wasGone = !this.enabled || this.state === "gone" || this.state === "leaving";
     const speciesChanged = this.species !== species;
 
+    if (speciesChanged || this.breedId !== breedDef.id) {
+      this.hideSpeechBubble();
+    }
+
     this.enabled = true;
     this.species = species;
     this.breedId = breedDef.id;
     this.breedSizeScale = typeof breedDef.sizeScale === "number" ? breedDef.sizeScale : 1.0;
     this.coatColor = coatColor;
     this.pack = breedDef.pack;
-    this._applyCoatTint(breedDef, coatColor, plan);
+    this._applyCoatTint(breedDef, this.coatColor, plan);
 
     if (assetsChanged || !this.restTex || !this.walkTex) {
       return this._loadPlan(
@@ -1999,6 +2639,8 @@ export class SanctuaryPetRig {
     this.curPlayBow = this.tgtPlayBow = 0.0;
     this.curSniffAmt = 0.0;
     this.perchHopOffsetX = 0.0;
+    this.flightCycleTime = 0.0;
+    this.glideFactor = 0.0;
     if (this.species === "parrot") {
       this.walkDir = Math.random() < 0.5 ? 1 : -1;
       const { roomHalfW } = this._getExitFrustumBounds();
@@ -2028,11 +2670,14 @@ export class SanctuaryPetRig {
       this.walkDir = 1;
       const { roomHalfW } = this._getExitFrustumBounds();
       this.x = -(roomHalfW + this.size * 1.1);
-      this.targetX = typeof this.bounds.restX === "number"
+      const rawTgt = typeof this.bounds.restX === "number"
         ? this.bounds.restX
         : (mid + (Math.random() - 0.5) * (this.bounds.maxX - this.bounds.minX) * 0.4);
+      this.targetX = this._clampFloorX(rawTgt);
     }
-    this.y = this.bounds.baseY;
+    this.floorDepthT = 0.62;
+    this.targetDepthT = 0.56;
+    this._syncFloorDepthMetrics();
     this.targetY = this.bounds.baseY;
     this.z = this.mode === "desk3d" ? (this.bounds.restZ ?? this.bounds.z ?? 0.0) : Math.max(-0.06, this.bounds.z ?? -0.06);
     this.state = "entering";
@@ -2051,6 +2696,7 @@ export class SanctuaryPetRig {
     this.forcedBehavior = null;
     this.transitionStage = "none";
     this.flightArc = null;
+    this.hideSpeechBubble();
     if (this.state === "gone" || !this.group.visible) {
       this.state = "gone";
       this.animState = "idle";
@@ -2067,6 +2713,8 @@ export class SanctuaryPetRig {
     this.curOpacity = 1.0;
     this.uniforms.uOpacity.value = 1.0;
     this.flightPitch = 0.0;
+    this.flightCycleTime = 0.0;
+    this.glideFactor = 0.0;
 
     // Warm natural farewell vocalization immediately on dismiss
     this._playPetVoice("farewell");
@@ -2075,12 +2723,7 @@ export class SanctuaryPetRig {
     const effSize = this._getEffectiveSize();
 
     if (this.species === "parrot") {
-      if (this.mode === "desk3d") {
-        this.walkDir = this.x >= 0 ? 1 : -1;
-      } else {
-        // Exit smoothly across the foreground room toward upper-left (away from right hearth)
-        this.walkDir = -1;
-      }
+      this.walkDir = this.mode === "desk3d" ? (this.x >= 0 ? 1 : -1) : -1;
       this.dismissStartX = this.x;
       this.dismissStartY = this.y;
       this.dismissStartZ = this.mode === "floor2d" ? 0.20 : this.z;
@@ -2112,9 +2755,10 @@ export class SanctuaryPetRig {
       this.walkDir = this.x >= 0 ? 1 : -1;
       this.targetX = this.walkDir * (roomHalfW + effSize * 1.55);
     } else {
-      // Fireplace sits on the right side in all 4 rooms: exit LEFT across open foreground floor past left frustum edge
+      // Exit cleanly LEFT across open foreground floor (away from right hearth & never clipping books)
       this.walkDir = -1;
       this.targetX = this.walkDir * (roomHalfW + effSize * 1.55);
+      this.targetDepthT = 0.78;
     }
     this.targetY = this.bounds.baseY;
     this.dismissStartX = this.x;
@@ -2132,7 +2776,6 @@ export class SanctuaryPetRig {
       this._applyPoseTexture();
       this._playPetSfx("paw");
     } else {
-      // Brief 0.22s stand-up/turn transition -> clean swap to breed _walk sprite -> brisk foreground exit
       this.dismissStage = "prepare";
       this.dismissPrepareDur = 0.22;
       this.dismissTimer = 0;
@@ -2158,14 +2801,15 @@ export class SanctuaryPetRig {
     this.uniforms.uPoseMode.value = poseMode;
 
     const activeKey = this._currentTexKey();
+    const usingOwnFlightFallback = this.species === "parrot" && isMoving && !this.hasDedicatedFlyTex;
+    this.uniforms.uFlyFallbackFlap.value = usingOwnFlightFallback ? 1.0 : 0.0;
+
     const tx = this.species === "parrot"
-      ? (isMoving && this.flyTex ? this.flyTex : this.restTex)
+      ? (isMoving && this.hasDedicatedFlyTex && this.flyTex ? this.flyTex : this.restTex)
       : (isMoving ? this.walkTex : this.restTex);
 
-    const headroomComp = this._computeHeadroomComp(activeKey);
+    const effSize = this._getEffectiveSize();
     const bottomGap = this._computeBottomGap(activeKey);
-    const massComp = (this.species !== "parrot" && isMoving) ? this.walkScaleFactor : 1.0;
-    const effSize = this.size * (this.breedSizeScale || 1.0) * headroomComp * massComp;
     const sizeScale = effSize / this._baseSize;
     let restAspect = 1.0;
     if (tx) {
@@ -2200,21 +2844,26 @@ export class SanctuaryPetRig {
     this.uniforms.uBlinkMap.value = this.blinkTex || tx;
     this.uniforms.uHasBlinkMap.value = (!isMoving && this.blinkTex) ? 1.0 : 0.0;
 
+    // Sync silhouette shadow uniforms
+    this.shadowUniforms.uRestAspect.value = restAspect;
+    this.shadowUniforms.uAltAspect.value = altAspect;
+    this.shadowUniforms.uQuadAspect.value = quadAspect;
+    this.shadowUniforms.uBottomGap.value = bottomGap;
+
     // Grounding & shadow/reflection sizing
     if (this.species === "parrot") {
+      this.shadowUniforms.uIsPerch.value = 1.0;
       if (isMoving) {
         this.mesh.position.x = 0.0;
         this.mesh.position.y = 0.0;
         const baseBank = this.hasDedicatedFlyTex ? -0.06 * this.walkDir : -0.14 * this.walkDir;
         this.mesh.rotation.set(0, 0, baseBank + (this.flightPitch || 0.0));
-        // Hide floating mid-air shadow disc when parrot is flying high across the room
         this.contactShadowMesh.visible = false;
         this.floorReflMesh.visible = false;
       } else {
         this.mesh.position.x = this.perchHopOffsetX;
         this.mesh.position.y = -this.clawsV * effSize;
         this.mesh.rotation.set(0, 0, 0);
-        // Subtle tight talon contact strip right along top of wooden perch bar (no vertical disc)
         this.contactShadowMesh.visible = Boolean(tx);
         this.floorReflMesh.visible = false;
         this.contactShadowMesh.rotation.set(0, 0, 0);
@@ -2223,10 +2872,12 @@ export class SanctuaryPetRig {
         this.shadowUniforms.uOpacity.value = this.baseShadowOpacity * 0.42 * this.curOpacity;
       }
       this._setFlipX(isMoving ? (this.walkDir >= 0 ? 1.0 : -1.0) : 1.0);
+      this._layoutSpeechBubble();
       return;
     }
 
-    // Quadrupeds: anchor bottom paws flush with baseY using bottom_gap compensation
+    // Quadrupeds: anchor bottom paws flush with floorboard using bottom_gap compensation
+    this.shadowUniforms.uIsPerch.value = 0.0;
     this.mesh.position.x = 0.0;
     this.mesh.position.y = -bottomGap * effSize;
     this.contactShadowMesh.visible = Boolean(tx);
@@ -2238,12 +2889,13 @@ export class SanctuaryPetRig {
       this.contactShadowMesh.scale.set(aspectScale * sizeScale * 1.42, sizeScale * (isMoving ? 0.96 : 1.18), 1.0);
       this.floorReflMesh.visible = false;
     } else {
-      // Proper soft flat elliptical floor contact shadow strictly at pet's paw baseline
+      // Two-layer silhouette-projected paw contact AO + directional cast shadow on floorboards
       this.mesh.rotation.set(0, 0, 0);
       this.contactShadowMesh.rotation.set(0, 0, 0);
-      this.contactShadowMesh.position.set(0.0, 0.012 * sizeScale, -0.004);
-      const walkSquish = isMoving ? (1.0 - Math.abs(Math.sin(this.walkPhase)) * 0.08) : 1.0;
-      this.contactShadowMesh.scale.set(aspectScale * sizeScale * 0.94 * walkSquish, sizeScale * 0.16, 1.0);
+      // pawLineV = 0.34 on shadow quad (height = 0.48 * effSize) -> center at y = +0.077 * effSize puts pawLineV right at y = 0.000!
+      const shadowH = 0.48 * sizeScale;
+      this.contactShadowMesh.position.set(0.0, 0.077 * effSize, -0.004);
+      this.contactShadowMesh.scale.set(aspectScale * sizeScale * 1.46, shadowH, 1.0);
       this.floorReflMesh.visible = Boolean(this.bounds.darkWoodFloor) && Boolean(tx) && !isMoving;
       this.floorReflMesh.position.set(0, -0.16 * sizeScale, -0.003);
       this.floorReflMesh.scale.set(aspectScale * sizeScale, 0.54 * sizeScale, 1.0);
@@ -2282,6 +2934,7 @@ export class SanctuaryPetRig {
       this.shadowUniforms.uOpacity.value = opts.shadowOpacity * this.curOpacity;
     }
     if (typeof opts.reflOpacity === "number") this.reflUniforms.uOpacity.value = opts.reflOpacity;
+    this._updateDirectionalShadowSkew();
   }
 
   hitTest(raycaster) {
@@ -2335,27 +2988,33 @@ export class SanctuaryPetRig {
       this.heartTimer = 0.34 + Math.random() * 0.24;
       this._spawnParticle("heart");
     }
-    if (window.STORM_SANCTUARY_AUDIO) {
+    const audio = getSanctuaryAudio();
+    if (audio) {
       if (this.species === "cat") {
-        window.STORM_SANCTUARY_AUDIO.playPetSound("cat", "purr");
+        audio.playPetSound("cat", "purr", this.breedId);
         if (this.voiceCooldown <= 0) {
-          this.voiceCooldown = 4.5 + Math.random() * 3.0;
-          window.STORM_SANCTUARY_AUDIO.playPetSound("cat", "meow");
+          this.voiceCooldown = 4.2 + Math.random() * 2.8;
+          audio.playPetSound("cat", Math.random() < 0.45 ? "chirp" : "petted", this.breedId);
         }
       } else if (this.species === "parrot") {
         if (this.voiceCooldown <= 0) {
-          this.voiceCooldown = 1.4 + Math.random() * 1.2;
-          const kind = (this.parrotAltVoice++ % 2 === 0) ? "chirp" : "whistle";
-          window.STORM_SANCTUARY_AUDIO.playPetSound("parrot", kind);
-          if (this.perchPoints && this.perchPoints.length > 1 && this.happyLevel > 0.75 && this.state !== "flying") {
+          this.voiceCooldown = 1.8 + Math.random() * 1.4;
+          if (!this.isSpeaking && this.speechCooldown <= 0 && this.happyLevel > 0.38) {
+            this.speechCooldown = 5.5;
+            this.speak();
+          } else {
+            const kind = (this.parrotAltVoice++ % 2 === 0) ? "chirp" : "whistle";
+            audio.playPetSound("parrot", kind, this.breedId);
+          }
+          if (this.perchPoints && this.perchPoints.length > 1 && this.happyLevel > 0.80 && this.state !== "flying" && !this.isSpeaking) {
             this.flyToNextPerch();
           }
         }
       } else {
-        window.STORM_SANCTUARY_AUDIO.playPetSound("dog", "pant");
+        audio.playPetSound("dog", "pant", this.breedId);
         if (this.voiceCooldown <= 0) {
-          this.voiceCooldown = 3.2 + Math.random() * 2.5;
-          window.STORM_SANCTUARY_AUDIO.playPetSound("dog", "yip");
+          this.voiceCooldown = 3.2 + Math.random() * 2.4;
+          audio.playPetSound("dog", Math.random() < 0.30 ? "whine" : "petted", this.breedId);
         }
       }
     }
@@ -2425,6 +3084,9 @@ export class SanctuaryPetRig {
     this.uniforms.uHappyPhase.value = this.happyPhase;
     this.uniforms.uWalkPhase.value = this.walkPhase;
     this.uniforms.uWingPhase.value = this.wingPhase;
+    this.uniforms.uGlideFactor.value = this.glideFactor;
+    this.uniforms.uTalkPhase.value = this.talkPhase;
+    this.uniforms.uTalkAmt.value = this.talkAmt;
     this.uniforms.uAltBlend.value = this.altBlend;
     this.shadowUniforms.uAltBlend.value = this.altBlend;
     this.uniforms.uPantPhase.value = this.pantPhase;
@@ -2449,9 +3111,34 @@ export class SanctuaryPetRig {
     if (this.state === "gone") return;
     const stepDt = Math.max(0, Math.min(0.05, Number(dt) || 0.016));
     if (this.voiceCooldown > 0) this.voiceCooldown = Math.max(0, this.voiceCooldown - stepDt);
+    if (this.speechCooldown > 0) this.speechCooldown = Math.max(0, this.speechCooldown - stepDt);
     if (this.alertTimer > 0) {
       this.alertTimer = Math.max(0, this.alertTimer - stepDt);
       if (this.alertTimer <= 0) this.alertStrength = 0;
+    }
+
+    // Update live talking beak/crest animation & speech bubble smooth spring fade
+    const talkEase = 1.0 - Math.exp(-stepDt * 10.0);
+    this.talkAmt += ((this.isSpeaking ? 1.0 : 0.0) - this.talkAmt) * talkEase;
+    if (this.talkAmt > 0.01) {
+      this.talkPhase += stepDt * 3.8;
+    }
+    if (!this.isSpeaking && this.speechBubbleFadeTimer > 0) {
+      this.speechBubbleFadeTimer = Math.max(0, this.speechBubbleFadeTimer - stepDt);
+      if (this.speechBubbleFadeTimer <= 0) {
+        this.speechBubbleTargetOpacity = 0.0;
+      }
+    }
+    if (this.speechBubbleSprite && (this.speechBubbleSprite.visible || this.speechBubbleTargetOpacity > 0)) {
+      const bEase = 1.0 - Math.exp(-stepDt * 11.0);
+      this.speechBubbleOpacity += (this.speechBubbleTargetOpacity - this.speechBubbleOpacity) * bEase;
+      if (this.speechBubbleOpacity < 0.01 && this.speechBubbleTargetOpacity <= 0) {
+        this.speechBubbleOpacity = 0.0;
+        this.speechBubbleSprite.visible = false;
+      } else {
+        this.speechBubbleSprite.visible = true;
+        this._layoutSpeechBubble();
+      }
     }
 
     // Update floating particles even if behavior is forced for deterministic strip capture
@@ -2477,7 +3164,7 @@ export class SanctuaryPetRig {
       return;
     }
 
-    // Natural almond eyelid blink scheduler (with occasional double-blinks!)
+    // Natural almond eyelid blink scheduler (with occasional double-blinks)
     if (this.state === "sleeping" || this.idleState === "sleeping") {
       this.blinkAmt += (0.94 - this.blinkAmt) * Math.min(1, stepDt * 3.2);
       this.blinkPhase = -1;
@@ -2545,7 +3232,8 @@ export class SanctuaryPetRig {
       }
     }
 
-    // Rich species-specific autonomous idle animation engine (cycles naturally every 4-9s)
+    // Rich species-specific autonomous idle animation engine
+    const audio = getSanctuaryAudio();
     const isRestingPose = (this.state === "lying" || this.state === "perched" || this.state === "sleeping") &&
       this.transitionStage === "none";
     if (isRestingPose && !this.petCooldown) {
@@ -2559,9 +3247,9 @@ export class SanctuaryPetRig {
             else if (r < 0.68) { this.idleState = "perch_hop"; this.animState = "parrot_hop"; this.idleTimer = 2.2 + Math.random() * 1.6; }
             else if (r < 0.86) {
               this.idleState = "alert_look"; this.animState = "alert"; this.idleTimer = 3.2 + Math.random() * 2.4;
-              if (window.STORM_SANCTUARY_AUDIO && this.voiceCooldown <= 0) {
+              if (audio && this.voiceCooldown <= 0 && !this.isSpeaking) {
                 this.voiceCooldown = 5.0;
-                window.STORM_SANCTUARY_AUDIO.playPetSound("parrot", Math.random() < 0.5 ? "chirp" : "whistle");
+                audio.playPetSound("parrot", Math.random() < 0.5 ? "chirp" : "whistle", this.breedId);
               }
             }
             else { this.idleState = "drowsy"; this.animState = "sleep_deep"; this.idleTimer = 4.0 + Math.random() * 3.0; }
@@ -2574,7 +3262,6 @@ export class SanctuaryPetRig {
             else if (r < 0.90) { this.idleState = "tail_play"; this.animState = "idle"; this.idleTimer = 3.2 + Math.random() * 2.4; }
             else { this.idleState = "drowsy"; this.animState = "sleep_deep"; this.idleTimer = 4.5 + Math.random() * 3.0; }
           } else {
-            // Cat behaviors: groom, stretch, sniff, kneading, alert_look, tail_play, drowsy
             if (this.groomTex && r < 0.22) { this.idleState = "grooming"; this.animState = "groom"; this.idleTimer = 4.6 + Math.random() * 2.6; }
             else if (r < 0.38) { this.idleState = "stretching"; this.animState = "stretch"; this.idleTimer = 3.0 + Math.random() * 1.6; }
             else if (r < 0.52) { this.idleState = "sniff"; this.animState = "sniff"; this.idleTimer = 3.0 + Math.random() * 1.8; }
@@ -2601,17 +3288,17 @@ export class SanctuaryPetRig {
       if (this.altMode !== "tongue") { this.altMode = "tongue"; this._applyPoseTexture(); }
       this.altTargetBlend = 1.0;
       this.exprSoundTimer -= stepDt;
-      if (this.exprSoundTimer <= 0 && window.STORM_SANCTUARY_AUDIO) {
+      if (this.exprSoundTimer <= 0 && audio) {
         this.exprSoundTimer = 2.2 + Math.random() * 1.4;
-        window.STORM_SANCTUARY_AUDIO.playPetSound("dog", "pant");
+        audio.playPetSound("dog", "pant", this.breedId);
       }
     } else if (wantGroom) {
       if (this.altMode !== "groom") { this.altMode = "groom"; this._applyPoseTexture(); }
       this.altTargetBlend = 1.0;
       this.exprSoundTimer -= stepDt;
-      if (this.exprSoundTimer <= 0 && window.STORM_SANCTUARY_AUDIO) {
+      if (this.exprSoundTimer <= 0 && audio) {
         this.exprSoundTimer = 2.4 + Math.random() * 1.4;
-        window.STORM_SANCTUARY_AUDIO.playPetSound("cat", "groom");
+        audio.playPetSound("cat", "groom", this.breedId);
       }
     } else {
       this.altTargetBlend = 0.0;
@@ -2633,7 +3320,7 @@ export class SanctuaryPetRig {
     if (this.pantAmt > 0.01) this.pantPhase += stepDt * 12.5;
     if (this.groomAmt > 0.01) this.groomPhase += stepDt * 11.6;
 
-    // Target head pose, tail wag & full-body expressive kinematics (strictly within safe headroom!)
+    // Target head pose, tail wag & full-body expressive kinematics
     const isDog = this.species === "dog";
     const isParrot = this.species === "parrot";
     this.tgtStretch = 0.0;
@@ -2649,7 +3336,6 @@ export class SanctuaryPetRig {
     if (this.state === "leaving" && this.dismissStage === "prepare") {
       const p = Math.min(1.0, this.dismissTimer / Math.max(0.05, this.dismissPrepareDur));
       if (isParrot) {
-        // Crouch anticipation then upward hop launch
         this.tgtSquashY = p < 0.55 ? -0.09 * Math.sin((p / 0.55) * Math.PI) : 0.08 * ((p - 0.55) / 0.45);
         tgtBounce = p < 0.5 ? -0.03 * p : 0.05 * ((p - 0.5) * 2.0);
         tgtRuffle = 0.85;
@@ -2657,7 +3343,6 @@ export class SanctuaryPetRig {
         this.tgtHeadTilt = -0.10 * this.walkDir;
         this.tgtHeadLookX = 0.020 * this.walkDir;
       } else {
-        // Quadruped stand-up spring anticipation before turning to trot away
         const springOut = 1.0 - Math.pow(1.0 - p, 3);
         this.tgtSquashY = p < 0.25 ? -0.07 * Math.sin((p / 0.25) * Math.PI) : 0.06 * springOut;
         this.tgtRiseAmt = p < 0.5 ? springOut : (1.0 - (p - 0.5) * 2.0);
@@ -2801,6 +3486,7 @@ export class SanctuaryPetRig {
       if (Math.abs(this.perchHopOffsetX - prevHop) > 0.0005) {
         this.mesh.position.x = this.perchHopOffsetX;
         this.contactShadowMesh.position.x = this.perchHopOffsetX;
+        this._layoutSpeechBubble();
       }
     }
 
@@ -2815,13 +3501,13 @@ export class SanctuaryPetRig {
     // State machine locomotion
     let moving = 0;
     let flying = 0;
+    let tgtGlide = 0.0;
 
     if (this.species === "parrot") {
       if (this.state === "leaving") {
         if (this.dismissStage === "prepare") {
           this.animState = "dismiss_prepare";
           this.dismissTimer += stepDt;
-          // Initial upward launch hop off perch before spreading wings
           const hopP = Math.min(1.0, this.dismissTimer / Math.max(0.05, this.dismissPrepareDur));
           if (hopP > 0.55 && !this.dismissPrepareSwapped) {
             this.dismissPrepareSwapped = true;
@@ -2859,10 +3545,11 @@ export class SanctuaryPetRig {
               ? Math.max(-0.24, Math.min(0.32, Math.atan2(dyStep, Math.abs(dxStep)) * 0.42))
               : 0.0;
             this.flightPitch = slope * this.walkDir;
+            // Brief soar near top of exit arc
+            tgtGlide = (u > 0.42 && u < 0.68) ? 0.72 : 0.0;
             this.x = nx;
             this.y = ny;
             this.z = nz;
-            // Full opacity until completely past the camera frustum edge
             this.curOpacity = 1.0;
             this._applyPoseTexture();
             this._syncPosition();
@@ -2897,6 +3584,7 @@ export class SanctuaryPetRig {
           this.z = endZ;
           this.flightArc = null;
           this.flightPitch = 0.0;
+          this.glideFactor = 0.0;
           this.state = "perched";
           this.idleState = "head_bob";
           this.animState = "parrot_hop";
@@ -2905,7 +3593,6 @@ export class SanctuaryPetRig {
           this._syncMetaMetrics(this._currentTexKey());
           this._applyPoseTexture();
         } else {
-          // Smooth quadratic Bezier flight arc in front of all books
           const u = fa.t;
           const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
           const inv = 1 - e;
@@ -2919,6 +3606,8 @@ export class SanctuaryPetRig {
             ? Math.max(-0.24, Math.min(0.28, Math.atan2(dyStep, Math.abs(dxStep)) * 0.38))
             : 0.0;
           this.flightPitch = slope * this.walkDir;
+          // Natural flap-flap-glide-flare flight arc: climb beats -> mid-arc glide -> landing flare
+          tgtGlide = (u > 0.36 && u < 0.68) ? 0.86 : 0.0;
           this.x = nx;
           this.y = ny;
           this.z = nz;
@@ -2938,6 +3627,7 @@ export class SanctuaryPetRig {
           this.y = this.targetY;
           this.z = this.mode === "floor2d" ? Math.max(-0.06, this.perchAnchor.z) : this.perchAnchor.z;
           this.flightPitch = 0.0;
+          this.glideFactor = 0.0;
           this.state = "perched";
           this.animState = "idle";
           this.stateTimer = 7.0 + Math.random() * 6.5;
@@ -2949,6 +3639,7 @@ export class SanctuaryPetRig {
           this.y += (dy / dist) * speed * stepDt;
           if (this.mode === "floor2d") this.z = 0.18;
           this.flightPitch = Math.max(-0.22, Math.min(0.22, Math.atan2(dy, Math.abs(dx)) * 0.35)) * this.walkDir;
+          tgtGlide = dist > 1.2 && dist < 2.2 ? 0.65 : 0.0;
           this._applyPoseTexture();
         }
         this._syncPosition();
@@ -2962,7 +3653,7 @@ export class SanctuaryPetRig {
             this._spawnParticle("zzz");
           }
         }
-        if (this.stateTimer <= 0 && !this.petCooldown) {
+        if (this.stateTimer <= 0 && !this.petCooldown && !this.isSpeaking) {
           if (this.perchPoints && this.perchPoints.length > 1 && Math.random() < 0.72) {
             this.flyToNextPerch();
           } else {
@@ -2996,17 +3687,21 @@ export class SanctuaryPetRig {
           const dx = this.targetX - this.x;
           this.walkDir = dx >= 0 ? 1 : -1;
           this.x += this.walkDir * trotSpeed * stepDt;
-          // Strictly stay in front of all 3D shelf books (NEVER retreat backward in Z!)
           if (this.mode === "floor2d") {
             this.z = Math.max(-0.06, this.dismissStartZ);
+            // Smoothly step slightly forward onto clear foreground floorboards during walk-out
+            const prevD = this.floorDepthT;
+            this.floorDepthT += (this.targetDepthT - this.floorDepthT) * Math.min(1, stepDt * 2.2);
+            this._syncFloorDepthMetrics();
+            if (Math.abs(this.floorDepthT - prevD) > 0.001) {
+              this._applyPoseTexture();
+            }
           }
           const prevWalkPhase = this.walkPhase;
           this.walkPhase += stepDt * (this.species === "dog" ? 12.2 : 9.8);
-          // Full opacity until completely past the camera frustum edge
           this.curOpacity = 1.0;
           this.shadowUniforms.uOpacity.value = this.baseShadowOpacity;
           this._setFlipX(this.walkDir >= 0 ? 1.0 : -1.0);
-          // Trigger crisp paw tap strictly on EVERY stride phase zero-crossing (left/right strikes)
           if (Math.floor(prevWalkPhase / Math.PI) !== Math.floor(this.walkPhase / Math.PI)) {
             this._playPetSfx("paw");
           }
@@ -3034,7 +3729,8 @@ export class SanctuaryPetRig {
         }
         if (this.transitionTimer >= 0.26) {
           this.transitionStage = "none";
-          this.targetX = this.pendingWalkTargetX;
+          this.targetX = this._clampFloorX(this.pendingWalkTargetX);
+          this.targetDepthT = Math.max(0.14, Math.min(0.94, this.pendingWalkTargetDepthT));
           this.walkDir = this.targetX >= this.x ? 1 : -1;
           this.state = "walking";
           this.animState = this.pendingWalkTrot ? "trot" : "walk";
@@ -3071,20 +3767,35 @@ export class SanctuaryPetRig {
         moving = 1;
         const isTrot = this.animState === "trot";
         const spd = isTrot ? baseSpeed * 1.24 : baseSpeed;
-        const dx = this.targetX - this.x;
-        // Smooth deceleration near destination
+        const clampedTargetX = this._clampFloorX(this.targetX);
+        this.targetX = clampedTargetX;
+        const dx = clampedTargetX - this.x;
+        const dDepth = this.targetDepthT - this.floorDepthT;
         const distLeft = Math.abs(dx);
         const decel = distLeft < 0.35 ? Math.max(0.45, distLeft / 0.35) : 1.0;
-        if (distLeft <= spd * decel * stepDt * 1.25) {
-          this.x = this.targetX;
+        if (distLeft <= spd * decel * stepDt * 1.25 && Math.abs(dDepth) < 0.03) {
+          this.x = clampedTargetX;
+          this.floorDepthT = this.targetDepthT;
+          this._syncFloorDepthMetrics();
+          this._applyPoseTexture();
           this.transitionStage = "sit_down";
           this.transitionTimer = 0;
           this.animState = "sit_down";
         } else {
-          this.walkDir = dx >= 0 ? 1 : -1;
-          this.x += this.walkDir * spd * decel * stepDt;
+          if (distLeft > 0.01) {
+            this.walkDir = dx >= 0 ? 1 : -1;
+            const stepX = Math.min(distLeft, spd * decel * stepDt);
+            this.x += this.walkDir * stepX;
+          }
           if (this.mode === "floor2d") {
             this.z = Math.max(-0.06, this.bounds.z ?? -0.06);
+            const prevD = this.floorDepthT;
+            const depthStep = Math.sign(dDepth) * Math.min(Math.abs(dDepth), stepDt * 0.42);
+            this.floorDepthT = Math.max(0.14, Math.min(0.94, this.floorDepthT + depthStep));
+            this._syncFloorDepthMetrics();
+            if (Math.abs(this.floorDepthT - prevD) > 0.0008) {
+              this._applyPoseTexture();
+            }
           }
           const prevWalkPhase = this.walkPhase;
           const freq = (this.species === "dog" ? 9.8 : 7.8) * (isTrot ? 1.18 : 1.0) * (0.65 + 0.35 * decel);
@@ -3116,12 +3827,16 @@ export class SanctuaryPetRig {
             this.animState = "sleep_deep";
             this.stateTimer = 8.5 + Math.random() * 7.0;
           } else {
-            const span = this.bounds.maxX - this.bounds.minX;
-            const nextX = this.bounds.minX + Math.random() * span;
-            if (Math.abs(nextX - this.x) < span * 0.16) {
+            const safeMin = this._clampFloorX(this.bounds.minX);
+            const safeMax = this._clampFloorX(this.bounds.maxX);
+            const span = Math.max(0.4, safeMax - safeMin);
+            const nextX = this._clampFloorX(safeMin + Math.random() * span);
+            const nextDepth = 0.18 + Math.random() * 0.74;
+            if (Math.abs(nextX - this.x) < span * 0.15 && Math.abs(nextDepth - this.floorDepthT) < 0.16) {
               this.stateTimer = 6.5;
             } else {
               this.pendingWalkTargetX = nextX;
+              this.pendingWalkTargetDepthT = nextDepth;
               this.pendingWalkTrot = (this.species === "dog" && Math.random() < 0.45);
               this.walkDir = nextX >= this.x ? 1 : -1;
               this.transitionStage = "stand_up";
@@ -3133,17 +3848,19 @@ export class SanctuaryPetRig {
       }
     }
 
-    // Integrate smooth monotonic phase accumulators in JS (0.26 Hz smooth cosine breathing for cats)
+    // Smooth glide-vs-flap transition and monotonic phase integration
+    this.glideFactor += (tgtGlide - this.glideFactor) * (1.0 - Math.exp(-stepDt * 6.5));
     const tailFreq = this.tailStyle === "wag" ? (3.2 + 5.2 * this.happyLevel + (this.idleState === "tail_play" || this.idleState === "play_bow" ? 2.6 : 0))
                    : (this.tailStyle === "bob" ? (1.8 + 1.8 * this.happyLevel) : (1.9 + 2.6 * this.happyLevel + (this.idleState === "tail_play" ? 1.5 : 0)));
     this.breathPhase += stepDt * (isDog ? 1.88 : (isParrot ? 2.38 : 1.6336));
     this.tailPhase += stepDt * tailFreq;
     this.happyPhase += stepDt * (3.2 + 1.8 * this.happyLevel);
     if (flying) {
+      this.flightCycleTime += stepDt;
       const prevWingPhase = this.wingPhase;
-      this.wingPhase += stepDt * (this.animState === "dismiss_fly" ? 21.0 : 17.5);
-      // Trigger layered aerodynamic wingbeat whoosh on EVERY wing downstroke until off-screen
-      if (Math.floor((prevWingPhase + Math.PI * 0.5) / (Math.PI * 2)) !== Math.floor((this.wingPhase + Math.PI * 0.5) / (Math.PI * 2))) {
+      const flapRate = (this.animState === "dismiss_fly" ? 21.0 : 17.5) * (1.0 - this.glideFactor * 0.55);
+      this.wingPhase += stepDt * flapRate;
+      if (this.glideFactor < 0.48 && Math.floor((prevWingPhase + Math.PI * 0.5) / (Math.PI * 2)) !== Math.floor((this.wingPhase + Math.PI * 0.5) / (Math.PI * 2))) {
         this._playPetSfx("flutter");
       }
     }
@@ -3172,6 +3889,9 @@ export class SanctuaryPetRig {
       bottomWorldY: Number((this.group.position.y + this.mesh.position.y).toFixed(4)),
       groupY: Number(this.group.position.y.toFixed(4)),
       meshLocalY: Number(this.mesh.position.y.toFixed(4)),
+      floorDepthT: Number(this.floorDepthT.toFixed(3)),
+      floorZ: Number(this.floorZ.toFixed(3)),
+      perspectiveScale: Number(this._getFloorPerspectiveScale().toFixed(3)),
       clawsV: Number(this.clawsV.toFixed(4)),
       poseMode: this.uniforms.uPoseMode.value,
     };
@@ -3188,6 +3908,9 @@ export class SanctuaryPetRig {
       x: Number(this.x.toFixed(3)),
       y: Number(this.y.toFixed(3)),
       z: Number(this.z.toFixed(3)),
+      floorDepthT: Number(this.floorDepthT.toFixed(3)),
+      floorZ: Number(this.floorZ.toFixed(3)),
+      perspectiveScale: Number(this._getFloorPerspectiveScale().toFixed(3)),
       opacity: Number(this.curOpacity.toFixed(3)),
       targetX: Number(this.targetX.toFixed(3)),
       happy: Number(this.happyLevel.toFixed(2)),
@@ -3197,6 +3920,10 @@ export class SanctuaryPetRig {
       blink: Number(this.blinkAmt.toFixed(3)),
       canBlink: this.canBlink,
       hasBlinkMap: Boolean(this.blinkTex),
+      hasDedicatedFlyTex: Boolean(this.hasDedicatedFlyTex),
+      isSpeaking: Boolean(this.isSpeaking),
+      currentSpeechText: this.currentSpeechText || "",
+      canTalk: CAN_TALK_BREEDS.has(this.breedId),
       altMode: this.altMode,
       altBlend: Number(this.altBlend.toFixed(3)),
       earFlickL: Number(this.earFlickL.toFixed(3)),
@@ -3209,9 +3936,12 @@ export class SanctuaryPetRig {
       happyPhase: Number(this.happyPhase.toFixed(3)),
       walkPhase: Number(this.walkPhase.toFixed(3)),
       wingPhase: Number(this.wingPhase.toFixed(3)),
+      glideFactor: Number(this.glideFactor.toFixed(3)),
       clawsV: Number(this.clawsV.toFixed(3)),
       restKey: this.resolvedKeys.rest,
       walkKey: this.resolvedKeys.walk,
+      flyKey: this.resolvedKeys.fly,
+      flyUrl: this.resolvedKeys.flyUrl,
       blinkKey: this.resolvedKeys.blink,
       tongueKey: this.resolvedKeys.tongue,
       groomKey: this.resolvedKeys.groom,
@@ -3221,6 +3951,16 @@ export class SanctuaryPetRig {
 
   dispose() {
     this._clearParticles();
+    this.hideSpeechBubble();
+    if (this.speechBubbleSprite) {
+      this.group.remove(this.speechBubbleSprite);
+      this.speechBubbleSprite.material.dispose();
+      this.speechBubbleSprite = null;
+    }
+    if (this.speechBubbleTex) {
+      this.speechBubbleTex.dispose();
+      this.speechBubbleTex = null;
+    }
     this.texCache.forEach((p) => p.then((tx) => tx && tx.dispose()));
     this.texCache.clear();
     if (this.heartTex) this.heartTex.dispose();
@@ -3233,3 +3973,6 @@ export class SanctuaryPetRig {
     this.mat.dispose();
   }
 }
+
+// Export canonical PetActor alias (with static PetActor.CAN_TALK_BREEDS and speak(text))
+export const PetActor = SanctuaryPetRig;

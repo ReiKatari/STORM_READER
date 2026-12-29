@@ -8,11 +8,24 @@ fn main() {
     println!("cargo:rerun-if-changed=ui/index.html");
     println!("cargo:rerun-if-changed=ui/fonts.css");
     println!("cargo:rerun-if-changed=assets/fonts/woff2");
+    println!("cargo:rerun-if-changed=ui/storm_hyper_velvet.css");
+    println!("cargo:rerun-if-changed=ui/storm_uniform_icon_grid.js");
     println!("cargo:rerun-if-changed=ui/styles.css");
     println!("cargo:rerun-if-changed=ui/i18n.js");
     println!("cargo:rerun-if-changed=ui/guide.js");
+    println!("cargo:rerun-if-changed=ui/soundscape.js");
+    println!("cargo:rerun-if-changed=ui/tts_prosody.js");
+    println!("cargo:rerun-if-changed=ui/tts_engine.js");
+    println!("cargo:rerun-if-changed=ui/tts_worker.js");
     println!("cargo:rerun-if-changed=ui/reader.js");
     println!("cargo:rerun-if-changed=ui/app.js");
+    println!("cargo:rerun-if-changed=ui/sanctuary_interiors.js");
+    println!("cargo:rerun-if-changed=ui/sanctuary_shelf.js");
+    println!("cargo:rerun-if-changed=ui/sanctuary_book.js");
+    println!("cargo:rerun-if-changed=ui/sanctuary_props_3d.js");
+    println!("cargo:rerun-if-changed=ui/sanctuary_pets.js");
+    println!("cargo:rerun-if-changed=ui/sanctuary_audio.js");
+    println!("cargo:rerun-if-changed=assets/sanctuary");
     println!("cargo:rerun-if-changed=build.rs");
 
     #[cfg(target_os = "windows")]

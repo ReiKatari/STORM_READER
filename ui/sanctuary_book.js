@@ -8,8 +8,9 @@
  * 3D procedural PBR desk props, dynamic parrot perch, and grounded SanctuaryPetRig (cat/dog/parrot).
  */
 import * as THREE from "/vendor/three.module.min.js";
+import { INTERIORS, getInteriorById } from "/sanctuary_interiors.js";
 import { SanctuaryPetRig, PET_BREEDS } from "/sanctuary_pets.js";
-import { PROP_DEFS, PLANT_SPECIES, syncMultiPlants, buildAllDeskProps3D, buildParrotPerch3D, updateDeskProps3D, findSupportZone, resetPropLayout, stepPropPhysics, auditPropOverlaps } from "/sanctuary_props_3d.js";
+import { PROP_DEFS, PLANT_SPECIES, MULTI_PLANT_SLOTS, syncMultiPlants, buildAllDeskProps3D, buildParrotPerch3D, updateDeskProps3D, findSupportZone, resetPropLayout, stepPropPhysics, auditPropOverlaps, warmUpBotanicalAssets } from "/sanctuary_props_3d.js";
 
 const PAGE_W = 1120;
 const PAGE_H = 1540;
@@ -31,38 +32,27 @@ const SAFE_W = PAGE_W - MARGIN_INNER - MARGIN_OUTER;
 const SAFE_H = PAGE_H - MARGIN_TOP - MARGIN_BOT;
 
 const CAM_FOV = 34;
+const CAM_NEAR = 0.25;
+const CAM_FAR = 55;
 const BASE_CAM_POS = new THREE.Vector3(0.0, 4.15, 4.68);
 const BASE_CAM_LOOK = new THREE.Vector3(0.0, 0.08, -0.34);
-const WIN_CAM_POS = new THREE.Vector3(-1.0, 1.98, -0.55);
-const WIN_CAM_LOOK = new THREE.Vector3(-1.0, 2.08, -3.92);
+const WIN_CAM_POS_LEFT = new THREE.Vector3(-1.35, 1.88, -0.55);
+const WIN_CAM_LOOK_LEFT = new THREE.Vector3(-5.55, 1.82, -1.15);
+const WIN_CAM_POS_BAY = new THREE.Vector3(-0.75, 1.62, -0.20);
+const WIN_CAM_LOOK_BAY = new THREE.Vector3(-2.65, 1.50, -2.72);
 
 const DEFAULT_DESK_ITEMS = ["coffee", "candle", "pocket_watch", "spectacles"];
-const PERCH_POS = { x: 2.66, z: -0.96 };
+const PERCH_POS = { x: 2.86, z: -1.24 };
 const PET_REST_POS = { x: 2.62, z: -1.10 };
 
-const INTERIORS = [
-  { id: "walnut_study", nameKey: "sanc_int_walnut", roomKey: "walnut", wall: "#2c1f17", wood: "#4a2c1a", brass: "#c19448", tint: "#f0e2d0" },
-  { id: "scandi_oak", nameKey: "sanc_int_scandi", roomKey: "scandi", wall: "#dfd9ce", wood: "#c39b6e", brass: "#b69458", tint: "#fff8ed" },
-  { id: "gothic_castle", nameKey: "sanc_int_gothic", roomKey: "gothic", wall: "#56585b", wood: "#3a291f", brass: "#9f8754", tint: "#cfd6e2" },
-  { id: "pine_cabin", nameKey: "sanc_int_cabin", roomKey: "walnut", wall: "#5c3c24", wood: "#8c572b", brass: "#cda155", tint: "#f2d8b6" },
-  { id: "victorian_velvet", nameKey: "sanc_int_victorian", roomKey: "victorian", wall: "#642630", wood: "#4a2518", brass: "#d0a856", tint: "#ebd0c8" },
-  { id: "botanical_emerald", nameKey: "sanc_int_botanical", roomKey: "victorian", wall: "#1e4235", wood: "#4f321c", brass: "#cca454", tint: "#cde0d2" },
-  { id: "ivory_loft", nameKey: "sanc_int_loft", roomKey: "scandi", wall: "#ebe9e4", wood: "#8f8a82", brass: "#b69c6e", tint: "#f5f4f0" },
-  { id: "midnight_observatory", nameKey: "sanc_int_observatory", roomKey: "gothic", wall: "#202e4a", wood: "#282e44", brass: "#cca050", tint: "#c2d0ea" },
-  { id: "autumn_manor", nameKey: "sanc_int_autumn", roomKey: "walnut", wall: "#5a3222", wood: "#6c3f24", brass: "#d49a4c", tint: "#f2d2ab" },
-  { id: "moonlit_salon", nameKey: "sanc_int_moonlit", roomKey: "victorian", wall: "#2a3346", wood: "#36333a", brass: "#bfc6d4", tint: "#ced9ec" },
-  { id: "japanese_zen", nameKey: "sanc_int_zen", roomKey: "scandi", wall: "#e2dccb", wood: "#8f653c", brass: "#b68c4a", tint: "#f5eedc" },
-  { id: "cozy_attic", nameKey: "sanc_int_attic", roomKey: "walnut", wall: "#4e3322", wood: "#6a4225", brass: "#d2a252", tint: "#f0d4b2" },
-];
-
 const SEATING_OPTIONS = [
-  { id: "chair", nameKey: "sanc_seat_chair", posOffset: [0.0, 0.36, -0.34], lookOffset: [0.0, 0.03, 0.05], fovDelta: -1.2, rockAmp: 0.0, rockFreq: 0.0, drift: 0.006 },
-  { id: "armchair", nameKey: "sanc_seat_armchair", posOffset: [0.0, 0.0, 0.0], lookOffset: [0.0, 0.0, 0.0], fovDelta: 0.0, rockAmp: 0.0, rockFreq: 0.0, drift: 0.012 },
-  { id: "rocking_chair", nameKey: "sanc_seat_rocking", posOffset: [0.0, -0.10, 0.16], lookOffset: [0.0, 0.02, -0.03], fovDelta: 0.8, rockAmp: 0.028, rockFreq: 1.15, drift: 0.015 },
-  { id: "sofa", nameKey: "sanc_seat_sofa", posOffset: [0.0, -0.18, 0.28], lookOffset: [0.0, 0.03, -0.04], fovDelta: 1.6, rockAmp: 0.0, rockFreq: 0.0, drift: 0.014 },
-  { id: "bed", nameKey: "sanc_seat_bed", posOffset: [0.0, -0.24, 0.34], lookOffset: [0.0, 0.04, -0.06], fovDelta: 2.0, rockAmp: 0.0, rockFreq: 0.0, drift: 0.018 },
-  { id: "window_seat", nameKey: "sanc_seat_window", posOffset: [-0.26, 0.12, -0.14], lookOffset: [-0.08, 0.02, -0.06], fovDelta: 0.6, rockAmp: 0.0, rockFreq: 0.0, drift: 0.010 },
-  { id: "hearth_rug", nameKey: "sanc_seat_rug", posOffset: [0.22, -0.28, 0.38], lookOffset: [0.05, 0.05, -0.05], fovDelta: 2.2, rockAmp: 0.0, rockFreq: 0.0, drift: 0.016 },
+  { id: "chair", nameKey: "sanc_seat_chair", posOffset: [0.0, 0.22, -0.20], lookOffset: [0.0, 0.04, -0.08], fovDelta: -0.8, rockAmp: 0.0, rockFreq: 0.0, drift: 0.006 },
+  { id: "armchair", nameKey: "sanc_seat_armchair", posOffset: [0.0, 0.0, 0.12], lookOffset: [0.0, 0.04, -0.06], fovDelta: 0.4, rockAmp: 0.0, rockFreq: 0.0, drift: 0.011 },
+  { id: "rocking_chair", nameKey: "sanc_seat_rocking", posOffset: [0.0, -0.06, 0.18], lookOffset: [0.0, 0.04, -0.08], fovDelta: 0.8, rockAmp: 0.022, rockFreq: 0.92, drift: 0.013 },
+  { id: "sofa", nameKey: "sanc_seat_sofa", posOffset: [0.0, -0.12, 0.24], lookOffset: [0.0, 0.06, -0.08], fovDelta: 1.4, rockAmp: 0.0, rockFreq: 0.0, drift: 0.013 },
+  { id: "bed", nameKey: "sanc_seat_bed", posOffset: [0.0, -0.14, 0.28], lookOffset: [0.0, 0.06, -0.10], fovDelta: 1.4, rockAmp: 0.0, rockFreq: 0.0, drift: 0.015 },
+  { id: "window_seat", nameKey: "sanc_seat_window", posOffset: [0.52, -0.28, 0.34], lookOffset: [-0.42, 0.28, -0.34], fovDelta: 2.2, rockAmp: 0.0, rockFreq: 0.0, drift: 0.010 },
+  { id: "hearth_rug", nameKey: "sanc_seat_rug", posOffset: [0.16, -0.62, 0.44], lookOffset: [-0.10, 0.28, -0.38], fovDelta: 2.0, rockAmp: 0.0, rockFreq: 0.0, drift: 0.014 },
 ];
 
 const CAMERA_VIEWS = [
@@ -488,12 +478,13 @@ void main() {
 `;
 
 // Outdoor weather plane behind real 3D recessed beveled leaded wood muntins!
-// Multi-layer depth parallax, atmospheric clouds/mist/stars/sunbeams, lightning glow.
+// 100% 7-mode Bookshelf parity: 0=warm, 1=sun, 2=rain, 3=storm, 4=snow, 5=night, 6=hail
+// Uses locked per-interior vista texture transformed live by atmospheric GLSL!
 const OUTDOOR_WIN_FRAG = `
 uniform sampler2D uMap;
 uniform float uHasMap;
 uniform float uTime;
-uniform float uMode; // 0 warm/sun, 1 rain, 2 storm, 3 snow, 4 night, 5 hail
+uniform float uMode; // 0=warm, 1=sun, 2=rain, 3=storm, 4=snow, 5=night, 6=hail
 uniform float uIntensity;
 uniform float uLightning;
 uniform vec2 uParallax;
@@ -528,68 +519,79 @@ float fbm(vec2 p) {
 }
 
 void main() {
-  // Deep depth-parallax UV sampling safely inset inside high-res 832x1248 vista
-  vec2 pUv = clamp((vUv - 0.5) * 0.90 + 0.5 + uParallax, 0.004, 0.996);
+  vec2 pUv = (vUv - 0.5) * 0.90 + 0.5 + uParallax;
+  float breeze = (uMode > 2.5 && uMode < 3.5) ? 0.008 * uIntensity : ((uMode > 1.5 && uMode < 2.5) || uMode > 5.5 ? 0.0045 * uIntensity : 0.002);
+  pUv.x += sin(uTime * 1.35 + pUv.y * 4.4) * breeze * smoothstep(0.25, 0.90, pUv.y);
+  pUv = clamp(pUv, 0.003, 0.997);
+
   vec3 fallbackSky = mix(vec3(0.24, 0.30, 0.38), vec3(0.56, 0.64, 0.72), pUv.y);
   vec3 bg = uHasMap > 0.5 ? texture2D(uMap, pUv).rgb : fallbackSky;
 
-  // Atmospheric grade per weather mode
-  if (uMode > 1.5 && uMode < 2.5) bg *= vec3(0.46, 0.52, 0.65);
-  else if (uMode > 0.5 && uMode < 1.5) bg *= vec3(0.70, 0.78, 0.88);
-  else if (uMode > 2.5 && uMode < 3.5) bg *= vec3(0.92, 0.96, 1.04);
-  else if (uMode > 3.5 && uMode < 4.5) bg *= vec3(0.21, 0.28, 0.48);
-  else if (uMode > 4.5) bg *= vec3(0.56, 0.64, 0.76);
-  else bg = mix(bg, bg * vec3(1.09, 1.03, 0.93), 0.52);
-
-  // Mid-depth drifting exterior clouds / valley mist / warm sunbeams (differential parallax 1.55x)
-  vec2 cUv = (vUv - 0.5) * 0.88 + 0.5 + uParallax * 1.55;
-  float cloudSpeed = (uMode > 1.5 && uMode < 2.5) ? 0.055 : (uMode > 4.5 ? 0.048 : 0.018);
-  float c1 = fbm(vec2(cUv.x * 3.4 + uTime * cloudSpeed, cUv.y * 2.2));
-  float c2 = fbm(vec2(cUv.x * 5.8 - uTime * cloudSpeed * 0.7, cUv.y * 3.6 + 4.1));
-  float skyMask = smoothstep(0.30, 0.82, cUv.y);
-
+  // 7-mode atmospheric grade matching 3D Bookshelf
   if (uMode < 0.5) {
-    // Golden sunlit exterior mist + diagonal soft sunbeams
-    float beam = sin((cUv.x * 4.2 - cUv.y * 2.8) + uTime * 0.14) * 0.5 + 0.5;
-    beam = pow(beam, 3.0) * smoothstep(0.18, 0.92, cUv.y) * smoothstep(0.98, 0.12, cUv.x);
-    bg += vec3(1.0, 0.91, 0.72) * (beam * 0.13 + c1 * skyMask * 0.06);
-  } else if (uMode > 3.5 && uMode < 4.5) {
-    // Twinkling stars + cool moonlit cloud veil
-    vec2 sg = cUv * vec2(52.0, 34.0);
-    vec2 sid = floor(sg);
-    float sr = hash21(sid + 13.7);
-    if (sr > 0.965) {
-      float sd = length(fract(sg) - 0.5);
-      float tw = 0.58 + 0.42 * sin(uTime * (1.8 + fract(sr * 19.3) * 2.8) + sr * 40.0);
-      float star = smoothstep(0.16, 0.02, sd) * tw * smoothstep(0.45, 0.80, cUv.y);
-      bg += vec3(0.86, 0.92, 1.0) * star * 0.75;
-    }
-    float moonD = length((cUv - vec2(0.72, 0.78)) * vec2(1.4, 1.0));
-    bg += vec3(0.55, 0.70, 0.98) * exp(-moonD * moonD * 18.0) * 0.32;
-    bg += vec3(0.28, 0.36, 0.56) * smoothstep(0.46, 0.84, c1) * skyMask * 0.16;
+    bg *= vec3(1.04, 0.99, 0.92);
+  } else if (uMode < 1.5) {
+    bg *= vec3(1.12, 1.06, 0.93);
+    float sunBloom = exp(-length((vUv - vec2(0.68, 0.78)) * vec2(1.1, 1.4)) * 2.5);
+    bg += vec3(1.0, 0.90, 0.62) * sunBloom * 0.28;
+  } else if (uMode < 2.5) {
+    bg *= vec3(0.74, 0.82, 0.92);
+  } else if (uMode < 3.5) {
+    bg *= vec3(0.48, 0.56, 0.72);
+  } else if (uMode < 4.5) {
+    bg = mix(bg * vec3(0.94, 0.98, 1.08), vec3(0.90, 0.95, 1.0), 0.14 * uIntensity);
+  } else if (uMode < 5.5) {
+    bg *= vec3(0.22, 0.30, 0.52);
   } else {
-    // Wet / stormy / snowy drifting atmospheric clouds & low horizon mist
-    vec3 cloudCol = (uMode > 2.5 && uMode < 3.5) ? vec3(0.86, 0.91, 0.98) : vec3(0.52, 0.60, 0.70);
-    float cloudAmt = smoothstep(0.42, 0.82, c1 * 0.65 + c2 * 0.35) * skyMask * (0.20 + 0.18 * uIntensity);
-    bg = mix(bg, cloudCol, cloudAmt);
-    float lowMist = smoothstep(0.42, 0.02, cUv.y) * (0.14 + 0.16 * uIntensity) * (0.65 + 0.35 * c2);
-    bg = mix(bg, cloudCol * 0.92, lowMist);
+    bg *= vec3(0.62, 0.70, 0.84);
   }
 
-  // Distant volumetric lightning cloud illumination
+  // Mid-depth drifting exterior clouds / mist / sunbeams / night stars
+  vec2 cUv = (vUv - 0.5) * 0.88 + 0.5 + uParallax * 1.55;
+  float cloudSpeed = (uMode > 2.5 && uMode < 3.5) ? 0.068 : (uMode > 5.5 ? 0.056 : (uMode > 1.5 && uMode < 2.5 ? 0.036 : 0.018));
+  float c1 = fbm(vec2(cUv.x * 3.4 + uTime * cloudSpeed, cUv.y * 2.2));
+  float c2 = fbm(vec2(cUv.x * 5.8 - uTime * cloudSpeed * 0.7, cUv.y * 3.6 + 4.1));
+  float skyMask = smoothstep(0.28, 0.82, cUv.y);
+
+  if (uMode < 1.5) {
+    float beam = sin((cUv.x * 4.4 - cUv.y * 2.8) + uTime * 0.14) * 0.5 + 0.5;
+    beam = pow(beam, 2.8) * smoothstep(0.16, 0.92, cUv.y) * smoothstep(0.98, 0.10, cUv.x);
+    float bAmt = uMode > 0.5 ? 0.22 : 0.11;
+    bg += vec3(1.0, 0.92, 0.72) * (beam * bAmt + c1 * skyMask * 0.08);
+  } else if (uMode > 4.5 && uMode < 5.5) {
+    vec2 sg = cUv * vec2(52.0, 42.0);
+    vec2 sid = floor(sg);
+    float sr = hash21(sid + 13.7);
+    if (sr > 0.964) {
+      float sd = length(fract(sg) - 0.5);
+      float tw = 0.55 + 0.45 * sin(uTime * (1.8 + fract(sr * 19.3) * 2.8) + sr * 40.0);
+      float star = smoothstep(0.18, 0.02, sd) * tw * smoothstep(0.42, 0.80, cUv.y);
+      bg += vec3(0.84, 0.91, 1.0) * star * 0.92;
+    }
+    float moonD = length((cUv - vec2(0.72, 0.78)) * vec2(1.4, 1.0));
+    bg += vec3(0.60, 0.74, 1.0) * exp(-moonD * moonD * 16.0) * 0.36;
+    bg += vec3(0.28, 0.38, 0.60) * smoothstep(0.46, 0.84, c1) * skyMask * 0.20;
+  } else {
+    vec3 cloudCol = (uMode > 3.5 && uMode < 4.5) ? vec3(0.88, 0.93, 1.0) : (uMode > 2.5 && uMode < 3.5 ? vec3(0.32, 0.38, 0.50) : vec3(0.52, 0.60, 0.72));
+    float cloudAmt = smoothstep(0.40, 0.82, c1 * 0.65 + c2 * 0.35) * skyMask * (0.22 + 0.22 * uIntensity);
+    bg = mix(bg, cloudCol, cloudAmt);
+    float lowMist = smoothstep(0.42, 0.02, cUv.y) * (0.14 + 0.18 * uIntensity) * (0.65 + 0.35 * c2);
+    bg = mix(bg, cloudCol * 0.94, lowMist);
+  }
+
   if (uLightning > 0.01) {
-    float lCloud = smoothstep(0.32, 0.78, c1) * smoothstep(0.25, 0.85, cUv.y);
-    bg = mix(bg, vec3(0.90, 0.95, 1.0), clamp(uLightning * (0.45 + 0.42 * lCloud), 0.0, 0.86));
+    float lCloud = smoothstep(0.30, 0.78, c1) * smoothstep(0.25, 0.85, cUv.y);
+    bg = mix(bg, vec3(0.90, 0.95, 1.0), clamp(uLightning * (0.45 + 0.45 * lCloud), 0.0, 0.88));
   }
 
   gl_FragColor = vec4(clamp(bg, 0.0, 1.0), 1.0);
 }
 `;
 
-// Subtle recessed window glass pane overlay: sliding wet droplets, snow frost vignette, subtle reflection
+// Recessed window glass pane overlay: sliding raindrops, hail impact rings, snow frost, moonlit sheen
 const BOOK_GLASS_FRAG = `
 uniform float uTime;
-uniform float uMode;
+uniform float uMode; // 0=warm, 1=sun, 2=rain, 3=storm, 4=snow, 5=night, 6=hail
 uniform float uIntensity;
 uniform float uLightning;
 varying vec2 vUv;
@@ -604,20 +606,19 @@ void main() {
   vec3 col = vec3(0.85, 0.92, 1.0);
   float alpha = 0.0;
 
-  // Soft diagonal window pane glass sheen
   float diag = smoothstep(0.42, 0.0, abs((vUv.x - 0.32) - (1.0 - vUv.y) * 0.45));
-  alpha += diag * 0.032;
+  alpha += diag * 0.030;
 
-  if ((uMode > 0.5 && uMode < 2.5) || uMode > 4.5) {
-    // Realistic sliding raindrops & micro-beads clinging to outer glass
+  if (uMode > 1.5 && uMode < 3.5) {
+    // Rain & Storm: sliding droplets + vertical condensation streaks
     for (int layer = 0; layer < 2; layer++) {
       float sx = layer == 0 ? 12.0 : 20.0;
       float sy = layer == 0 ? 7.5 : 13.0;
       vec2 g = vUv * vec2(sx, sy);
-      g.y += uTime * (layer == 0 ? 0.16 : 0.28);
+      g.y += uTime * (layer == 0 ? 0.18 : 0.32) * (0.65 + 0.45 * uIntensity);
       vec2 cid = floor(g);
       float rnd = gHash(cid + float(layer) * 37.3);
-      if (rnd > (layer == 0 ? 0.56 : 0.62)) {
+      if (rnd > (layer == 0 ? 0.54 : 0.60)) {
         vec2 lf = fract(g) - 0.5;
         vec2 off = vec2(gHash(cid + 5.1) - 0.5, gHash(cid + 17.7) - 0.5) * 0.46;
         vec2 d = (lf - off) * vec2(1.0, 0.78);
@@ -625,29 +626,200 @@ void main() {
         float dist = length(d);
         float bead = smoothstep(rad, rad * 0.35, dist);
         float spec = smoothstep(rad * 0.48, rad * 0.08, length(d - vec2(-rad * 0.26, rad * 0.28)));
-        float trail = smoothstep(rad * 0.42, 0.0, abs(d.x)) * smoothstep(0.0, 0.42, -d.y) * smoothstep(0.55, 0.05, -d.y) * 0.22;
-        alpha += (bead * 0.14 + spec * 0.34 + trail) * uIntensity;
+        float trail = smoothstep(rad * 0.42, 0.0, abs(d.x)) * smoothstep(0.0, 0.44, -d.y) * smoothstep(0.56, 0.05, -d.y) * 0.24;
+        alpha += (bead * 0.15 + spec * 0.36 + trail) * uIntensity;
         col = mix(col, vec3(0.92, 0.96, 1.0), spec);
       }
     }
-    float wetEdge = smoothstep(0.24, 0.0, vUv.y) * 0.16 * uIntensity;
-    alpha += wetEdge;
-  } else if (uMode > 2.5 && uMode < 3.5) {
-    // Crisp winter frost vignette framing glass corners
+    alpha += smoothstep(0.24, 0.0, vUv.y) * 0.16 * uIntensity;
+  } else if (uMode > 3.5 && uMode < 4.5) {
+    // Snow: crystalline winter frost framing glass corners & perimeter
     float edgeX = min(vUv.x, 1.0 - vUv.x);
     float edgeY = min(vUv.y, 1.0 - vUv.y);
-    float rim = smoothstep(0.22, 0.0, min(edgeX, edgeY));
+    float rim = smoothstep(0.24, 0.0, min(edgeX, edgeY));
     float crystal = gHash(floor(vUv * vec2(96.0, 64.0)));
-    alpha += rim * (0.20 + 0.16 * crystal) * (0.55 + 0.45 * uIntensity);
+    alpha += rim * (0.24 + 0.18 * crystal) * (0.55 + 0.45 * uIntensity);
     col = vec3(0.90, 0.96, 1.0);
+  } else if (uMode > 5.5) {
+    // Hail: circular glistening ice impacts + expanding concentric glass splash rings
+    vec2 hGrid = vUv * vec2(15.0, 11.0);
+    vec2 hId = floor(hGrid);
+    vec2 hGv = fract(hGrid) - 0.5;
+    float hSeed = gHash(hId);
+    float cycle = fract(uTime * (1.4 + hSeed * 1.5) + hSeed * 17.0);
+    vec2 hOff = (vec2(gHash(hId + 3.1), gHash(hId + 7.7)) - 0.5) * 0.52;
+    float dist = length(hGv - hOff);
+    float core = smoothstep(0.11, 0.02, dist) * (1.0 - smoothstep(0.0, 0.35, cycle));
+    float ringR = mix(0.04, 0.32, cycle);
+    float ring = smoothstep(0.045, 0.008, abs(dist - ringR)) * (1.0 - cycle) * 0.85;
+    float activeCell = step(0.58 - uIntensity * 0.24, gHash(hId + floor(uTime * (1.4 + hSeed * 1.5) + hSeed * 17.0)));
+    float impact = (core + ring) * activeCell * (0.65 + 0.45 * uIntensity);
+    col = mix(vec3(0.80, 0.91, 1.0), vec3(0.98, 1.0, 1.0), clamp(core + ring * 0.5, 0.0, 1.0));
+    alpha += impact * 0.52 + 0.06 * uIntensity;
+  } else if (uMode > 0.5 && uMode < 1.5) {
+    // Sun: warm sunlit golden glass glow
+    float beam = smoothstep(0.05, 0.42, sin(vUv.x * 8.5 + vUv.y * 5.0 + uTime * 0.14) * 0.5 + 0.5);
+    col = vec3(1.0, 0.94, 0.78);
+    alpha += beam * 0.075;
+  } else if (uMode > 4.5 && uMode < 5.5) {
+    // Night: subtle moonlit glass reflection
+    col = vec3(0.76, 0.86, 1.0);
+    alpha += diag * 0.045;
   }
 
   if (uLightning > 0.01) {
-    alpha += uLightning * 0.08;
+    alpha += uLightning * 0.10;
     col = vec3(0.94, 0.97, 1.0);
   }
 
-  gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.55));
+  gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.58));
+}
+`;
+
+// Branching exterior lightning bolt strictly behind glass during storm flashes
+const BOOK_LIGHTNING_FRAG = `
+uniform float uFlash;
+uniform float uSeed;
+varying vec2 vUv;
+float lHash(float n) { return fract(sin(n) * 43758.5453); }
+void main() {
+  if (uFlash < 0.02) discard;
+  float y = 1.0 - vUv.y;
+  float jag = sin(y * 19.0 + uSeed * 11.0) * 0.055 + sin(y * 47.0 + uSeed * 23.0) * 0.022;
+  float cx = 0.48 + (lHash(uSeed) - 0.5) * 0.30 + jag;
+  float d = abs(vUv.x - cx);
+  float core = exp(-d * 135.0);
+  float halo = exp(-d * 22.0) * 0.55;
+  vec3 col = vec3(0.80, 0.90, 1.0) * (core * 2.4 + halo) * uFlash;
+  gl_FragColor = vec4(col, clamp((core + halo) * uFlash, 0.0, 1.0));
+}
+`;
+
+// Multi-layer 3D Fireplace GLSL animated licking flames (rich crimson->orange->gold)
+const HEARTH_FLAME_FRAG = `
+uniform float uTime;
+uniform float uFireOn;
+uniform float uSeed;
+varying vec2 vUv;
+
+float fHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+float fNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(fHash(i), fHash(i + vec2(1.0, 0.0)), f.x),
+    mix(fHash(i + vec2(0.0, 1.0)), fHash(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+float fFbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.52;
+  for (int i = 0; i < 4; i++) {
+    v += a * fNoise(p);
+    p = p * 2.04 + vec2(1.9, 7.7);
+    a *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  if (uFireOn < 0.01) discard;
+  vec2 uv = vUv;
+  float tx = (uv.x - 0.5) * 2.0;
+  float adv1 = fFbm(vec2(uv.x * 5.2 + uSeed, uv.y * 4.2 - uTime * 2.3));
+  float adv2 = fFbm(vec2(uv.x * 8.4 + 3.1 - uSeed, uv.y * 6.2 - uTime * 3.5));
+  float warpX = (adv1 - 0.5) * 0.44 + (adv2 - 0.5) * 0.24;
+
+  float tL = exp(-pow((tx + 0.42 + warpX * 0.92 + sin(uTime * 2.4 + uv.y * 6.0 + uSeed) * 0.08) / mix(0.24, 0.065, uv.y), 2.0));
+  float tC = exp(-pow((tx - 0.02 + warpX * 1.12 + sin(uTime * 2.8 + uv.y * 7.2 + 1.1 + uSeed) * 0.09) / mix(0.30, 0.082, uv.y), 2.0));
+  float tR = exp(-pow((tx - 0.40 + warpX * 0.94 + cos(uTime * 2.6 + uv.y * 6.3 + uSeed) * 0.08) / mix(0.22, 0.062, uv.y), 2.0));
+  float tongues = tL * 0.85 + tC * 1.08 + tR * 0.82;
+
+  float lick = fFbm(vec2((tx + warpX * 1.1) * 6.2 + uSeed, uv.y * 5.2 - uTime * 3.7));
+  float carve = smoothstep(0.22, 0.78, lick);
+  float vEnv = smoothstep(0.02, 0.20, uv.y) * (1.0 - smoothstep(0.34, 0.94, uv.y));
+  float flame = clamp(tongues * carve * vEnv * 1.55 - 0.05, 0.0, 1.0);
+  if (flame < 0.015) discard;
+
+  vec3 fCol = mix(vec3(0.62, 0.06, 0.005), vec3(0.98, 0.28, 0.02), smoothstep(0.04, 0.36, flame));
+  fCol = mix(fCol, vec3(1.0, 0.58, 0.08), smoothstep(0.36, 0.70, flame));
+  fCol = mix(fCol, vec3(1.0, 0.90, 0.48), smoothstep(0.74, 0.98, flame));
+  float blueBase = smoothstep(0.24, 0.08, uv.y) * smoothstep(0.03, 0.16, uv.y) * smoothstep(0.18, 0.60, flame) * 0.45;
+  fCol = mix(fCol, vec3(0.24, 0.42, 0.96), blueBase);
+
+  float flick = 0.90 + 0.06 * sin(uTime * 2.1 + uSeed) + 0.04 * sin(uTime * 3.7);
+  float alpha = clamp(flame * 1.12 * uFireOn, 0.0, 0.96);
+  gl_FragColor = vec4(fCol * flick * 1.28 * alpha, alpha);
+}
+`;
+
+// Glowing pulsing coal & ember bed inside 3D fireplace
+const HEARTH_EMBER_FRAG = `
+uniform float uTime;
+uniform float uFireOn;
+varying vec2 vUv;
+
+float eHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+float eNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(eHash(i), eHash(i + vec2(1.0, 0.0)), f.x),
+    mix(eHash(i + vec2(0.0, 1.0)), eHash(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
+void main() {
+  vec2 c = (vUv - 0.5) * 2.0;
+  float r = length(c * vec2(1.0, 1.25));
+  float mask = smoothstep(1.02, 0.42, r);
+  float n1 = eNoise(vUv * 18.0 + vec2(0.0, uTime * 0.08));
+  float n2 = eNoise(vUv * 36.0 - vec2(uTime * 0.05, 0.0));
+  float coal = n1 * 0.65 + n2 * 0.35;
+  float pulse = 0.72 + 0.28 * sin(uTime * 2.6 + coal * 9.0 + vUv.x * 7.0);
+  vec3 ash = vec3(0.05, 0.035, 0.028) * (0.65 + 0.6 * coal);
+  vec3 hot = mix(vec3(0.42, 0.05, 0.005), vec3(1.0, 0.48, 0.06), smoothstep(0.30, 0.76, coal)) * pulse * 1.45;
+  vec3 col = mix(ash, hot, uFireOn * mask * smoothstep(0.24, 0.72, coal));
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+// GPU-driven rising glowing fireplace sparks
+const HEARTH_SPARK_VERT = `
+attribute vec3 aSeed;
+attribute float aSize;
+uniform float uTime;
+uniform float uFireOn;
+uniform float uPixelRatio;
+varying vec3 vColor;
+varying float vAlpha;
+void main() {
+  float life = fract(aSeed.x + uTime * aSeed.y);
+  vec3 p = position;
+  p.y += life * 1.24;
+  p.x += sin(uTime * 2.6 + aSeed.z + life * 6.0) * 0.14 * (0.3 + life);
+  p.z += cos(uTime * 2.1 + aSeed.z + life * 4.5) * 0.06 * life;
+  float cool = pow(1.0 - life, 0.75);
+  vColor = vec3(1.0, 0.86 - life * 0.62, max(0.02, 0.28 - life * 0.25)) * cool;
+  vAlpha = 0.92 * uFireOn * smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.74, 1.0, life));
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_PointSize = aSize * uPixelRatio * (7.5 / max(1.5, -mv.z));
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const HEARTH_SPARK_FRAG = `
+varying vec3 vColor;
+varying float vAlpha;
+void main() {
+  float d = length(gl_PointCoord - 0.5);
+  if (d > 0.5 || vAlpha < 0.01) discard;
+  float glow = exp(-d * d * 18.0);
+  gl_FragColor = vec4(vColor * 1.5, glow * vAlpha);
 }
 `;
 
@@ -774,9 +946,9 @@ void main() {
 
 class BookCanvasPaginator {
   constructor(book, content, paperDef, fontSize, onAsyncAsset) {
-    this.book = book;
-    this.content = content;
-    this.paperDef = paperDef;
+    this.book = book || { id: "", title: "", authors: [], has_cover: false };
+    this.content = content || { mode: "reflow", chapters: [] };
+    this.paperDef = paperDef || PAPER_STYLES[0];
     this.fontSize = Math.max(14, Math.min(28, Number(fontSize) || 18));
     this.onAsyncAsset = onAsyncAsset;
     this.pages = [];
@@ -787,7 +959,7 @@ class BookCanvasPaginator {
   }
 
   _loadCover() {
-    if (!this.book || !this.book.has_cover) return;
+    if (!this.book || !this.book.id || !this.book.has_cover) return;
     const im = new Image();
     im.crossOrigin = "anonymous";
     im.onload = () => {
@@ -1472,6 +1644,7 @@ class SanctuaryBookEngine {
   constructor() {
     this.active = false;
     this._paused = false;
+    this._mountSeq = 0;
     this.container = null;
     this.host = null;
     this.app = null;
@@ -1580,9 +1753,23 @@ class SanctuaryBookEngine {
     this.propDrag = null;
     this.seatRig = null;
     this.seatGroups = {};
+    this.seatingWorldGroup = null;
+    this.seatingWorlds = {};
+    this.sofaCoffeeTable = null;
+    this.hearthFlameMats = [];
+    this.hearthEmberMat = null;
+    this.hearthSparkPts = null;
+    this.hearthSparkMat = null;
+    this.windowRig = null;
+    this.lightningMesh = null;
+    this.lightningMat = null;
+    this.lightningSeed = 1.0;
     this.seatBounce = 0.0;
     this.seatBouncePhase = 0.0;
     this.petRig = null;
+    this.parrotBubbleEl = null;
+    this._parrotBubbleTimer = 0;
+    this._parrotBubbleVisible = false;
 
     this._dragNormal = new THREE.Vector3(0, 1, 0);
     this._dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -1768,12 +1955,13 @@ class SanctuaryBookEngine {
   }
 
   getInteriorDef() {
-    const id = this.settings.interior || "walnut_study";
-    return INTERIORS.find((x) => x.id === id) || INTERIORS[0];
+    const id = (this.settings && this.settings.interior) || "walnut_study";
+    return getInteriorById(id);
   }
 
   getSeatDef() {
-    const id = this.settings.seating || "armchair";
+    let id = this.settings.seating || "armchair";
+    if (id === "rocker") id = "rocking_chair";
     return SEATING_OPTIONS.find((x) => x.id === id) || SEATING_OPTIONS[1];
   }
 
@@ -1789,10 +1977,12 @@ class SanctuaryBookEngine {
 
   async mount(container, app, book, opts = {}) {
     this.unmount();
+    const seq = ++this._mountSeq;
     this.active = true;
     this.container = container;
+    if (this.container) this.container.classList.remove("hidden");
     this.app = app;
-    this.book = book;
+    this.book = book || { id: "", title: "", authors: [], has_cover: false };
     this.onBackToShelf = typeof opts.onBack === "function" ? opts.onBack : null;
 
     const rawSanc = (app && app.state && app.state.settings && app.state.settings.sanctuary) || {};
@@ -1867,14 +2057,23 @@ class SanctuaryBookEngine {
     this.pageJumpOpen = false;
     this._pinchDist = 0;
 
-    container.innerHTML = `<div class="sanc-book-canvas" id="sancBookHost" style="touch-action:none"></div>
+    container.innerHTML = `<div class="sanc-book-canvas sanctuary-canvas-host" id="sancBookHost" style="position:absolute;inset:0;width:100%;height:100%;overflow:hidden;touch-action:none;"></div>
       <div class="sanc-mag-lens hidden" id="sancMagLens"><canvas width="210" height="210"></canvas></div>
       <div class="sanc-tooltip hidden" id="sancBookTooltip"></div>
+      <div id="sancParrotBubble" style="position:absolute;z-index:9400;max-width:260px;padding:8px 12px;border-radius:8px;background:var(--surface-solid,rgba(24,20,34,0.94));color:var(--text,#fff);border:1.5px solid var(--accent,#8b5cf6);box-shadow:0 10px 26px rgba(0,0,0,0.42);font-size:12.5px;font-weight:700;line-height:1.35;pointer-events:none;opacity:0;transform:translate(-50%,-100%);transition:opacity 0.22s ease;display:none;"></div>
       <div class="sanctuary-hud-layer" id="sancBookHud"></div>`;
     this.host = container.querySelector("#sancBookHost");
-    if (this.host) this.host.style.touchAction = "none";
+    if (this.host) {
+      this.host.style.position = "absolute";
+      this.host.style.inset = "0";
+      this.host.style.width = "100%";
+      this.host.style.height = "100%";
+      this.host.style.overflow = "hidden";
+      this.host.style.touchAction = "none";
+    }
     this.hudLayer = container.querySelector("#sancBookHud");
     this.tooltipEl = container.querySelector("#sancBookTooltip");
+    this.parrotBubbleEl = container.querySelector("#sancParrotBubble");
     this.magEl = container.querySelector("#sancMagLens");
     this.magCanvas = this.magEl ? this.magEl.querySelector("canvas") : null;
 
@@ -1889,8 +2088,14 @@ class SanctuaryBookEngine {
       return;
     }
 
-    const w = Math.max(320, (this.host && this.host.clientWidth) || container.clientWidth || window.innerWidth);
-    const h = Math.max(240, (this.host && this.host.clientHeight) || container.clientHeight || window.innerHeight - 40);
+    const parentEl = this.host ? this.host.parentElement : null;
+    let initW = (this.host && this.host.clientWidth) || 0;
+    let initH = (this.host && this.host.clientHeight) || 0;
+    if (initW < 320) initW = (parentEl && parentEl.clientWidth >= 320 ? parentEl.clientWidth : 0) || (container.clientWidth >= 320 ? container.clientWidth : 0) || window.innerWidth || 1280;
+    if (initH < 240) initH = (parentEl && parentEl.clientHeight >= 240 ? parentEl.clientHeight : 0) || (container.clientHeight >= 240 ? container.clientHeight : 0) || (window.innerHeight - 40) || 720;
+    const w = Math.max(320, Math.round(initW));
+    const h = Math.max(240, Math.round(initH));
+    warmUpBotanicalAssets();
     this._dprCap = Math.min(window.devicePixelRatio || 1, 1.5);
     this._curDpr = this._dprCap;
     this._avgFrameMs = 16.0;
@@ -1899,6 +2104,9 @@ class SanctuaryBookEngine {
     this._hearthMix = this.settings.light_fire !== false ? 1.0 : 0.0;
     this.renderer.setPixelRatio(this._curDpr);
     this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.width = "100%";
+    this.renderer.domElement.style.height = "100%";
+    this.renderer.domElement.style.display = "block";
     this.renderer.domElement.style.touchAction = "none";
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1909,7 +2117,41 @@ class SanctuaryBookEngine {
     this.host.appendChild(this.renderer.domElement);
     this._contextLost = false;
     this._onCtxLost = (ev) => { ev.preventDefault(); this._contextLost = true; };
-    this._onCtxRestored = () => { this._contextLost = false; if (this.active) this._refreshSpreadTextures(); };
+    this._onCtxRestored = () => {
+      this._contextLost = false;
+      if (!this.active || seq !== this._mountSeq || !this.renderer || !this.scene) return;
+      if (this.envRT) {
+        try { this.envRT.dispose(); } catch (_e) {}
+        this.envRT = null;
+        this.scene.environment = null;
+      }
+      this._loadEnvironmentIBL(seq).then(() => {
+        if (!this.active || seq !== this._mountSeq) return;
+        this._cachedPageL = -1;
+        this._cachedPageR = -1;
+        [
+          this.texL, this.texR, this.texTurnF, this.texTurnB,
+          this.whiteTex, this.coverTex, this.curPaperTex, this.curOutdoorTex, this._paperBumpTex,
+        ].forEach((tx) => { if (tx) tx.needsUpdate = true; });
+        if (this.scene) {
+          this.scene.traverse((obj) => {
+            if (!obj || !obj.material) return;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (!m) continue;
+              if (m.map) m.map.needsUpdate = true;
+              if (m.normalMap) m.normalMap.needsUpdate = true;
+              if (m.roughnessMap) m.roughnessMap.needsUpdate = true;
+              if (m.bumpMap) m.bumpMap.needsUpdate = true;
+              m.needsUpdate = true;
+            }
+          });
+        }
+        this._refreshSpreadTextures();
+        this._syncBookStyle();
+        this._applyLighting();
+      });
+    };
     this.renderer.domElement.addEventListener("webglcontextlost", this._onCtxLost, false);
     this.renderer.domElement.addEventListener("webglcontextrestored", this._onCtxRestored, false);
     this._paused = Boolean(document.hidden);
@@ -1922,7 +2164,7 @@ class SanctuaryBookEngine {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color("#140f0c");
-    this.camera = new THREE.PerspectiveCamera(CAM_FOV, w / h, 0.1, 45);
+    this.camera = new THREE.PerspectiveCamera(CAM_FOV, w / h, CAM_NEAR, CAM_FAR);
     this.camera.position.copy(BASE_CAM_POS);
     this._tmpLookCur.copy(BASE_CAM_LOOK);
     this.camera.lookAt(this._tmpLookCur);
@@ -1940,7 +2182,7 @@ class SanctuaryBookEngine {
     this.bindEvents(this.renderer.domElement);
     this.renderHud();
 
-    this.readyPromise = this._bootAsync(book, opts).catch((err) => {
+    this.readyPromise = this._bootAsync(this.book, opts, seq).catch((err) => {
       console.error("SanctuaryBook boot error:", err);
     });
     if (!this._paused) this._startLoop();
@@ -1998,24 +2240,24 @@ class SanctuaryBookEngine {
     this.scene.add(this.hemiLight);
 
     this.keyLight = new THREE.DirectionalLight(0xe4eeff, 1.85);
-    this.keyLight.position.set(-2.2, 4.4, -2.9);
+    this.keyLight.position.set(-5.2, 4.4, -1.2);
     this.keyLight.target.position.set(0, 0, 0.2);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(2048, 2048);
-    this.keyLight.shadow.camera.left = -6.0;
-    this.keyLight.shadow.camera.right = 6.0;
-    this.keyLight.shadow.camera.top = 5.5;
-    this.keyLight.shadow.camera.bottom = -5.5;
+    this.keyLight.shadow.camera.left = -6.5;
+    this.keyLight.shadow.camera.right = 6.5;
+    this.keyLight.shadow.camera.top = 6.0;
+    this.keyLight.shadow.camera.bottom = -6.0;
     this.keyLight.shadow.camera.near = 0.4;
-    this.keyLight.shadow.camera.far = 18;
+    this.keyLight.shadow.camera.far = 20;
     this.keyLight.shadow.bias = -0.0004;
     this.keyLight.shadow.normalBias = 0.025;
     this.keyLight.shadow.radius = 3.5;
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
 
-    this.hearthLight = new THREE.PointLight(0xff9b48, 1.4, 14, 1.6);
-    this.hearthLight.position.set(5.4, 2.2, 0.6);
+    this.hearthLight = new THREE.PointLight(0xff8e36, 1.65, 16, 1.5);
+    this.hearthLight.position.set(5.2, 2.0, 0.4);
     this.hearthLight.castShadow = false;
     this.scene.add(this.hearthLight);
 
@@ -2024,8 +2266,8 @@ class SanctuaryBookEngine {
     this.bounceLight.castShadow = false;
     this.scene.add(this.bounceLight);
 
-    this.wallWashLight = new THREE.PointLight(0xffdfba, 1.35, 14, 1.4);
-    this.wallWashLight.position.set(0.4, 2.3, -1.6);
+    this.wallWashLight = new THREE.PointLight(0xffdfba, 1.35, 15, 1.4);
+    this.wallWashLight.position.set(0.4, 2.3, -1.8);
     this.wallWashLight.castShadow = false;
     this.scene.add(this.wallWashLight);
 
@@ -2035,22 +2277,25 @@ class SanctuaryBookEngine {
     this.scene.add(this.fillLight);
   }
 
-  _loadEnvironmentIBL() {
+  _loadEnvironmentIBL(seq = this._mountSeq) {
     return new Promise((resolve) => {
-      if (!this.renderer || !this.scene) { resolve(); return; }
+      if (!this.active || seq !== this._mountSeq || !this.renderer || !this.scene) { resolve(); return; }
       const loader = new THREE.TextureLoader();
       loader.load(
         "/sanctuary/tex/study_env.jpg",
         (tx) => {
-          if (!this.active || !this.renderer || !this.scene) { tx.dispose(); resolve(); return; }
+          if (!this.active || seq !== this._mountSeq || !this.renderer || !this.scene) { tx.dispose(); resolve(); return; }
           tx.mapping = THREE.EquirectangularReflectionMapping;
           tx.colorSpace = THREE.SRGBColorSpace;
-          const pmrem = new THREE.PMREMGenerator(this.renderer);
-          pmrem.compileEquirectangularShader();
-          this.envRT = pmrem.fromEquirectangular(tx);
-          this.scene.environment = this.envRT.texture;
-          this.scene.environmentIntensity = 0.65;
-          pmrem.dispose();
+          try {
+            const pmrem = new THREE.PMREMGenerator(this.renderer);
+            pmrem.compileEquirectangularShader();
+            if (this.envRT) this.envRT.dispose();
+            this.envRT = pmrem.fromEquirectangular(tx);
+            this.scene.environment = this.envRT.texture;
+            this.scene.environmentIntensity = 0.65;
+            pmrem.dispose();
+          } catch (_e) {}
           tx.dispose();
           resolve();
         },
@@ -2060,33 +2305,39 @@ class SanctuaryBookEngine {
     });
   }
 
-  async _bootAsync(book, opts) {
+  async _bootAsync(book, opts, seq = this._mountSeq) {
+    const safeBook = book || { id: "", title: "", authors: [], has_cover: false };
+    const bookIdEnc = safeBook.id ? encodeURIComponent(safeBook.id) : "";
     const [metaRes, contentRes, sketchRes] = await Promise.all([
       fetch("/sanctuary/tex/props_pets_meta.json").then((r) => r.ok ? r.json() : {}).catch(() => ({})),
-      fetch(`/api/book/${encodeURIComponent(book.id)}/content`).then((r) => r.ok ? r.json() : null).catch(() => null),
-      fetch(`/api/book/${encodeURIComponent(book.id)}/sketches`).then((r) => r.ok ? r.json() : {}).catch(() => ({})),
+      bookIdEnc ? fetch(`/api/book/${bookIdEnc}/content`).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
+      bookIdEnc ? fetch(`/api/book/${bookIdEnc}/sketches`).then((r) => r.ok ? r.json() : {}).catch(() => ({})) : Promise.resolve({}),
     ]);
-    if (!this.active) return;
+    if (!this.active || seq !== this._mountSeq) return;
 
     this.meta = metaRes || {};
     if (contentRes && contentRes.mode === "djvu" && this.app && this.app.openClassicBook) {
-      this.app.openClassicBook(book);
+      this.app.openClassicBook(safeBook);
       return;
     }
-    this.content = contentRes || { mode: "reflow", chapters: [{ index: 0, title: book.title || "", html: "<p></p>" }] };
+    const rawChapters = contentRes && Array.isArray(contentRes.chapters) ? contentRes.chapters : [];
+    this.content = contentRes
+      ? Object.assign({}, contentRes, { chapters: rawChapters })
+      : { mode: "reflow", chapters: [{ index: 0, title: safeBook.title || "", html: "<p></p>" }] };
     this.sketches = (sketchRes && typeof sketchRes === "object") ? sketchRes : {};
 
     await Promise.all([
-      this._loadEnvironmentIBL(),
-      this._preloadCoreTextures(),
-      this._loadRealCoverTex(book),
-      this._loadPaperTex(this.getPaperDef()),
-      this._loadOutdoorTex(this._outdoorFile(this.settings.light_window)),
+      this._loadEnvironmentIBL(seq),
+      this._preloadCoreTextures(seq),
+      this._loadRealCoverTex(safeBook, seq),
+      this._loadPaperTex(this.getPaperDef(), seq),
+      this._loadInteriorVistaTex(this.getInteriorDef().id, seq),
     ]);
-    if (!this.active) return;
+    if (!this.active || seq !== this._mountSeq) return;
 
     this._buildSurfaces();
     this._buildBackWallAndWindow();
+    this._buildSeatingWorlds();
     this._buildBookRig();
     this._buildPropsAndPerch();
     this._buildPetRig();
@@ -2094,37 +2345,37 @@ class SanctuaryBookEngine {
     this._buildDustMotes();
 
     this.paginator = new BookCanvasPaginator(
-      book,
+      safeBook,
       this.content,
       this.getPaperDef(),
       this.settings.book_font_size,
-      () => { if (this.active) this._refreshSpreadTextures(); }
+      () => { if (this.active && seq === this._mountSeq) this._refreshSpreadTextures(); }
     );
 
+    const totalPages = Math.max(2, (this.paginator && this.paginator.pages) ? this.paginator.pages.length : 2);
     if (typeof opts.startSpread === "number") {
-      this.spreadLeftIdx = Math.max(0, Math.min(this.paginator.pages.length - 2, opts.startSpread - (opts.startSpread % 2)));
-    } else if (book.progress > 0.02 && this.paginator.pages.length > 2) {
-      const approx = Math.floor(book.progress * this.paginator.pages.length);
-      this.spreadLeftIdx = Math.max(0, Math.min(this.paginator.pages.length - 2, approx - (approx % 2)));
+      this.spreadLeftIdx = Math.max(0, Math.min(totalPages - 2, opts.startSpread - (opts.startSpread % 2)));
+    } else if (safeBook.progress > 0.02 && totalPages > 2) {
+      const approx = Math.floor(safeBook.progress * totalPages);
+      this.spreadLeftIdx = Math.max(0, Math.min(totalPages - 2, approx - (approx % 2)));
     } else {
-      this.spreadLeftIdx = opts.openText ? 2 : 0;
+      this.spreadLeftIdx = opts.openText ? Math.min(2, totalPages - 2) : 0;
     }
 
     this._refreshSpreadTextures();
     this._syncBookStyle();
     this._applySurfaceVisibility();
+    this._applySeatingWorld();
     this._applyLighting();
     this._syncAudio(false);
     if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playBookOpen();
     this.renderHud();
   }
 
-  async _preloadCoreTextures() {
+  async _preloadCoreTextures(seq = this._mountSeq) {
     const [
       wAlb, wNrm, wRgh,
       sAlb, sNrm,
-      bAlb, bNrm,
-      lAlb, lNrm,
       leatherAlb, leatherNrm,
     ] = await Promise.all([
       this._loadTex("/sanctuary/tex/surf_walnut_planks.jpg", true),
@@ -2132,18 +2383,13 @@ class SanctuaryBookEngine {
       this._loadLinearTex("/sanctuary/tex/surf_walnut_planks_rough.jpg", true),
       this._loadTex("/sanctuary/tex/surf_sidetable.jpg", false),
       this._loadLinearTex("/sanctuary/tex/surf_sidetable_nrm.jpg", false),
-      this._loadTex("/sanctuary/tex/surf_bed.jpg", false),
-      this._loadLinearTex("/sanctuary/tex/surf_bed_nrm.jpg", false),
-      this._loadTex("/sanctuary/tex/surf_lap.jpg", false),
-      this._loadLinearTex("/sanctuary/tex/surf_lap_nrm.jpg", false),
       this._loadTex("/sanctuary/tex/leather_grain.jpg", true),
       this._loadLinearTex("/sanctuary/tex/leather_grain_nrm.jpg", true),
     ]);
+    if (!this.active || seq !== this._mountSeq) return;
     this.texBank = {
       wAlb, wNrm, wRgh,
       sAlb, sNrm,
-      bAlb, bNrm,
-      lAlb, lNrm,
       leatherAlb, leatherNrm,
     };
   }
@@ -2151,9 +2397,11 @@ class SanctuaryBookEngine {
   _loadTex(url, repeat = false) {
     const key = (repeat ? "rep:" : "sr:") + url;
     if (this.texCache.has(key)) return this.texCache.get(key);
+    const seq = this._mountSeq;
     const loader = new THREE.TextureLoader();
     const p = new Promise((resolve) => {
       loader.load(url, (tx) => {
+        if (!this.active || seq !== this._mountSeq) { tx.dispose(); resolve(null); return; }
         tx.colorSpace = THREE.SRGBColorSpace;
         tx.minFilter = THREE.LinearMipmapLinearFilter;
         tx.magFilter = THREE.LinearFilter;
@@ -2172,9 +2420,11 @@ class SanctuaryBookEngine {
   _loadLinearTex(url, repeat = false) {
     const key = (repeat ? "linrep:" : "lin:") + url;
     if (this.texCache.has(key)) return this.texCache.get(key);
+    const seq = this._mountSeq;
     const loader = new THREE.TextureLoader();
     const p = new Promise((resolve) => {
       loader.load(url, (tx) => {
+        if (!this.active || seq !== this._mountSeq) { tx.dispose(); resolve(null); return; }
         tx.colorSpace = THREE.NoColorSpace;
         tx.minFilter = THREE.LinearMipmapLinearFilter;
         tx.magFilter = THREE.LinearFilter;
@@ -2190,26 +2440,40 @@ class SanctuaryBookEngine {
     return p;
   }
 
-  async _loadRealCoverTex(book) {
-    if (!book || !book.has_cover) { this.coverTex = null; return; }
+  async _loadRealCoverTex(book, seq = this._mountSeq) {
+    if (!book || !book.id || !book.has_cover) { this.coverTex = null; return; }
     let tx = await this._loadTex(`/api/cover-hd/${encodeURIComponent(book.id)}`, false);
+    if (!this.active || seq !== this._mountSeq) return;
     if (!tx) tx = await this._loadTex(`/api/cover/${encodeURIComponent(book.id)}`, false);
+    if (!this.active || seq !== this._mountSeq) return;
     this.coverTex = tx;
   }
 
-  async _loadPaperTex(pd) {
+  async _loadPaperTex(pd, seq = this._mountSeq) {
     if (!pd || !pd.tex) { this.curPaperTex = null; return; }
-    this.curPaperTex = await this._loadTex(pd.tex, false);
+    const tx = await this._loadTex(pd.tex, false);
+    if (!this.active || seq !== this._mountSeq) return;
+    this.curPaperTex = tx;
   }
 
-  _outdoorFile(mode) {
-    if (mode === "snow") return "out_winter_snow.jpg";
-    if (mode === "rain" || mode === "storm" || mode === "hail" || mode === "night") return "out_forest_storm.jpg";
-    return "out_garden_day.jpg";
-  }
-
-  async _loadOutdoorTex(file) {
-    this.curOutdoorTex = await this._loadTex(`/sanctuary/tex/${file}`, false);
+  // Exact 12 per-interior vistas locked across all 7 weather states (100% Bookshelf parity!)
+  async _loadInteriorVistaTex(interiorId, seq = this._mountSeq) {
+    const def = getInteriorById(interiorId);
+    const id = def ? def.id : String(interiorId || "walnut_study");
+    const assetUrl = (def && def.vistaAssetUrl) || `/api/sanctuary/asset/vista_${encodeURIComponent(id)}.webp`;
+    const texUrl = (def && def.vistaUrl) || `/sanctuary/tex/vista_${encodeURIComponent(id)}.webp`;
+    let tx = await this._loadTex(assetUrl, false);
+    if (!this.active || seq !== this._mountSeq) return;
+    if (!tx) {
+      tx = await this._loadTex(texUrl, false);
+      if (!this.active || seq !== this._mountSeq) return;
+    }
+    if (!tx) {
+      tx = await this._loadTex("/sanctuary/tex/out_garden_day.jpg", false);
+      if (!this.active || seq !== this._mountSeq) return;
+    }
+    this.curOutdoorTex = tx;
+    this._loadedVistaInteriorId = id;
     if (this.outdoorMat) {
       this.outdoorMat.uniforms.uMap.value = this.curOutdoorTex || this.whiteTex;
       this.outdoorMat.uniforms.uHasMap.value = this.curOutdoorTex ? 1.0 : 0.0;
@@ -2769,6 +3033,156 @@ class SanctuaryBookEngine {
     return bundle;
   }
 
+  _getProceduralFabricTexSet(kind, baseHex, accentHex = "") {
+    const key = `fab:${kind}:${baseHex}:${accentHex}`;
+    if (this._roomTexCache.has(key)) return this._roomTexCache.get(key);
+    const sz = 512;
+    const dCv = document.createElement("canvas");
+    dCv.width = sz;
+    dCv.height = sz;
+    const g = dCv.getContext("2d");
+    const hBuf = new Float32Array(sz * sz);
+    const rBuf = new Float32Array(sz * sz);
+    const img = g.createImageData(sz, sz);
+    const d = img.data;
+    const cBase = new THREE.Color(baseHex || "#ddd4c4");
+    const cAcc = new THREE.Color(accentHex || "#9a8268");
+    const br = cBase.r * 255, bg = cBase.g * 255, bb = cBase.b * 255;
+    const ar = cAcc.r * 255, ag = cAcc.g * 255, ab = cAcc.b * 255;
+
+    for (let y = 0; y < sz; y++) {
+      const ny = y / sz;
+      for (let x = 0; x < sz; x++) {
+        const nx = x / sz;
+        const idx = (y * sz + x) * 4;
+        const i1 = y * sz + x;
+        const micro = (sbHash2D(x, y) - 0.5) * 0.06;
+
+        if (kind === "quilted_duvet") {
+          // Single seamless diamond-quilted linen duvet (1:1 UV, ZERO duplicated seams!)
+          const u1 = ((nx * 8.0 + ny * 8.0) % 1 + 1) % 1;
+          const u2 = ((nx * 8.0 - ny * 8.0) % 1 + 1) % 1;
+          const d1 = Math.min(u1, 1.0 - u1);
+          const d2 = Math.min(u2, 1.0 - u2);
+          const stitchDist = Math.min(d1, d2);
+          const crease = 1.0 - Math.exp(-Math.pow(stitchDist * 14.0, 2.0));
+          const puff = 0.86 + 0.16 * crease;
+          const linen = ((x % 3 === 0) ? 0.024 : -0.014) + ((y % 3 === 0) ? 0.024 : -0.014);
+          const fold = Math.sin(nx * Math.PI * 2.0 + Math.sin(ny * 4.0) * 0.6) * 0.035;
+          const sh = puff + linen + fold + micro;
+          d[idx] = Math.max(12, Math.min(255, Math.round(br * sh)));
+          d[idx + 1] = Math.max(12, Math.min(255, Math.round(bg * sh)));
+          d[idx + 2] = Math.max(12, Math.min(255, Math.round(bb * sh)));
+          hBuf[i1] = 0.25 + 0.62 * crease + linen * 1.4 + micro;
+          rBuf[i1] = 0.90 - crease * 0.05;
+        } else if (kind === "herringbone_wool") {
+          // Fine seamless herringbone wool lap blanket (1:1 UV, zero armchair duplication!)
+          const stripe = Math.floor(x / 16) % 2;
+          const diag = stripe === 0 ? ((x + y) % 16) : ((x - y + 512) % 16);
+          const twill = Math.sin((diag / 16) * Math.PI * 2.0) * 0.095;
+          const yarn = (sbHash2D(x >> 1, y >> 1) - 0.5) * 0.08 + micro;
+          const mixA = twill > 0 ? 0.22 : 0.0;
+          const rC = br * (1 - mixA) + ar * mixA;
+          const gC = bg * (1 - mixA) + ag * mixA;
+          const bC = bb * (1 - mixA) + ab * mixA;
+          const sh = 0.92 + twill + yarn;
+          d[idx] = Math.max(10, Math.min(255, Math.round(rC * sh)));
+          d[idx + 1] = Math.max(10, Math.min(255, Math.round(gC * sh)));
+          d[idx + 2] = Math.max(10, Math.min(255, Math.round(bC * sh)));
+          hBuf[i1] = 0.48 + twill * 2.4 + yarn * 1.2;
+          rBuf[i1] = 0.94;
+        } else if (kind === "knit_throw") {
+          // Chunky cable-knit throw blanket
+          const col = (x % 24) / 24;
+          const row = (y % 16) / 16;
+          const cable = Math.sin(col * Math.PI * 2.0 + Math.sin(row * Math.PI * 2.0) * 0.8) * 0.14;
+          const rib = Math.cos(row * Math.PI * 2.0) * 0.08;
+          const sh = 0.90 + cable + rib + micro;
+          d[idx] = Math.max(10, Math.min(255, Math.round(br * sh)));
+          d[idx + 1] = Math.max(10, Math.min(255, Math.round(bg * sh)));
+          d[idx + 2] = Math.max(10, Math.min(255, Math.round(bb * sh)));
+          hBuf[i1] = 0.48 + cable * 2.2 + rib * 1.6;
+          rBuf[i1] = 0.95;
+        } else if (kind === "braided_rug") {
+          // Concentric oval braided country rug
+          const dx = (nx - 0.5) * 2.0;
+          const dy = (ny - 0.5) * 2.0;
+          const r = Math.hypot(dx, dy);
+          const ang = Math.atan2(dy, dx);
+          const band = Math.floor(r * 16.0);
+          const braid = Math.sin(ang * (22.0 + band * 4.0) + (band % 2) * 1.5) * 0.10;
+          const seam = Math.sin(r * 16.0 * Math.PI * 2.0) * 0.08;
+          const palette = [
+            [148, 86, 54],
+            [184, 152, 108],
+            [92, 108, 82],
+            [126, 58, 48],
+            [168, 134, 88],
+          ];
+          const pCol = palette[band % palette.length];
+          const sh = 0.90 + braid + seam + micro;
+          d[idx] = Math.max(12, Math.min(255, Math.round(pCol[0] * sh)));
+          d[idx + 1] = Math.max(12, Math.min(255, Math.round(pCol[1] * sh)));
+          d[idx + 2] = Math.max(12, Math.min(255, Math.round(pCol[2] * sh)));
+          hBuf[i1] = 0.50 + braid * 2.0 + seam * 2.2;
+          rBuf[i1] = 0.95;
+        } else if (kind === "limestone_mantel") {
+          // Carved warm limestone/marble fireplace stone
+          const vein = Math.sin(nx * 14.0 + Math.sin(ny * 9.0) * 2.4) * 0.055 + Math.cos(ny * 22.0 - nx * 7.0) * 0.035;
+          const grain = (sbHash2D(x >> 1, y >> 1) - 0.5) * 0.08 + micro;
+          const sh = 0.94 + vein + grain;
+          d[idx] = Math.max(18, Math.min(255, Math.round(br * sh)));
+          d[idx + 1] = Math.max(18, Math.min(255, Math.round(bg * sh)));
+          d[idx + 2] = Math.max(18, Math.min(255, Math.round(bb * sh)));
+          hBuf[i1] = 0.52 + vein * 1.4 + grain * 1.8;
+          rBuf[i1] = 0.72 - vein * 0.35;
+        } else if (kind === "brick_firebox") {
+          // Dark soot-aged firebox masonry bricks
+          const rows = 12, cols = 6;
+          const rH = sz / rows, cW = sz / cols;
+          const row = Math.floor(y / rH);
+          const ly = (y % rH) / rH;
+          const off = (row % 2) * (cW * 0.5);
+          const sx = (x + off) % sz;
+          const col = Math.floor(sx / cW);
+          const lx = (sx % cW) / cW;
+          const edge = Math.min(Math.min(lx, 1 - lx) * cW, Math.min(ly, 1 - ly) * rH);
+          const isMortar = edge < 2.8;
+          const tone = 0.72 + sbHash2D(col + row * 11, row * 7) * 0.34;
+          const soot = 0.52 + 0.48 * Math.min(1.0, Math.hypot(nx - 0.5, ny - 0.35) * 1.35);
+          if (isMortar) {
+            d[idx] = 20; d[idx + 1] = 17; d[idx + 2] = 15;
+            hBuf[i1] = 0.14; rBuf[i1] = 0.96;
+          } else {
+            const sh = tone * soot + micro;
+            d[idx] = Math.max(14, Math.min(160, Math.round(br * sh)));
+            d[idx + 1] = Math.max(10, Math.min(120, Math.round(bg * sh)));
+            d[idx + 2] = Math.max(8, Math.min(95, Math.round(bb * sh)));
+            hBuf[i1] = 0.62 + micro * 2.0; rBuf[i1] = 0.90;
+          }
+        } else {
+          // Soft tufted velvet / woven upholstery
+          const nap = Math.sin(nx * 60.0) * 0.025 + Math.cos(ny * 60.0) * 0.025 + (sbHash2D(x >> 1, y >> 1) - 0.5) * 0.07 + micro;
+          const sh = 0.94 + nap;
+          d[idx] = Math.max(10, Math.min(255, Math.round(br * sh)));
+          d[idx + 1] = Math.max(10, Math.min(255, Math.round(bg * sh)));
+          d[idx + 2] = Math.max(10, Math.min(255, Math.round(bb * sh)));
+          hBuf[i1] = 0.50 + nap * 2.2;
+          rBuf[i1] = 0.88 - nap * 0.20;
+        }
+        d[idx + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const map = this._trackTex(new THREE.CanvasTexture(dCv));
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = Math.min(8, this.maxAniso);
+    const { normalMap, roughnessMap } = this._buildNormalAndRoughFromHeight(hBuf, rBuf, sz, kind === "brick_firebox" ? 3.0 : 1.9, 1, 1);
+    const bundle = { map, normalMap, roughnessMap };
+    this._roomTexCache.set(key, bundle);
+    return bundle;
+  }
+
   _buildSurfaces() {
     if (this.surfaceGroup) this.scene.remove(this.surfaceGroup);
     this.surfaceGroup = new THREE.Group();
@@ -2780,7 +3194,7 @@ class SanctuaryBookEngine {
     const floorTex = this._getRoomFloorTextureSet(cat);
     const rugTex = this._getRugTextureSet();
 
-    // Textured hardwood / stone flagstone room floor at exact y = -1.60
+    // Textured hardwood / stone flagstone room floor at exact y = -1.600
     this.floorMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: floorTex.map,
@@ -2790,13 +3204,13 @@ class SanctuaryBookEngine {
       roughness: 0.78,
       metalness: 0.02,
     }));
-    const floor = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(22, 16)), this.floorMat);
+    const floor = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(24, 18)), this.floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, -1.60, 0.5);
+    floor.position.set(0, -1.600, 0.5);
     floor.receiveShadow = true;
     this.surfaceGroup.add(floor);
 
-    // Cozy woven study rug sitting cleanly atop floor at y = -1.594
+    // Physical 3D woven study rug sitting cleanly atop floor (y = -1.600..-1.572 -> >= 0.028 separation, ZERO Z-fighting!)
     this.rugMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: rugTex.map,
@@ -2805,13 +3219,13 @@ class SanctuaryBookEngine {
       roughness: 0.94,
       metalness: 0.0,
     }));
-    const rug = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(11.4, 8.0)), this.rugMat);
-    rug.rotation.x = -Math.PI / 2;
-    rug.position.set(0, -1.594, 0.15);
-    rug.receiveShadow = true;
-    this.surfaceGroup.add(rug);
+    this.mainStudyRug = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(11.4, 0.028, 8.2)), this.rugMat);
+    this.mainStudyRug.position.set(0, -1.586, 0.15);
+    this.mainStudyRug.receiveShadow = true;
+    this.surfaceGroup.add(this.mainStudyRug);
 
-    // 1. DESK: spacious executive walnut/mahogany desk (9.2 x 4.6, centered at z = 0.45 -> back edge z = -1.85)
+    // 1. DESK: grand executive library desk (9.2 x 4.6) with NON-OVERLAPPING walnut surround + inlaid leather blotter!
+    //    All top panels share exact y = 0.000 with ZERO coplanar overlap, structural sub-slab at y = -0.095 (0.045 clearance)!
     const deskGroup = new THREE.Group();
     const deskAlb = this._cloneRepeatedTex(tb.wAlb, 3.5, 2.0, true);
     const deskNrm = this._cloneRepeatedTex(tb.wNrm, 3.5, 2.0, false);
@@ -2822,15 +3236,9 @@ class SanctuaryBookEngine {
       normalMap: deskNrm || null,
       normalScale: new THREE.Vector2(0.32, 0.32),
       roughnessMap: deskRgh || null,
-      roughness: 0.84,
+      roughness: 0.80,
       metalness: 0.02,
     }));
-    const deskTop = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(9.2, 4.6)), walnutMat);
-    deskTop.rotation.x = -Math.PI / 2;
-    deskTop.position.set(0, 0.0, 0.45);
-    deskTop.receiveShadow = true;
-    deskGroup.add(deskTop);
-
     const slabMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0x2b190f,
       map: deskAlb || null,
@@ -2839,13 +3247,6 @@ class SanctuaryBookEngine {
       roughness: 0.72,
       metalness: 0.04,
     }));
-    const slab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(9.2, 0.14, 4.6)), slabMat);
-    slab.position.set(0, -0.071, 0.45);
-    slab.castShadow = true;
-    slab.receiveShadow = true;
-    deskGroup.add(slab);
-
-    // Molded beveled tabletop border trim + subtle back edge lip at z = -1.85
     const lipMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0xd4b698,
       map: deskAlb || null,
@@ -2854,18 +3255,66 @@ class SanctuaryBookEngine {
       roughness: 0.58,
       metalness: 0.05,
     }));
+    const blotterAlb = this._cloneRepeatedTex(tb.leatherAlb, 2.2, 1.6, true);
+    const blotterNrm = this._cloneRepeatedTex(tb.leatherNrm, 2.2, 1.6, false);
+    const blotterMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0x21352b,
+      map: blotterAlb || null,
+      normalMap: blotterNrm || null,
+      normalScale: new THREE.Vector2(0.48, 0.48),
+      roughness: 0.72,
+      metalness: 0.04,
+    }));
+    const deskBrassMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xcba14f,
+      roughness: 0.28,
+      metalness: 0.88,
+    }));
+
+    // Non-overlapping 4-piece walnut top frame + central inlaid leather blotter (thickness 0.042, top at exact y = 0.000)
+    // Desk bounds: x in [-4.60, +4.60], z in [-1.85, +2.75]
+    // Blotter opening: x in [-2.22, +2.22], z in [-1.38, +1.64]
+    const addDeskTopPiece = (w, d, cx, cz, mat) => {
+      const m = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(w, 0.042, d)), mat);
+      m.position.set(cx, -0.021, cz);
+      m.receiveShadow = true;
+      m.castShadow = true;
+      deskGroup.add(m);
+    };
+    addDeskTopPiece(2.38, 4.60, -3.41, 0.45, walnutMat); // Left wing [-4.60..-2.22]
+    addDeskTopPiece(2.38, 4.60,  3.41, 0.45, walnutMat); // Right wing [+2.22..+4.60]
+    addDeskTopPiece(4.44, 0.47,  0.00, -1.615, walnutMat); // Back strip [-1.85..-1.38]
+    addDeskTopPiece(4.44, 1.11,  0.00,  2.195, walnutMat); // Front strip [+1.64..+2.75]
+    addDeskTopPiece(4.44, 3.02,  0.00,  0.130, blotterMat); // Central inlaid leather blotter
+
+    // Structural sub-slab strictly below y = -0.044 (>= 0.044 separation from top surface!)
+    const slab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(9.12, 0.11, 4.52)), slabMat);
+    slab.position.set(0, -0.099, 0.45);
+    slab.castShadow = true;
+    slab.receiveShadow = true;
+    deskGroup.add(slab);
+
+    // Molded back edge lip & carved side trim
     const lip = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(9.36, 0.072, 0.11)), lipMat);
-    lip.position.set(0, 0.022, -1.85);
+    lip.position.set(0, 0.022, -1.87);
     lip.castShadow = true;
     lip.receiveShadow = true;
     deskGroup.add(lip);
 
-    const lipBevel = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 9.36, 12)), lipMat);
-    lipBevel.rotation.z = Math.PI / 2;
-    lipBevel.position.set(0, 0.044, -1.80);
-    lipBevel.castShadow = true;
-    lipBevel.receiveShadow = true;
-    deskGroup.add(lipBevel);
+    // Delicate brass library gallery rail along back desktop ledge (z = -1.86, raised cleanly above tabletop!)
+    const railPostGeo = this._trackGeo(new THREE.CylinderGeometry(0.014, 0.018, 0.14, 10));
+    for (let gx = -4.2; gx <= 4.21; gx += 1.4) {
+      const post = new THREE.Mesh(railPostGeo, deskBrassMat);
+      post.position.set(gx, 0.12, -1.86);
+      deskGroup.add(post);
+      const finial = new THREE.Mesh(this._trackGeo(new THREE.SphereGeometry(0.022, 10, 8)), deskBrassMat);
+      finial.position.set(gx, 0.20, -1.86);
+      deskGroup.add(finial);
+    }
+    const galleryBar = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 8.44, 10)), deskBrassMat);
+    galleryBar.rotation.z = Math.PI / 2;
+    galleryBar.position.set(0, 0.165, -1.86);
+    deskGroup.add(galleryBar);
 
     for (const sx of [-1, 1]) {
       const sideTrim = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.09, 0.155, 4.72)), lipMat);
@@ -2875,42 +3324,11 @@ class SanctuaryBookEngine {
       deskGroup.add(sideTrim);
     }
 
-    // Stitched leather desk blotter inlay trim under book (flush at y = 0.0008, non-interfering with grounding)
-    const blotterAlb = this._cloneRepeatedTex(tb.leatherAlb, 2.4, 1.8, true);
-    const blotterNrm = this._cloneRepeatedTex(tb.leatherNrm, 2.4, 1.8, false);
-    const blotterMat = this._trackMat(new THREE.MeshStandardMaterial({
-      color: 0x24332a,
-      map: blotterAlb || null,
-      normalMap: blotterNrm || null,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      roughness: 0.74,
-      metalness: 0.04,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    }));
-    const blotter = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(4.45, 3.05)), blotterMat);
-    blotter.rotation.x = -Math.PI / 2;
-    blotter.position.set(0, 0.0008, 0.12);
-    blotter.receiveShadow = true;
-    deskGroup.add(blotter);
-
-    const deskBrassMat = this._trackMat(new THREE.MeshStandardMaterial({
-      color: 0xc89f4e,
-      roughness: 0.30,
-      metalness: 0.88,
-    }));
-    for (const bz of [-1.40, 1.64]) {
-      const bar = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.48, 0.004, 0.025)), deskBrassMat);
-      bar.position.set(0, 0.002, bz);
-      deskGroup.add(bar);
-    }
-
-    // Executive desk drawer pedestals & legs extending solidly down to floor y = -1.60
+    // Executive desk drawer pedestals & legs extending solidly down to floor y = -1.600
     for (const sx of [-1, 1]) {
       const pedX = sx * 3.74;
       const pedBody = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.42, 1.38, 3.96)), slabMat);
-      pedBody.position.set(pedX, -0.83, 0.38);
+      pedBody.position.set(pedX, -0.85, 0.38);
       pedBody.castShadow = true;
       pedBody.receiveShadow = true;
       deskGroup.add(pedBody);
@@ -2932,14 +3350,15 @@ class SanctuaryBookEngine {
     }
 
     // Shared cozy tufted velvet reading ottoman beside desk (top exact y = -0.42, legs to floor y = -1.60)
+    const velvetTex = this._getProceduralFabricTexSet("tufted_velvet", "#354a40");
     const buildPetOttoman = () => {
       const og = new THREE.Group();
-      const ox = 4.05;
-      const oz = -2.36;
+      const ox = 4.28;
+      const oz = -2.28;
       const cushionMat = this._trackMat(new THREE.MeshStandardMaterial({
-        color: 0x3b4d44,
-        map: tb.lAlb || null,
-        normalMap: tb.lNrm || null,
+        color: 0xffffff,
+        map: velvetTex.map,
+        normalMap: velvetTex.normalMap,
         normalScale: new THREE.Vector2(0.55, 0.55),
         roughness: 0.88,
         metalness: 0.02,
@@ -2972,7 +3391,7 @@ class SanctuaryBookEngine {
     this.surfaceMeshes.desk = deskGroup;
     this.surfaceMats.desk = walnutMat;
 
-    // 2. SIDE TABLE: round inlaid mahogany table (r = 2.72) at (0, -0.07, 0.35) -> back edge z = -2.37
+    // 2. SIDE TABLE: round inlaid mahogany table (r = 2.74) at (0, -0.07, 0.35)
     const sideGroup = new THREE.Group();
     const marq = this._getSideTableMarquetryTexSet();
     const sideMat = this._trackMat(new THREE.MeshStandardMaterial({
@@ -2984,7 +3403,7 @@ class SanctuaryBookEngine {
       roughness: 0.44,
       metalness: 0.05,
     }));
-    const sideTop = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(2.72, 2.72, 0.14, 72)), sideMat);
+    const sideTop = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(2.74, 2.74, 0.14, 72)), sideMat);
     sideTop.position.set(0, -0.07, 0.35);
     sideTop.receiveShadow = true;
     sideTop.castShadow = true;
@@ -2995,18 +3414,17 @@ class SanctuaryBookEngine {
       roughness: 0.30,
       metalness: 0.88,
     }));
-    const sideRim = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(2.72, 0.032, 14, 84)), brassRimMat);
+    const sideRim = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(2.74, 0.032, 14, 84)), brassRimMat);
     sideRim.rotation.x = Math.PI / 2;
     sideRim.position.set(0, -0.016, 0.35);
     sideGroup.add(sideRim);
 
-    const woodSkirtRing = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(2.62, 0.048, 12, 72)), slabMat);
+    const woodSkirtRing = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(2.64, 0.048, 12, 72)), slabMat);
     woodSkirtRing.rotation.x = Math.PI / 2;
     woodSkirtRing.position.set(0, -0.118, 0.35);
     woodSkirtRing.castShadow = true;
     sideGroup.add(woodSkirtRing);
 
-    // Turned central lathe pedestal leg reaching floor y = -1.60 + 4 splayed feet
     const pedPts = [
       new THREE.Vector2(0.0, 0.0),
       new THREE.Vector2(0.54, 0.0),
@@ -3039,26 +3457,36 @@ class SanctuaryBookEngine {
     this.surfaceMeshes.side_table = sideGroup;
     this.surfaceMats.side_table = sideMat;
 
-    // 3. ON BED: quilted linen bedspread (depth = 4.8, z = 0.45 -> back edge z = -1.95)
-    //    + tufted/carved wooden headboard at z = -2.02 (height <= 1.2, well in front of z = -3.80 wall!)
-    //    + plump pillows with woven linen bump map + TWO real 3D walnut bedside nightstands (top exact Y = 0.220)
+    // 3. ON BED: smooth SINGLE-PIECE diamond-quilted linen duvet (1:1 UV, ZERO tiling seams!)
+    //    + folded chunky-knit throw + carved paneled headboard + stacked smooth linen pillows
+    //    + TWO widened matching wooden nightstands (x = +-3.20, width 1.56, depth 3.20, top exact Y = 0.220)
     const bedGroup = new THREE.Group();
-    const bedAlb = this._cloneRepeatedTex(tb.bAlb, 2.2, 2.4, true);
-    const bedNrm = this._cloneRepeatedTex(tb.bNrm, 2.2, 2.4, false);
+    const duvetTex = this._getProceduralFabricTexSet("quilted_duvet", "#e6dfd3");
+    const pillowTex = this._getProceduralFabricTexSet("tufted_velvet", "#dfd6c7");
+    const knitTex = this._getProceduralFabricTexSet("knit_throw", "#8b6954");
     const bedMat = this._trackMat(new THREE.MeshStandardMaterial({
-      color: 0xe8e1d5,
-      map: bedAlb || null,
-      normalMap: bedNrm || null,
-      normalScale: new THREE.Vector2(0.88, 0.88),
+      color: 0xffffff,
+      map: duvetTex.map,
+      normalMap: duvetTex.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: duvetTex.roughnessMap,
       roughness: 0.92,
       metalness: 0.0,
     }));
     const bedSideMat = this._trackMat(new THREE.MeshStandardMaterial({
-      color: 0xd9d0c1,
-      map: bedAlb || null,
-      normalMap: bedNrm || null,
-      normalScale: new THREE.Vector2(0.68, 0.68),
+      color: 0xffffff,
+      map: pillowTex.map,
+      normalMap: pillowTex.normalMap,
+      normalScale: new THREE.Vector2(0.58, 0.58),
       roughness: 0.92,
+      metalness: 0.0,
+    }));
+    const knitThrowMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: knitTex.map,
+      normalMap: knitTex.normalMap,
+      normalScale: new THREE.Vector2(0.92, 0.92),
+      roughness: 0.95,
       metalness: 0.0,
     }));
     const headboardWoodMat = this._trackMat(new THREE.MeshStandardMaterial({
@@ -3070,85 +3498,99 @@ class SanctuaryBookEngine {
       metalness: 0.04,
     }));
     const headboardUphMat = this._trackMat(new THREE.MeshStandardMaterial({
-      color: 0x7a6a5b,
-      map: tb.lAlb || null,
-      normalMap: tb.lNrm || null,
-      normalScale: new THREE.Vector2(0.70, 0.70),
+      color: 0xffffff,
+      map: this._getProceduralFabricTexSet("tufted_velvet", "#7c6b5d").map,
+      normalMap: this._getProceduralFabricTexSet("tufted_velvet", "#7c6b5d").normalMap,
+      normalScale: new THREE.Vector2(0.65, 0.65),
       roughness: 0.88,
       metalness: 0.01,
     }));
-    const bedMattress = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.44, 0.86, 4.80)), bedMat);
-    bedMattress.position.set(0.0, -0.43, 0.45);
+    this._headboardWoodMat = headboardWoodMat;
+
+    // Single smooth quilted linen duvet mattress (top exact y = 0.000)
+    const bedMattress = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.42, 0.86, 4.92)), bedMat);
+    bedMattress.position.set(0.0, -0.43, 0.42);
     bedMattress.receiveShadow = true;
     bedMattress.castShadow = true;
     bedGroup.add(bedMattress);
 
     for (const sx of [-1, 1]) {
-      const sideEdge = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 4.76, 12)), bedSideMat);
+      const sideEdge = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.058, 0.058, 4.86, 12)), bedSideMat);
       sideEdge.rotation.x = Math.PI / 2;
-      sideEdge.position.set(sx * 2.20, -0.056, 0.45);
+      sideEdge.position.set(sx * 2.19, -0.058, 0.42);
       sideEdge.receiveShadow = true;
       bedGroup.add(sideEdge);
     }
-    const frontRoll = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 4.42, 12)), bedSideMat);
+    const frontRoll = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.058, 0.058, 4.40, 12)), bedSideMat);
     frontRoll.rotation.z = Math.PI / 2;
-    frontRoll.position.set(0.0, -0.056, 2.83);
+    frontRoll.position.set(0.0, -0.058, 2.86);
     bedGroup.add(frontRoll);
 
-    // Carved walnut & tufted linen headboard at z = -2.02 (height = 0.96 <= 1.2, top y = +0.58, far below window sill!)
-    const hbFrame = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.64, 0.96, 0.14)), headboardWoodMat);
-    hbFrame.position.set(0.0, 0.10, -2.02);
+    // Folded chunky-knit wool throw draped cleanly across the lower foot of the bed (z = +1.96..+2.86, >= 0.028 thick)
+    const foldedThrow = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.46, 0.056, 0.90)), knitThrowMat);
+    foldedThrow.position.set(0.0, 0.004, 2.41);
+    foldedThrow.receiveShadow = true;
+    foldedThrow.castShadow = true;
+    bedGroup.add(foldedThrow);
+
+    // Warm paneled wooden headboard behind bed at z = -2.14 (with turned corner finials)
+    const hbFrame = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.66, 1.32, 0.16)), headboardWoodMat);
+    hbFrame.position.set(0.0, 0.24, -2.14);
     hbFrame.castShadow = true;
     hbFrame.receiveShadow = true;
     bedGroup.add(hbFrame);
 
-    const hbCrest = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.76, 0.09, 0.18)), headboardWoodMat);
-    hbCrest.position.set(0.0, 0.58, -2.02);
+    const hbCrest = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.82, 0.11, 0.22)), headboardWoodMat);
+    hbCrest.position.set(0.0, 0.92, -2.14);
     hbCrest.castShadow = true;
     bedGroup.add(hbCrest);
 
-    const hbPanel = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.24, 0.68, 0.06)), headboardUphMat);
-    hbPanel.position.set(0.0, 0.12, -1.94);
+    for (const sx of [-1, 1]) {
+      const post = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.075, 0.085, 2.62, 14)), headboardWoodMat);
+      post.position.set(sx * 2.34, -0.28, -2.14);
+      post.castShadow = true;
+      bedGroup.add(post);
+      const finial = new THREE.Mesh(this._trackGeo(new THREE.SphereGeometry(0.095, 14, 12)), headboardWoodMat);
+      finial.position.set(sx * 2.34, 1.09, -2.14);
+      bedGroup.add(finial);
+    }
+
+    const hbPanel = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.22, 0.92, 0.06)), headboardUphMat);
+    hbPanel.position.set(0.0, 0.26, -2.04);
     hbPanel.receiveShadow = true;
     bedGroup.add(hbPanel);
 
-    for (let i = -2; i <= 2; i++) {
-      const tuft = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.035, 0.58, 0.035)), bedSideMat);
-      tuft.position.set(i * 0.82, 0.12, -1.90);
-      bedGroup.add(tuft);
-    }
-
-    // Plump woven-linen pillows resting cleanly against headboard behind book/pet
-    const makeBedPillow = (px, pz, rotY) => {
-      const g = new THREE.BoxGeometry(1.42, 0.24, 0.72, 12, 6, 12);
+    // Plush stacked woven-linen pillows leaning cleanly against headboard
+    const makeBedPillow = (px, py, pz, rotX, rotY, pw, pd) => {
+      const g = new THREE.BoxGeometry(pw, 0.24, pd, 12, 6, 12);
       const pos = g.attributes.position;
       for (let i = 0; i < pos.count; i++) {
-        const nx = pos.getX(i) / 0.71;
+        const nx = pos.getX(i) / (pw * 0.5);
         const ny = pos.getY(i) / 0.12;
-        const nz = pos.getZ(i) / 0.36;
+        const nz = pos.getZ(i) / (pd * 0.5);
         const s = Math.pow(Math.pow(Math.abs(nx), 2.5) + Math.pow(Math.abs(ny), 2.5) + Math.pow(Math.abs(nz), 2.5), 0.4);
         const k = s > 1e-5 ? 1.0 / s : 1.0;
-        pos.setXYZ(i, nx * k * 0.71, ny * k * 0.12 * (1.0 + 0.18 * (1.0 - Math.min(1, nx * nx * 0.5))), nz * k * 0.36);
+        pos.setXYZ(i, nx * k * pw * 0.5, ny * k * 0.12 * (1.0 + 0.18 * (1.0 - Math.min(1, nx * nx * 0.5))), nz * k * pd * 0.5);
       }
       pos.needsUpdate = true;
       g.computeVertexNormals();
       const m = new THREE.Mesh(this._trackGeo(g), bedSideMat);
-      m.position.set(px, 0.14, pz);
-      m.rotation.set(0.24, rotY, 0);
+      m.position.set(px, py, pz);
+      m.rotation.set(rotX, rotY, 0);
       m.castShadow = true;
       m.receiveShadow = true;
       return m;
     };
-    bedGroup.add(makeBedPillow(-1.22, -1.62, 0.08));
-    bedGroup.add(makeBedPillow(0.32, -1.65, -0.05));
+    bedGroup.add(makeBedPillow(-1.14, 0.24, -1.78, 0.42, 0.06, 1.56, 0.74));
+    bedGroup.add(makeBedPillow(0.76, 0.24, -1.80, 0.40, -0.05, 1.56, 0.74));
+    bedGroup.add(makeBedPillow(-0.88, 0.14, -1.44, 0.16, 0.12, 1.18, 0.56));
 
-    // Dark walnut bed base frame resting cleanly on floor at y = -1.60
-    const bedFrame = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.52, 0.74, 4.86)), slabMat);
-    bedFrame.position.set(0.0, -1.23, 0.45);
+    const bedFrame = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.54, 0.74, 4.98)), slabMat);
+    bedFrame.position.set(0.0, -1.23, 0.42);
     bedFrame.receiveShadow = true;
     bedGroup.add(bedFrame);
 
-    // Real 3D walnut bedside nightstands (cx = +-3.10, top slab exact Y = 0.220)
+    // Widened matching 3D wooden bedside nightstands (cx = +-3.20, width 1.56, depth 3.20, top exact Y = 0.220)
     const nsWalnutMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: new THREE.Color(0xdcc0a0),
       map: deskAlb || null,
@@ -3171,42 +3613,40 @@ class SanctuaryBookEngine {
       roughness: 0.28,
       metalness: 0.90,
     }));
+    this._nsWalnutMat = nsWalnutMat;
+    this._nsTrimMat = nsTrimMat;
+
     const buildNightstand = (sideSign) => {
       const ng = new THREE.Group();
-      const cx = sideSign * 3.10;
-      const cz = -0.26;
+      const cx = sideSign * 3.20;
+      const cz = -0.25;
       ng.name = sideSign < 0 ? "nightstandL" : "nightstandR";
 
-      const topSlab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.36, 0.08, 2.96)), nsWalnutMat);
+      const topSlab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.56, 0.08, 3.20)), nsWalnutMat);
       topSlab.position.set(cx, 0.180, cz);
       topSlab.castShadow = true;
       topSlab.receiveShadow = true;
       ng.add(topSlab);
 
-      const topMolding = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.30, 0.035, 2.88)), nsTrimMat);
+      const topMolding = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.48, 0.035, 3.12)), nsTrimMat);
       topMolding.position.set(cx, 0.125, cz);
       topMolding.castShadow = true;
       topMolding.receiveShadow = true;
       ng.add(topMolding);
 
-      const body = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.22, 1.09, 2.80)), nsTrimMat);
+      const body = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.40, 1.09, 3.00)), nsTrimMat);
       body.position.set(cx, -0.405, cz);
       body.castShadow = true;
       body.receiveShadow = true;
       ng.add(body);
 
-      const drawerZ = cz + 1.40;
+      const drawerZ = cz + 1.50;
       for (const dy of [-0.14, -0.64]) {
-        const face = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.04, 0.42, 0.045)), nsWalnutMat);
+        const face = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.18, 0.42, 0.045)), nsWalnutMat);
         face.position.set(cx, dy, drawerZ + 0.015);
         face.castShadow = true;
         face.receiveShadow = true;
         ng.add(face);
-
-        const inset = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.86, 0.28, 0.02)), nsTrimMat);
-        inset.position.set(cx, dy, drawerZ + 0.032);
-        inset.receiveShadow = true;
-        ng.add(inset);
 
         const rosette = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.042, 0.048, 0.016, 16)), nsBrassMat);
         rosette.rotation.x = Math.PI / 2;
@@ -3220,8 +3660,8 @@ class SanctuaryBookEngine {
         ng.add(knob);
       }
 
-      for (const lx of [-0.50, 0.50]) {
-        for (const lz of [-1.24, 1.24]) {
+      for (const lx of [-0.58, 0.58]) {
+        for (const lz of [-1.34, 1.34]) {
           const leg = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.056, 0.034, 0.65, 12)), nsTrimMat);
           leg.position.set(cx + lx, -1.275, cz + lz);
           leg.castShadow = true;
@@ -3238,29 +3678,29 @@ class SanctuaryBookEngine {
     this.surfaceMeshes.on_bed = bedGroup;
     this.surfaceMats.on_bed = bedMat;
 
-    // 4. IN HANDS: soft wool herringbone lap blanket (y = -0.34)
-    //    + TWO flanking 3D dark-walnut side end-tables (cx = +-3.10, top exact Y = 0.000) + pet ottoman
+    // 4. IN HANDS: clean SINGLE-PIECE procedural herringbone wool lap blanket (1:1 UV, ZERO double-tiled armrests!)
+    //    + TWO widened flanking dark-walnut side end-tables (cx = +-3.20, width 1.56, depth 3.20, top exact Y = 0.000)
     const lapGroup = new THREE.Group();
-    const lapAlb = this._cloneRepeatedTex(tb.lAlb, 2.4, 2.6, true);
-    const lapNrm = this._cloneRepeatedTex(tb.lNrm, 2.4, 2.6, false);
+    const lapTex = this._getProceduralFabricTexSet("herringbone_wool", "#887966", "#5e4e3e");
     const lapMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: lapAlb || null,
-      normalMap: lapNrm || null,
-      normalScale: new THREE.Vector2(0.88, 0.88),
+      map: lapTex.map,
+      normalMap: lapTex.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: lapTex.roughnessMap,
       roughness: 0.94,
       metalness: 0.0,
     }));
-    const lapBox = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.44, 0.58, 5.00)), lapMat);
-    lapBox.position.set(0.0, -0.63, 0.55);
+    const lapBox = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.24, 0.52, 4.70)), lapMat);
+    lapBox.position.set(0.0, -0.68, 0.55);
     lapBox.receiveShadow = true;
     lapBox.castShadow = true;
     lapGroup.add(lapBox);
 
     for (const sx of [-1, 1]) {
-      const hem = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 4.96, 12)), lapMat);
+      const hem = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 4.66, 12)), lapMat);
       hem.rotation.x = Math.PI / 2;
-      hem.position.set(sx * 2.20, -0.40, 0.55);
+      hem.position.set(sx * 2.10, -0.46, 0.55);
       hem.receiveShadow = true;
       lapGroup.add(hem);
     }
@@ -3289,24 +3729,24 @@ class SanctuaryBookEngine {
     const turnedLegGeo = this._trackGeo(new THREE.LatheGeometry(legPts, 14));
     const buildHandTable = (sideSign) => {
       const tg = new THREE.Group();
-      const cx = sideSign * 3.10;
-      const cz = -0.26;
+      const cx = sideSign * 3.20;
+      const cz = -0.25;
       tg.name = sideSign < 0 ? "handTableL" : "handTableR";
 
-      const topSlab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.36, 0.07, 2.96)), htMat);
+      const topSlab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.56, 0.07, 3.20)), htMat);
       topSlab.position.set(cx, -0.035, cz);
       topSlab.castShadow = true;
       topSlab.receiveShadow = true;
       tg.add(topSlab);
 
-      const apron = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.20, 0.14, 2.76)), nsTrimMat);
+      const apron = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.40, 0.14, 3.00)), nsTrimMat);
       apron.position.set(cx, -0.14, cz);
       apron.castShadow = true;
       apron.receiveShadow = true;
       tg.add(apron);
 
-      for (const lx of [-0.50, 0.50]) {
-        for (const lz of [-1.24, 1.24]) {
+      for (const lx of [-0.58, 0.58]) {
+        for (const lz of [-1.34, 1.34]) {
           const leg = new THREE.Mesh(turnedLegGeo, nsTrimMat);
           leg.position.set(cx + lx, -1.60, cz + lz);
           leg.castShadow = true;
@@ -3329,43 +3769,71 @@ class SanctuaryBookEngine {
     const id = surfaceId || this.getSurfDef().id;
     const petOn = this.settings.pet_enabled !== false && this.settings.pet_species !== "none";
     const isParrot = petOn && this.settings.pet_species === "parrot";
+    const placement = this._getPetSurfacePlacement(id);
+    const activePlants = Array.isArray(this.settings.plants) ? this.settings.plants : [];
 
+    let zones;
+    let bookBox;
+    let slotBank;
     if (id === "side_table") {
-      return {
-        zones: [{ id: "side_table", kind: "circle", cx: 0.0, cz: 0.35, radius: 2.70, maxCenterR: 2.42, surfaceY: 0.0 }],
-        bookBox: { minX: -1.88, maxX: 1.88, minZ: -1.15, maxZ: 1.40, surfaceY: 0.0 },
-        obstacles: isParrot
-          ? [{ x: 1.92, z: -0.90, r: 0.30, surfaceY: 0.0 }]
-          : [],
-      };
+      const isSofaCoffee = this.getSeatDef().id === "sofa";
+      zones = isSofaCoffee
+        ? [{ id: "sofa_coffee_table", kind: "rect", minX: -2.32, maxX: 2.32, minZ: -2.02, maxZ: 2.14, surfaceY: 0.0 }]
+        : [{ id: "side_table", kind: "circle", cx: 0.0, cz: 0.35, radius: 2.72, maxCenterR: 2.40, surfaceY: 0.0 }];
+      bookBox = { minX: -1.88, maxX: 1.88, minZ: -1.15, maxZ: 1.40, surfaceY: 0.0 };
+      slotBank = MULTI_PLANT_SLOTS.side_table;
+    } else if (id === "on_bed") {
+      zones = [
+        { id: "nightstandL", kind: "rect", minX: -3.96, maxX: -2.44, minZ: -1.82, maxZ: 1.32, surfaceY: 0.22 },
+        { id: "nightstandR", kind: "rect", minX: 2.44, maxX: 3.96, minZ: -1.82, maxZ: 1.32, surfaceY: 0.22 },
+      ];
+      bookBox = { minX: -1.80, maxX: 1.80, minZ: -1.10, maxZ: 1.34, surfaceY: 0.0 };
+      slotBank = MULTI_PLANT_SLOTS.flank;
+    } else if (id === "in_hands") {
+      zones = [
+        { id: "handTableL", kind: "rect", minX: -3.96, maxX: -2.44, minZ: -1.82, maxZ: 1.32, surfaceY: 0.0 },
+        { id: "handTableR", kind: "rect", minX: 2.44, maxX: 3.96, minZ: -1.82, maxZ: 1.32, surfaceY: 0.0 },
+      ];
+      bookBox = null;
+      slotBank = MULTI_PLANT_SLOTS.flank;
+    } else {
+      zones = [{ id: "desk", kind: "rect", minX: -4.22, maxX: 4.22, minZ: -1.70, maxZ: 2.45, surfaceY: 0.0 }];
+      bookBox = { minX: -2.04, maxX: 2.04, minZ: -1.24, maxZ: 1.48, surfaceY: 0.0 };
+      slotBank = MULTI_PLANT_SLOTS.desk;
     }
-    if (id === "on_bed") {
-      return {
-        zones: [
-          { id: "nightstandL", kind: "rect", minX: -3.72, maxX: -2.44, minZ: -1.70, maxZ: 1.18, surfaceY: 0.22 },
-          { id: "nightstandR", kind: "rect", minX: 2.44, maxX: 3.72, minZ: -1.70, maxZ: 1.18, surfaceY: 0.22 },
-        ],
-        bookBox: { minX: -1.80, maxX: 1.80, minZ: -1.10, maxZ: 1.34, surfaceY: 0.0 },
-        obstacles: isParrot ? [{ x: 3.10, z: -0.58, r: 0.30, surfaceY: 0.22 }] : [],
-      };
+
+    // Register parrot perch AND every active plant slot in layout.obstacles with >= 0.22 world clearance!
+    const obstacles = [];
+    if (isParrot) {
+      obstacles.push({
+        id: "parrot_perch",
+        x: placement.perchX,
+        z: placement.perchZ,
+        r: 0.34,
+        clearance: 0.22,
+        surfaceY: placement.perchY,
+      });
     }
-    if (id === "in_hands") {
-      return {
-        zones: [
-          { id: "handTableL", kind: "rect", minX: -3.72, maxX: -2.44, minZ: -1.70, maxZ: 1.18, surfaceY: 0.0 },
-          { id: "handTableR", kind: "rect", minX: 2.44, maxX: 3.72, minZ: -1.70, maxZ: 1.18, surfaceY: 0.0 },
-        ],
-        bookBox: null,
-        obstacles: isParrot ? [{ x: 3.10, z: -0.58, r: 0.30, surfaceY: 0.0 }] : [],
-      };
-    }
-    return {
-      zones: [{ id: "desk", kind: "rect", minX: -4.10, maxX: 4.10, minZ: -1.72, maxZ: 2.35, surfaceY: 0.0 }],
-      bookBox: { minX: -2.04, maxX: 2.04, minZ: -1.24, maxZ: 1.48, surfaceY: 0.0 },
-      obstacles: isParrot
-        ? [{ x: PERCH_POS.x, z: PERCH_POS.z, r: 0.30, surfaceY: 0.0 }]
-        : [],
-    };
+    activePlants.forEach((spId, idx) => {
+      const key = `plant_${spId}`;
+      const node = this.propNodes && this.propNodes.get(key);
+      const slot = slotBank[idx % slotBank.length];
+      const px = (node && node.phys && Number.isFinite(node.phys.x)) ? node.phys.x : slot[0];
+      const pz = (node && node.phys && Number.isFinite(node.phys.z)) ? node.phys.z : slot[1];
+      const zn = findSupportZone(px, pz, zones);
+      const sy = (zn && Number.isFinite(zn.surfaceY)) ? zn.surfaceY : 0.0;
+      obstacles.push({
+        id: key,
+        ownerId: key,
+        x: px,
+        z: pz,
+        r: 0.34,
+        clearance: 0.22,
+        surfaceY: sy,
+      });
+    });
+
+    return { zones, bookBox, obstacles };
   }
 
   _getPetSurfacePlacement(surfaceId, speciesOverride) {
@@ -3374,12 +3842,12 @@ class SanctuaryBookEngine {
     const standH = Number(this.deskPerch && this.deskPerch.userData && this.deskPerch.userData.perchBarY) || 0.78;
     if (id === "on_bed") {
       return {
-        petX: 1.58, petY: 0.0, petZ: -1.16, petSize: 1.15,
-        perchX: 3.10, perchY: 0.22, perchZ: -0.58,
+        petX: 1.56, petY: 0.0, petZ: -1.16, petSize: 1.15,
+        perchX: 3.50, perchY: 0.22, perchZ: -1.40,
         perches: [
-          { id: "nightstand_stand", x: 3.10, barY: 0.22 + standH, z: -0.58 },
-          { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
-          { id: "nightstand_left", x: -3.10, barY: 0.34, z: -0.75 },
+          { id: "nightstand_stand", x: 3.50, barY: 0.22 + standH, z: -1.40 },
+          { id: "window_sill", x: -4.85, barY: 0.32, z: -1.15 },
+          { id: "nightstand_left", x: -3.45, barY: 0.34, z: -1.25 },
           { id: "bed_corner", x: 1.75, barY: 0.12, z: -1.18 },
         ],
       };
@@ -3387,45 +3855,43 @@ class SanctuaryBookEngine {
     if (id === "in_hands") {
       if (sp === "cat") {
         return {
-          petX: 1.88, petY: -0.34, petZ: 0.96, petSize: 1.15,
-          perchX: 3.10, perchY: 0.0, perchZ: -0.58,
+          petX: 1.88, petY: -0.42, petZ: 0.96, petSize: 1.15,
+          perchX: 3.50, perchY: 0.0, perchZ: -1.40,
           perches: [
-            { id: "hand_table_r", x: 3.10, barY: standH, z: -0.58 },
-            { id: "hand_table_l", x: -3.10, barY: 0.32, z: -0.68 },
-            { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
+            { id: "hand_table_r", x: 3.50, barY: standH, z: -1.40 },
+            { id: "hand_table_l", x: -3.45, barY: 0.32, z: -1.25 },
+            { id: "window_sill", x: -4.85, barY: 0.32, z: -1.15 },
           ],
         };
       }
       return {
-        petX: 4.05, petY: -0.42, petZ: -2.36, petSize: 1.48,
-        perchX: 3.10, perchY: 0.0, perchZ: -0.58,
+        petX: 4.28, petY: -0.42, petZ: -2.28, petSize: 1.48,
+        perchX: 3.50, perchY: 0.0, perchZ: -1.40,
         perches: [
-          { id: "hand_table_r", x: 3.10, barY: standH, z: -0.58 },
-          { id: "hand_table_l", x: -3.10, barY: 0.32, z: -0.68 },
-          { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
+          { id: "hand_table_r", x: 3.50, barY: standH, z: -1.40 },
+          { id: "hand_table_l", x: -3.45, barY: 0.32, z: -1.25 },
+          { id: "window_sill", x: -4.85, barY: 0.32, z: -1.15 },
         ],
       };
     }
     if (id === "side_table") {
-      // Real study rug floor OUTSIDE round table radius (r = 2.72 at z = 0.35), 100% unoccluded & visible!
       return {
         petX: 3.92, petY: -1.60, petZ: -1.18, petSize: 1.55,
-        perchX: 1.92, perchY: 0.0, perchZ: -0.90,
+        perchX: 1.96, perchY: 0.0, perchZ: -0.96,
         perches: [
-          { id: "table_perch", x: 1.92, barY: standH, z: -0.90 },
-          { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
-          { id: "table_left", x: -1.92, barY: 0.14, z: -0.65 },
+          { id: "table_perch", x: 1.96, barY: standH, z: -0.96 },
+          { id: "window_sill", x: -4.85, barY: 0.32, z: -1.15 },
+          { id: "table_left", x: -1.96, barY: 0.14, z: -0.65 },
           { id: "book_edge", x: 1.72, barY: 0.22, z: -1.14 },
         ],
       };
     }
-    // Desk: pet rests comfortably on the tufted reading ottoman right behind/beside desk (zero occlusion!)
     return {
-      petX: 4.05, petY: -0.42, petZ: -2.36, petSize: 1.48,
+      petX: 4.28, petY: -0.42, petZ: -2.28, petSize: 1.48,
       perchX: PERCH_POS.x, perchY: 0.0, perchZ: PERCH_POS.z,
       perches: [
         { id: "desk_perch", x: PERCH_POS.x, barY: standH, z: PERCH_POS.z },
-        { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
+        { id: "window_sill", x: -4.85, barY: 0.32, z: -1.15 },
         { id: "desk_lamp_side", x: -2.65, barY: 0.62, z: -0.86 },
         { id: "book_edge", x: 1.80, barY: 0.22, z: -1.18 },
       ],
@@ -3449,7 +3915,6 @@ class SanctuaryBookEngine {
           if (id === "candle") lit = ps.candle_lit !== false;
           else if (id === "lampada") lit = ps.lampada_lit !== false;
           else if (id === "lamp") lit = this.settings.light_lamp !== false && ps.lamp_on !== false;
-          // Ensure light is visible when turning ON; let updateDeskProps3D smoothly fade down when turning OFF
           if (lit) node.light.visible = true;
         }
       }
@@ -3462,11 +3927,19 @@ class SanctuaryBookEngine {
 
   _applySurfaceVisibility() {
     const id = this.getSurfDef().id;
+    const seatId = this.getSeatDef().id;
+    const useSofaCoffee = (id === "side_table" && seatId === "sofa" && !!this.sofaCoffeeTable);
     Object.keys(this.surfaceMeshes).forEach((k) => {
-      if (this.surfaceMeshes[k]) this.surfaceMeshes[k].visible = (k === id);
+      if (this.surfaceMeshes[k]) {
+        this.surfaceMeshes[k].visible = (k === id) && !(k === "side_table" && useSofaCoffee);
+      }
     });
+    if (this.sofaCoffeeTable) {
+      this.sofaCoffeeTable.visible = useSofaCoffee;
+    }
+    this._syncSeatingFgArmsVisibility();
     if (this.wallGroup) {
-      this.wallGroup.visible = (id === "desk" || id === "side_table" || id === "on_bed" || id === "in_hands");
+      this.wallGroup.visible = true;
     }
     this._syncBookTransform();
     this._syncPerchAnchor();
@@ -3477,6 +3950,17 @@ class SanctuaryBookEngine {
       this._syncPropVisibility();
       resetPropLayout(this.props3d.nodes, id, this.settings.prop_positions, this._getSurfaceLayout(id));
     }
+  }
+
+  _syncSeatingFgArmsVisibility() {
+    if (!this.seatingWorlds) return;
+    const isDesk = this.getSurfDef().id === "desk";
+    Object.keys(this.seatingWorlds).forEach((k) => {
+      const w = this.seatingWorlds[k];
+      if (w && w.userData && w.userData.fgArms) {
+        w.userData.fgArms.visible = !isDesk;
+      }
+    });
   }
 
   _syncBookTransform() {
@@ -3492,10 +3976,46 @@ class SanctuaryBookEngine {
     }
   }
 
+  _getWindowLookCamera() {
+    const isBay = this.getSeatDef().id === "window_seat";
+    return isBay
+      ? { pos: WIN_CAM_POS_BAY, look: WIN_CAM_LOOK_BAY }
+      : { pos: WIN_CAM_POS_LEFT, look: WIN_CAM_LOOK_LEFT };
+  }
+
+  _syncWindowRigPlacement() {
+    if (!this.windowRig) return;
+    const isBay = this.getSeatDef().id === "window_seat";
+    if (isBay) {
+      // Recessed scenic bay-window alcove framed cleanly right beside the reader!
+      this.windowRig.position.set(-2.55, -0.25, -2.72);
+      this.windowRig.rotation.set(0, 0.54, 0);
+    } else {
+      // Off dead-center along the LEFT WALL so window NEVER slams in reader's face behind the open book!
+      this.windowRig.position.set(-5.60, 0.0, -1.15);
+      this.windowRig.rotation.set(0, Math.PI * 0.5, 0);
+    }
+    if (this.leftWallSolidMask) {
+      this.leftWallSolidMask.visible = isBay;
+    }
+    if (this.leftWallWithOpening) {
+      this.leftWallWithOpening.visible = !isBay;
+    }
+    if (this.sunbeamGroup) {
+      if (isBay) {
+        this.sunbeamGroup.position.set(-1.72, -0.22, -1.85);
+        this.sunbeamGroup.rotation.set(0, 0.54, 0);
+      } else {
+        this.sunbeamGroup.position.set(-4.55, 0.0, -1.15);
+        this.sunbeamGroup.rotation.set(0, Math.PI * 0.5, 0);
+      }
+    }
+  }
+
   _buildBackWallAndWindow() {
     if (this.wallGroup) this.scene.remove(this.wallGroup);
     this.wallGroup = new THREE.Group();
-    this.wallGroup.name = "study_back_wall_window";
+    this.wallGroup.name = "study_walls_and_side_window";
     this.scene.add(this.wallGroup);
     this.sunbeamMats = [];
 
@@ -3514,7 +4034,6 @@ class SanctuaryBookEngine {
     const trimAlb = this._cloneRepeatedTex(tb.wAlb, 2.2, 1.4, true);
     const trimNrm = this._cloneRepeatedTex(tb.wNrm, 2.2, 1.4, false);
 
-    // Sync floor textures when interior theme changes
     if (this.floorMat) {
       const fTex = this._getRoomFloorTextureSet(category);
       this.floorMat.map = fTex.map;
@@ -3547,278 +4066,163 @@ class SanctuaryBookEngine {
       roughness: isGothic ? 0.82 : 0.56,
       metalness: isVictorian ? 0.22 : 0.08,
     }));
-    const backWallFaceMat = this.wallMat;
 
-    // Back wall front face at z = -3.12 (center z = -3.21, thickness 0.18; side_table back edge -2.37 -> 0.75 open floor)
-    // Window opening: x in [-3.65, +1.65], y in [0.28, 3.25], recessed frame z = -3.18, outdoor plane z = -3.55
-    const wallFront = -3.12;
-    const wallZ = -3.21;
-    const wLeft = -3.65;
-    const wRight = 1.65;
-    const wBot = 0.28;
-    const wTop = 3.25;
-    const wWidth = wRight - wLeft; // 5.30
-    const wHeight = wTop - wBot;   // 2.97
-    const wCx = (wLeft + wRight) * 0.5;
-    const wCy = (wBot + wTop) * 0.5;
+    // SOLID BACK WALL at z = -3.80 (NO glaring window slammed dead-center behind the open book!)
+    const wallFrontZ = -3.80;
+    const backWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(15.2, 11.0, 0.22)), this.wallMat);
+    backWall.position.set(0, 3.90, wallFrontZ - 0.11);
+    backWall.receiveShadow = true;
+    this.wallGroup.add(backWall);
 
-    // Right wall (x: +1.65..+7.35, full height 11 from y = -1.60..9.40)
-    const rWallW = 5.70;
-    const rWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(rWallW, 11.0, 0.18)), backWallFaceMat);
-    rWall.position.set(wRight + rWallW * 0.5, 3.90, wallZ);
-    rWall.receiveShadow = true;
-    this.wallGroup.add(rWall);
-
-    // Left wall (x: -7.35..-3.65, full height 11)
-    const lWallW = 3.70;
-    const lWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(lWallW, 11.0, 0.18)), backWallFaceMat);
-    lWall.position.set(wLeft - lWallW * 0.5, 3.90, wallZ);
-    lWall.receiveShadow = true;
-    this.wallGroup.add(lWall);
-
-    // Lower dado wall below window sill (y: -1.60..0.28)
-    const dadoWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.04, 1.88, 0.18)), backWallFaceMat);
-    dadoWall.position.set(wCx, -0.66, wallZ);
-    dadoWall.receiveShadow = true;
-    this.wallGroup.add(dadoWall);
-
-    // Upper header wall above window (y: 3.25..9.40)
-    const hWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.04, 6.15, 0.18)), backWallFaceMat);
-    hWall.position.set(wCx, 6.325, wallZ);
-    hWall.receiveShadow = true;
-    this.wallGroup.add(hWall);
-
-    // Left & Right side walls (x = -7.20 and +7.20, height 11, depth 12) + Ceiling
-    for (const sx of [-1, 1]) {
-      const sideWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.18, 11.0, 12.0)), backWallFaceMat);
-      sideWall.position.set(sx * 7.20, 3.90, 1.80);
-      sideWall.receiveShadow = true;
-      this.wallGroup.add(sideWall);
-
-      // Baseboard, chair rail, wainscoting stiles & crown molding along side walls
-      const sBase = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.08, 0.24, 12.0)), darkMuntinMat);
-      sBase.position.set(sx * 7.09, -1.48, 1.80);
-      sBase.receiveShadow = true;
-      this.wallGroup.add(sBase);
-
-      const sChair = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.09, 0.12, 12.0)), this.woodTrimMat);
-      sChair.position.set(sx * 7.09, 0.16, 1.80);
-      sChair.receiveShadow = true;
-      this.wallGroup.add(sChair);
-
-      const sCrown = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.14, 0.22, 12.0)), this.woodTrimMat);
-      sCrown.position.set(sx * 7.06, 6.45, 1.80);
-      this.wallGroup.add(sCrown);
-
-      for (let wz = -2.35; wz <= 6.2; wz += 1.65) {
-        const wPanel = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.05, 1.40, 1.24)), this.woodTrimMat);
-        wPanel.position.set(sx * 7.09, -0.62, wz);
-        wPanel.receiveShadow = true;
-        this.wallGroup.add(wPanel);
-      }
-    }
-
-    const ceiling = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(15.2, 13.0)), backWallFaceMat);
-    ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.set(0, 6.60, 1.80);
-    this.wallGroup.add(ceiling);
-
-    // Carved baseboards, chair-rail & wainscoting panels along back wall (z = -3.09)
-    const backBase = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(14.6, 0.24, 0.08)), darkMuntinMat);
-    backBase.position.set(0, -1.48, wallFront + 0.03);
+    // Back-wall carved baseboards, chair rail, wainscoting panels & crown molding (strictly proud >= 0.035 -> ZERO Z-fighting!)
+    const backBase = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(15.0, 0.24, 0.08)), darkMuntinMat);
+    backBase.position.set(0, -1.48, wallFrontZ + 0.04);
     backBase.receiveShadow = true;
     this.wallGroup.add(backBase);
 
-    const backCrown = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(14.6, 0.22, 0.14)), this.woodTrimMat);
-    backCrown.position.set(0, 6.45, wallFront + 0.06);
+    const backChair = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(15.0, 0.12, 0.09)), this.woodTrimMat);
+    backChair.position.set(0, 0.18, wallFrontZ + 0.045);
+    backChair.receiveShadow = true;
+    this.wallGroup.add(backChair);
+
+    const backCrown = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(15.0, 0.22, 0.14)), this.woodTrimMat);
+    backCrown.position.set(0, 6.45, wallFrontZ + 0.07);
     this.wallGroup.add(backCrown);
 
-    // Chair rail flanking window + under window sill
-    const addBackChair = (cx, w) => {
-      const cr = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(w, 0.12, 0.09)), this.woodTrimMat);
-      cr.position.set(cx, 0.16, wallFront + 0.03);
-      cr.receiveShadow = true;
-      this.wallGroup.add(cr);
-    };
-    addBackChair(wLeft - lWallW * 0.5, lWallW);
-    addBackChair(wCx, wWidth);
-    addBackChair(wRight + rWallW * 0.5, rWallW);
-
-    // Wainscot beveled panels below chair rail across full back wall
-    for (let px = -6.5; px <= 6.5; px += 1.45) {
-      const panel = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.16, 1.40, 0.05)), this.woodTrimMat);
-      panel.position.set(px, -0.62, wallFront + 0.03);
+    for (let px = -6.0; px <= 6.0; px += 1.50) {
+      const panel = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.18, 1.38, 0.05)), this.woodTrimMat);
+      panel.position.set(px, -0.62, wallFrontZ + 0.035);
       panel.receiveShadow = true;
       this.wallGroup.add(panel);
     }
-    // Tall wainscoting stiles on right & left wall beside window
-    for (let px = 2.25; px <= 6.55; px += 1.45) {
-      const stile = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.12, 5.8, 0.06)), darkMuntinMat);
-      stile.position.set(px, 3.45, wallFront + 0.02);
-      stile.receiveShadow = true;
-      this.wallGroup.add(stile);
-    }
 
-    // Deep recessed window jambs connecting z = -3.34 to z = -3.10
-    const jambDepth = 0.24;
-    const jambZ = -3.22;
-    const leftJamb = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.14, wHeight + 0.12, jambDepth)), darkMuntinMat);
-    leftJamb.position.set(wLeft - 0.04, wCy, jambZ);
-    leftJamb.receiveShadow = true;
-    this.wallGroup.add(leftJamb);
+    // RIGHT WALL at x = +6.40 (solid architectural wainscot wall)
+    const rightWall = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.22, 11.0, 14.0)), this.wallMat);
+    rightWall.position.set(6.51, 3.90, 1.60);
+    rightWall.receiveShadow = true;
+    this.wallGroup.add(rightWall);
 
-    const rightJamb = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.14, wHeight + 0.12, jambDepth)), darkMuntinMat);
-    rightJamb.position.set(wRight + 0.04, wCy, jambZ);
-    rightJamb.castShadow = true;
-    rightJamb.receiveShadow = true;
-    this.wallGroup.add(rightJamb);
+    const rBase = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.08, 0.24, 14.0)), darkMuntinMat);
+    rBase.position.set(6.36, -1.48, 1.60);
+    this.wallGroup.add(rBase);
 
-    const topJamb = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.24, 0.14, jambDepth)), darkMuntinMat);
-    topJamb.position.set(wCx, wTop + 0.04, jambZ);
-    this.wallGroup.add(topJamb);
+    const rChair = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.09, 0.12, 14.0)), this.woodTrimMat);
+    rChair.position.set(6.36, 0.18, 1.60);
+    this.wallGroup.add(rChair);
 
-    // Interior-authentic window architecture
-    const paneZ = -3.18;
+    // LEFT WALL at x = -5.60: built with real architectural opening for the tall side window (z in [-3.15, +0.85], y in [0.24, 3.34])
+    const wWidth = 4.00;
+    const wHeight = 3.10;
+    const wBot = 0.24;
+    const wTop = wBot + wHeight; // 3.34
+    const wCy = (wBot + wTop) * 0.5; // 1.79
+    const wCenterZ = -1.15;
+
+    this.leftWallWithOpening = new THREE.Group();
+    const lwBack = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.22, 11.0, 3.0)), this.wallMat);
+    lwBack.position.set(-5.71, 3.90, -4.65);
+    lwBack.receiveShadow = true;
+    this.leftWallWithOpening.add(lwBack);
+
+    const lwFront = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.22, 11.0, 8.0)), this.wallMat);
+    lwFront.position.set(-5.71, 3.90, 4.85);
+    lwFront.receiveShadow = true;
+    this.leftWallWithOpening.add(lwFront);
+
+    const lwDado = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.22, 1.84, wWidth + 0.04)), this.wallMat);
+    lwDado.position.set(-5.71, -0.68, wCenterZ);
+    lwDado.receiveShadow = true;
+    this.leftWallWithOpening.add(lwDado);
+
+    const lwHeader = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.22, 6.10, wWidth + 0.04)), this.wallMat);
+    lwHeader.position.set(-5.71, wTop + 3.05, wCenterZ);
+    lwHeader.receiveShadow = true;
+    this.leftWallWithOpening.add(lwHeader);
+    this.wallGroup.add(this.leftWallWithOpening);
+
+    // Solid left wall segment used only when window_seat shifts the scenic window into the front-left bay alcove
+    this.leftWallSolidMask = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.22, 11.0, 14.0)), this.wallMat);
+    this.leftWallSolidMask.position.set(-5.71, 3.90, 1.60);
+    this.leftWallSolidMask.visible = false;
+    this.wallGroup.add(this.leftWallSolidMask);
+
+    // Ceiling
+    const ceiling = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(16.0, 14.0)), this.wallMat);
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(0, 6.60, 1.60);
+    this.wallGroup.add(ceiling);
+
+    // Self-contained Reusable Architectural Window Unit (local +Z faces into room, local -Z faces outdoors!)
+    // Strict >= 0.055 depth separation between muntins (z=0), glass (z=-0.055), particles (z=-0.24..-0.48),
+    // lightning bolt (z=-0.54), and locked interior vista backdrop (z=-0.72) -> ZERO Z-fighting!
+    this.windowRig = new THREE.Group();
+    this.windowRig.name = "architectural_scenic_window";
+    this.wallGroup.add(this.windowRig);
+
+    const jambDepth = 0.28;
+    const leftJamb = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.14, wHeight + 0.14, jambDepth)), darkMuntinMat);
+    leftJamb.position.set(-wWidth * 0.5 - 0.05, wCy, -0.04);
+    this.windowRig.add(leftJamb);
+
+    const rightJamb = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.14, wHeight + 0.14, jambDepth)), darkMuntinMat);
+    rightJamb.position.set(wWidth * 0.5 + 0.05, wCy, -0.04);
+    this.windowRig.add(rightJamb);
+
+    const topJamb = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.26, 0.14, jambDepth)), darkMuntinMat);
+    topJamb.position.set(0, wTop + 0.05, -0.04);
+    this.windowRig.add(topJamb);
+
+    const sill = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.44, 0.09, 0.36)), this.woodTrimMat);
+    sill.position.set(0, wBot - 0.03, 0.02);
+    sill.castShadow = true;
+    sill.receiveShadow = true;
+    this.windowRig.add(sill);
+
+    const sillLip = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.48, 0.08, 0.08)), darkMuntinMat);
+    sillLip.position.set(0, wBot - 0.03, 0.18);
+    this.windowRig.add(sillLip);
+
+    // Interior-authentic muntins at local z = 0.0
+    const addBar = (bw, bh, bd, x, y, z) => {
+      const bar = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(bw, bh, bd)), darkMuntinMat);
+      bar.position.set(x, y, z);
+      bar.receiveShadow = true;
+      this.windowRig.add(bar);
+    };
+    addBar(0.11, wHeight, 0.075, -wWidth * 0.5 + 0.055, wCy, 0.0);
+    addBar(0.11, wHeight, 0.075,  wWidth * 0.5 - 0.055, wCy, 0.0);
+    addBar(wWidth, 0.11, 0.075, 0, wBot + 0.055, 0.0);
+    addBar(wWidth, 0.11, 0.075, 0, wTop - 0.055, 0.0);
+    addBar(0.08, wHeight, 0.07, -wWidth * 0.165, wCy, 0.0);
+    addBar(0.08, wHeight, 0.07,  wWidth * 0.165, wCy, 0.0);
+    addBar(wWidth, 0.068, 0.065, 0, wBot + wHeight * 0.34, 0.0);
+    addBar(wWidth, 0.068, 0.065, 0, wBot + wHeight * 0.68, 0.0);
+
     if (isGothic) {
       const stoneArchMat = this._trackMat(new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: wallTex.map,
         normalMap: wallTex.normalMap,
         roughness: 0.90,
-        metalness: 0.04,
       }));
       for (let i = 0; i < 3; i++) {
-        const ax = wLeft + (i + 0.5) * (wWidth / 3);
-        const archCol = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.06, 0.075, wHeight, 8)), stoneArchMat);
-        archCol.position.set(ax - (wWidth / 6), wCy, jambZ + 0.03);
-        this.wallGroup.add(archCol);
-        const archRing = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(wWidth / 6, 0.065, 8, 20, Math.PI)), stoneArchMat);
-        archRing.position.set(ax, wTop - 0.54, jambZ + 0.03);
-        this.wallGroup.add(archRing);
-      }
-      const leadMat = this._trackMat(new THREE.MeshStandardMaterial({ color: 0x1a1c22, roughness: 0.45, metalness: 0.35 }));
-      for (let d = -3; d <= 5; d++) {
-        const b1 = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.022, wHeight * 1.45, 0.022)), leadMat);
-        b1.position.set(wCx + d * 0.62, wCy, paneZ);
-        b1.rotation.z = 0.58;
-        this.wallGroup.add(b1);
-        const b2 = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.022, wHeight * 1.45, 0.022)), leadMat);
-        b2.position.set(wCx + d * 0.62, wCy, paneZ);
-        b2.rotation.z = -0.58;
-        this.wallGroup.add(b2);
+        const ax = -wWidth * 0.5 + (i + 0.5) * (wWidth / 3);
+        const archRing = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(wWidth / 6, 0.058, 8, 20, Math.PI)), stoneArchMat);
+        archRing.position.set(ax, wTop - 0.52, 0.03);
+        this.windowRig.add(archRing);
       }
     } else if (isZen) {
-      for (let sy = wBot + 0.38; sy < wTop; sy += 0.38) {
-        const bar = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth, 0.028, 0.03)), darkMuntinMat);
-        bar.position.set(wCx, sy, paneZ);
-        this.wallGroup.add(bar);
-      }
-      for (let sx = wLeft + 0.48; sx < wRight; sx += 0.48) {
-        const vbar = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.028, wHeight, 0.03)), darkMuntinMat);
-        vbar.position.set(sx, wCy, paneZ);
-        this.wallGroup.add(vbar);
+      for (let sy = wBot + 0.44; sy < wTop - 0.2; sy += 0.44) {
+        addBar(wWidth, 0.026, 0.026, 0, sy, 0.01);
       }
     } else if (isVictorian) {
-      const brassMat = this._trackMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(intDef.brass), roughness: 0.32, metalness: 0.78 }));
+      const brassMat = this._trackMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(intDef.brass), roughness: 0.30, metalness: 0.80 }));
       const cornice = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.55, 0.09, 0.16)), brassMat);
-      cornice.position.set(wCx, wTop + 0.14, jambZ + 0.14);
-      this.wallGroup.add(cornice);
+      cornice.position.set(0, wTop + 0.16, 0.12);
+      this.windowRig.add(cornice);
     }
 
-    // Recessed timber windowsill at wBot = 0.28, lip at z = -3.04
-    const sill = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.46, 0.08, 0.32)), this.woodTrimMat);
-    sill.position.set(wCx, wBot - 0.02, -3.16);
-    sill.castShadow = true;
-    sill.receiveShadow = true;
-    this.wallGroup.add(sill);
-
-    const sillLip = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(wWidth + 0.50, 0.075, 0.08)), darkMuntinMat);
-    sillLip.position.set(wCx, wBot - 0.02, -3.04);
-    sillLip.castShadow = true;
-    sillLip.receiveShadow = true;
-    this.wallGroup.add(sillLip);
-
-    // Generous outdoor weather backdrop plane at z = -3.55 (wide 14.5x9.0, multi-layer parallax)
-    this.outdoorMat = this._trackMat(new THREE.ShaderMaterial({
-      vertexShader: BASIC_VERT,
-      fragmentShader: OUTDOOR_WIN_FRAG,
-      uniforms: {
-        uMap: { value: this.curOutdoorTex || this.whiteTex },
-        uHasMap: { value: this.curOutdoorTex ? 1.0 : 0.0 },
-        uTime: { value: 0 },
-        uMode: { value: 0 },
-        uIntensity: { value: Number(this.settings.weather_intensity ?? 0.65) },
-        uLightning: { value: 0 },
-        uParallax: { value: new THREE.Vector2(0, 0) },
-      },
-    }));
-    this.outdoorMesh = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(14.5, 9.0)), this.outdoorMat);
-    this.outdoorMesh.position.set(wCx, wCy, -3.55);
-    this.wallGroup.add(this.outdoorMesh);
-
-    // Subtle recessed window glass pane overlay (raindrops, frost vignette, soft specular sheen)
-    this.outdoorGlassMat = this._trackMat(new THREE.ShaderMaterial({
-      vertexShader: BASIC_VERT,
-      fragmentShader: BOOK_GLASS_FRAG,
-      uniforms: {
-        uTime: { value: 0 },
-        uMode: { value: 0 },
-        uIntensity: { value: Number(this.settings.weather_intensity ?? 0.65) },
-        uLightning: { value: 0 },
-      },
-      transparent: true,
-      depthWrite: false,
-    }));
-    this.outdoorGlassMesh = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(wWidth, wHeight)), this.outdoorGlassMat);
-    this.outdoorGlassMesh.position.set(wCx, wCy, paneZ - 0.012);
-    this.outdoorGlassMesh.renderOrder = 2;
-    this.outdoorGlassMesh.userData.ignoreRaycast = true;
-    this.outdoorGlassMesh.userData.isFX = true;
-    this.wallGroup.add(this.outdoorGlassMesh);
-
-    // Direct-mouse invisible window click/hover hitbox covering the glass opening
-    const winHitMat = this._trackMat(new THREE.MeshBasicMaterial({
-      transparent: true,
-      opacity: 0.0,
-      depthWrite: false,
-    }));
-    this.windowHitPlane = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(wWidth, wHeight)), winHitMat);
-    this.windowHitPlane.position.set(wCx, wCy, paneZ + 0.03);
-    this.windowHitPlane.userData.isWindowHit = true;
-    this.windowHitPlane.userData.ignoreRaycast = true;
-    this.windowHitPlane.userData.ignoreGrounding = true;
-    this.wallGroup.add(this.windowHitPlane);
-
-    this._windowBounds = { wCx, wCy, wWidth, wHeight, paneZ };
-    this._lastOutdoorParticleMode = null;
-    this._rebuildOutdoorParticles();
-
-    // 100%-opaque beveled 3D leaded wood muntin bars at recessed window pane z = -3.18
-    const addBar = (bw, bh, bd, x, y, z) => {
-      const bar = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(bw, bh, bd)), darkMuntinMat);
-      bar.position.set(x, y, z);
-      bar.castShadow = false;
-      bar.receiveShadow = true;
-      this.wallGroup.add(bar);
-    };
-    addBar(0.11, wHeight, 0.09, wLeft + 0.055, wCy, paneZ);
-    addBar(0.11, wHeight, 0.09, wRight - 0.055, wCy, paneZ);
-    addBar(wWidth, 0.11, 0.09, wCx, wBot + 0.055, paneZ);
-    addBar(wWidth, 0.11, 0.09, wCx, wTop - 0.055, paneZ);
-
-    const vx1 = wLeft + wWidth * 0.34;
-    const vx2 = wLeft + wWidth * 0.68;
-    addBar(0.085, wHeight, 0.075, vx1, wCy, paneZ);
-    addBar(0.085, wHeight, 0.075, vx2, wCy, paneZ);
-    addBar(0.042, wHeight, 0.025, vx1, wCy, paneZ + 0.045);
-    addBar(0.042, wHeight, 0.025, vx2, wCy, paneZ + 0.045);
-
-    const hy1 = wBot + wHeight * 0.34;
-    const hy2 = wBot + wHeight * 0.68;
-    addBar(wWidth, 0.068, 0.065, wCx, hy1, paneZ);
-    addBar(wWidth, 0.068, 0.065, wCx, hy2, paneZ);
-
-    // Draped soft side curtains framing left & right edges of window + brass curtain rod
+    // Draped curtains + brass rod flanking the window
     const curtCol = isScandi ? "#cfc8bc" : (isGothic ? "#2c242b" : (isVictorian ? "#4c1c24" : "#3a2921"));
     const curtTex = this._getCurtainTextureSet(curtCol);
     const curtMat = this._trackMat(new THREE.MeshStandardMaterial({
@@ -3835,42 +4239,103 @@ class SanctuaryBookEngine {
       roughness: 0.28,
       metalness: 0.88,
     }));
-    const rodY = wTop + 0.24;
-    const rodZ = wallFront + 0.15;
-    const rod = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.028, 0.028, wWidth + 1.45, 14)), rodBrassMat);
+    const rod = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.026, 0.026, wWidth + 1.35, 14)), rodBrassMat);
     rod.rotation.z = Math.PI / 2;
-    rod.position.set(wCx, rodY, rodZ);
-    this.wallGroup.add(rod);
-    for (const fx of [wLeft - 0.74, wRight + 0.74]) {
-      const finial = new THREE.Mesh(this._trackGeo(new THREE.SphereGeometry(0.058, 14, 12)), rodBrassMat);
-      finial.position.set(fx, rodY, rodZ);
-      this.wallGroup.add(finial);
+    rod.position.set(0, wTop + 0.22, 0.18);
+    this.windowRig.add(rod);
+    for (const fx of [-wWidth * 0.5 - 0.68, wWidth * 0.5 + 0.68]) {
+      const finial = new THREE.Mesh(this._trackGeo(new THREE.SphereGeometry(0.054, 14, 12)), rodBrassMat);
+      finial.position.set(fx, wTop + 0.22, 0.18);
+      this.windowRig.add(finial);
     }
-
     const buildPleatedCurtain = (cx) => {
-      const cg = this._trackGeo(new THREE.PlaneGeometry(0.92, wHeight + 1.15, 18, 8));
+      const cg = this._trackGeo(new THREE.PlaneGeometry(0.82, wHeight + 1.15, 16, 8));
       const pos = cg.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         const px = pos.getX(i);
         const py = pos.getY(i);
-        const ny = (py + (wHeight + 1.15) * 0.5) / (wHeight + 1.15); // 0 bottom .. 1 top
+        const ny = (py + (wHeight + 1.15) * 0.5) / (wHeight + 1.15);
         const pinch = 0.72 + 0.28 * Math.sin(ny * Math.PI);
-        const foldZ = Math.sin(px * 16.0) * 0.075 * pinch;
-        pos.setZ(i, foldZ);
+        pos.setZ(i, Math.sin(px * 16.0) * 0.068 * pinch);
         pos.setX(i, px * (0.85 + 0.15 * (1.0 - ny)));
       }
       pos.needsUpdate = true;
       cg.computeVertexNormals();
       const mesh = new THREE.Mesh(cg, curtMat);
-      mesh.position.set(cx, wCy - 0.30, wallFront + 0.17);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.position.set(cx, wCy - 0.28, 0.20);
       return mesh;
     };
-    this.wallGroup.add(buildPleatedCurtain(wLeft - 0.22));
-    this.wallGroup.add(buildPleatedCurtain(wRight + 0.22));
+    this.windowRig.add(buildPleatedCurtain(-wWidth * 0.5 - 0.22));
+    this.windowRig.add(buildPleatedCurtain(wWidth * 0.5 + 0.22));
 
-    // Soft volumetric sunbeam / window glow shafts angling down from window across room
+    // Locked 12-interior outdoor vista backdrop strictly behind glass & particles at local z = -0.72
+    this.outdoorMat = this._trackMat(new THREE.ShaderMaterial({
+      vertexShader: BASIC_VERT,
+      fragmentShader: OUTDOOR_WIN_FRAG,
+      uniforms: {
+        uMap: { value: this.curOutdoorTex || this.whiteTex },
+        uHasMap: { value: this.curOutdoorTex ? 1.0 : 0.0 },
+        uTime: { value: 0 },
+        uMode: { value: 0 },
+        uIntensity: { value: Number(this.settings.weather_intensity ?? 0.65) },
+        uLightning: { value: 0 },
+        uParallax: { value: new THREE.Vector2(0, 0) },
+      },
+    }));
+    this.outdoorMesh = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(8.4, 6.2)), this.outdoorMat);
+    this.outdoorMesh.position.set(0, wCy, -0.72);
+    this.windowRig.add(this.outdoorMesh);
+
+    // Storm branching lightning bolt at local z = -0.56 (strictly outside glass)
+    this.lightningMat = this._trackMat(new THREE.ShaderMaterial({
+      vertexShader: BASIC_VERT,
+      fragmentShader: BOOK_LIGHTNING_FRAG,
+      uniforms: { uFlash: { value: 0 }, uSeed: { value: 1.0 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }));
+    this.lightningMesh = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(wWidth * 1.1, wHeight * 1.1)), this.lightningMat);
+    this.lightningMesh.position.set(0, wCy, -0.56);
+    this.lightningMesh.renderOrder = 1;
+    this.lightningMesh.userData.ignoreRaycast = true;
+    this.lightningMesh.userData.isFX = true;
+    this.windowRig.add(this.lightningMesh);
+
+    // Recessed window glass droplet/frost/hail overlay at local z = -0.058 (>= 0.055 separation!)
+    this.outdoorGlassMat = this._trackMat(new THREE.ShaderMaterial({
+      vertexShader: BASIC_VERT,
+      fragmentShader: BOOK_GLASS_FRAG,
+      uniforms: {
+        uTime: { value: 0 },
+        uMode: { value: 0 },
+        uIntensity: { value: Number(this.settings.weather_intensity ?? 0.65) },
+        uLightning: { value: 0 },
+      },
+      transparent: true,
+      depthWrite: false,
+    }));
+    this.outdoorGlassMesh = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(wWidth, wHeight)), this.outdoorGlassMat);
+    this.outdoorGlassMesh.position.set(0, wCy, -0.058);
+    this.outdoorGlassMesh.renderOrder = 2;
+    this.outdoorGlassMesh.userData.ignoreRaycast = true;
+    this.outdoorGlassMesh.userData.isFX = true;
+    this.windowRig.add(this.outdoorGlassMesh);
+
+    // Direct-mouse window hitbox at local z = +0.06
+    const winHitMat = this._trackMat(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false }));
+    this.windowHitPlane = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(wWidth, wHeight)), winHitMat);
+    this.windowHitPlane.position.set(0, wCy, 0.06);
+    this.windowHitPlane.userData.isWindowHit = true;
+    this.windowHitPlane.userData.ignoreRaycast = true;
+    this.windowHitPlane.userData.ignoreGrounding = true;
+    this.windowRig.add(this.windowHitPlane);
+
+    this._windowBounds = { wCx: 0, wCy, wWidth, wHeight, paneZ: 0 };
+    this._lastOutdoorParticleMode = null;
+    this._rebuildOutdoorParticles();
+
+    // Soft volumetric sunbeams angling cleanly from the side window across the study (depthWrite: false, renderOrder: 4)
     this.sunbeamGroup = new THREE.Group();
     this.sunbeamGroup.name = "window_sunbeam_shafts";
     const beamVert = `
@@ -3894,9 +4359,9 @@ class SanctuaryBookEngine {
       }
     `;
     const beamSpecs = [
-      { x: -2.15, y: 1.55, z: -1.85, w: 1.75, len: 5.4, rotX: -0.62, rotY: 0.22, rotZ: -0.18 },
-      { x: -0.95, y: 1.62, z: -1.75, w: 2.15, len: 5.6, rotX: -0.64, rotY: 0.16, rotZ: -0.12 },
-      { x: 0.25, y: 1.50, z: -1.85, w: 1.65, len: 5.2, rotX: -0.62, rotY: 0.10, rotZ: -0.08 },
+      { x: -0.95, y: 1.55, z: 1.25, w: 1.55, len: 5.2, rotX: -0.68, rotY: 0.12, rotZ: -0.10 },
+      { x:  0.15, y: 1.62, z: 1.35, w: 1.85, len: 5.4, rotX: -0.70, rotY: 0.08, rotZ: -0.06 },
+      { x:  1.10, y: 1.50, z: 1.25, w: 1.45, len: 5.0, rotX: -0.68, rotY: 0.04, rotZ: -0.04 },
     ];
     beamSpecs.forEach((sp) => {
       const bm = this._trackMat(new THREE.ShaderMaterial({
@@ -3904,7 +4369,7 @@ class SanctuaryBookEngine {
         fragmentShader: beamFrag,
         uniforms: {
           uColor: { value: new THREE.Color(0xffebd0) },
-          uOpacity: { value: 0.065 },
+          uOpacity: { value: 0.06 },
           uTime: { value: 0.0 },
         },
         transparent: true,
@@ -3915,23 +4380,801 @@ class SanctuaryBookEngine {
       const mesh = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(sp.w, sp.len)), bm);
       mesh.position.set(sp.x, sp.y, sp.z);
       mesh.rotation.set(sp.rotX, sp.rotY, sp.rotZ);
-      mesh.renderOrder = 3;
+      mesh.renderOrder = 4;
       mesh.userData.ignoreRaycast = true;
       mesh.userData.isFX = true;
       this.sunbeamGroup.add(mesh);
       this.sunbeamMats.push(bm);
     });
     this.wallGroup.add(this.sunbeamGroup);
+    this._syncWindowRigPlacement();
+  }
+
+  // ==================== ALL 7 REAL 3D ARCHITECTURAL SEATING WORLDS ====================
+  _buildSeatingWorlds() {
+    if (this.seatingWorldGroup) {
+      this.scene.remove(this.seatingWorldGroup);
+    }
+    this.seatingWorldGroup = new THREE.Group();
+    this.seatingWorldGroup.name = "seating_architectural_worlds";
+    this.scene.add(this.seatingWorldGroup);
+    this.seatingWorlds = {};
+    this.sofaCoffeeTable = null;
+    this.hearthFlameMats = [];
+    this.hearthEmberMat = null;
+    this.hearthSparkPts = null;
+    this.hearthSparkMat = null;
+
+    const tb = this.texBank || {};
+    const intDef = this.getInteriorDef();
+    const woodHex = this.settings.wood_color || intDef.wood;
+    const brassHex = intDef.brass || "#c89f4e";
+    const isLightWall = new THREE.Color(this.settings.wall_color || intDef.wall).getHSL({}).l > 0.55;
+
+    const woodAlb = this._cloneRepeatedTex(tb.wAlb, 2.0, 2.0, true);
+    const woodNrm = this._cloneRepeatedTex(tb.wNrm, 2.0, 2.0, false);
+    const woodMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: new THREE.Color(woodHex).lerp(new THREE.Color(0xffffff), 0.12),
+      map: woodAlb || null,
+      normalMap: woodNrm || null,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.52,
+      metalness: 0.04,
+    }));
+    const darkWoodMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: new THREE.Color(woodHex).multiplyScalar(0.68),
+      map: woodAlb || null,
+      normalMap: woodNrm || null,
+      normalScale: new THREE.Vector2(0.50, 0.50),
+      roughness: 0.56,
+      metalness: 0.04,
+    }));
+    const brassMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: new THREE.Color(brassHex),
+      roughness: 0.26,
+      metalness: 0.90,
+    }));
+    const ironMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0x202024,
+      roughness: 0.62,
+      metalness: 0.72,
+    }));
+    const leatherMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0x62261c,
+      map: tb.leatherAlb || null,
+      normalMap: tb.leatherNrm || null,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.44,
+      metalness: 0.05,
+    }));
+    const velvetEmerald = this._getProceduralFabricTexSet("tufted_velvet", isLightWall ? "#38564c" : "#1d4a3c");
+    const velvetMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: velvetEmerald.map,
+      normalMap: velvetEmerald.normalMap,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughness: 0.88,
+      metalness: 0.02,
+    }));
+    const bolsterTex = this._getProceduralFabricTexSet("tufted_velvet", "#d8ccba");
+    const bolsterMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: bolsterTex.map,
+      normalMap: bolsterTex.normalMap,
+      normalScale: new THREE.Vector2(0.60, 0.60),
+      roughness: 0.92,
+    }));
+    const throwTex = this._getProceduralFabricTexSet("knit_throw", "#9a7456");
+    const throwMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: throwTex.map,
+      normalMap: throwTex.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.95,
+    }));
+
+    const markArch = (root) => {
+      root.traverse((o) => {
+        if (!o.userData) o.userData = {};
+        o.userData.ignoreRaycast = true;
+        o.userData.ignoreGrounding = true;
+      });
+    };
+
+    // Helper: Background study bookcase along back wall (used in chair & armchair)
+    const buildBackWallBookcase = (cx, cz, width, height) => {
+      const bc = new THREE.Group();
+      bc.position.set(cx, -1.60, cz);
+      const back = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(width, height, 0.08)), darkWoodMat);
+      back.position.set(0, height * 0.5, -0.22);
+      back.receiveShadow = true;
+      bc.add(back);
+      for (const sx of [-1, 1]) {
+        const side = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.14, height, 0.48)), woodMat);
+        side.position.set(sx * (width * 0.5 - 0.07), height * 0.5, 0);
+        side.castShadow = true;
+        bc.add(side);
+      }
+      const crown = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(width + 0.18, 0.16, 0.56)), woodMat);
+      crown.position.set(0, height + 0.04, 0.02);
+      bc.add(crown);
+      const bookCols = [0x5d1d28, 0x174c3c, 0x1a2c50, 0x6b3a1c, 0x3b2c4a, 0x7b5628, 0x264432];
+      const rows = 4;
+      for (let r = 0; r < rows; r++) {
+        const sy = 0.55 + r * ((height - 0.85) / rows);
+        const shelf = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(width - 0.14, 0.06, 0.44)), woodMat);
+        shelf.position.set(0, sy, 0);
+        bc.add(shelf);
+        let bx = -width * 0.44;
+        let idx = r * 17;
+        while (bx < width * 0.42) {
+          const bw = 0.085 + sbHash2D(idx, r) * 0.065;
+          const bh = 0.34 + sbHash2D(idx + 5, r + 3) * 0.18;
+          const bMat = this._trackMat(new THREE.MeshStandardMaterial({
+            color: bookCols[(idx + r) % bookCols.length],
+            roughness: 0.72,
+            metalness: 0.08,
+          }));
+          const bk = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(bw, bh, 0.30)), bMat);
+          bk.position.set(bx + bw * 0.5, sy + 0.03 + bh * 0.5, 0.02);
+          bc.add(bk);
+          bx += bw + 0.012;
+          idx++;
+        }
+      }
+      return bc;
+    };
+
+    // -----------------------------------------------------------------------
+    // 1. HEARTH_RUG ("У камина"): REAL 3D Carved Fireplace + Animated GLSL Fire + Logs + Embers + Sparks + Brass Tools + Hearth Rug
+    // -----------------------------------------------------------------------
+    const hearthWorld = new THREE.Group();
+    hearthWorld.name = "world_hearth_rug";
+
+    const stoneHex = intDef.roomKey === "gothic" ? "#6c6f75" : (isLightWall ? "#dfd7c8" : "#c8b9a2");
+    const stoneTex = this._getProceduralFabricTexSet("limestone_mantel", stoneHex);
+    const stoneMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: stoneTex.map,
+      normalMap: stoneTex.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: stoneTex.roughnessMap,
+      roughness: 0.72,
+      metalness: 0.03,
+    }));
+    const brickTex = this._getProceduralFabricTexSet("brick_firebox", "#5c3022");
+    const brickMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: brickTex.map,
+      normalMap: brickTex.normalMap,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughness: 0.92,
+    }));
+    const barkMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0x3b2618,
+      map: woodAlb || null,
+      normalMap: woodNrm || null,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughness: 0.92,
+    }));
+    const splitWoodMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xc29e72,
+      roughness: 0.86,
+    }));
+
+    const fp = new THREE.Group();
+    fp.position.set(-0.35, -1.60, -3.02);
+    const hRise = 0.96; // Raised stone hearth plinth so firebox, logs, embers & flames sit 100% unoccluded above open book!
+
+    // Lower stone hearth plinth + overhanging carved hearth slab (y = 0..hRise)
+    const plinthBase = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(3.80, hRise - 0.14, 1.38)), stoneMat);
+    plinthBase.position.set(0, (hRise - 0.14) * 0.5, 0.30);
+    plinthBase.receiveShadow = true;
+    plinthBase.castShadow = true;
+    fp.add(plinthBase);
+
+    const hearthSlab = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.06, 0.14, 1.56)), stoneMat);
+    hearthSlab.position.set(0, hRise - 0.07, 0.38);
+    hearthSlab.receiveShadow = true;
+    hearthSlab.castShadow = true;
+    fp.add(hearthSlab);
+
+    // Carved flanking pilasters + lintel surround + upper chimney breast (starting atop hearthSlab)
+    for (const sx of [-1, 1]) {
+      const pilaster = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.84, 2.18, 0.80)), stoneMat);
+      pilaster.position.set(sx * 1.34, hRise + 1.09, 0.02);
+      pilaster.castShadow = true;
+      pilaster.receiveShadow = true;
+      fp.add(pilaster);
+
+      const trimCol = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.22, 1.98, 0.12)), stoneMat);
+      trimCol.position.set(sx * 1.04, hRise + 1.06, 0.43);
+      fp.add(trimCol);
+    }
+    const lintel = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(3.52, 0.62, 0.84)), stoneMat);
+    lintel.position.set(0, hRise + 2.02, 0.03);
+    lintel.castShadow = true;
+    lintel.receiveShadow = true;
+    fp.add(lintel);
+
+    // Sculpted tiered wooden & stone mantel shelf (world y = +1.86)
+    const mantelCorbel = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(3.78, 0.12, 0.96)), woodMat);
+    mantelCorbel.position.set(0, hRise + 2.34, 0.08);
+    fp.add(mantelCorbel);
+
+    const mantelShelf = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.02, 0.14, 1.08)), woodMat);
+    mantelShelf.position.set(0, hRise + 2.46, 0.12);
+    mantelShelf.castShadow = true;
+    mantelShelf.receiveShadow = true;
+    fp.add(mantelShelf);
+
+    // Recessed chimney breast rising cleanly above mantel to ceiling
+    const chimney = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(3.22, 5.2, 0.64)), stoneMat);
+    chimney.position.set(0, hRise + 5.10, -0.06);
+    chimney.receiveShadow = true;
+    fp.add(chimney);
+
+    // Framed oil painting / mirror & brass candlesticks resting cleanly atop the mantel shelf
+    const mFrame = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.78, 1.24, 0.08)), brassMat);
+    mFrame.position.set(0, hRise + 3.28, 0.28);
+    fp.add(mFrame);
+    const artCanvas = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.56, 1.02, 0.04)), this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0x3b483e,
+      roughness: 0.68,
+    })));
+    artCanvas.position.set(0, hRise + 3.28, 0.32);
+    fp.add(artCanvas);
+
+    for (const sx of [-1, 1]) {
+      const cs = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.05, 0.11, 0.34, 14)), brassMat);
+      cs.position.set(sx * 1.48, hRise + 2.70, 0.32);
+      fp.add(cs);
+      const cw = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.042, 0.044, 0.24, 12)), this._trackMat(new THREE.MeshStandardMaterial({ color: 0xf4ead6, roughness: 0.5 })));
+      cw.position.set(sx * 1.48, hRise + 2.99, 0.32);
+      fp.add(cw);
+    }
+
+    // Recessed dark soot-brick firebox chamber (width 1.84, height 1.72, depth 0.76)
+    const fbBack = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.90, 1.76, 0.08)), brickMat);
+    fbBack.position.set(0, hRise + 0.88, -0.34);
+    fp.add(fbBack);
+    for (const sx of [-1, 1]) {
+      const fbSide = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.08, 1.76, 0.78)), brickMat);
+      fbSide.position.set(sx * 0.91, hRise + 0.88, 0.02);
+      fp.add(fbSide);
+    }
+
+    // Glowing animated pulsing ember bed inside firebox floor
+    this.hearthEmberMat = this._trackMat(new THREE.ShaderMaterial({
+      vertexShader: BASIC_VERT,
+      fragmentShader: HEARTH_EMBER_FRAG,
+      uniforms: { uTime: { value: 0 }, uFireOn: { value: this._hearthMix } },
+    }));
+    const emberBed = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.62, 0.08, 0.66)), this.hearthEmberMat);
+    emberBed.position.set(0, hRise + 0.05, 0.04);
+    fp.add(emberBed);
+
+    // Wrought-iron fireplace grate & brass andirons
+    for (let gi = -3; gi <= 3; gi++) {
+      const bar = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.60, 8)), ironMat);
+      bar.rotation.x = Math.PI / 2;
+      bar.position.set(gi * 0.21, hRise + 0.14, 0.05);
+      fp.add(bar);
+    }
+    const frontRail = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(1.52, 0.045, 0.045)), ironMat);
+    frontRail.position.set(0, hRise + 0.15, 0.32);
+    fp.add(frontRail);
+    for (const sx of [-1, 1]) {
+      const andiron = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.032, 0.048, 0.44, 10)), brassMat);
+      andiron.position.set(sx * 0.75, hRise + 0.24, 0.36);
+      fp.add(andiron);
+      const aBall = new THREE.Mesh(this._trackGeo(new THREE.SphereGeometry(0.068, 12, 10)), brassMat);
+      aBall.position.set(sx * 0.75, hRise + 0.48, 0.36);
+      fp.add(aBall);
+    }
+
+    // 5 Stacked split birch/oak logs resting cleanly on the iron grate
+    const logSpecs = [
+      { x: -0.20, y: hRise + 0.22, z: 0.08, rz: 1.48, ry: 0.22, len: 1.16, r: 0.100 },
+      { x:  0.20, y: hRise + 0.24, z: 0.00, rz: 1.62, ry: -0.26, len: 1.12, r: 0.095 },
+      { x:  0.00, y: hRise + 0.36, z: 0.06, rz: 1.54, ry: 0.06, len: 1.06, r: 0.092 },
+      { x: -0.14, y: hRise + 0.45, z: -0.04, rz: 1.28, ry: 0.34, len: 0.90, r: 0.078 },
+      { x:  0.15, y: hRise + 0.44, z: 0.10, rz: 1.82, ry: -0.32, len: 0.88, r: 0.076 },
+    ];
+    logSpecs.forEach((ls) => {
+      const logGrp = new THREE.Group();
+      const cyl = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(ls.r, ls.r * 1.06, ls.len, 10)), [barkMat, splitWoodMat, splitWoodMat]);
+      logGrp.add(cyl);
+      logGrp.position.set(ls.x, ls.y, ls.z);
+      logGrp.rotation.set(0, ls.ry, ls.rz);
+      fp.add(logGrp);
+    });
+
+    // Multi-layer 3D custom GLSL animated licking flames inside firebox (3 crossed depth planes, depthWrite: false)
+    const flamePlanes = [
+      { z: 0.08, ry: 0.0, w: 1.54, h: 1.42, seed: 0.0 },
+      { z: 0.00, ry: 0.32, w: 1.38, h: 1.32, seed: 2.7 },
+      { z: 0.03, ry: -0.30, w: 1.34, h: 1.28, seed: 5.4 },
+    ];
+    flamePlanes.forEach((fpSpec) => {
+      const fMat = this._trackMat(new THREE.ShaderMaterial({
+        vertexShader: BASIC_VERT,
+        fragmentShader: HEARTH_FLAME_FRAG,
+        uniforms: { uTime: { value: 0 }, uFireOn: { value: this._hearthMix }, uSeed: { value: fpSpec.seed } },
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      }));
+      const fMesh = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(fpSpec.w, fpSpec.h)), fMat);
+      fMesh.position.set(0, hRise + 0.24 + fpSpec.h * 0.48, fpSpec.z);
+      fMesh.rotation.y = fpSpec.ry;
+      fMesh.renderOrder = 3;
+      fMesh.userData.isFX = true;
+      fp.add(fMesh);
+      this.hearthFlameMats.push(fMat);
+    });
+
+    // Rising GPU-animated fireplace sparks
+    const spCount = 54;
+    const spPos = new Float32Array(spCount * 3);
+    const spSeed = new Float32Array(spCount * 3);
+    const spSz = new Float32Array(spCount);
+    for (let i = 0; i < spCount; i++) {
+      spPos[i * 3] = (Math.random() - 0.5) * 1.22;
+      spPos[i * 3 + 1] = hRise + 0.28 + Math.random() * 0.25;
+      spPos[i * 3 + 2] = (Math.random() - 0.5) * 0.34;
+      spSeed[i * 3] = Math.random();
+      spSeed[i * 3 + 1] = 0.34 + Math.random() * 0.45;
+      spSeed[i * 3 + 2] = Math.random() * Math.PI * 2;
+      spSz[i] = 3.2 + Math.random() * 5.0;
+    }
+    const spGeo = this._trackGeo(new THREE.BufferGeometry());
+    spGeo.setAttribute("position", new THREE.BufferAttribute(spPos, 3));
+    spGeo.setAttribute("aSeed", new THREE.BufferAttribute(spSeed, 3));
+    spGeo.setAttribute("aSize", new THREE.BufferAttribute(spSz, 1));
+    this.hearthSparkMat = this._trackMat(new THREE.ShaderMaterial({
+      vertexShader: HEARTH_SPARK_VERT,
+      fragmentShader: HEARTH_SPARK_FRAG,
+      uniforms: {
+        uTime: { value: 0 },
+        uFireOn: { value: this._hearthMix },
+        uPixelRatio: { value: this._curDpr || 1.25 },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }));
+    this.hearthSparkPts = new THREE.Points(spGeo, this.hearthSparkMat);
+    this.hearthSparkPts.renderOrder = 4;
+    this.hearthSparkPts.userData.isFX = true;
+    fp.add(this.hearthSparkPts);
+
+    // Brass Fireplace Tool Stand (poker + tongs + shovel resting visibly on right edge of raised stone hearth)
+    const toolStand = new THREE.Group();
+    toolStand.position.set(1.58, hRise, 0.72);
+    const stBase = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.16, 0.20, 0.06, 18)), brassMat);
+    stBase.position.y = 0.03;
+    toolStand.add(stBase);
+    const stPole = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.018, 0.022, 1.05, 10)), brassMat);
+    stPole.position.y = 0.56;
+    toolStand.add(stPole);
+    const stRing = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(0.075, 0.012, 8, 16)), brassMat);
+    stRing.rotation.x = Math.PI / 2;
+    stRing.position.y = 0.96;
+    toolStand.add(stRing);
+    for (let ti = 0; ti < 3; ti++) {
+      const ta = (ti / 3) * Math.PI * 2 + 0.4;
+      const tRod = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.010, 0.010, 0.88, 8)), ironMat);
+      tRod.position.set(Math.cos(ta) * 0.065, 0.50, Math.sin(ta) * 0.065);
+      toolStand.add(tRod);
+      const tHandle = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.018, 0.014, 0.14, 10)), brassMat);
+      tHandle.position.set(Math.cos(ta) * 0.065, 0.96, Math.sin(ta) * 0.065);
+      toolStand.add(tHandle);
+    }
+    fp.add(toolStand);
+    hearthWorld.add(fp);
+
+    // Woven tufted hearth rug right beneath reader (thick 0.032, top at -1.568) + floor cushions
+    const hRugTex = this._getRugTextureSet();
+    const hRugMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: hRugTex.map,
+      normalMap: hRugTex.normalMap,
+      normalScale: new THREE.Vector2(0.70, 0.70),
+      roughness: 0.95,
+    }));
+    const hRug = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(7.6, 0.032, 5.8)), hRugMat);
+    hRug.position.set(-0.2, -1.584, 0.65);
+    hRug.receiveShadow = true;
+    hearthWorld.add(hRug);
+
+    for (const sx of [-1, 1]) {
+      const fCush = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.68, 0.74, 0.28, 24)), sx < 0 ? velvetMat : bolsterMat);
+      fCush.position.set(sx * 2.55, -1.44, 2.35);
+      fCush.castShadow = true;
+      hearthWorld.add(fCush);
+    }
+    markArch(hearthWorld);
+    this.seatingWorldGroup.add(hearthWorld);
+    this.seatingWorlds.hearth_rug = hearthWorld;
+
+    // -----------------------------------------------------------------------
+    // 2. ARMCHAIR ("Кресло"): Sculpted winged leather/velvet armchair + throw + study bookcase backdrop
+    // -----------------------------------------------------------------------
+    const armWorld = new THREE.Group();
+    armWorld.name = "world_armchair";
+    armWorld.add(buildBackWallBookcase(0.0, -3.52, 6.2, 4.6));
+    const armFgArms = new THREE.Group();
+    for (const sx of [-1, 1]) {
+      // Sculpted rolled leather armrests + carved mahogany knuckle + brass tacks + wing cheeks cleanly visible in lower corners (strictly clear of r=2.74 side table!)
+      const armBase = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.42, 1.82, 1.65)), leatherMat);
+      armBase.position.set(sx * 2.58, -0.69, 2.52);
+      armBase.rotation.y = sx * -0.10;
+      armBase.castShadow = true;
+      armFgArms.add(armBase);
+
+      const armRoll = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.22, 0.24, 1.72, 20)), leatherMat);
+      armRoll.rotation.x = Math.PI / 2;
+      armRoll.rotation.z = sx * -0.10;
+      armRoll.position.set(sx * 2.56, 0.26, 2.52);
+      armRoll.castShadow = true;
+      armFgArms.add(armRoll);
+
+      const knuckle = new THREE.Mesh(this._trackGeo(new THREE.SphereGeometry(0.22, 16, 12)), woodMat);
+      knuckle.scale.set(1.0, 0.92, 0.52);
+      knuckle.position.set(sx * 2.48, 0.26, 1.72);
+      armFgArms.add(knuckle);
+
+      for (let ti = 0; ti < 7; ti++) {
+        const a = -0.25 * Math.PI + (ti / 6) * 1.5 * Math.PI;
+        const stud = new THREE.Mesh(this._trackGeo(new THREE.SphereGeometry(0.020, 8, 6)), brassMat);
+        stud.position.set(sx * 2.48 + Math.cos(a) * 0.17, 0.26 + Math.sin(a) * 0.16, 1.62);
+        armFgArms.add(stud);
+      }
+
+      const wing = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.28, 1.55, 0.65)), leatherMat);
+      wing.position.set(sx * 2.74, 0.85, 3.22);
+      wing.rotation.y = sx * -0.22;
+      armFgArms.add(wing);
+    }
+    // Draped woven throw blanket across left armrest
+    const armThrow = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.50, 0.58, 0.78)), throwMat);
+    armThrow.position.set(-2.56, 0.18, 2.26);
+    armThrow.rotation.z = 0.08;
+    armFgArms.add(armThrow);
+    armWorld.add(armFgArms);
+    armWorld.userData.fgArms = armFgArms;
+    markArch(armWorld);
+    this.seatingWorldGroup.add(armWorld);
+    this.seatingWorlds.armchair = armWorld;
+
+    // -----------------------------------------------------------------------
+    // 3. ROCKING_CHAIR ("Кресло-качалка"): Curved bentwood rocker arms + spindles + braided oval rug + country side stool
+    // -----------------------------------------------------------------------
+    const rockWorld = new THREE.Group();
+    rockWorld.name = "world_rocking_chair";
+
+    // Braided oval country rug on floor (y = -1.568, thickness 0.032)
+    const braidTex = this._getProceduralFabricTexSet("braided_rug", "#a6825c");
+    const braidMat = this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: braidTex.map,
+      normalMap: braidTex.normalMap,
+      normalScale: new THREE.Vector2(0.72, 0.72),
+      roughness: 0.95,
+    }));
+    const ovalRug = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(3.4, 3.4, 0.032, 48)), braidMat);
+    ovalRug.scale.set(1.28, 1.0, 0.86);
+    ovalRug.position.set(0, -1.584, 0.65);
+    ovalRug.receiveShadow = true;
+    rockWorld.add(ovalRug);
+
+    // Rocking chair world rig (gently rocks in sync with camera sinusoidal rocking, cleanly clear of side table!)
+    this.rockerFurnitureRig = new THREE.Group();
+    this.rockerFurnitureRig.position.set(0, -1.58, 2.72);
+    for (const sx of [-1, 1]) {
+      // Steam-bent curved wooden armrests raised into visible lower-corner framing
+      const armCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sx * 2.54, 1.78, 0.65),
+        new THREE.Vector3(sx * 2.50, 1.90, 0.00),
+        new THREE.Vector3(sx * 2.46, 1.92, -0.68),
+        new THREE.Vector3(sx * 2.48, 1.76, -1.00),
+        new THREE.Vector3(sx * 2.50, 1.15, -0.88),
+      ]);
+      this.rockerFurnitureRig.add(new THREE.Mesh(this._trackGeo(new THREE.TubeGeometry(armCurve, 22, 0.085, 12, false)), woodMat));
+
+      // Curved rocker runner resting on the braided rug
+      const runCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sx * 2.50, 0.24, -1.25),
+        new THREE.Vector3(sx * 2.50, 0.04, -0.40),
+        new THREE.Vector3(sx * 2.50, 0.02, 0.35),
+        new THREE.Vector3(sx * 2.50, 0.28, 1.35),
+      ]);
+      this.rockerFurnitureRig.add(new THREE.Mesh(this._trackGeo(new THREE.TubeGeometry(runCurve, 24, 0.055, 10, false)), darkWoodMat));
+
+      // Vertical turned spindles & slatted backrest rails
+      for (let si = 0; si < 3; si++) {
+        const sp = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.032, 0.038, 1.68, 10)), woodMat);
+        sp.position.set(sx * 2.50, 0.96, -0.72 + si * 0.48);
+        this.rockerFurnitureRig.add(sp);
+      }
+      const backStile = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.048, 0.056, 2.55, 12)), woodMat);
+      backStile.position.set(sx * 2.58, 1.52, 0.68);
+      backStile.rotation.x = -0.16;
+      this.rockerFurnitureRig.add(backStile);
+    }
+    // Knitted country throw over right rocker arm
+    const rockThrow = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.34, 0.56, 0.72)), throwMat);
+    rockThrow.position.set(2.48, 1.66, -0.35);
+    this.rockerFurnitureRig.add(rockThrow);
+    rockWorld.add(this.rockerFurnitureRig);
+    rockWorld.userData.fgArms = this.rockerFurnitureRig;
+
+    // Turned country wooden side stool on back-left (clear of desk/tables!)
+    const stool = new THREE.Group();
+    stool.position.set(-4.15, -1.60, -2.25);
+    const stoolTop = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.56, 0.54, 0.10, 24)), woodMat);
+    stoolTop.position.y = 0.88;
+    stoolTop.castShadow = true;
+    stool.add(stoolTop);
+    for (let li = 0; li < 4; li++) {
+      const a = (li * Math.PI) * 0.5 + 0.4;
+      const leg = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.042, 0.030, 0.88, 10)), darkWoodMat);
+      leg.position.set(Math.cos(a) * 0.34, 0.44, Math.sin(a) * 0.34);
+      leg.rotation.z = -Math.cos(a) * 0.12;
+      leg.rotation.x = Math.sin(a) * 0.12;
+      stool.add(leg);
+    }
+    rockWorld.add(stool);
+    markArch(rockWorld);
+    this.seatingWorldGroup.add(rockWorld);
+    this.seatingWorlds.rocking_chair = rockWorld;
+
+    // -----------------------------------------------------------------------
+    // 4. SOFA ("Диван"): Wide tufted reading sofa + rolled bolster pillows + solid wooden coffee table + living room painting & floor lamp
+    // -----------------------------------------------------------------------
+    const sofaWorld = new THREE.Group();
+    sofaWorld.name = "world_sofa";
+
+    // Solid walnut rectangular coffee table cleanly ahead of the reading sofa (top EXACT y = 0.0, 4.92 x 4.48, lower slatted shelf + 4 tapered legs!)
+    this.sofaCoffeeTable = new THREE.Group();
+    this.sofaCoffeeTable.name = "sofa_coffee_table";
+    const ctTop = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.92, 0.14, 4.48)), woodMat);
+    ctTop.position.set(0, -0.07, 0.06);
+    ctTop.receiveShadow = true;
+    ctTop.castShadow = true;
+    this.sofaCoffeeTable.add(ctTop);
+
+    const ctApron = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.62, 0.18, 4.18)), darkWoodMat);
+    ctApron.position.set(0, -0.22, 0.06);
+    ctApron.castShadow = true;
+    this.sofaCoffeeTable.add(ctApron);
+
+    // Lower slatted shelf at y = -1.08
+    for (let si = -4; si <= 4; si++) {
+      const slat = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.36, 0.045, 0.24)), darkWoodMat);
+      slat.position.set(0, -1.08, 0.06 + si * 0.36);
+      slat.receiveShadow = true;
+      this.sofaCoffeeTable.add(slat);
+    }
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const leg = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.082, 0.052, 1.48, 12)), darkWoodMat);
+        leg.position.set(sx * 2.18, -0.86, 0.06 + sz * 1.96);
+        leg.castShadow = true;
+        this.sofaCoffeeTable.add(leg);
+        const cap = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.055, 0.050, 0.12, 12)), brassMat);
+        cap.position.set(sx * 2.18, -1.54, 0.06 + sz * 1.96);
+        this.sofaCoffeeTable.add(cap);
+      }
+    }
+    sofaWorld.add(this.sofaCoffeeTable);
+
+    const sofaFgArms = new THREE.Group();
+    for (const sx of [-1, 1]) {
+      const sArm = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 1.85, 22)), velvetMat);
+      sArm.rotation.x = Math.PI / 2;
+      sArm.position.set(sx * 2.86, 0.26, 2.68);
+      sArm.castShadow = true;
+      sofaFgArms.add(sArm);
+
+      const sBase = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.52, 1.82, 1.82)), velvetMat);
+      sBase.position.set(sx * 2.86, -0.69, 2.68);
+      sofaFgArms.add(sBase);
+
+      // Soft rolled bolster pillows tucked cleanly on both sides outside the coffee table (inner edge x = +-2.47 > 2.46!)
+      const bolster = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.86, 20)), bolsterMat);
+      bolster.rotation.x = Math.PI / 2;
+      bolster.rotation.z = sx * 0.14;
+      bolster.position.set(sx * 2.66, 0.26, 2.02);
+      bolster.castShadow = true;
+      sofaFgArms.add(bolster);
+    }
+    sofaWorld.add(sofaFgArms);
+    sofaWorld.userData.fgArms = sofaFgArms;
+    // Framed gallery painting on back wall & brass standing reading floor lamp in back-right corner
+    const pFrame = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(3.40, 2.00, 0.10)), brassMat);
+    pFrame.position.set(0.0, 2.15, -3.72);
+    sofaWorld.add(pFrame);
+    const pArt = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(3.14, 1.74, 0.04)), this._trackMat(new THREE.MeshStandardMaterial({ color: 0x354856, roughness: 0.72 })));
+    pArt.position.set(0.0, 2.15, -3.66);
+    sofaWorld.add(pArt);
+
+    const floorLamp = new THREE.Group();
+    floorLamp.position.set(3.95, -1.60, -2.95);
+    floorLamp.add(new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.32, 0.36, 0.08, 22)), brassMat));
+    const flPole = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.032, 0.038, 3.65, 12)), brassMat);
+    flPole.position.y = 1.84;
+    floorLamp.add(flPole);
+    const flShade = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.34, 0.56, 0.62, 24, 1, true)), this._trackMat(new THREE.MeshStandardMaterial({
+      color: 0xf4e4c4,
+      emissive: 0xffcf7a,
+      emissiveIntensity: 0.45,
+      roughness: 0.75,
+      side: THREE.DoubleSide,
+    })));
+    flShade.position.y = 3.58;
+    floorLamp.add(flShade);
+    sofaWorld.add(floorLamp);
+    markArch(sofaWorld);
+    this.seatingWorldGroup.add(sofaWorld);
+    this.seatingWorlds.sofa = sofaWorld;
+
+    // -----------------------------------------------------------------------
+    // 5. BED ("Кровать"): Bedroom ambiance frame (soft headboard wall sconces + bedroom cornice; main bed/pillows/duvet/nightstands in surfaceMeshes.on_bed!)
+    // -----------------------------------------------------------------------
+    const bedWorld = new THREE.Group();
+    bedWorld.name = "world_bed";
+    for (const sx of [-1, 1]) {
+      const sconceBack = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 16)), brassMat);
+      sconceBack.rotation.x = Math.PI / 2;
+      sconceBack.position.set(sx * 3.15, 1.85, -3.76);
+      bedWorld.add(sconceBack);
+      const sconceShade = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.12, 0.20, 0.28, 16, 1, true)), this._trackMat(new THREE.MeshStandardMaterial({
+        color: 0xfaedd4,
+        emissive: 0xffd288,
+        emissiveIntensity: 0.52,
+        roughness: 0.72,
+        side: THREE.DoubleSide,
+      })));
+      sconceShade.position.set(sx * 3.15, 2.04, -3.56);
+      bedWorld.add(sconceShade);
+    }
+    const bedArt = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(2.40, 1.32, 0.08)), woodMat);
+    bedArt.position.set(0.0, 2.25, -3.74);
+    bedWorld.add(bedArt);
+    const bedArtIn = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(2.16, 1.08, 0.04)), bolsterMat);
+    bedArtIn.position.set(0.0, 2.25, -3.69);
+    bedWorld.add(bedArtIn);
+    markArch(bedWorld);
+    this.seatingWorldGroup.add(bedWorld);
+    this.seatingWorlds.bed = bedWorld;
+
+    // -----------------------------------------------------------------------
+    // 6. CHAIR ("Стул / Письменный стол"): Built-in study library bookcases + sculpted carved library chair arms
+    // -----------------------------------------------------------------------
+    const chairWorld = new THREE.Group();
+    chairWorld.name = "world_chair";
+    chairWorld.add(buildBackWallBookcase(-2.45, -3.52, 4.2, 5.2));
+    chairWorld.add(buildBackWallBookcase( 2.45, -3.52, 4.2, 5.2));
+    for (const sx of [-1, 1]) {
+      const cArm = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.18, 0.11, 1.35)), woodMat);
+      cArm.position.set(sx * 1.98, -0.58, 2.82);
+      cArm.rotation.y = sx * -0.10;
+      chairWorld.add(cArm);
+      const cPost = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.068, 0.082, 0.96, 12)), darkWoodMat);
+      cPost.position.set(sx * 1.92, -1.08, 2.24);
+      chairWorld.add(cPost);
+      const cFinial = new THREE.Mesh(this._trackGeo(new THREE.SphereGeometry(0.085, 12, 10)), woodMat);
+      cFinial.scale.set(1.0, 0.72, 1.0);
+      cFinial.position.set(sx * 1.92, -0.54, 2.22);
+      chairWorld.add(cFinial);
+    }
+    markArch(chairWorld);
+    this.seatingWorldGroup.add(chairWorld);
+    this.seatingWorlds.chair = chairWorld;
+
+    // -----------------------------------------------------------------------
+    // 7. WINDOW_SEAT ("У окна"): Deep recessed wooden bay-window alcove + tufted velvet cushion + bolsters + side ledge
+    // -----------------------------------------------------------------------
+    const winSeatWorld = new THREE.Group();
+    winSeatWorld.name = "world_window_seat";
+    const alcove = new THREE.Group();
+    alcove.position.set(-2.55, -1.85, -2.72);
+    alcove.rotation.y = 0.54;
+
+    // Deep recessed wooden window bench & flanking bay wall cheeks
+    const benchBase = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.36, 1.48, 1.48)), woodMat);
+    benchBase.position.set(0, 0.74, 0.62);
+    benchBase.receiveShadow = true;
+    benchBase.castShadow = true;
+    alcove.add(benchBase);
+
+    for (const sx of [-1, 1]) {
+      const bayCheek = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.28, 6.4, 1.56)), woodMat);
+      bayCheek.position.set(sx * 2.24, 3.20, 0.56);
+      bayCheek.receiveShadow = true;
+      alcove.add(bayCheek);
+    }
+    const baySoffit = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.76, 0.28, 1.62)), woodMat);
+    baySoffit.position.set(0, 5.18, 0.56);
+    alcove.add(baySoffit);
+
+    // Plush tufted velvet window-seat cushion + rolled bolster pillows against jambs
+    const seatCush = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(4.12, 0.26, 1.38)), velvetMat);
+    seatCush.position.set(0, 1.61, 0.62);
+    seatCush.receiveShadow = true;
+    seatCush.castShadow = true;
+    alcove.add(seatCush);
+
+    for (let bi = -3; bi <= 3; bi++) {
+      const tuftBtn = new THREE.Mesh(this._trackGeo(new THREE.SphereGeometry(0.032, 10, 8)), brassMat);
+      tuftBtn.scale.set(1.0, 0.4, 1.0);
+      tuftBtn.position.set(bi * 0.54, 1.742, 0.62);
+      alcove.add(tuftBtn);
+    }
+    for (const sx of [-1, 1]) {
+      const bayBolster = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.22, 0.22, 1.12, 18)), bolsterMat);
+      bayBolster.rotation.x = Math.PI / 2;
+      bayBolster.position.set(sx * 1.78, 1.94, 0.56);
+      bayBolster.castShadow = true;
+      alcove.add(bayBolster);
+    }
+
+    // Integrated wooden tea/candle side ledge projecting cleanly beside the window seat
+    const sideLedge = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.86, 0.08, 1.32)), darkWoodMat);
+    sideLedge.position.set(2.58, 1.60, 0.62);
+    sideLedge.castShadow = true;
+    sideLedge.receiveShadow = true;
+    alcove.add(sideLedge);
+
+    winSeatWorld.add(alcove);
+    markArch(winSeatWorld);
+    this.seatingWorldGroup.add(winSeatWorld);
+    this.seatingWorlds.window_seat = winSeatWorld;
+
+    this._applySeatingWorld();
+  }
+
+  _applySeatingWorld() {
+    const seatId = this.getSeatDef().id;
+    const surfId = this.getSurfDef().id;
+    Object.keys(this.seatingWorlds).forEach((k) => {
+      if (this.seatingWorlds[k]) this.seatingWorlds[k].visible = (k === seatId);
+    });
+    const useSofaCoffee = (surfId === "side_table" && seatId === "sofa" && !!this.sofaCoffeeTable);
+    if (this.sofaCoffeeTable) {
+      this.sofaCoffeeTable.visible = useSofaCoffee;
+    }
+    if (this.surfaceMeshes && this.surfaceMeshes.side_table) {
+      this.surfaceMeshes.side_table.visible = (surfId === "side_table" && !useSofaCoffee);
+    }
+    this._syncSeatingFgArmsVisibility();
+    if (this.mainStudyRug) {
+      // Hide default square study rug when rocking_chair shows its braided oval rug or hearth_rug shows its tufted hearth rug
+      this.mainStudyRug.visible = (seatId !== "rocking_chair" && seatId !== "hearth_rug");
+    }
+    if (this.hearthLight) {
+      if (seatId === "hearth_rug") {
+        this.hearthLight.position.set(-0.35, 0.22, -2.30);
+      } else {
+        this.hearthLight.position.set(5.2, 2.0, 0.4);
+      }
+    }
+    this._syncWindowRigPlacement();
+    this._applySeatingVisual();
   }
 
   _rebuildOutdoorParticles() {
-    if (!this.wallGroup || !this._windowBounds) return;
+    const hostGrp = this.windowRig || this.wallGroup;
+    if (!hostGrp || !this._windowBounds) return;
     const mode = this.settings.light_window || "warm";
     if (this._lastOutdoorParticleMode === mode && this.outdoorParticles) return;
     this._lastOutdoorParticleMode = mode;
 
     if (this.outdoorParticles) {
-      this.wallGroup.remove(this.outdoorParticles);
+      if (this.outdoorParticles.parent) this.outdoorParticles.parent.remove(this.outdoorParticles);
       if (this.outdoorParticles.geometry) this.outdoorParticles.geometry.dispose();
       if (this.outdoorParticles.material) this.outdoorParticles.material.dispose();
       this.outdoorParticles = null;
@@ -3980,14 +5223,14 @@ class SanctuaryBookEngine {
         side: THREE.DoubleSide,
       });
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(wCx, wCy, -3.24);
+      mesh.position.set(wCx, wCy, -0.26);
       mesh.frustumCulled = false;
       mesh.renderOrder = 1;
       mesh.userData.ignoreRaycast = true;
       mesh.userData.isFX = true;
       this.outdoorParticles = mesh;
       this.outdoorParticlesMat = mat;
-      this.wallGroup.add(mesh);
+      hostGrp.add(mesh);
     } else if (mode === "snow") {
       const count = 210;
       const pos = new Float32Array(count * 3);
@@ -4020,14 +5263,14 @@ class SanctuaryBookEngine {
         depthWrite: false,
       });
       const pts = new THREE.Points(geo, mat);
-      pts.position.set(wCx, wCy, -3.24);
+      pts.position.set(wCx, wCy, -0.26);
       pts.frustumCulled = false;
       pts.renderOrder = 1;
       pts.userData.ignoreRaycast = true;
       pts.userData.isFX = true;
       this.outdoorParticles = pts;
       this.outdoorParticlesMat = mat;
-      this.wallGroup.add(pts);
+      hostGrp.add(pts);
     } else if (mode === "hail") {
       // Glossy faceted 3D IcosahedronGeometry tumbling hailstones (no blocky flat squares)
       const count = 115;
@@ -4067,14 +5310,14 @@ class SanctuaryBookEngine {
         depthWrite: false,
       });
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(wCx, wCy, -3.24);
+      mesh.position.set(wCx, wCy, -0.26);
       mesh.frustumCulled = false;
       mesh.renderOrder = 1;
       mesh.userData.ignoreRaycast = true;
       mesh.userData.isFX = true;
       this.outdoorParticles = mesh;
       this.outdoorParticlesMat = mat;
-      this.wallGroup.add(mesh);
+      hostGrp.add(mesh);
     }
   }
 
@@ -4674,19 +5917,8 @@ class SanctuaryBookEngine {
 
   _applySeatingVisual() {
     if (!this.seatRig) return;
-    const seatId = this.getSeatDef().id;
-    const surfId = this.getSurfDef().id;
-    // Never overlap floating bed pillows onto a desk or round coffee table!
-    const compatible =
-      (seatId === "bed" && surfId === "on_bed") ||
-      (seatId === "sofa" && (surfId === "on_bed" || surfId === "in_hands")) ||
-      (seatId === "rocking_chair" && surfId === "in_hands") ||
-      (seatId === "armchair" && surfId === "in_hands");
-    this.seatRig.visible = (this.viewMode !== "window") && compatible && (this.zoom <= 1.18);
-    this.seatRig.scale.setScalar(0.84);
-    Object.keys(this.seatGroups).forEach((k) => {
-      if (this.seatGroups[k]) this.seatGroups[k].visible = (k === seatId);
-    });
+    // World-space 3D seating worlds (this.seatingWorlds) replace floating camera-glued overlays!
+    this.seatRig.visible = false;
   }
 
   _buildDustMotes() {
@@ -4858,10 +6090,16 @@ class SanctuaryBookEngine {
     if (tex) tex.needsUpdate = true;
   }
 
+  _renderSpread() {
+    return this._refreshSpreadTextures();
+  }
+
   _refreshSpreadTextures() {
-    if (!this.paginator) return;
+    if (!this.active || !this.paginator || !Array.isArray(this.paginator.pages) || this.paginator.pages.length < 2) return;
+    const maxLeft = Math.max(0, this.paginator.pages.length - 2);
+    this.spreadLeftIdx = Math.max(0, Math.min(maxLeft, this.spreadLeftIdx - (this.spreadLeftIdx % 2)));
     const leftIdx = this.spreadLeftIdx;
-    const rightIdx = leftIdx + 1;
+    const rightIdx = Math.min(this.paginator.pages.length - 1, leftIdx + 1);
     this.paginator.renderBasePageToCanvas(leftIdx, this._baseCanvasL, "left");
     this.paginator.renderBasePageToCanvas(rightIdx, this._baseCanvasR, "right");
     this._cachedPageL = leftIdx;
@@ -4982,9 +6220,12 @@ class SanctuaryBookEngine {
     if (this._lastBuiltInteriorKey !== `${intDef.id}:${this.settings.wall_color || ""}:${this.settings.wood_color || ""}`) {
       this._lastBuiltInteriorKey = `${intDef.id}:${this.settings.wall_color || ""}:${this.settings.wood_color || ""}`;
       this._buildBackWallAndWindow();
-      if (this.wallGroup) {
-        const sId = this.getSurfDef().id;
-        this.wallGroup.visible = (sId === "desk" || sId === "side_table" || sId === "on_bed" || sId === "in_hands");
+      this._buildSeatingWorlds();
+      if (this._headboardWoodMat) {
+        this._headboardWoodMat.color.set(this.settings.wood_color || intDef.wood);
+      }
+      if (this._loadedVistaInteriorId !== intDef.id) {
+        this._loadInteriorVistaTex(intDef.id, this._mountSeq);
       }
     }
     if (this.wallMat) {
@@ -5031,7 +6272,7 @@ class SanctuaryBookEngine {
       });
     }
 
-    const mMap = { warm: 0, sun: 0, rain: 1, storm: 2, snow: 3, night: 4, hail: 5 };
+    const mMap = { warm: 0, sun: 1, rain: 2, storm: 3, snow: 4, night: 5, hail: 6 };
     const modeNum = mMap[win] ?? 0;
     const wInten = Number(this.settings.weather_intensity ?? 0.65);
     if (this.outdoorMat) {
@@ -5190,7 +6431,8 @@ class SanctuaryBookEngine {
     this._applyLighting();
     this._syncAudio(false);
     this.app && this.app.updateSanctuarySettings(patch, true);
-    this.renderHud();
+    if (this.openPopover === "props") this._updatePropsHudInPlace();
+    else this.renderHud();
   }
 
   togglePropState(key, defVal = true) {
@@ -5369,8 +6611,12 @@ class SanctuaryBookEngine {
     g.restore();
   }
 
+  animate() {
+    return this._loop();
+  }
+
   _loop() {
-    if (!this.active || this._paused) {
+    if (!this.active || this._paused || !this.renderer || !this.scene || !this.camera) {
       this.rafId = 0;
       return;
     }
@@ -5412,6 +6658,7 @@ class SanctuaryBookEngine {
       this.lightningTimer -= dt;
       if (this.lightningTimer <= 0) {
         this.lightningFlash = 0.85 + Math.random() * 0.15;
+        this.lightningSeed = Math.random() * 100.0;
         this.lightningTimer = 4.2 + Math.random() * 6.5;
         if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playThunder();
         if (this.petRig && typeof this.petRig.triggerAlert === "function") this.petRig.triggerAlert(0.95);
@@ -5438,9 +6685,29 @@ class SanctuaryBookEngine {
       ? (Math.sin(t * 1.9) * 0.55 + Math.sin(t * 4.3) * 0.25) * Number(this.settings.weather_intensity ?? 0.65)
       : 0;
 
+    const inHearth = this.getSeatDef().id === "hearth_rug";
     if (this.hearthLight) {
       this.hearthLight.visible = this._hearthMix > 0.005;
-      this.hearthLight.intensity = (1.35 + 0.20 * (flick - 0.90)) * bright * this._hearthMix;
+      const baseHI = inHearth ? 2.65 : 1.35;
+      this.hearthLight.intensity = (baseHI + 0.42 * (flick - 0.90)) * bright * this._hearthMix;
+    }
+    if (this.hearthFlameMats && this.hearthFlameMats.length) {
+      for (let i = 0; i < this.hearthFlameMats.length; i++) {
+        this.hearthFlameMats[i].uniforms.uTime.value = t;
+        this.hearthFlameMats[i].uniforms.uFireOn.value = this._hearthMix;
+      }
+    }
+    if (this.hearthEmberMat) {
+      this.hearthEmberMat.uniforms.uTime.value = t;
+      this.hearthEmberMat.uniforms.uFireOn.value = this._hearthMix;
+    }
+    if (this.hearthSparkMat) {
+      this.hearthSparkMat.uniforms.uTime.value = t;
+      this.hearthSparkMat.uniforms.uFireOn.value = this._hearthMix;
+    }
+    if (this.lightningMat) {
+      this.lightningMat.uniforms.uFlash.value = this.settings.light_window === "storm" ? this.lightningFlash : 0.0;
+      this.lightningMat.uniforms.uSeed.value = this.lightningSeed;
     }
     if (this.keyLight && typeof this._baseKeyIntensity === "number") {
       this.keyLight.intensity = this._baseKeyIntensity + this.lightningFlash * 2.2;
@@ -5587,8 +6854,9 @@ class SanctuaryBookEngine {
     }
 
     if (this.viewMode === "window") {
-      this._tmpCamPos.copy(WIN_CAM_POS);
-      this._tmpCamLook.copy(WIN_CAM_LOOK);
+      const wc = this._getWindowLookCamera();
+      this._tmpCamPos.copy(wc.pos);
+      this._tmpCamLook.copy(wc.look);
     } else {
       const vp = camViewDef.pos;
       const vl = camViewDef.look;
@@ -5617,13 +6885,10 @@ class SanctuaryBookEngine {
     this._tmpLookCur.lerp(this._tmpCamLook, lerpK);
     this.camera.lookAt(this._tmpLookCur);
 
-    if (this.seatRig) {
-      this._applySeatingVisual();
-      if (this.seatRig.visible) {
-        this.seatRig.rotation.x = rockSway * 0.72;
-        this.seatRig.position.y = -0.10 + bounceDipY * 0.18 + rockSway * 0.18;
-      }
+    if (this.rockerFurnitureRig && this.getSeatDef().id === "rocking_chair") {
+      this.rockerFurnitureRig.rotation.x = rockSway * 1.15;
     }
+    this._updateParrotBubblePosition();
 
     // Physics page-flip animation
     if (this.flipAnim && !this.flipAnim.frozen) {
@@ -5749,14 +7014,25 @@ class SanctuaryBookEngine {
       if (!this.active || !this.renderer || !this.camera) return;
       const host = this.host || this.container;
       if (!host) return;
-      const w = Math.max(320, host.clientWidth || window.innerWidth);
-      const h = Math.max(240, host.clientHeight || window.innerHeight - 40);
+      const parent = host.parentElement;
+      let rawW = host.clientWidth || 0;
+      let rawH = host.clientHeight || 0;
+      if (rawW < 320) rawW = (parent && parent.clientWidth >= 320 ? parent.clientWidth : 0) || (this.container && this.container.clientWidth >= 320 ? this.container.clientWidth : 0) || window.innerWidth || 1280;
+      if (rawH < 240) rawH = (parent && parent.clientHeight >= 240 ? parent.clientHeight : 0) || (this.container && this.container.clientHeight >= 240 ? this.container.clientHeight : 0) || (window.innerHeight - 40) || 720;
+      const w = Math.max(320, Math.round(rawW));
+      const h = Math.max(240, Math.round(rawH));
       this._dprCap = Math.min(window.devicePixelRatio || 1, 1.5);
       this._curDpr = Math.min(this._curDpr || this._dprCap, this._dprCap);
       this.renderer.setPixelRatio(this._curDpr);
+      this.renderer.setSize(w, h, false);
+      const canvasEl = this.renderer.domElement;
+      if (canvasEl) {
+        canvasEl.style.width = "100%";
+        canvasEl.style.height = "100%";
+        canvasEl.style.display = "block";
+      }
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(w, h, false);
       this._positionPopovers();
     };
     window.addEventListener("resize", this._onResize);
@@ -6528,14 +7804,14 @@ class SanctuaryBookEngine {
             ${nonPlantProps.map((p) => `<label class="sanc-prop-item"><input type="checkbox" data-sb-prop="${p.id}" ${enabledItems.has(p.id) ? "checked" : ""}/> <span>${this.esc(this.t(p.nameKey))}</span></label>`).join("")}
           </div>
         </div>
-        ${activeControls.length ? `<div class="sanc-section">
+        <div class="sanc-section" id="sbActiveControlsWrap" ${activeControls.length ? "" : 'style="display:none"'}>
           <div class="sanc-pop-sub">${this.esc(this.t("sanc_prop_controls_lbl"))}</div>
-          <div class="sanc-ctrl-grid">${activeControls.join("")}</div>
-        </div>` : ""}
+          <div class="sanc-ctrl-grid" id="sbActiveControlsGrid">${activeControls.join("")}</div>
+        </div>
         <div class="sanc-section">
           <div class="sanc-pop-sub">
             <span>${this.esc(this.t("sanc_plants_lbl"))}</span>
-            <span class="tabular">${activePlants.length} / 6</span>
+            <span class="tabular" id="sbPlantCounter">${activePlants.length} / 6</span>
           </div>
           <div class="sanc-plant-grid">
             ${PLANT_SPECIES.map((sp) => {
@@ -6600,7 +7876,13 @@ class SanctuaryBookEngine {
           </div>
         </div>
         <div class="sanc-section">
-          ${petSp === "parrot" ? `<button type="button" class="sanc-chip active" id="sbBtnParrotFly">${this.esc(this.t("sanc_act_parrot_fly"))}</button>` : ""}
+          ${petSp === "parrot" ? `<button type="button" class="sanc-chip active" id="sbBtnParrotFly" style="width:100%;margin-bottom:6px">${this.esc(this.t("sanc_act_parrot_fly"))}</button>
+          <div class="sanc-pop-sub">${this.esc(this.tf("sanc_parrot_talk_lbl", "Говорящий попугай"))}</div>
+          <input type="text" id="sbParrotPhrase" maxlength="140" placeholder="${this.esc(this.tf("sanc_parrot_placeholder", "Сказать попугаю..."))}" style="width:100%;height:30px;padding:0 9px;margin-bottom:6px;border-radius:6px;border:1px solid var(--border);background:var(--input-bg,var(--bg-2));color:var(--text);font-family:inherit;font-size:12px;font-weight:600;box-sizing:border-box;"/>
+          <div class="sanc-grid-2" style="margin-bottom:6px">
+            <button type="button" class="sanc-chip active" id="sbBtnParrotSpeak">${this.esc(this.tf("sanc_parrot_speak", "Сказать"))}</button>
+            <button type="button" class="sanc-chip" id="sbBtnParrotQuote">${this.esc(this.tf("sanc_parrot_quote", "Цитата из книги"))}</button>
+          </div>` : ""}
           <div class="sanc-color-row">
             <label>${this.esc(this.t("sanc_pet_color"))} <input type="color" id="sbPetColor" value="${this.settings.pet_color || "#c88a55"}"/></label>
             <button type="button" class="sanc-mini-btn" id="sbPetColorReset">${this.esc(this.t("sanc_color_reset"))}</button>
@@ -6665,10 +7947,6 @@ class SanctuaryBookEngine {
         <div class="sanc-tool-group">
           <button class="sanc-tool-btn ${this.magnifierOn ? "active" : ""}" id="sbMag" type="button" title="${this.esc(this.t("sanc_tool_magnifier"))}">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-orange)" stroke-width="2.2"/></svg>
-          </button>
-          <button class="sanc-tool-btn wide" id="sbCamCycle" type="button" title="${this.esc(this.t("sanc_cam_view_lbl"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="var(--ico-cyan)" fill-opacity="0.20" stroke="var(--ico-cyan)"/><circle cx="12" cy="12" r="3" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-indigo)"/></svg>
-            <span>${this.esc(this.t(camView.nameKey))}</span>
           </button>
           <button class="sanc-tool-btn" id="sbToolZoomOut" type="button" title="-">-</button>
           <button class="sanc-tool-btn wide tabular" id="sbToolZoomPct" type="button" title="100%">${Math.round(this.zoom * 100)}%</button>
@@ -6770,14 +8048,9 @@ class SanctuaryBookEngine {
       this._applySeatingVisual();
       this.renderHud();
     };
-    if (q("#sbBtnViewTop")) q("#sbBtnViewTop").onclick = () => this.cycleCameraView();
-    if (q("#sbZoomOut")) q("#sbZoomOut").onclick = () => this.setZoom(this.zoom - 0.16);
-    if (q("#sbZoomIn")) q("#sbZoomIn").onclick = () => this.setZoom(this.zoom + 0.16);
-    if (q("#sancZoomPct")) q("#sancZoomPct").onclick = () => this.setZoom(1.0);
     if (q("#sbToolZoomOut")) q("#sbToolZoomOut").onclick = () => this.setZoom(this.zoom - 0.16);
     if (q("#sbToolZoomIn")) q("#sbToolZoomIn").onclick = () => this.setZoom(this.zoom + 0.16);
     if (q("#sbToolZoomPct")) q("#sbToolZoomPct").onclick = () => this.setZoom(1.0);
-    if (q("#sbCamCycle")) q("#sbCamCycle").onclick = () => this.cycleCameraView();
 
     if (q("#sbBtnBook")) q("#sbBtnBook").onclick = () => togglePop("book");
     if (q("#sbBtnSeat")) q("#sbBtnSeat").onclick = () => togglePop("seat");
@@ -6889,9 +8162,11 @@ class SanctuaryBookEngine {
     });
     this.hudLayer.querySelectorAll("[data-sb-paper]").forEach((b) => {
       b.onclick = async () => {
+        const seq = this._mountSeq;
         this.settings.paper_style = b.dataset.sbPaper;
         const pd = this.getPaperDef();
-        await this._loadPaperTex(pd);
+        await this._loadPaperTex(pd, seq);
+        if (!this.active || seq !== this._mountSeq) return;
         if (this.paginator) { this.paginator.paperDef = pd; this._refreshSpreadTextures(); }
         this._syncBookStyle();
         this.renderHud();
@@ -6912,14 +8187,40 @@ class SanctuaryBookEngine {
 
     this.hudLayer.querySelectorAll("[data-sb-seat]").forEach((b) => {
       b.onclick = () => {
-        this.settings.seating = b.dataset.sbSeat;
+        const prevSeat = this.settings.seating;
+        const nextSeat = b.dataset.sbSeat;
+        this.settings.seating = nextSeat;
+        const patch = { seating: nextSeat };
+        let surfaceChanged = false;
+        // Harmonize reading surface cleanly so Bed shows real bed/duvet/nightstands, Desk Chair shows library desk & Sofa shows solid coffee table!
+        if (nextSeat === "bed" && this.settings.surface !== "on_bed") {
+          this.settings.surface = "on_bed";
+          patch.surface = "on_bed";
+          surfaceChanged = true;
+        } else if (nextSeat === "chair" && (this.settings.surface === "on_bed" || this.settings.surface === "side_table")) {
+          this.settings.surface = "desk";
+          patch.surface = "desk";
+          surfaceChanged = true;
+        } else if (nextSeat === "sofa" && (this.settings.surface === "on_bed" || this.settings.surface === "desk")) {
+          this.settings.surface = "side_table";
+          patch.surface = "side_table";
+          surfaceChanged = true;
+        } else if ((nextSeat === "hearth_rug" || nextSeat === "window_seat" || nextSeat === "armchair" || nextSeat === "rocking_chair") && this.settings.surface === "on_bed") {
+          this.settings.surface = "side_table";
+          patch.surface = "side_table";
+          surfaceChanged = true;
+        }
+        const sofaCoffeeToggled = this.settings.surface === "side_table" && (prevSeat === "sofa") !== (nextSeat === "sofa");
         this.seatBounce = 1.0;
         this.seatBouncePhase = 0.0;
-        this._applySeatingVisual();
+        this._applySeatingWorld();
+        if (surfaceChanged || sofaCoffeeToggled) {
+          this._applySurfaceVisibility();
+        }
         if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playSeatSettle(this.settings.seating);
         this._syncAudio(false);
         this.renderHud();
-        this.app && this.app.updateSanctuarySettings({ seating: this.settings.seating }, true);
+        this.app && this.app.updateSanctuarySettings(patch, true);
       };
     });
     this.hudLayer.querySelectorAll("[data-sb-surf]").forEach((b) => {
@@ -6948,28 +8249,12 @@ class SanctuaryBookEngine {
         }
         this._applyLighting();
         this._syncAudio(false);
-        this.renderHud();
+        this._updatePropsHudInPlace();
         this.app && this.app.updateSanctuarySettings({ desk_items: this.settings.desk_items }, true);
       };
     });
 
-    this.hudLayer.querySelectorAll("[data-sb-act]").forEach((btn) => {
-      btn.onclick = () => {
-        const act = btn.dataset.sbAct;
-        if (act === "candle") this.togglePropState("candle_lit", true);
-        else if (act === "lamp") {
-          const on = this.settings.light_lamp !== false && (this.settings.prop_states || {}).lamp_on !== false;
-          this.setPropState("lamp_on", !on);
-        } else if (act === "lampada") this.togglePropState("lampada_lit", true);
-        else if (act === "coffee") this.togglePropState("coffee_steam", true);
-        else if (act === "tea") this.togglePropState("tea_steam", true);
-        else if (act === "spectacles") this.togglePropState("glasses_folded", false);
-        else if (act === "hourglass") { this.hourglassFlipped = !this.hourglassFlipped; this.renderHud(); }
-        else if (act === "pocket_watch") this.togglePropState("watch_open", true);
-        else if (act === "inkwell") this.togglePropState("inkwell_dipped", true);
-        else if (act === "water_plants") this.waterPlants();
-      };
-    });
+    this._bindPropActionButtons();
 
     this.hudLayer.querySelectorAll("[data-sb-plant]").forEach((btn) => {
       btn.onclick = () => {
@@ -6984,7 +8269,8 @@ class SanctuaryBookEngine {
         }
         this.settings.plants = list;
         this._syncPropVisibility();
-        this.renderHud();
+        // Update chips, counter badge & controls strictly IN-PLACE (ZERO full HUD teardown or canvas resize!)
+        this._updatePropsHudInPlace();
         this.app && this.app.updateSanctuarySettings({ plants: list }, true);
       };
     });
@@ -7003,10 +8289,13 @@ class SanctuaryBookEngine {
     };
 
     this.hudLayer.querySelectorAll("[data-sb-int]").forEach((b) => {
-      b.onclick = () => {
+      b.onclick = async () => {
+        const seq = this._mountSeq;
         this.settings.interior = b.dataset.sbInt;
         this.settings.wall_color = "";
         this.settings.wood_color = "";
+        await this._loadInteriorVistaTex(this.settings.interior, seq);
+        if (!this.active || seq !== this._mountSeq) return;
         this._applyLighting();
         this.renderHud();
         this.app && this.app.updateSanctuarySettings({ interior: this.settings.interior, wall_color: "", wood_color: "" }, true);
@@ -7030,14 +8319,10 @@ class SanctuaryBookEngine {
       this.app && this.app.updateSanctuarySettings({ wall_color: "", wood_color: "" }, true);
     };
 
-    if (q("#sbChkLamp")) q("#sbChkLamp").onchange = (e) => {
-      this.setPropState("lamp_on", e.target.checked);
-    };
     if (q("#sbChkFire")) q("#sbChkFire").onchange = (e) => { this.settings.light_fire = e.target.checked; this._applyLighting(); this._syncAudio(true); this.app && this.app.updateSanctuarySettings({ light_fire: e.target.checked }, true); };
     this.hudLayer.querySelectorAll("[data-sb-win]").forEach((b) => {
-      b.onclick = async () => {
+      b.onclick = () => {
         this.settings.light_window = b.dataset.sbWin;
-        await this._loadOutdoorTex(this._outdoorFile(this.settings.light_window));
         this._applyLighting();
         this._syncAudio(true);
         this.renderHud();
@@ -7113,6 +8398,26 @@ class SanctuaryBookEngine {
         this.petRig.flyToNextPerch();
       }
     };
+    if (q("#sbBtnParrotSpeak")) q("#sbBtnParrotSpeak").onclick = () => {
+      const inp = q("#sbParrotPhrase");
+      const phrase = inp ? String(inp.value || "").trim() : "";
+      this._speakParrot(phrase || this.tf("sanc_parrot_default_phrase", "Привет! Приятного чтения!"));
+    };
+    if (q("#sbBtnParrotQuote")) q("#sbBtnParrotQuote").onclick = () => {
+      const quote = this._extractCurrentSpreadQuote();
+      const inp = q("#sbParrotPhrase");
+      if (inp) inp.value = quote;
+      this._speakParrot(quote);
+    };
+    if (q("#sbParrotPhrase")) {
+      q("#sbParrotPhrase").onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const phrase = String(e.target.value || "").trim();
+          if (phrase) this._speakParrot(phrase);
+        }
+      };
+    }
     if (q("#sbPetColor")) q("#sbPetColor").oninput = (e) => {
       this.settings.pet_color = e.target.value;
       if (this.petRig) this.petRig.configure({ enabled: true, species: this.settings.pet_species, breed: this.settings.pet_breed, color: e.target.value });
@@ -7125,10 +8430,195 @@ class SanctuaryBookEngine {
       this.app && this.app.updateSanctuarySettings({ pet_color: "" }, true);
     };
   }
+  _bindPropActionButtons() {
+    if (!this.hudLayer) return;
+    this.hudLayer.querySelectorAll("[data-sb-act]").forEach((btn) => {
+      btn.onclick = () => {
+        const act = btn.dataset.sbAct;
+        if (act === "candle") this.togglePropState("candle_lit", true);
+        else if (act === "lamp") {
+          const on = this.settings.light_lamp !== false && (this.settings.prop_states || {}).lamp_on !== false;
+          this.setPropState("lamp_on", !on);
+        } else if (act === "lampada") this.togglePropState("lampada_lit", true);
+        else if (act === "coffee") this.togglePropState("coffee_steam", true);
+        else if (act === "tea") this.togglePropState("tea_steam", true);
+        else if (act === "spectacles") this.togglePropState("glasses_folded", false);
+        else if (act === "hourglass") { this.hourglassFlipped = !this.hourglassFlipped; this._updatePropsHudInPlace(); }
+        else if (act === "pocket_watch") this.togglePropState("watch_open", true);
+        else if (act === "inkwell") this.togglePropState("inkwell_dipped", true);
+        else if (act === "water_plants") this.waterPlants();
+      };
+    });
+  }
+
+  _updatePropsHudInPlace() {
+    if (!this.hudLayer) return;
+    const activePlants = Array.isArray(this.settings.plants) ? this.settings.plants : [];
+    const enabledItems = new Set(Array.isArray(this.settings.desk_items) ? this.settings.desk_items : DEFAULT_DESK_ITEMS);
+    const ps = this.settings.prop_states || {};
+
+    // Update plant chips .active & counter badge strictly in-place (ZERO DOM teardown!)
+    this.hudLayer.querySelectorAll("[data-sb-plant]").forEach((el) => {
+      el.classList.toggle("active", activePlants.includes(el.dataset.sbPlant));
+    });
+    const cntEl = this.hudLayer.querySelector("#sbPlantCounter");
+    if (cntEl) cntEl.textContent = `${activePlants.length} / 6`;
+
+    // Rebuild only the inner active controls chips cleanly in-place
+    const wrap = this.hudLayer.querySelector("#sbActiveControlsWrap");
+    const grid = this.hudLayer.querySelector("#sbActiveControlsGrid");
+    if (wrap && grid) {
+      const ctrls = [];
+      if (enabledItems.has("candle")) {
+        const lit = ps.candle_lit !== false;
+        ctrls.push(`<button type="button" class="sanc-chip ${lit ? "active" : ""}" data-sb-act="candle">${this.esc(this.t(lit ? "sanc_act_candle_off" : "sanc_act_candle_on"))}</button>`);
+      }
+      if (enabledItems.has("lamp")) {
+        const on = this.settings.light_lamp !== false && ps.lamp_on !== false;
+        ctrls.push(`<button type="button" class="sanc-chip ${on ? "active" : ""}" data-sb-act="lamp">${this.esc(this.t(on ? "sanc_act_lamp_off" : "sanc_act_lamp_on"))}</button>`);
+      }
+      if (enabledItems.has("lampada")) {
+        const lit = ps.lampada_lit !== false;
+        ctrls.push(`<button type="button" class="sanc-chip ${lit ? "active" : ""}" data-sb-act="lampada">${this.esc(this.t(lit ? "sanc_act_lampada_off" : "sanc_act_lampada_on"))}</button>`);
+      }
+      if (enabledItems.has("coffee")) {
+        const st = ps.coffee_steam !== false;
+        ctrls.push(`<button type="button" class="sanc-chip ${st ? "active" : ""}" data-sb-act="coffee">${this.esc(this.t("sanc_prop_coffee"))}: ${this.esc(this.t(st ? "sanc_act_steam_off" : "sanc_act_steam_on"))}</button>`);
+      }
+      if (enabledItems.has("tea")) {
+        const st = ps.tea_steam !== false;
+        ctrls.push(`<button type="button" class="sanc-chip ${st ? "active" : ""}" data-sb-act="tea">${this.esc(this.t("sanc_prop_tea"))}: ${this.esc(this.t(st ? "sanc_act_steam_off" : "sanc_act_steam_on"))}</button>`);
+      }
+      if (enabledItems.has("spectacles")) {
+        const folded = Boolean(ps.glasses_folded);
+        ctrls.push(`<button type="button" class="sanc-chip ${!folded ? "active" : ""}" data-sb-act="spectacles">${this.esc(this.t(folded ? "sanc_act_glasses_open" : "sanc_act_glasses_fold"))}</button>`);
+      }
+      if (enabledItems.has("hourglass")) {
+        ctrls.push(`<button type="button" class="sanc-chip" data-sb-act="hourglass">${this.esc(this.t("sanc_act_hourglass_flip"))}</button>`);
+      }
+      if (enabledItems.has("pocket_watch")) {
+        const open = ps.watch_open !== false;
+        ctrls.push(`<button type="button" class="sanc-chip ${open ? "active" : ""}" data-sb-act="pocket_watch">${this.esc(this.t(open ? "sanc_act_watch_close" : "sanc_act_watch_open"))}</button>`);
+      }
+      if (enabledItems.has("inkwell")) {
+        const dipped = ps.inkwell_dipped !== false;
+        ctrls.push(`<button type="button" class="sanc-chip ${dipped ? "active" : ""}" data-sb-act="inkwell">${this.esc(this.t(dipped ? "sanc_act_quill_rest" : "sanc_act_quill_dip"))}</button>`);
+      }
+      if (activePlants.length > 0) {
+        ctrls.push(`<button type="button" class="sanc-chip active" data-sb-act="water_plants">${this.esc(this.t("sanc_act_water_plants"))}</button>`);
+      }
+      wrap.style.display = ctrls.length ? "" : "none";
+      grid.innerHTML = ctrls.join("");
+      this._bindPropActionButtons();
+    }
+  }
+
+  _extractCurrentSpreadQuote() {
+    if (this.paginator && Array.isArray(this.paginator.pages)) {
+      const candidates = [this.spreadLeftIdx, this.spreadLeftIdx + 1];
+      for (const idx of candidates) {
+        const pg = this.paginator.pages[idx];
+        if (!pg || pg.type !== "flow" || !Array.isArray(pg.items)) continue;
+        const lines = [];
+        for (const it of pg.items) {
+          if (it.kind === "line" && it.line && Array.isArray(it.line.words)) {
+            lines.push(it.line.words.join(" "));
+          } else if (it.kind === "quote_line" && it.line && Array.isArray(it.line.words)) {
+            lines.push(it.line.words.join(" "));
+          }
+          if (lines.join(" ").length >= 160) break;
+        }
+        const joined = lines.join(" ").replace(/\s+/g, " ").trim();
+        if (joined.length >= 18) {
+          const sent = joined.match(/^[^.!?]{12,125}[.!?]/);
+          return sent ? sent[0].trim() : (joined.slice(0, 112).trim() + "...");
+        }
+      }
+    }
+    const title = this.book && this.book.title ? String(this.book.title).trim() : "";
+    if (title) return `"${title}"`;
+    return this.tf("sanc_parrot_default_phrase", "Прекрасная книга!");
+  }
+
+  _speakParrot(rawText) {
+    const phrase = String(rawText || "").replace(/\s+/g, " ").trim().slice(0, 140);
+    if (!phrase) return;
+    if (this.petRig) {
+      if (typeof this.petRig.speak === "function") {
+        this.petRig.speak(phrase);
+      } else {
+        if (typeof this.petRig.triggerAlert === "function") this.petRig.triggerAlert(0.9);
+        if (typeof this.petRig.stroke === "function") this.petRig.stroke(0.10);
+      }
+    }
+    if (this.parrotBubbleEl) {
+      this.parrotBubbleEl.textContent = phrase;
+      this.parrotBubbleEl.style.display = "block";
+      this.parrotBubbleEl.style.opacity = "1";
+      this._parrotBubbleVisible = true;
+      this._updateParrotBubblePosition();
+      if (this._parrotBubbleTimer) clearTimeout(this._parrotBubbleTimer);
+      this._parrotBubbleTimer = setTimeout(() => {
+        this._parrotBubbleVisible = false;
+        if (this.parrotBubbleEl) {
+          this.parrotBubbleEl.style.opacity = "0";
+          setTimeout(() => {
+            if (!this._parrotBubbleVisible && this.parrotBubbleEl) {
+              this.parrotBubbleEl.style.display = "none";
+            }
+          }, 240);
+        }
+      }, 5200);
+    }
+    if (this.settings.sound_enabled !== false) {
+      if (window.STORM_SANCTUARY_AUDIO && typeof window.STORM_SANCTUARY_AUDIO.playPetVoice === "function") {
+        window.STORM_SANCTUARY_AUDIO.playPetVoice("parrot");
+      }
+      if (typeof window !== "undefined" && window.speechSynthesis && typeof SpeechSynthesisUtterance === "function") {
+        try {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(phrase);
+          u.pitch = 1.48;
+          u.rate = 1.08;
+          u.volume = Math.max(0.2, Math.min(1.0, Number(this.settings.ambient_volume ?? 0.65)));
+          const isCyr = /[А-Яа-яЁё]/.test(phrase);
+          const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+          const wantPrefix = isCyr ? "ru" : ((this.app && this.app.state && this.app.state.settings && this.app.state.settings.language) || "en").slice(0, 2).toLowerCase();
+          const match = voices.find((v) => v && v.lang && v.lang.toLowerCase().startsWith(wantPrefix));
+          if (match) u.voice = match;
+          u.lang = match ? match.lang : (isCyr ? "ru-RU" : "en-US");
+          window.speechSynthesis.speak(u);
+        } catch (_e) {}
+      }
+    }
+  }
+
+  _updateParrotBubblePosition() {
+    if (!this._parrotBubbleVisible || !this.parrotBubbleEl || !this.petRig || !this.camera || !this.container) return;
+    const rect = this.container.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const pos = this._tmpOffset.set(
+      this.petRig.x || 0,
+      (this.petRig.y || 0) + (this.petRig.size || 1.15) * 0.92,
+      this.petRig.z || 0
+    );
+    pos.project(this.camera);
+    const sx = Math.max(130, Math.min(rect.width - 130, (pos.x * 0.5 + 0.5) * rect.width));
+    const sy = Math.max(72, Math.min(rect.height - 96, (-pos.y * 0.5 + 0.5) * rect.height));
+    this.parrotBubbleEl.style.left = `${Math.round(sx)}px`;
+    this.parrotBubbleEl.style.top = `${Math.round(sy)}px`;
+  }
+
   unmount() {
+    this._mountSeq = (this._mountSeq || 0) + 1;
     this.active = false;
     this._paused = false;
     if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
+    if (this._parrotBubbleTimer) { clearTimeout(this._parrotBubbleTimer); this._parrotBubbleTimer = 0; }
+    this._parrotBubbleVisible = false;
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch (_e) {}
+    }
     this.flushSketchesNow();
     if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.stopAmbient();
     if (this._resizeObs) { this._resizeObs.disconnect(); this._resizeObs = null; }
@@ -7219,8 +8709,27 @@ class SanctuaryBookEngine {
     this._paperBumpTex = null;
     this.sunbeamGroup = null;
     this.sunbeamMats = [];
+    this.seatingWorldGroup = null;
+    this.seatingWorlds = {};
+    this.sofaCoffeeTable = null;
+    this.rockerFurnitureRig = null;
+    this.hearthFlameMats = [];
+    this.hearthEmberMat = null;
+    this.hearthSparkPts = null;
+    this.hearthSparkMat = null;
+    this.windowRig = null;
+    this.leftWallWithOpening = null;
+    this.leftWallSolidMask = null;
+    this.lightningMesh = null;
+    this.lightningMat = null;
+    this.mainStudyRug = null;
     this.floorMat = null;
     this.rugMat = null;
+    this._headboardWoodMat = null;
+    this._nsWalnutMat = null;
+    this._nsTrimMat = null;
+    this._lastBuiltInteriorKey = "";
+    this._loadedVistaInteriorId = "";
     this._cachedPageL = -1;
     this._cachedPageR = -1;
     this.texBank = null;
@@ -7232,6 +8741,7 @@ class SanctuaryBookEngine {
     this.texTurnF = null;
     this.texTurnB = null;
     this.whiteTex = null;
+    this.parrotBubbleEl = null;
 
     if (this.envRT) {
       this.envRT.dispose();
@@ -7241,20 +8751,39 @@ class SanctuaryBookEngine {
       this.scene.environment = null;
       this.scene = null;
     }
+    this.camera = null;
     if (this._onVisChange) {
       document.removeEventListener("visibilitychange", this._onVisChange);
       this._onVisChange = null;
     }
+    this._onResize = null;
+    this._onKeyDown = null;
+    this._onPointerDown = null;
+    this._onPointerMove = null;
+    this._onPointerUp = null;
+    this._onPointerCancel = null;
+    this._onWheel = null;
+    this._onTouchStart = null;
+    this._onTouchMove = null;
+    this._onTouchEnd = null;
     if (this.renderer) {
-      if (this._onCtxLost) this.renderer.domElement.removeEventListener("webglcontextlost", this._onCtxLost);
-      if (this._onCtxRestored) this.renderer.domElement.removeEventListener("webglcontextrestored", this._onCtxRestored);
-      this.renderer.dispose();
+      const glCanvas = this.renderer.domElement;
+      if (this._onCtxLost && glCanvas) glCanvas.removeEventListener("webglcontextlost", this._onCtxLost);
+      if (this._onCtxRestored && glCanvas) glCanvas.removeEventListener("webglcontextrestored", this._onCtxRestored);
+      this._onCtxLost = null;
+      this._onCtxRestored = null;
+      try { this.renderer.forceContextLoss(); } catch (_e) {}
+      try { this.renderer.dispose(); } catch (_e) {}
+      if (glCanvas && glCanvas.parentNode) {
+        try { glCanvas.parentNode.removeChild(glCanvas); } catch (_e) {}
+      }
       this.renderer = null;
     }
     this.host = null;
     if (this.container) {
       this.container.innerHTML = "";
       this.container.classList.add("hidden");
+      this.container = null;
     }
   }
 }

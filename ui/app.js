@@ -162,7 +162,7 @@
 
   const APP = {
     state: {
-      version: "1.0.25",
+      version: "1.0.26",
       platform: "windows",
       os_language: "",
       settings: {
@@ -587,6 +587,8 @@
       if (lr && String(lr.book_id) === String(pid)) {
         if (lr.chapter_id != null && /^\d+$/.test(String(lr.chapter_id))) {
           cid = String(lr.chapter_id);
+        } else if (lr.chapter_url) {
+          cid = this.extractSelfPubChapterId(lr.chapter_url);
         } else if (lr.editor_url) {
           cid = this.extractSelfPubChapterId(lr.editor_url);
         }
@@ -797,6 +799,7 @@
       document.body.classList.toggle("is-android", isAnd);
       document.body.classList.toggle("is-mobile-landscape", isLs);
       document.body.classList.toggle("icon-only-nav", Boolean(s.icon_only_nav));
+      if (!s.icon_only_nav) document.body.removeAttribute("data-icon-only");
       document.body.classList.toggle("sidebar-collapsed", Boolean(s.sidebar_collapsed));
       document.body.classList.toggle("reduced-motion", Boolean(s.reduced_motion));
       document.body.dataset.struct = s.nav_structure || "s1";
@@ -850,11 +853,6 @@
       document.querySelectorAll("[data-i18n]").forEach((el) => {
         el.textContent = this.t(el.dataset.i18n);
       });
-      const hLbl = document.getElementById("headerBookLabel");
-      if (hLbl) {
-        const aliveN = (this.state.books || []).filter((b) => b.status !== "trash").length;
-        hLbl.textContent = this.pluralBooksLabel(aliveN);
-      }
       const HOTKEY_HINTS = {
         btnToggleSidebar: "Ctrl+B",
         btnOpenSettings: "Ctrl+,",
@@ -977,32 +975,9 @@
       });
     },
 
-    pluralBooksLabel(n) {
-      const count = Math.abs(Math.trunc(Number(n) || 0));
-      const lang = this.lang();
-      const mod10 = count % 10;
-      const mod100 = count % 100;
-      if (lang === "ru" || lang === "uk" || lang === "be") {
-        if (mod10 === 1 && mod100 !== 11) return this.t("live_books_1");
-        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return this.t("live_books_2");
-        return this.t("live_books");
-      }
-      if (count === 1) {
-        const s1 = this.t("live_books_1");
-        if (s1 && s1 !== "live_books_1") return s1;
-      }
-      return this.t("live_books");
-    },
-
     updateSidebar() {
       const books = this.state.books || [];
       const alive = books.filter((b) => b.status !== "trash");
-      const hCnt = document.getElementById("headerBookCount");
-      if (hCnt) hCnt.textContent = String(alive.length);
-      const hLbl = document.getElementById("headerBookLabel");
-      if (hLbl) hLbl.textContent = this.pluralBooksLabel(alive.length);
-      const sbB = document.getElementById("sbStatBooks");
-      if (sbB) sbB.textContent = String(alive.length);
       const stB = document.getElementById("stBarBooks");
       if (stB) stB.textContent = String(alive.length);
       const stTh = document.getElementById("stBarTheme");
@@ -1012,7 +987,7 @@
         stTh.textContent = thObj ? thObj.label : "STORM DAY";
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.25").replace(/^[vV]/, "");
+      if (stVer) stVer.textContent = String(this.state.version || "1.0.26").replace(/^[vV]/, "");
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -1502,10 +1477,6 @@
         ${!isLandscapeSplit && formatsPresent.length > 1 ? `<button class="btn-3d btn-sm btn-ghost mobile-fmt-toggle-btn ${this._mobileFmtOpen || this.formatFilter !== "all" ? "active" : ""}" id="btnToggleFmtFilters" type="button">${this.esc(this.t("filter_formats_btn"))}${this.formatFilter !== "all" ? ` (${this.esc(this.formatFilter.toUpperCase())})` : ""}</button>` : ""}
         ${allBooks.length > 0 && this.selectedIds.size === 0 && view !== "table" ? `<button class="btn-3d btn-sm btn-ghost sel-all-btn" id="btnSelectAllToggle" type="button">${this.esc(this.t("select_all"))}</button>` : ""}
         ${this.nav === "trash" && allBooks.length > 0 ? `<button class="btn-3d btn-sm btn-danger sel-all-btn" id="btnEmptyTrash" type="button">${this.esc(this.t("empty_trash"))}</button>` : ""}
-        <button class="btn-3d btn-sm btn-ghost lib-sanctuary-cta" id="btnSanctuaryMode" type="button" title="${this.esc(this.t("nav_sanctuary"))} (Ctrl+6)">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-amber)" fill-opacity="0.16" stroke="var(--ico-orange)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-amber)"/><rect x="5.5" y="5.2" width="3" height="6.8" rx="0.6" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/><rect x="9.8" y="6.2" width="3" height="5.8" rx="0.6" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-sky)"/><path d="M14.4 5.8l2.6 5.8" stroke="var(--ico-emerald)" stroke-width="2.1"/><rect x="5.5" y="13.8" width="3.2" height="5.2" rx="0.6" fill="var(--ico-cyan)" fill-opacity="0.32" stroke="var(--ico-cyan)"/><rect x="10.2" y="14.5" width="3.2" height="4.5" rx="0.6" fill="var(--ico-rose)" fill-opacity="0.32" stroke="var(--ico-rose)"/><circle cx="17.2" cy="16.4" r="1.7" fill="var(--ico-amber)" fill-opacity="0.45" stroke="var(--ico-amber)"/></svg>
-          <span>${this.esc(this.t("nav_sanctuary_cta"))}</span>
-        </button>
         ${isLandscapeSplit ? "" : viewToggleHtml}
       </div>`;
 
@@ -1652,8 +1623,6 @@
       const lm = document.getElementById("btnLoadMoreBooks");
       if (lm) lm.onclick = () => { this._renderLimit += CHUNK_STEP; this.renderLibrary(root); };
 
-      const sancToolbarBtn = document.getElementById("btnSanctuaryMode");
-      if (sancToolbarBtn) sancToolbarBtn.onclick = () => this.openSanctuary();
       const fmtToggleBtn = document.getElementById("btnToggleFmtFilters");
       if (fmtToggleBtn) fmtToggleBtn.onclick = () => {
         this._mobileFmtOpen = !this._mobileFmtOpen;
@@ -3367,17 +3336,11 @@
       const openEdBtn = document.getElementById("btnPubOpenEditor");
       const openMasterBtn = document.getElementById("btnPubOpenMaster");
       const quickPubBtn = document.getElementById("btnPubQuickPublish");
-      const metaEdBtn = document.getElementById("btnMetaOpenEditor");
-      const metaMasterBtn = document.getElementById("btnMetaOpenMaster");
-      const metaPubBtn = document.getElementById("btnMetaPublish");
       if (pushBtn) pushBtn.disabled = !canRun;
       if (syncBtn) syncBtn.disabled = !canRun;
       if (openEdBtn) openEdBtn.disabled = !hasTarget;
       if (openMasterBtn) openMasterBtn.disabled = !hasTarget;
       if (quickPubBtn) quickPubBtn.disabled = !canPublish;
-      if (metaEdBtn) metaEdBtn.disabled = !hasTarget;
-      if (metaMasterBtn) metaMasterBtn.disabled = !hasTarget;
-      if (metaPubBtn) metaPubBtn.disabled = !canPublish;
     },
 
     renderPublish(root) {
@@ -3525,9 +3488,6 @@
             <button class="btn-3d btn-emerald" id="btnPubSyncMeta" type="button" ${busy || !sp.authenticated || !parsedId || !this.pub.bookId || Boolean(targetLock) ? "disabled" : ""}>
               ${this.esc(this.t("pub_sync_meta_btn"))}
             </button>
-            <button class="btn-3d btn-ghost" id="btnPubOpenEditor" type="button" ${!parsedId ? "disabled" : ""}>${this.esc(this.t("pub_open_editor"))}</button>
-            <button class="btn-3d btn-ghost" id="btnPubOpenMaster" type="button" ${!parsedId ? "disabled" : ""}>${this.esc(this.t("pub_open_master"))}</button>
-            <button class="btn-3d btn-emerald" id="btnPubQuickPublish" type="button" ${busy || !sp.authenticated || !parsedId || Boolean(targetLock) ? "disabled" : ""}>${this.esc(this.t("pub_submit_pub"))}</button>
           </div>
           ${busy ? `<div class="pub-progress-box" id="pubProgBox">
             <div id="pubProgTxt" style="font-size:12.5px;font-weight:700">${this.esc(this.pub.progressMsg || this.t("pub_preparing"))}</div>
@@ -3541,22 +3501,17 @@
               <div style="font-size:12.4px">${lr.chapters_count} ${this.esc(this.t("pub_chapters"))}, ${lr.paragraphs_count} ${this.esc(this.t("pub_paragraphs"))}, ${lr.images_uploaded} ${this.esc(this.t("pub_images"))}, ${lr.total_blocks} ${this.esc(this.t("pub_blocks"))}</div>
               ${lr.warnings && lr.warnings.length ? `<div class="pub-warn">${lr.warnings.map((w) => this.esc(this.localizeBackendText(w))).join("<br/>")}</div>` : ""}
               ${this.renderVerifyHtml(lr.verification)}
-              <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button class="btn-3d btn-sm btn-primary" id="btnResOpenEditor" type="button">${this.esc(this.t("pub_open_editor"))}</button>
-                <button class="btn-3d btn-sm btn-ghost" id="btnResOpenMaster" type="button">${this.esc(this.t("pub_open_master"))}</button>
-                <button class="btn-3d btn-sm btn-emerald" id="btnResPublish" type="button">${this.esc(this.t("pub_submit_pub"))}</button>
-              </div>
             </div>`;
           })() : ""}
           ${this.pub.lastMetaSync && !this.pub.lastResult ? `<div class="pub-result-box">
             <strong>${this.esc(this.t("toast_meta_synced"))}</strong>
             ${this.renderVerifyHtml(this.pub.lastMetaSync.verification)}
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button class="btn-3d btn-sm btn-primary" id="btnMetaOpenEditor" type="button" ${!parsedId ? "disabled" : ""}>${this.esc(this.t("pub_open_editor"))}</button>
-              <button class="btn-3d btn-sm btn-ghost" id="btnMetaOpenMaster" type="button" ${!parsedId ? "disabled" : ""}>${this.esc(this.t("pub_open_master"))}</button>
-              <button class="btn-3d btn-sm btn-emerald" id="btnMetaPublish" type="button" ${busy || !sp.authenticated || !parsedId || Boolean(targetLock) ? "disabled" : ""}>${this.esc(this.t("pub_submit_pub"))}</button>
-            </div>
           </div>` : ""}
+          <div class="pub-quick-actions" style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn-3d btn-sm ${(this.pub.lastResult || this.pub.lastMetaSync) ? "btn-primary" : "btn-ghost"}" id="btnPubOpenEditor" type="button" ${!parsedId ? "disabled" : ""}>${this.esc(this.t("pub_open_editor"))}</button>
+            <button class="btn-3d btn-sm btn-ghost" id="btnPubOpenMaster" type="button" ${!parsedId ? "disabled" : ""}>${this.esc(this.t("pub_open_master"))}</button>
+            <button class="btn-3d btn-sm btn-emerald" id="btnPubQuickPublish" type="button" ${busy || !sp.authenticated || !parsedId || Boolean(targetLock) ? "disabled" : ""}>${this.esc(this.t("pub_submit_pub"))}</button>
+          </div>
         </section>`;
 
       document.getElementById("btnPubOpenSite").onclick = () => this.ipc("open_url", { url: "https://selfpub.ru/books/ebooks/?state=published" });
@@ -3760,36 +3715,6 @@
       if (openMasterBtn) openMasterBtn.onclick = () => openSelfPubMaster();
       const quickPubBtn = document.getElementById("btnPubQuickPublish");
       if (quickPubBtn) quickPubBtn.onclick = triggerSelfPubPublish;
-
-      const reBtn = document.getElementById("btnResOpenEditor");
-      if (reBtn) reBtn.onclick = () => {
-        const lr = this.pub.lastResult;
-        if (!lr) return;
-        const target = lr.book_id != null ? String(lr.book_id) : lr.editor_url;
-        openSelfPubEditor(target, lr);
-      };
-      const rmBtn = document.getElementById("btnResOpenMaster");
-      if (rmBtn) rmBtn.onclick = () => {
-        const lr = this.pub.lastResult;
-        if (!lr) return;
-        const target = lr.book_id != null ? String(lr.book_id) : lr.master_url;
-        openSelfPubMaster(target);
-      };
-      const rpBtn = document.getElementById("btnResPublish");
-      if (rpBtn) rpBtn.onclick = () => {
-        const lr = this.pub.lastResult;
-        const pid = lr ? this.parseSelfPubId(lr.book_id != null ? String(lr.book_id) : lr.editor_url) : null;
-        if (!pid) return;
-        this.stormConfirm(this.t("pub_confirm_pub"), () => {
-          this.ipc("selfpub_publish", { book_id: Number(pid) });
-        }, false);
-      };
-      const meBtn = document.getElementById("btnMetaOpenEditor");
-      if (meBtn) meBtn.onclick = () => openSelfPubEditor();
-      const mmBtn = document.getElementById("btnMetaOpenMaster");
-      if (mmBtn) mmBtn.onclick = () => openSelfPubMaster();
-      const mpBtn = document.getElementById("btnMetaPublish");
-      if (mpBtn) mpBtn.onclick = triggerSelfPubPublish;
     },
 
     getFilteredRemoteBooks() {
@@ -3853,73 +3778,152 @@
       return Boolean(withBook ? window.STORM_SANCTUARY_BOOK : window.STORM_SANCTUARY);
     },
 
+    _sanctuaryTransitionSeq: 0,
+    _sanctuaryTransitionLock: false,
+    _sanctuaryTransitionQueue: null,
+
+    _unmountActiveSanctuary() {
+      try {
+        if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) {
+          window.STORM_SANCTUARY_BOOK.unmount();
+        }
+      } catch (err) {
+        console.error("[Sanctuary] Book unmount error:", err);
+      }
+      try {
+        if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
+          window.STORM_SANCTUARY.unmount();
+        }
+      } catch (err) {
+        console.error("[Sanctuary] Shelf unmount error:", err);
+      }
+    },
+
+    _runSanctuaryTransition(task) {
+      const seq = (this._sanctuaryTransitionSeq = (this._sanctuaryTransitionSeq || 0) + 1);
+      const prev = this._sanctuaryTransitionQueue || Promise.resolve();
+      const next = prev.catch(() => {}).then(async () => {
+        if (seq !== this._sanctuaryTransitionSeq) return;
+        this._sanctuaryTransitionLock = true;
+        try {
+          await task(() => seq === this._sanctuaryTransitionSeq);
+        } catch (err) {
+          console.error("[Sanctuary] Transition error:", err);
+          const msg = (err && err.message) ? err.message : String(err || "3D error");
+          if (window.__stormToast) window.__stormToast("error", `${this.t("nav_sanctuary")}: ${msg}`);
+        } finally {
+          this._sanctuaryTransitionLock = false;
+        }
+      });
+      this._sanctuaryTransitionQueue = next;
+      return next;
+    },
+
     openClassicBook(bookOrId) {
       const bk = typeof bookOrId === "string" ? (this.state.books || []).find((x) => x.id === bookOrId) : bookOrId;
       if (!bk) return;
+      this._sanctuaryTransitionSeq = (this._sanctuaryTransitionSeq || 0) + 1;
+      this._unmountActiveSanctuary();
       const bShell = document.getElementById("sanctuaryBookShell");
-      if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) window.STORM_SANCTUARY_BOOK.unmount();
       if (bShell) bShell.classList.add("hidden");
-      if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
-        window.STORM_SANCTUARY.unmount();
-        const sShell = document.getElementById("sanctuaryShell");
-        if (sShell) sShell.classList.add("hidden");
-      }
+      const sShell = document.getElementById("sanctuaryShell");
+      if (sShell) sShell.classList.add("hidden");
       if (window.STORM_READER) window.STORM_READER.openBook(bk);
     },
 
-    async openSanctuaryBook(bookOrId) {
+    openSanctuaryBook(bookOrId) {
       const bk = typeof bookOrId === "string" ? (this.state.books || []).find((x) => x.id === bookOrId) : bookOrId;
-      if (!bk) return;
+      if (!bk) return Promise.resolve();
       if (bk.missing_file) {
         this.handleMissingBook(bk);
-        return;
+        return Promise.resolve();
       }
       const fmt = String(bk.format || "").toLowerCase();
       if (fmt === "djvu" || fmt === "djv") {
         // DjVu uses dedicated 2D raster engine; open directly in classic 2D reader
         this.openClassicBook(bk);
-        return;
+        return Promise.resolve();
       }
-      if (window.STORM_READER) window.STORM_READER.closeShell();
-      if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
-        window.STORM_SANCTUARY.unmount();
-      }
-      const sShell = document.getElementById("sanctuaryShell");
-      if (sShell) sShell.classList.add("hidden");
-      const bShell = document.getElementById("sanctuaryBookShell");
-      if (!bShell) return;
-      bShell.classList.remove("hidden");
-      const stCtxBook = document.getElementById("stBarContext");
-      if (stCtxBook) stCtxBook.textContent = bk.title || this.t("nav_sanctuary");
-      const ok = await this.ensureSanctuaryLoaded(true);
-      if (!ok || !window.STORM_SANCTUARY_BOOK) return;
-      window.STORM_SANCTUARY_BOOK.mount(bShell, this, bk, {
-        onBack: () => this.openSanctuary(),
+      return this._runSanctuaryTransition(async (isCurrent) => {
+        if (window.STORM_READER) window.STORM_READER.closeShell();
+        this._unmountActiveSanctuary();
+        const sShell = document.getElementById("sanctuaryShell");
+        if (sShell) sShell.classList.add("hidden");
+        const bShell = document.getElementById("sanctuaryBookShell");
+        if (!bShell) return;
+        bShell.classList.remove("hidden");
+        const stCtxBook = document.getElementById("stBarContext");
+        if (stCtxBook) stCtxBook.textContent = bk.title || this.t("nav_sanctuary");
+        let ok = false;
+        try {
+          ok = await this.ensureSanctuaryLoaded(true);
+        } catch (err) {
+          if (isCurrent()) bShell.classList.add("hidden");
+          throw err;
+        }
+        if (!isCurrent()) return;
+        if (!ok || !window.STORM_SANCTUARY_BOOK) {
+          bShell.classList.add("hidden");
+          throw new Error("Sanctuary 3D book module unavailable");
+        }
+        this._unmountActiveSanctuary();
+        try {
+          window.STORM_SANCTUARY_BOOK.mount(bShell, this, bk, {
+            onBack: () => this.openSanctuaryShelf(),
+          });
+        } catch (err) {
+          this._unmountActiveSanctuary();
+          bShell.classList.add("hidden");
+          throw err;
+        }
       });
     },
 
-    async openSanctuary() {
-      const bShell = document.getElementById("sanctuaryBookShell");
-      if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) window.STORM_SANCTUARY_BOOK.unmount();
-      if (bShell) bShell.classList.add("hidden");
-      const shell = document.getElementById("sanctuaryShell");
-      if (!shell) return;
-      if (window.STORM_READER) window.STORM_READER.closeShell();
-      shell.classList.remove("hidden");
-      const stCtxSanc = document.getElementById("stBarContext");
-      if (stCtxSanc) stCtxSanc.textContent = this.t("nav_sanctuary");
-      const ok = await this.ensureSanctuaryLoaded(false);
-      if (!ok || !window.STORM_SANCTUARY) return;
-      window.STORM_SANCTUARY.mount(shell, this);
-      this.updateSanctuarySettings({ active: true }, true);
+    openSanctuaryShelf() {
+      return this._runSanctuaryTransition(async (isCurrent) => {
+        const bShell = document.getElementById("sanctuaryBookShell");
+        this._unmountActiveSanctuary();
+        if (bShell) bShell.classList.add("hidden");
+        const shell = document.getElementById("sanctuaryShell");
+        if (!shell) return;
+        if (window.STORM_READER) window.STORM_READER.closeShell();
+        shell.classList.remove("hidden");
+        const stCtxSanc = document.getElementById("stBarContext");
+        if (stCtxSanc) stCtxSanc.textContent = this.t("nav_sanctuary");
+        let ok = false;
+        try {
+          ok = await this.ensureSanctuaryLoaded(false);
+        } catch (err) {
+          if (isCurrent()) shell.classList.add("hidden");
+          throw err;
+        }
+        if (!isCurrent()) return;
+        if (!ok || !window.STORM_SANCTUARY) {
+          shell.classList.add("hidden");
+          throw new Error("Sanctuary 3D shelf module unavailable");
+        }
+        this._unmountActiveSanctuary();
+        try {
+          window.STORM_SANCTUARY.mount(shell, this);
+        } catch (err) {
+          this._unmountActiveSanctuary();
+          shell.classList.add("hidden");
+          throw err;
+        }
+        this.updateSanctuarySettings({ active: true }, true);
+      });
+    },
+
+    openSanctuary() {
+      return this.openSanctuaryShelf();
     },
 
     closeSanctuary() {
+      this._sanctuaryTransitionSeq = (this._sanctuaryTransitionSeq || 0) + 1;
+      this._unmountActiveSanctuary();
       const bShell = document.getElementById("sanctuaryBookShell");
-      if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) window.STORM_SANCTUARY_BOOK.unmount();
       if (bShell) bShell.classList.add("hidden");
       const shell = document.getElementById("sanctuaryShell");
-      if (window.STORM_SANCTUARY) window.STORM_SANCTUARY.unmount();
       if (shell) shell.classList.add("hidden");
       this.updateSanctuarySettings({ active: false }, true);
       if (typeof this.updateCounts === "function") this.updateCounts();
@@ -5077,6 +5081,35 @@
       document.getElementById("mCloseFoot").onclick = () => this.closeModal();
     },
 
+    toggleSidebarWidth() {
+      const s = this.state.settings || {};
+      const sb = document.getElementById("sidebar");
+      const curStruct = s.nav_structure || document.body.dataset.struct || "s1";
+      const isNarrow = Boolean(
+        s.sidebar_collapsed ||
+        s.icon_only_nav ||
+        curStruct === "s3" ||
+        document.body.classList.contains("sidebar-collapsed") ||
+        document.body.classList.contains("icon-only-nav") ||
+        document.body.hasAttribute("data-icon-only") ||
+        (sb && sb.classList.contains("collapsed"))
+      );
+      if (isNarrow) {
+        s.sidebar_collapsed = false;
+        s.icon_only_nav = false;
+        if (curStruct === "s3" || curStruct === "s2" || curStruct === "s5") {
+          s.nav_structure = "s1";
+        }
+        document.body.removeAttribute("data-icon-only");
+        document.body.classList.remove("sidebar-collapsed", "icon-only-nav");
+        if (sb) sb.classList.remove("collapsed");
+      } else {
+        s.sidebar_collapsed = true;
+      }
+      this.ipc("update_settings", Object.assign({}, s, { explicit_appearance: false }));
+      this.applyTheme(true);
+    },
+
     initSidebarResizer() {
       const sb = document.getElementById("sidebar");
       const resizer = document.getElementById("sidebarResizer");
@@ -5163,19 +5196,7 @@
         else this.openExitConfirmModal();
       };
       this.initSidebarResizer();
-      document.getElementById("btnToggleSidebar").onclick = () => {
-        const isNarrow = Boolean(this.state.settings.sidebar_collapsed || this.state.settings.icon_only_nav);
-        if (isNarrow) {
-          this.state.settings.sidebar_collapsed = false;
-          this.state.settings.icon_only_nav = false;
-        } else {
-          this.state.settings.sidebar_collapsed = true;
-        }
-        this.ipc("update_settings", Object.assign({}, this.state.settings, { explicit_appearance: false }));
-        this.applyTheme(true);
-      };
-      const sancBtn = document.getElementById("btnSanctuaryMode");
-      if (sancBtn) sancBtn.onclick = () => this.toggleSanctuary();
+      document.getElementById("btnToggleSidebar").onclick = () => this.toggleSidebarWidth();
       const titleSancBtn = document.getElementById("btnTitleSanctuary");
       if (titleSancBtn) titleSancBtn.onclick = () => this.toggleSanctuary();
       document.getElementById("btnCompactMode").onclick = () => this.ipc("win_compact");
@@ -5406,15 +5427,7 @@
           if (readerOpen && window.STORM_READER) {
             window.STORM_READER.toggleDrawer(window.STORM_READER.drawerMode === "toc" ? null : "toc");
           } else {
-            const isNarrow = Boolean(this.state.settings.sidebar_collapsed || this.state.settings.icon_only_nav);
-            if (isNarrow) {
-              this.state.settings.sidebar_collapsed = false;
-              this.state.settings.icon_only_nav = false;
-            } else {
-              this.state.settings.sidebar_collapsed = true;
-            }
-            this.ipc("update_settings", Object.assign({}, this.state.settings, { explicit_appearance: false }));
-            this.applyTheme(true);
+            this.toggleSidebarWidth();
           }
           return;
         }

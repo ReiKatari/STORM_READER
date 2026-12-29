@@ -6,198 +6,20 @@
  * + Face-out featured covers + Shadow-catcher shelves + 360-degree drag-to-inspect
  */
 import * as THREE from "/vendor/three.module.min.js";
+import { INTERIORS, getInteriorById } from "/sanctuary_interiors.js";
 import { SanctuaryPetRig, PET_BREEDS } from "/sanctuary_pets.js";
 import { buildParrotPerch3D } from "/sanctuary_props_3d.js";
 
-const INTERIORS = [
-  {
-    id: "walnut_study",
-    nameKey: "sanc_int_walnut",
-    roomKey: "walnut",
-    wall: "#2c1f17",
-    wood: "#4a2c1a",
-    brass: "#c19448",
-    bg: "#0b0705",
-    lampGlow: "#ffd48a",
-    lampColor: "#9ee2aa",
-    envIntensity: 0.65,
-    exposure: 1.03,
-    tintWall: "",
-    tintWood: "",
-    grade: "#fff0dc",
-  },
-  {
-    id: "scandi_oak",
-    nameKey: "sanc_int_scandi",
-    roomKey: "scandi",
-    wall: "#dfd9ce",
-    wood: "#c39b6e",
-    brass: "#b69458",
-    bg: "#c9c1b5",
-    lampGlow: "#fff1d0",
-    lampColor: "#fff0cf",
-    envIntensity: 0.85,
-    exposure: 1.00,
-    tintWall: "",
-    tintWood: "",
-    grade: "#fffaf2",
-  },
-  {
-    id: "gothic_castle",
-    nameKey: "sanc_int_gothic",
-    roomKey: "gothic",
-    wall: "#56585b",
-    wood: "#3a291f",
-    brass: "#9f8754",
-    bg: "#0c0f14",
-    lampGlow: "#ffc67e",
-    lampColor: "#ffd89c",
-    envIntensity: 0.72,
-    exposure: 1.06,
-    tintWall: "",
-    tintWood: "",
-    grade: "#e2eaf6",
-  },
-  {
-    id: "pine_cabin",
-    nameKey: "sanc_int_cabin",
-    roomKey: "walnut",
-    wall: "#5c3c24",
-    wood: "#8c572b",
-    brass: "#cda155",
-    bg: "#1b1008",
-    lampGlow: "#ffd498",
-    lampColor: "#ffdba2",
-    envIntensity: 0.70,
-    exposure: 1.05,
-    tintWall: "#7d5333",
-    tintWood: "#a46a36",
-    grade: "#ffe6c4",
-  },
-  {
-    id: "victorian_velvet",
-    nameKey: "sanc_int_victorian",
-    roomKey: "victorian",
-    wall: "#642630",
-    wood: "#4a2518",
-    brass: "#d0a856",
-    bg: "#13070a",
-    lampGlow: "#ffd08a",
-    lampColor: "#ffb972",
-    envIntensity: 0.72,
-    exposure: 1.05,
-    tintWall: "",
-    tintWood: "",
-    grade: "#ffe8d6",
-  },
-  {
-    id: "botanical_emerald",
-    nameKey: "sanc_int_botanical",
-    roomKey: "victorian",
-    wall: "#1e4235",
-    wood: "#4f321c",
-    brass: "#cca454",
-    bg: "#0a1511",
-    lampGlow: "#ffe0a4",
-    lampColor: "#ffdca0",
-    envIntensity: 0.74,
-    exposure: 1.05,
-    tintWall: "#235442",
-    tintWood: "#5e3c22",
-    grade: "#eef6e8",
-  },
-  {
-    id: "ivory_loft",
-    nameKey: "sanc_int_loft",
-    roomKey: "scandi",
-    wall: "#ebe9e4",
-    wood: "#8f8a82",
-    brass: "#b69c6e",
-    bg: "#d4d0c8",
-    lampGlow: "#fff4de",
-    lampColor: "#fff6e5",
-    envIntensity: 0.88,
-    exposure: 1.00,
-    tintWall: "#eceae6",
-    tintWood: "#989288",
-    grade: "#f8f9fc",
-  },
-  {
-    id: "midnight_observatory",
-    nameKey: "sanc_int_observatory",
-    roomKey: "gothic",
-    wall: "#202e4a",
-    wood: "#282e44",
-    brass: "#cca050",
-    bg: "#070a14",
-    lampGlow: "#ffdf9e",
-    lampColor: "#ffdf9c",
-    envIntensity: 0.72,
-    exposure: 1.08,
-    tintWall: "#243659",
-    tintWood: "#2d3550",
-    grade: "#d4e2ff",
-  },
-  {
-    id: "autumn_manor",
-    nameKey: "sanc_int_autumn",
-    roomKey: "walnut",
-    wall: "#5a3222",
-    wood: "#6c3f24",
-    brass: "#d49a4c",
-    bg: "#160a06",
-    lampGlow: "#ffd18a",
-    lampColor: "#ffc880",
-    envIntensity: 0.70,
-    exposure: 1.05,
-    tintWall: "#6e3a24",
-    tintWood: "#824926",
-    grade: "#ffebd0",
-  },
-  {
-    id: "moonlit_salon",
-    nameKey: "sanc_int_moonlit",
-    roomKey: "victorian",
-    wall: "#2a3346",
-    wood: "#36333a",
-    brass: "#bfc6d4",
-    bg: "#0a0e16",
-    lampGlow: "#e2eaff",
-    lampColor: "#d8e4ff",
-    envIntensity: 0.76,
-    exposure: 1.06,
-    tintWall: "#2d384f",
-    tintWood: "#3c3842",
-    grade: "#dce6f8",
-  },
-  {
-    id: "japanese_zen",
-    nameKey: "sanc_int_zen",
-    roomKey: "scandi",
-    wall: "#e2dccb",
-    wood: "#8f653c",
-    brass: "#b68c4a",
-    light: "#fff2d8",
-    ambient: "#d9cdb8",
-    bgTint: [1.02, 0.96, 0.86],
-    wallTint: [1.04, 0.98, 0.88],
-    woodTint: [0.82, 0.64, 0.44],
-    fireStrength: 0.45,
-  },
-  {
-    id: "cozy_attic",
-    nameKey: "sanc_int_attic",
-    roomKey: "walnut",
-    wall: "#4e3322",
-    wood: "#6a4225",
-    brass: "#d2a252",
-    light: "#ffdba6",
-    ambient: "#9c724c",
-    bgTint: [1.06, 0.90, 0.74],
-    wallTint: [1.08, 0.88, 0.70],
-    woodTint: [1.04, 0.84, 0.64],
-    fireStrength: 1.15,
-  },
+const SPEAKING_PARROT_BREEDS = new Set(["african_grey", "macaw", "cockatoo", "amazon", "budgie"]);
+const PARROT_PHRASES = [
+  "Привет, читатель!",
+  "Какая интересная книга!",
+  "Почитай мне ещё главу!",
+  "Кеша хороший! Пора читать!",
+  "Как уютно у камина!",
+  "Ого, вот это поворот!",
+  "Переверни страницу!",
+  "Доброго вечера в кабинете!",
 ];
 
 const SERIES_PALETTE = [
@@ -957,7 +779,7 @@ const ROOM_FRAG = `
 const OUTDOOR_FRAG = `
   uniform sampler2D tOut;
   uniform float uTime;
-  uniform float uWeatherMode;
+  uniform float uWeatherMode; // 0=warm, 1=sun, 2=rain, 3=storm, 4=snow, 5=night, 6=hail
   uniform float uLightning;
   uniform float uIntensity;
   uniform vec2 uParallax;
@@ -969,43 +791,141 @@ const OUTDOOR_FRAG = `
     return fract(p.x * p.y);
   }
 
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
+      mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+      v += a * vnoise(p);
+      p = p * 2.04 + vec2(1.9, 7.3);
+      a *= 0.5;
+    }
+    return v;
+  }
+
   void main() {
-    // Subtle multi-layer parallax + gentle foliage breeze sway in upper canopy
-    vec2 uv = (vUv - 0.5) * 0.90 + 0.5 + uParallax;
-    float breeze = (uWeatherMode > 2.5 && uWeatherMode < 3.5) ? 0.008 * uIntensity : 0.0025;
-    uv.x += sin(uTime * 1.3 + uv.y * 4.2) * breeze * smoothstep(0.25, 0.9, uv.y);
-    vec3 col = texture2D(tOut, clamp(uv, 0.002, 0.998)).rgb;
+    // Locked per-interior vista with subtle parallax + weather-scaled breeze foliage sway
+    vec2 uv = (vUv - 0.5) * 0.92 + 0.5 + uParallax;
+    float breeze = 0.0022;
+    if (uWeatherMode > 2.5 && uWeatherMode < 3.5) breeze = 0.0085 * (0.55 + 0.55 * uIntensity);
+    else if (uWeatherMode > 5.5) breeze = 0.0062 * (0.55 + 0.55 * uIntensity);
+    else if (uWeatherMode > 1.5 && uWeatherMode < 2.5) breeze = 0.0042 * (0.55 + 0.55 * uIntensity);
+    else if (uWeatherMode > 0.5 && uWeatherMode < 1.5) breeze = 0.0028;
+    else if (uWeatherMode > 3.5) breeze = 0.0014;
+    float swayWave = sin(uTime * 1.45 + uv.y * 5.0 + uv.x * 2.2) * 0.72
+                   + sin(uTime * 2.75 + uv.y * 9.5) * 0.28;
+    uv.x += swayWave * breeze * smoothstep(0.20, 0.88, uv.y);
+    vec2 sUv = clamp(uv, 0.002, 0.998);
+    vec3 col = texture2D(tOut, sUv).rgb;
+
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    float blueDom = clamp((col.b - max(col.r, col.g)) * 2.4 + 0.35, 0.0, 1.0);
+    float skyBand = smoothstep(0.42, 0.84, vUv.y);
+    float skyMask = clamp(skyBand * smoothstep(0.20, 0.68, lum * 0.86 + blueDom * 0.34), 0.0, 1.0);
 
     if (uWeatherMode < 0.5) {
-      col *= vec3(1.03, 0.98, 0.91);
+      // warm: rich golden-hour warmth & gentle sun shimmer
+      float shim = 0.94 + 0.06 * sin(uTime * 0.95 + vUv.x * 4.2 + vUv.y * 2.6);
+      col = mix(vec3(lum), col, 1.05) * vec3(1.07, 0.98, 0.86);
+      float goldGlow = exp(-length((vUv - vec2(0.64, 0.74)) * vec2(1.0, 1.3)) * 2.4) * shim;
+      col += vec3(1.0, 0.84, 0.54) * goldGlow * (0.16 + 0.14 * skyMask);
     } else if (uWeatherMode < 1.5) {
-      col *= vec3(1.12, 1.06, 0.92);
-      // Warm sunlit horizon glow strictly outside
-      float sunBloom = exp(-length((vUv - vec2(0.68, 0.78)) * vec2(1.1, 1.4)) * 2.6);
-      col += vec3(1.0, 0.90, 0.62) * sunBloom * 0.28;
+      // sun: bright vivid daylight, diagonal animated volumetric god-rays
+      col = mix(vec3(lum), col, 1.12) * vec3(1.10, 1.06, 0.95);
+      float rayCoord = vUv.x * 1.35 - vUv.y * 0.62;
+      float rays = pow(0.5 + 0.5 * sin(rayCoord * 13.0 + uTime * 0.24), 3.0) * 0.65
+                 + pow(0.5 + 0.5 * sin(rayCoord * 23.0 - uTime * 0.16 + 1.4), 3.0) * 0.35;
+      float rayEnv = smoothstep(0.16, 0.86, vUv.y) * (0.42 + 0.58 * skyMask);
+      float sunBloom = exp(-length((vUv - vec2(0.68, 0.80)) * vec2(1.1, 1.4)) * 2.7);
+      col += vec3(1.0, 0.92, 0.66) * (sunBloom * 0.30 + rays * rayEnv * 0.24);
     } else if (uWeatherMode < 2.5) {
-      col *= vec3(0.76, 0.84, 0.94);
+      // rain: overcast cool-slate grading, darker wet contrast, distant rain sheets
+      col = mix(vec3(lum), col, 0.74);
+      col = pow(max(col, vec3(0.001)), vec3(1.12)) * vec3(0.73, 0.82, 0.94);
+      float overcast = fbm(vec2(vUv.x * 3.8 - uTime * 0.08, vUv.y * 2.8 + 1.1));
+      col = mix(col, vec3(0.35, 0.42, 0.52) * (0.84 + 0.32 * overcast), skyMask * (0.28 + 0.20 * uIntensity));
+      vec2 rainSheetUv = vec2(vUv.x * 26.0 + vUv.y * 4.2, vUv.y * 6.0 + uTime * (4.2 + uIntensity * 3.2));
+      float farRain = smoothstep(0.70, 0.95, fbm(rainSheetUv)) * 0.11 * uIntensity;
+      col += vec3(0.66, 0.78, 0.92) * farRain;
     } else if (uWeatherMode < 3.5) {
-      col *= vec3(0.54, 0.63, 0.78);
+      // storm: deep turbulent thundercloud atmosphere + wet darkness
+      col = mix(vec3(lum), col, 0.60);
+      col = pow(max(col, vec3(0.001)), vec3(1.22)) * vec3(0.49, 0.58, 0.74);
+      float tCloud = fbm(vec2(vUv.x * 4.4 - uTime * 0.18, vUv.y * 3.1 + 0.7));
+      col = mix(col, vec3(0.14, 0.18, 0.27) * (0.72 + 0.56 * tCloud), skyMask * (0.48 + 0.24 * uIntensity));
+      vec2 squallUv = vec2(vUv.x * 30.0 + vUv.y * 7.8, vUv.y * 5.2 + uTime * (6.2 + uIntensity * 4.0));
+      float squall = smoothstep(0.66, 0.94, fbm(squallUv)) * 0.14 * uIntensity;
+      col += vec3(0.62, 0.76, 0.96) * squall;
     } else if (uWeatherMode < 4.5) {
-      col *= vec3(0.95, 0.99, 1.08);
+      // snow: procedural snow frosting/accumulation on upward edges & tree canopies (preserving landscape!)
+      vec3 colBelow = texture2D(tOut, clamp(sUv - vec2(0.0, 0.0075), 0.002, 0.998)).rgb;
+      vec3 colAbove = texture2D(tOut, clamp(sUv + vec2(0.0, 0.0075), 0.002, 0.998)).rgb;
+      float lumBelow = dot(colBelow, vec3(0.299, 0.587, 0.114));
+      float lumAbove = dot(colAbove, vec3(0.299, 0.587, 0.114));
+      float topEdge = smoothstep(0.014, 0.135, lum - lumBelow) + smoothstep(0.012, 0.12, lumAbove - lum) * 0.42;
+      float canopy = smoothstep(0.015, 0.16, col.g - col.r * 0.76);
+      float snowNoise = fbm(sUv * vec2(18.0, 24.0) + vec2(3.1, 7.4));
+      float microCrystal = vnoise(sUv * vec2(74.0, 102.0));
+      float nonSky = 1.0 - skyMask * 0.88;
+      float groundBand = 1.0 - smoothstep(0.16, 0.52, vUv.y);
+      float snowCover = clamp((topEdge * 0.76 + canopy * 0.48 + groundBand * 0.40 + smoothstep(0.38, 0.80, lum) * 0.34) * (0.56 + 0.58 * snowNoise) * nonSky, 0.0, 0.88);
+      snowCover *= (0.48 + 0.52 * uIntensity);
+      vec3 frostWhite = mix(vec3(0.80, 0.88, 0.98), vec3(0.97, 0.99, 1.0), 0.52 + 0.48 * microCrystal);
+      col = mix(vec3(lum), col, 0.72) * vec3(0.88, 0.94, 1.04);
+      col = mix(col, frostWhite, snowCover * 0.76);
+      col = mix(col, vec3(0.75, 0.83, 0.93), skyMask * (0.26 + 0.14 * uIntensity));
     } else if (uWeatherMode < 5.5) {
-      col *= vec3(0.24, 0.32, 0.54);
-      // Distant twinkling stars & soft crescent moon aura in upper night sky
-      float sky = smoothstep(0.45, 0.82, vUv.y);
-      vec2 sg = vUv * vec2(48.0, 72.0);
+      // night: deep moonlit midnight blue, twinkling starfield, moon halo & distant warm fireflies/lights
+      vec3 nightBase = mix(vec3(lum), col, 0.52);
+      col = pow(max(nightBase, vec3(0.001)), vec3(1.18)) * vec3(0.20, 0.29, 0.52);
+      vec3 nightSky = mix(vec3(0.05, 0.09, 0.20), vec3(0.02, 0.04, 0.11), smoothstep(0.46, 0.96, vUv.y));
+      col = mix(col, nightSky, skyMask * 0.78);
+      vec2 moonPos = vec2(0.34, 0.80);
+      float mDist = length((vUv - moonPos) * vec2(1.0, 1.45));
+      float moonDisc = (1.0 - smoothstep(0.026, 0.050, mDist)) * skyMask;
+      float moonHalo = exp(-mDist * 4.5) * (0.35 + 0.65 * skyMask);
+      col += vec3(0.84, 0.91, 1.0) * (moonDisc * 0.92 + moonHalo * 0.42);
+      vec2 sg = vUv * vec2(58.0, 86.0);
       vec2 sid = floor(sg);
       vec2 sf = fract(sg) - 0.5;
-      float st = step(0.972, h21(sid)) * smoothstep(0.26, 0.04, length(sf));
-      float tw = 0.55 + 0.45 * sin(uTime * (1.8 + h21(sid + 9.1) * 2.8) + h21(sid) * 24.0);
-      float moonGlow = exp(-length((vUv - vec2(0.32, 0.80)) * vec2(1.2, 1.5)) * 4.8);
-      col += vec3(0.76, 0.86, 1.0) * (st * tw * sky * 1.15 + moonGlow * 0.36);
+      float sRand = h21(sid);
+      float st = step(0.968, sRand) * (1.0 - smoothstep(0.03, 0.26, length(sf)));
+      float tw = 0.52 + 0.48 * sin(uTime * (1.7 + h21(sid + 9.1) * 3.1) + sRand * 28.0);
+      vec3 starTint = mix(vec3(0.80, 0.88, 1.0), vec3(1.0, 0.94, 0.82), fract(sRand * 17.3));
+      col += starTint * st * tw * skyMask * 1.25;
+      // Soft warm distant fireflies / lantern pinpricks in lower foliage & horizon
+      vec2 fg = vUv * vec2(20.0, 28.0);
+      vec2 fid = floor(fg);
+      vec2 fDrift = vec2(
+        sin(uTime * (0.65 + h21(fid) * 0.85) + h21(fid) * 12.0),
+        cos(uTime * (0.55 + h21(fid + 3.7) * 0.75) + h21(fid) * 9.0)
+      ) * 0.24;
+      vec2 ff = fract(fg) - 0.5 - fDrift;
+      float fDot = step(0.954, h21(fid + 5.2)) * (1.0 - smoothstep(0.02, 0.18, length(ff)));
+      float fPulse = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(uTime * (1.4 + h21(fid) * 2.1) + h21(fid) * 19.0), 2.0);
+      float lowerMask = (1.0 - skyMask) * smoothstep(0.06, 0.22, vUv.y) * (1.0 - smoothstep(0.54, 0.74, vUv.y));
+      col += vec3(1.0, 0.78, 0.36) * fDot * fPulse * lowerMask * 1.15;
     } else {
-      col *= vec3(0.66, 0.75, 0.88);
+      // hail: dramatic cool storm sky + crisp icy contrast
+      col = mix(vec3(lum), col, 0.66);
+      col = pow(max(col, vec3(0.001)), vec3(1.16)) * vec3(0.62, 0.73, 0.88);
+      float hCloud = fbm(vec2(vUv.x * 4.5 - uTime * 0.16, vUv.y * 3.2 + 2.1));
+      col = mix(col, vec3(0.20, 0.27, 0.38) * (0.78 + 0.44 * hCloud), skyMask * (0.44 + 0.22 * uIntensity));
     }
+
     if (uLightning > 0.01) {
-      float skyMask = smoothstep(0.30, 0.85, vUv.y);
-      col += vec3(0.58, 0.74, 1.0) * uLightning * (0.35 + 0.92 * skyMask);
+      float flashEnv = 0.38 + 0.90 * skyMask;
+      col += (col * 0.75 + vec3(0.56, 0.74, 1.0)) * uLightning * flashEnv;
     }
     gl_FragColor = vec4(col, 1.0);
   }
@@ -1117,24 +1037,36 @@ const WINDOW_GLASS_FRAG = `
     float alpha = 0.0;
 
     if (uWeatherMode > 1.5 && uWeatherMode < 3.5) {
-      // Crisp sliding raindrops & glistening condensation streaks strictly on the glass panes!
-      float r1 = rainDropLayer(vUv * vec2(1.78, 1.0), uTime * (0.5 + uIntensity * 0.5), 30.0);
-      float r2 = rainDropLayer(vUv * vec2(1.78, 1.0) + 17.3, uTime * (0.75 + uIntensity * 0.65), 48.0);
-      float r3 = rainDropLayer(vUv * vec2(1.78, 1.0) + 5.7, uTime * (0.35 + uIntensity * 0.4), 72.0);
-      float drops = clamp(r1 + r2 * 0.82 + r3 * 0.55, 0.0, 1.0) * (0.7 + 0.5 * uIntensity);
-      vec3 dropCol = mix(vec3(0.76, 0.86, 1.0), vec3(1.0, 1.0, 1.0), uLightning * 0.85);
-      sheen += dropCol * drops * 1.15;
-      alpha = drops * 0.66;
-      // Faint cool mist veil on cold window glass
-      alpha += 0.08 * uIntensity;
-      sheen += vec3(0.56, 0.68, 0.86) * 0.08 * uIntensity;
+      // Wet refractive raindrops & wavy rolling rivulets strictly on the glass panes!
+      vec2 aspUv = vUv * vec2(1.78, 1.0);
+      float r1 = rainDropLayer(aspUv, uTime * (0.52 + uIntensity * 0.52), 28.0);
+      float r2 = rainDropLayer(aspUv + 17.3, uTime * (0.78 + uIntensity * 0.68), 46.0);
+      float r3 = rainDropLayer(aspUv + 5.7, uTime * (0.36 + uIntensity * 0.42), 70.0);
+      // Thin wandering rivulet streams rolling down the wet pane
+      float rivX = aspUv.x * 16.0 + sin(aspUv.y * 14.0 + uTime * 0.45) * 0.28 + sin(aspUv.y * 29.0) * 0.12;
+      float rivId = floor(rivX);
+      float rivFrac = abs(fract(rivX) - 0.5);
+      float rivActive = step(0.58, hash21(vec2(rivId, 3.7)));
+      float rivPulse = 0.55 + 0.45 * sin(aspUv.y * 18.0 + uTime * (1.8 + hash21(vec2(rivId, 8.1)) * 1.6));
+      float rivulet = (1.0 - smoothstep(0.012, 0.065, rivFrac)) * rivActive * rivPulse * 0.48;
+      // Subtle top highlight / bottom refraction rim contrast
+      float rHi = rainDropLayer(aspUv + vec2(0.0, 0.004), uTime * (0.52 + uIntensity * 0.52), 28.0);
+      float meniscus = clamp((r1 - rHi) * 2.2, -0.35, 0.65);
+      float drops = clamp(r1 + r2 * 0.84 + r3 * 0.58 + rivulet, 0.0, 1.0) * (0.72 + 0.50 * uIntensity);
+      vec3 dropCol = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 1.0, 1.0), clamp(uLightning * 0.85 + max(0.0, meniscus), 0.0, 1.0));
+      sheen += dropCol * drops * 1.18;
+      alpha = clamp(drops * 0.68 + 0.08 * uIntensity, 0.0, 0.84);
+      sheen += vec3(0.52, 0.64, 0.84) * 0.08 * uIntensity;
     } else if (uWeatherMode > 3.5 && uWeatherMode < 4.5) {
-      // Delicate icy crystalline frost rim near outer window pane edges
+      // Delicate icy crystalline frost framing the window glass corners & pane rims
       vec2 edge = abs(vUv - vec2(0.16, 0.55));
-      float n = hash21(floor(vUv * vec2(320.0, 180.0)));
-      float frost = smoothstep(0.04, 0.22, edge.x * 0.8 + edge.y * 0.45) * (0.55 + 0.45 * n) * 0.42 * uIntensity;
-      sheen = vec3(0.84, 0.92, 1.0);
-      alpha = frost;
+      float n1 = hash21(floor(vUv * vec2(320.0, 180.0)));
+      float n2 = hash21(floor(vUv * vec2(120.0, 72.0)));
+      float cornerMask = smoothstep(0.03, 0.20, edge.x * 0.85 + edge.y * 0.50)
+                       + smoothstep(0.08, 0.24, length(edge * vec2(1.25, 0.85))) * 0.55;
+      float frost = clamp(cornerMask, 0.0, 1.0) * (0.48 + 0.34 * n1 + 0.24 * n2) * 0.50 * (0.55 + 0.45 * uIntensity);
+      sheen = mix(vec3(0.82, 0.92, 1.0), vec3(0.96, 0.99, 1.0), n1);
+      alpha = clamp(frost, 0.0, 0.66);
     } else if (uWeatherMode > 5.5) {
       // Realistic hail: circular glistening ice impacts + expanding concentric glass splash rings + icy sleet streaks (ZERO squares!)
       vec2 aspUv = vUv * vec2(1.78, 1.0);
@@ -1373,6 +1305,24 @@ class LivingBookshelfEngine {
     this._savePlaceTimer = 0;
     this._lastTapBookId = null;
     this._lastTapTime = 0;
+    this._mountSeq = 0;
+    this.petActor = null;
+    this.parrotBubbleEl = null;
+    this._parrotBubbleTimer = 0;
+
+    // Smooth camera zoom & pan state (P0-404)
+    this.zoom = 1.0;
+    this.targetZoom = 1.0;
+    this.panX = 0;
+    this.panY = 0;
+    this.targetPanX = 0;
+    this.targetPanY = 0;
+    this.panDrag = null;
+    this._touchPointers = new Map();
+    this._pinchState = null;
+    this._camLook = new THREE.Vector3(0, 0, PLANE_Z);
+    this.candleInnerFlameMesh = null;
+    this.candleBlueFlameMesh = null;
 
     // Reusable scratch vectors (zero per-frame heap allocations!)
     this._tmpScaleVec = new THREE.Vector3(1, 1, 1);
@@ -1401,7 +1351,7 @@ class LivingBookshelfEngine {
 
   getInteriorDef() {
     const id = (this.settings && this.settings.interior) || "walnut_study";
-    return INTERIORS.find((x) => x.id === id) || INTERIORS[0];
+    return getInteriorById(id);
   }
 
   t(k) {
@@ -1429,9 +1379,20 @@ class LivingBookshelfEngine {
 
   mount(container, app) {
     this.unmount();
+    const mountSeq = ++this._mountSeq;
     this.container = container;
     this.app = app;
     this.active = true;
+    this.zoom = 1.0;
+    this.targetZoom = 1.0;
+    this.panX = 0;
+    this.panY = 0;
+    this.targetPanX = 0;
+    this.targetPanY = 0;
+    this.panDrag = null;
+    this._touchPointers.clear();
+    this._pinchState = null;
+    this._camLook.set(0, 0, PLANE_Z);
     this.books = (app.state.books || []).filter((b) => b.status !== "trash");
     this.collections = app.state.collections || [];
     const rawSanc = (app.state.settings && app.state.settings.sanctuary) || {};
@@ -1455,6 +1416,16 @@ class LivingBookshelfEngine {
     this.tooltipEl = document.createElement("div");
     this.tooltipEl.className = "sanc-tooltip hidden";
     this.container.appendChild(this.tooltipEl);
+
+    this.parrotBubbleEl = document.createElement("div");
+    this.parrotBubbleEl.className = "sanc-tooltip hidden";
+    this.parrotBubbleEl.style.pointerEvents = "none";
+    this.parrotBubbleEl.style.zIndex = "52";
+    this.parrotBubbleEl.style.maxWidth = "240px";
+    this.parrotBubbleEl.style.textAlign = "center";
+    this.parrotBubbleEl.style.fontWeight = "700";
+    this.parrotBubbleEl.style.transition = "opacity 0.22s ease, transform 0.22s ease";
+    this.container.appendChild(this.parrotBubbleEl);
 
     this.miniBarEl = document.createElement("div");
     this.miniBarEl.className = "sanc-pill hidden";
@@ -1554,12 +1525,12 @@ class LivingBookshelfEngine {
       this.petRig.group.renderOrder = 32;
       if (this.petRig.mesh) this.petRig.mesh.renderOrder = 32;
     }
+    this.petActor = this.petRig;
     this.scene.add(this.petRig.group);
     fetch('/sanctuary/tex/props_pets_meta.json').then((r) => r.ok ? r.json() : null).then((pm) => {
-      if (this.petRig && pm) {
-        this.petRig.setMeta(pm);
-        this._syncShelfPetConfig(true);
-      }
+      if (!this.active || mountSeq !== this._mountSeq || !this.petRig || !pm) return;
+      this.petRig.setMeta(pm);
+      this._syncShelfPetConfig(true);
     }).catch(() => {});
     this._syncShelfPetConfig(true);
 
@@ -1569,9 +1540,9 @@ class LivingBookshelfEngine {
     this.renderHud();
     this.syncAudio(false);
 
-    // Load rooms_meta.json + core PBR/IBL textures + active room textures
-    this.readyPromise = this.bootstrapAssets().then(() => {
-      if (!this.active) return;
+    // Load rooms_meta.json + core PBR/IBL textures + active room textures + locked per-interior vista
+    this.readyPromise = this.bootstrapAssets(mountSeq).then(() => {
+      if (!this.active || mountSeq !== this._mountSeq) return;
       this.rebuildScene();
     });
 
@@ -1649,34 +1620,109 @@ class LivingBookshelfEngine {
     const dRef = 15.1;
     this.H_room = 2 * dRef * tanHalf;
     this.W_room = this.H_room * ROOM_ASPECT;
+    // Cover-aware vertical fit (P1-403): fills 100% height cleanly with zero grey top/bottom letterbox bands
     const dH = (this.H_room * 0.5) / tanHalf;
-    // Contain/safe-fit clamp: never crop top/bottom on ultrawide and keep shelf/pet/hearth framed on portrait/narrow
-    const safeW = this.W_room * 0.84;
-    const dSafeW = (safeW * 0.5) / (tanHalf * vpAspect);
-    const fitDist = Math.max(dH * 0.99, Math.min(dSafeW, dH * 1.95));
+    const dW = (this.W_room * 0.5) / (tanHalf * vpAspect);
+    const fitDist = Math.min(dH, dW) * 0.985;
     this.baseCamZ = PLANE_Z + fitDist;
   }
 
-  _loadTex(name, isColor = true) {
-    if (this.texCache.has(name)) return Promise.resolve(this.texCache.get(name));
+  _clampPan(px, py, zoom = this.targetZoom) {
+    const z = Math.max(1.0, Math.min(2.6, Number(zoom) || 1.0));
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(CAM_FOV * 0.5));
+    const aspect = (this.camera && this.camera.aspect) ? this.camera.aspect : ROOM_ASPECT;
+    if (this.viewMode === "window" && this.windowRect) {
+      const wSpanX = (this.windowRect.x1 - this.windowRect.x0) * this.W_room;
+      const wSpanY = (this.windowRect.y1 - this.windowRect.y0) * this.H_room;
+      const maxX = Math.max(0, wSpanX * 0.34 * (1.0 - 1.0 / z));
+      const maxY = Math.max(0, wSpanY * 0.34 * (1.0 - 1.0 / z));
+      return {
+        x: Math.max(-maxX, Math.min(maxX, Number(px) || 0)),
+        y: Math.max(-maxY, Math.min(maxY, Number(py) || 0)),
+        maxPanX: maxX,
+        maxPanY: maxY,
+      };
+    }
+    const baseDist = Math.max(1.0, this.baseCamZ - PLANE_Z);
+    const dist = baseDist / z;
+    const visHalfH = dist * tanHalf;
+    const visHalfW = visHalfH * aspect;
+    const swayPadX = 0.14 / z;
+    const swayPadY = 0.09 / z;
+    const maxPanX = Math.max(0, this.W_room * 0.498 - visHalfW - swayPadX);
+    const maxPanY = Math.max(0, this.H_room * 0.498 - visHalfH - swayPadY);
+    return {
+      x: Math.max(-maxPanX, Math.min(maxPanX, Number(px) || 0)),
+      y: Math.max(-maxPanY, Math.min(maxPanY, Number(py) || 0)),
+      maxPanX,
+      maxPanY,
+    };
+  }
+
+  _updateZoomHudLabel() {
+    if (!this.hudLayer) return;
+    const pctEl = this.hudLayer.querySelector("#sancShelfZoomPct");
+    if (pctEl) {
+      const pct = Math.round(this.targetZoom * 100);
+      pctEl.textContent = `${pct}%`;
+      pctEl.classList.toggle("active", this.targetZoom > 1.02);
+    }
+  }
+
+  setZoom(nextZoom, anchorNdcX = 0, anchorNdcY = 0) {
+    const oldZ = Math.max(1.0, Math.min(2.6, Number(this.targetZoom) || 1.0));
+    const newZ = Math.max(1.0, Math.min(2.6, Number(nextZoom) || 1.0));
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(CAM_FOV * 0.5));
+    const aspect = (this.camera && this.camera.aspect) ? this.camera.aspect : ROOM_ASPECT;
+    const baseDist = Math.max(1.0, this.baseCamZ - PLANE_Z);
+    const oldDist = baseDist / oldZ;
+    const newDist = baseDist / newZ;
+    const ax = Math.max(-1, Math.min(1, Number(anchorNdcX) || 0));
+    const ay = Math.max(-1, Math.min(1, Number(anchorNdcY) || 0));
+    // Keep world point under cursor stationary while zooming in/out
+    const wx = this.targetPanX + ax * (oldDist * tanHalf * aspect);
+    const wy = this.targetPanY + ay * (oldDist * tanHalf);
+    let nextPanX = wx - ax * (newDist * tanHalf * aspect);
+    let nextPanY = wy - ay * (newDist * tanHalf);
+    const cl = this._clampPan(nextPanX, nextPanY, newZ);
+    this.targetZoom = newZ;
+    if (newZ <= 1.005 && cl.maxPanX < 0.05 && cl.maxPanY < 0.05) {
+      this.targetPanX = 0;
+      this.targetPanY = 0;
+    } else {
+      this.targetPanX = cl.x;
+      this.targetPanY = cl.y;
+    }
+    this._updateZoomHudLabel();
+  }
+
+  resetZoom() {
+    this.targetZoom = 1.0;
+    this.targetPanX = 0;
+    this.targetPanY = 0;
+    this._updateZoomHudLabel();
+  }
+
+  _loadTexUrl(url, cacheKey, isColor = true, seq = this._mountSeq) {
+    if (cacheKey && this.texCache.has(cacheKey)) return Promise.resolve(this.texCache.get(cacheKey));
     return new Promise((resolve) => {
       const loader = new THREE.TextureLoader();
       loader.setCrossOrigin("same-origin");
       loader.load(
-        `/sanctuary/tex/${name}`,
+        url,
         (tex) => {
           tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-          tex.anisotropy = 4;
-          if (name.startsWith("leather_") || name.startsWith("linen_")) {
+          tex.anisotropy = Math.min(8, Math.max(4, this.maxAniso || 4));
+          if (cacheKey && (cacheKey.startsWith("leather_") || cacheKey.startsWith("linen_"))) {
             tex.wrapS = THREE.RepeatWrapping;
             tex.wrapT = THREE.RepeatWrapping;
           }
-          if (!this.active || !this.renderer || !this.scene) {
+          if (!this.active || seq !== this._mountSeq || !this.renderer || !this.scene) {
             tex.dispose();
             resolve(null);
             return;
           }
-          if (name === "study_env.jpg") {
+          if (cacheKey === "study_env.jpg") {
             tex.mapping = THREE.EquirectangularReflectionMapping;
             try {
               const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -1687,7 +1733,7 @@ class LivingBookshelfEngine {
               pmrem.dispose();
             } catch (_e) {}
           }
-          this.texCache.set(name, tex);
+          if (cacheKey) this.texCache.set(cacheKey, tex);
           resolve(tex);
         },
         undefined,
@@ -1696,38 +1742,72 @@ class LivingBookshelfEngine {
     });
   }
 
-  async bootstrapAssets() {
+  _loadTex(name, isColor = true, seq = this._mountSeq) {
+    return this._loadTexUrl(`/sanctuary/tex/${name}`, name, isColor, seq);
+  }
+
+  async bootstrapAssets(seq = this._mountSeq) {
     const metaResp = await fetch("/sanctuary/tex/rooms_meta.json").then((r) => r.json()).catch(() => null);
+    if (!this.active || seq !== this._mountSeq) return;
     this.roomsMeta = metaResp;
     const intDef = this.getInteriorDef();
     await Promise.all([
-      this._loadTex("study_env.jpg", true),
-      this._loadTex("leather_grain.jpg", true),
-      this._loadTex("leather_grain_nrm.jpg", false),
-      this._loadTex("linen_cloth.jpg", true),
-      this._loadTex("linen_cloth_nrm.jpg", false),
-      this._loadRoomAssets(intDef.roomKey),
-      this._loadOutdoorAsset(this._outdoorFileForWeather(this.settings.light_window || "warm")),
+      this._loadTex("study_env.jpg", true, seq),
+      this._loadTex("leather_grain.jpg", true, seq),
+      this._loadTex("leather_grain_nrm.jpg", false, seq),
+      this._loadTex("linen_cloth.jpg", true, seq),
+      this._loadTex("linen_cloth_nrm.jpg", false, seq),
+      this._loadRoomAssets(intDef.roomKey, seq),
+      this._loadVistaAsset(intDef, seq),
     ]);
   }
 
-  _loadRoomAssets(roomKey) {
+  _loadRoomAssets(roomKey, seq = this._mountSeq) {
     return Promise.all([
-      this._loadTex(`room_${roomKey}.jpg`, true),
-      this._loadTex(`room_${roomKey}_nrm.jpg`, false),
-      this._loadTex(`room_${roomKey}_mask.png`, false),
-      this._loadTex(`room_${roomKey}_fire.png`, false),
+      this._loadTex(`room_${roomKey}.jpg`, true, seq),
+      this._loadTex(`room_${roomKey}_nrm.jpg`, false, seq),
+      this._loadTex(`room_${roomKey}_mask.png`, false, seq),
+      this._loadTex(`room_${roomKey}_fire.png`, false, seq),
     ]);
   }
 
-  _outdoorFileForWeather(win) {
-    if (win === "snow") return "out_winter_snow.jpg";
-    if (win === "rain" || win === "storm" || win === "hail" || win === "night") return "out_forest_storm.jpg";
-    return "out_garden_day.jpg";
+  _outdoorFileForInterior(intDef) {
+    const def = intDef || this.getInteriorDef();
+    return (def && def.vista) ? def.vista : `vista_${(def && def.id) || "walnut_study"}.webp`;
   }
 
-  _loadOutdoorAsset(fname) {
-    return this._loadTex(fname, true);
+  _outdoorFileForWeather(_win) {
+    // P0-405: NEVER swap to an unrelated exterior photo when changing weather; keep active interior's vista locked!
+    return this._outdoorFileForInterior(this.getInteriorDef());
+  }
+
+  async _loadVistaAsset(intDef, seq = this._mountSeq) {
+    const def = intDef || this.getInteriorDef();
+    const vistaFile = this._outdoorFileForInterior(def);
+    const cacheKey = `vista:${def.id}`;
+    if (this.texCache.has(cacheKey)) return this.texCache.get(cacheKey);
+    // Primary sanctuary texture endpoint (/sanctuary/tex/vista_<id>.webp)
+    let tex = await this._loadTexUrl(`/sanctuary/tex/${vistaFile}`, vistaFile, true, seq);
+    if (!this.active || seq !== this._mountSeq) return null;
+    // Alternate sanctuary asset endpoint (/api/sanctuary/asset/vista_<id>.webp)
+    if (!tex && def.vistaAssetUrl) {
+      tex = await this._loadTexUrl(def.vistaAssetUrl, vistaFile, true, seq);
+      if (!this.active || seq !== this._mountSeq) return null;
+    }
+    // Safe fallback only if dedicated interior vista fails to load
+    if (!tex) {
+      tex = await this._loadTex("out_garden_day.jpg", true, seq);
+      if (!this.active || seq !== this._mountSeq) return null;
+    }
+    if (tex) this.texCache.set(cacheKey, tex);
+    return tex;
+  }
+
+  _loadOutdoorAsset(fname, seq = this._mountSeq) {
+    if (!fname || fname.startsWith("vista_")) {
+      return this._loadVistaAsset(this.getInteriorDef(), seq);
+    }
+    return this._loadTex(fname, true, seq);
   }
 
   _initSharedBookGeos() {
@@ -1808,12 +1888,14 @@ class LivingBookshelfEngine {
   }
 
   unmount() {
+    this._mountSeq++;
     this.active = false;
     this._paused = false;
     if (this.rafId) cancelAnimationFrame(this.rafId);
     this.rafId = 0;
     if (this._miniBarHideTimer) { clearTimeout(this._miniBarHideTimer); this._miniBarHideTimer = 0; }
     if (this._savePlaceTimer) { clearTimeout(this._savePlaceTimer); this._savePlaceTimer = 0; }
+    if (this._parrotBubbleTimer) { clearTimeout(this._parrotBubbleTimer); this._parrotBubbleTimer = 0; }
     this.unbindEvents();
     if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.stopAmbient();
     this.clearGroup(this.outdoorGroup);
@@ -1831,11 +1913,16 @@ class LivingBookshelfEngine {
     this._miniBarBook = null;
     this.dragState = null;
     this.inspectDrag = null;
+    this.panDrag = null;
+    this._touchPointers.clear();
+    this._pinchState = null;
     this.takenBook = null;
     this.openPopover = null;
     this.candleGroup = null;
     this.candleHitMesh = null;
     this.candleFlameMesh = null;
+    this.candleInnerFlameMesh = null;
+    this.candleBlueFlameMesh = null;
     this.candleBloomSprite = null;
     this.outdoorAtmoMat = null;
     this._pendingLoads = [];
@@ -1870,16 +1957,28 @@ class LivingBookshelfEngine {
     this._disposePoints("hearthSparks");
     this._disposePoints("dustMotes");
     if (this.petRig) { this.petRig.dispose(); this.petRig = null; }
+    this.petActor = null;
     if (this.renderer) {
       if (this._onCtxLost) this.renderer.domElement.removeEventListener("webglcontextlost", this._onCtxLost);
       if (this._onCtxRestored) this.renderer.domElement.removeEventListener("webglcontextrestored", this._onCtxRestored);
-      this.renderer.dispose();
+      try {
+        if (this.renderer.renderLists) this.renderer.renderLists.dispose();
+      } catch (_e) {}
+      try {
+        this.renderer.dispose();
+      } catch (_e) {}
+      try {
+        if (typeof this.renderer.forceContextLoss === "function") {
+          this.renderer.forceContextLoss();
+        }
+      } catch (_e) {}
       this.renderer = null;
     }
     this.scene = null;
     this.camera = null;
     this.host = null;
     this.miniBarEl = null;
+    this.parrotBubbleEl = null;
     if (this.container) this.container.innerHTML = "";
   }
 
@@ -1986,14 +2085,19 @@ class LivingBookshelfEngine {
     const petChanged = prevPetEn !== nextPetEn || prevPetSp !== nextPetSp || prevPetBr !== nextPetBr || prevPetCol !== nextPetCol;
 
     const needRebuild = prevInt !== this.settings.interior || prevMode !== this.settings.shelf_mode || prevLen !== this.books.length;
+    const seq = this._mountSeq;
     if (needRebuild) {
       const intDef = this.getInteriorDef();
-      this.readyPromise = this._loadRoomAssets(intDef.roomKey).then(() => {
-        if (this.active) this.rebuildScene();
+      this.readyPromise = Promise.all([
+        this._loadRoomAssets(intDef.roomKey, seq),
+        this._loadVistaAsset(intDef, seq),
+      ]).then(() => {
+        if (this.active && seq === this._mountSeq) this.rebuildScene();
       });
     } else if (prevWin !== this.settings.light_window) {
-      this.readyPromise = this._loadOutdoorAsset(this._outdoorFileForWeather(this.settings.light_window || "warm")).then(() => {
-        if (this.active) {
+      const intDef = this.getInteriorDef();
+      this.readyPromise = this._loadVistaAsset(intDef, seq).then(() => {
+        if (this.active && seq === this._mountSeq) {
           this.rebuildOutdoorWeather();
           this.applyRoomUniforms();
         }
@@ -2043,16 +2147,24 @@ class LivingBookshelfEngine {
     this.windowRect = meta.window;
     this.roomMetaCur = meta;
 
-    // Calibrated mantel/desk candle hotspot per room (visible & clickable without blocking books/pet)
+    // Pixel-calibrated mantel candle anchor from rooms_meta.json (P0-403)
     const candlePresets = {
-      walnut: { u: 0.795, v: 0.505 },
-      scandi: { u: 0.855, v: 0.618 },
-      gothic: { u: 0.822, v: 0.515 },
-      victorian: { u: 0.842, v: 0.595 },
+      walnut: { u: 0.788, v: 0.513, zOff: 0.06, scale: 1.0 },
+      scandi: { u: 0.822, v: 0.575, zOff: 0.06, scale: 1.0 },
+      gothic: { u: 0.822, v: 0.538, zOff: 0.06, scale: 1.0 },
+      victorian: { u: 0.835, v: 0.610, zOff: 0.06, scale: 1.0 },
     };
-    this.candleUv = candlePresets[rk] || {
+    const rawCandle = (meta && meta.candle) || candlePresets[rk] || {
       u: Math.min(0.92, Math.max(0.74, (meta.hearth.cx || 0.84) - 0.04)),
       v: Math.max(0.45, (meta.hearth.y0 || 0.60) - 0.085),
+      zOff: 0.06,
+      scale: 1.0,
+    };
+    this.candleUv = {
+      u: Number(rawCandle.u),
+      v: Number(rawCandle.v),
+      zOff: Number.isFinite(Number(rawCandle.zOff)) ? Number(rawCandle.zOff) : 0.06,
+      scale: Number.isFinite(Number(rawCandle.scale)) ? Number(rawCandle.scale) : 1.0,
     };
 
     // Anchor real 3D PointLights directly onto room lamp, fireplace, and mantel candle!
@@ -2073,8 +2185,8 @@ class LivingBookshelfEngine {
     if (this.candlePointLight) {
       this.candlePointLight.position.set(
         (this.candleUv.u - 0.5) * this.W_room,
-        (0.5 - this.candleUv.v) * this.H_room + 0.25,
-        PLANE_Z + 0.78
+        (0.5 - this.candleUv.v) * this.H_room + 0.36,
+        PLANE_Z + 0.58
       );
     }
 
@@ -2096,7 +2208,7 @@ class LivingBookshelfEngine {
         uLightning: { value: 0 },
         uLampUv: { value: new THREE.Vector2(meta.lamp.cx, 1.0 - meta.lamp.cy) },
         uHearthUv: { value: new THREE.Vector2(meta.hearth.cx, 1.0 - meta.hearth.cy) },
-        uCandleUv: { value: new THREE.Vector2(this.candleUv.u, 1.0 - this.candleUv.v) },
+        uCandleUv: { value: new THREE.Vector2(this.candleUv.u, Math.min(0.98, 1.0 - this.candleUv.v + 0.032)) },
         uHoverUv: { value: new THREE.Vector2(0.5, 0.5) },
         uHoverAmt: { value: 0 },
         uHearthRect: { value: new THREE.Vector4(meta.hearth.x0, 1.0 - meta.hearth.y1, meta.hearth.x1, 1.0 - meta.hearth.y0) },
@@ -2152,57 +2264,155 @@ class LivingBookshelfEngine {
     this.candleGroup = null;
     this.candleHitMesh = null;
     this.candleFlameMesh = null;
+    this.candleInnerFlameMesh = null;
+    this.candleBlueFlameMesh = null;
     this.candleBloomSprite = null;
     if (!this.candleUv) return;
 
-    const zC = PLANE_Z + 0.36;
+    // P0-403: Seat saucer base FLUSH on mantel surface candle.v at zOff=0.06 (zero floating, zero parallax drift!)
+    const zOff = Number.isFinite(this.candleUv.zOff) ? this.candleUv.zOff : 0.06;
+    const sc = Number.isFinite(this.candleUv.scale) ? this.candleUv.scale : 1.0;
+    const zC = PLANE_Z + zOff;
     const scaleP = (this.baseCamZ - zC) / (this.baseCamZ - PLANE_Z);
     const cx = (this.candleUv.u - 0.5) * this.W_room * scaleP;
     const cy = (0.5 - this.candleUv.v) * this.H_room * scaleP;
 
     const grp = new THREE.Group();
     grp.position.set(cx, cy, zC);
+    // Subtle bas-relief Z compression keeps entire candlestick radius strictly in front of PLANE_Z (zero wall clip!)
+    const holderRig = new THREE.Group();
+    holderRig.scale.set(sc, sc, sc * 0.36);
+    holderRig.position.z = 0.004;
+    grp.add(holderRig);
 
-    const brassMat = new THREE.MeshStandardMaterial({
+    const isLightCeramic = intDef.roomKey === "scandi" || intDef.id === "ivory_loft" || intDef.id === "japanese_zen";
+    const holderMat = isLightCeramic
+      ? new THREE.MeshStandardMaterial({
+          color: 0xe6ddd0,
+          metalness: 0.08,
+          roughness: 0.46,
+          envMapIntensity: 0.45,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: new THREE.Color(intDef.brass || "#c89c4c"),
+          metalness: 0.84,
+          roughness: 0.28,
+          envMapIntensity: 0.72,
+        });
+    const rimAccentMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(intDef.brass || "#c89c4c"),
-      metalness: 0.85,
-      roughness: 0.30,
+      metalness: 0.86,
+      roughness: 0.26,
+      envMapIntensity: 0.75,
     });
     const waxMat = new THREE.MeshStandardMaterial({
-      color: 0xf4e4c4,
-      emissive: 0x6a3c10,
-      emissiveIntensity: 0.25,
-      roughness: 0.48,
+      color: 0xf4e3be,
+      emissive: 0x7a4210,
+      emissiveIntensity: 0.28,
+      roughness: 0.44,
       metalness: 0.0,
     });
 
-    const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.12, 0.032, 16), brassMat);
-    saucer.position.y = 0.016;
-    grp.add(saucer);
-
-    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.074, 0.26, 14), waxMat);
-    pillar.position.y = 0.16;
-    grp.add(pillar);
-
-    const wick = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.008, 0.008, 0.032, 6),
-      new THREE.MeshBasicMaterial({ color: 0x221810 })
+    // Grounded soft contact shadow disc flush on mantel lip (y = 0.003)
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.36, 0.075),
+      new THREE.MeshBasicMaterial({
+        map: this.contactShadowTex,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+      })
     );
-    wick.position.y = 0.302;
-    grp.add(wick);
+    contactShadow.position.set(0, 0.004, 0.02);
+    contactShadow.renderOrder = 2;
+    grp.add(contactShadow);
 
-    const flameGeo = new THREE.ConeGeometry(0.036, 0.135, 10);
-    flameGeo.translate(0, 0.055, 0);
+    // Turned candlestick base foot (bottom EXACTLY at y = 0.000 -> seated flush on candle.v!)
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.132, 0.018, 18), holderMat);
+    foot.position.y = 0.009;
+    holderRig.add(foot);
+
+    // Curved saucer dish resting directly atop foot (y = 0.018..0.044)
+    const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.146, 0.106, 0.026, 20), holderMat);
+    saucer.position.y = 0.031;
+    holderRig.add(saucer);
+
+    // Subtle brass lip ring & finger handle loop
+    const saucerRim = new THREE.Mesh(new THREE.TorusGeometry(0.142, 0.008, 8, 22), rimAccentMat);
+    saucerRim.rotation.x = Math.PI * 0.5;
+    saucerRim.position.y = 0.044;
+    holderRig.add(saucerRim);
+
+    const handleLoop = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.008, 8, 16), rimAccentMat);
+    handleLoop.position.set(0.156, 0.048, 0);
+    holderRig.add(handleLoop);
+
+    // Candle socket collar
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.088, 0.030, 16), rimAccentMat);
+    collar.position.y = 0.056;
+    holderRig.add(collar);
+
+    // Warm beeswax pillar with soft melted top bevel
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.070, 0.255, 16), waxMat);
+    pillar.position.y = 0.194;
+    holderRig.add(pillar);
+
+    const waxPool = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.010, 8, 16), waxMat);
+    waxPool.rotation.x = Math.PI * 0.5;
+    waxPool.position.y = 0.320;
+    holderRig.add(waxPool);
+
+    // Braided dark wick
+    const wick = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.007, 0.008, 0.034, 6),
+      new THREE.MeshBasicMaterial({ color: 0x1e140c })
+    );
+    wick.position.y = 0.338;
+    holderRig.add(wick);
+
+    // Animated layered glowing flame (outer warm amber + incandescent inner core + subtle blue base)
+    const flameGeo = new THREE.ConeGeometry(0.036, 0.140, 12);
+    flameGeo.translate(0, 0.062, 0);
     const flameMat = new THREE.MeshBasicMaterial({
-      color: 0xffd274,
+      color: 0xffa834,
       transparent: true,
-      opacity: 0.94,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const flame = new THREE.Mesh(flameGeo, flameMat);
-    flame.position.y = 0.305;
+    flame.position.set(0, 0.344 * sc, 0.012);
+    flame.renderOrder = 7;
     grp.add(flame);
+
+    const innerGeo = new THREE.ConeGeometry(0.019, 0.082, 10);
+    innerGeo.translate(0, 0.038, 0);
+    const innerFlame = new THREE.Mesh(
+      innerGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xfff5d4,
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    innerFlame.position.set(0, 0.008, 0.004);
+    flame.add(innerFlame);
+
+    const blueGeo = new THREE.SphereGeometry(0.018, 8, 8);
+    const blueFlame = new THREE.Mesh(
+      blueGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x4c82ff,
+        transparent: true,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    blueFlame.position.set(0, 0.014, 0.004);
+    flame.add(blueFlame);
 
     if (!this.candleBloomTex) {
       const cv = document.createElement("canvas");
@@ -2226,16 +2436,16 @@ class LivingBookshelfEngine {
       depthWrite: false,
     });
     const bloom = new THREE.Sprite(bloomMat);
-    bloom.position.set(0, 0.37, 0.02);
-    bloom.scale.set(0.74, 0.74, 1);
+    bloom.position.set(0, 0.415 * sc, 0.022);
+    bloom.scale.set(0.76 * sc, 0.76 * sc, 1);
     bloom.renderOrder = 8;
     grp.add(bloom);
 
     const hit = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.24, 0.24, 0.62, 10),
+      new THREE.CylinderGeometry(0.25 * sc, 0.25 * sc, 0.64 * sc, 10),
       new THREE.MeshBasicMaterial({ visible: false })
     );
-    hit.position.y = 0.28;
+    hit.position.set(0, 0.29 * sc, 0.02);
     hit.userData.hotspotId = "candle";
     grp.add(hit);
 
@@ -2243,6 +2453,8 @@ class LivingBookshelfEngine {
     this.candleGroup = grp;
     this.candleHitMesh = hit;
     this.candleFlameMesh = flame;
+    this.candleInnerFlameMesh = innerFlame;
+    this.candleBlueFlameMesh = blueFlame;
     this.candleBloomSprite = bloom;
     this.candleWaxMat = waxMat;
   }
@@ -2406,27 +2618,38 @@ class LivingBookshelfEngine {
       this.petRig.group.renderOrder = 32;
       if (this.petRig.mesh) this.petRig.mesh.renderOrder = 32;
     }
-    const fl = (meta && meta.floor) || { floorY: 0.954, hearthRestU: 0.725, walkMinU: 0.24, walkMaxU: 0.745, perchU: 0.725, petScale: 1.0, darkWoodFloor: true };
+    const fl = (meta && meta.floor) || { floorY: 0.972, hearthRestU: 0.66, walkMinU: 0.14, walkMaxU: 0.69, perchU: 0.735, petScale: 0.82, darkWoodFloor: true };
+    const fw = (meta && meta.floor_walk) || {};
+    const walkMinU = Number.isFinite(fw.minU) ? fw.minU : (Number.isFinite(fl.walkMinU) ? fl.walkMinU : 0.14);
+    const walkMaxU = Number.isFinite(fw.maxU) ? fw.maxU : (Number.isFinite(fl.walkMaxU) ? fl.walkMaxU : 0.70);
+    const hearthRestU = Number.isFinite(fw.hearthRestU) ? fw.hearthRestU : (Number.isFinite(fl.hearthRestU) ? fl.hearthRestU : Math.min(walkMaxU - 0.03, 0.68));
+    const hearthApronU = Number.isFinite(fw.hearthApronU) ? fw.hearthApronU : (walkMaxU + 0.045);
+    const zFront = Number.isFinite(fw.zFront) ? fw.zFront : 0.0;
+    const zBack = Number.isFinite(fw.zBack) ? fw.zBack : -0.22;
+
     const petZ = -0.35;
     const camDistPlane = Math.max(1.0, this.baseCamZ - PLANE_Z);
     const zProj = Math.max(0.85, (this.baseCamZ - petZ) / camDistPlane);
-    const floorWorldY = (0.5 - fl.floorY) * this.H_room * zProj;
-    const walkMinU = Math.min(fl.walkMinU ?? 0.24, 0.23);
-    const walkMaxU = Math.max(fl.walkMaxU ?? 0.745, 0.775);
-    const restX = ((fl.hearthRestU ?? 0.725) - 0.5) * this.W_room * zProj;
+    const floorWorldY = (0.5 - (fl.floorY ?? 0.972)) * this.H_room * zProj;
+    const restX = (hearthRestU - 0.5) * this.W_room * zProj;
     const minX = (walkMinU - 0.5) * this.W_room * zProj;
     const maxX = (walkMaxU - 0.5) * this.W_room * zProj;
-    const perchX = ((fl.perchU ?? 0.725) - 0.5) * this.W_room * zProj;
+    const hearthApronX = (hearthApronU - 0.5) * this.W_room * zProj;
+    const perchU = Math.min(hearthApronU, fl.perchU ?? hearthRestU);
+    const perchX = (perchU - 0.5) * this.W_room * zProj;
     const petSize = Math.max(1.36, Math.min(1.72, (fl.petScale || 1.0) * 1.52 * (this.H_room / 9.233)));
 
+    const boundsPayload = {
+      minX, maxX, baseY: floorWorldY, z: petZ, exitOffset: 3.4,
+      size: petSize, restX, perchX, darkWoodFloor: Boolean(fl.darkWoodFloor),
+      walkMinU, walkMaxU, hearthRestU, hearthApronU, hearthApronX,
+      zFront, zBack,
+    };
     if (typeof this.petRig.setFloorBounds === 'function') {
-      this.petRig.setFloorBounds({
-        minX, maxX, baseY: floorWorldY, z: petZ, exitOffset: 3.4,
-        size: petSize, restX, perchX, darkWoodFloor: Boolean(fl.darkWoodFloor),
-      });
+      this.petRig.setFloorBounds(boundsPayload);
     } else {
       this.petRig.size = petSize;
-      this.petRig.bounds = { minX, maxX, baseY: floorWorldY, z: petZ, exitOffset: 3.4, restX, perchX, darkWoodFloor: Boolean(fl.darkWoodFloor) };
+      this.petRig.bounds = boundsPayload;
       this.petRig.x = restX;
     }
     if (this.floorPerch) {
@@ -2457,7 +2680,7 @@ class LivingBookshelfEngine {
             toPerchWorld("shelf_right_crown", 0.596, 0.112, -0.32),
             toPerchWorld("banker_lamp", 0.118, 0.562, -0.34),
             toPerchWorld("desk_corner", 0.212, 0.680, -0.34),
-            toPerchWorld("mantel_edge", 0.778, 0.514, -0.34),
+            toPerchWorld("mantel_edge", 0.925, 0.513, -0.34),
             toPerchWorld("window_sill", 0.210, 0.642, -0.36),
           ],
           scandi: [
@@ -2466,7 +2689,7 @@ class LivingBookshelfEngine {
             toPerchWorld("shelf_right_crown", 0.621, 0.110, -0.32),
             toPerchWorld("banker_lamp", 0.094, 0.575, -0.34),
             toPerchWorld("desk_corner", 0.190, 0.706, -0.34),
-            toPerchWorld("mantel_edge", 0.905, 0.626, -0.34),
+            toPerchWorld("mantel_edge", 0.920, 0.575, -0.34),
             toPerchWorld("window_sill", 0.168, 0.666, -0.36),
           ],
           gothic: [
@@ -2475,7 +2698,7 @@ class LivingBookshelfEngine {
             toPerchWorld("shelf_right_crown", 0.608, 0.146, -0.32),
             toPerchWorld("banker_lamp", 0.102, 0.568, -0.34),
             toPerchWorld("chair_backrest", 0.118, 0.705, -0.34),
-            toPerchWorld("mantel_edge", 0.855, 0.525, -0.34),
+            toPerchWorld("mantel_edge", 0.910, 0.538, -0.34),
             toPerchWorld("window_sill", 0.188, 0.624, -0.36),
           ],
           victorian: [
@@ -2484,7 +2707,7 @@ class LivingBookshelfEngine {
             toPerchWorld("shelf_right_crown", 0.599, 0.118, -0.32),
             toPerchWorld("banker_lamp", 0.150, 0.608, -0.34),
             toPerchWorld("desk_corner", 0.195, 0.732, -0.34),
-            toPerchWorld("mantel_edge", 0.874, 0.605, -0.34),
+            toPerchWorld("mantel_edge", 0.920, 0.610, -0.34),
             toPerchWorld("window_sill", 0.195, 0.692, -0.36),
           ],
         };
@@ -2493,7 +2716,7 @@ class LivingBookshelfEngine {
           toPerchWorld("shelf_left_crown", (bays[0].x0 + bays[0].x1) * 0.50, Math.max(0.11, bays[0].yTop - 0.02), -0.32),
           toPerchWorld("shelf_right_crown", (bays[1].x0 + bays[1].x1) * 0.50, Math.max(0.11, bays[1].yTop - 0.02), -0.32),
           toPerchWorld("banker_lamp", lm.cx, Math.max(0.45, lm.cy - 0.02), -0.34),
-          toPerchWorld("mantel_edge", hr.x0 + 0.02, Math.max(0.42, hr.y0 - 0.08), -0.34),
+          toPerchWorld("mantel_edge", hr.x1 - 0.02, Math.max(0.42, hr.y0 - 0.08), -0.34),
           toPerchWorld("window_sill", (wr.x0 + wr.x1) * 0.65, wr.y1 - 0.005, -0.36),
         ];
         this.petRig.setPerchPoints(perches);
@@ -2518,9 +2741,11 @@ class LivingBookshelfEngine {
     }
     const defB = ((PET_BREEDS[sp] || PET_BREEDS.cat)[0] || {}).id || 'ginger_tabby';
     const breed = this.settings.pet_breed || defB;
-    const fl = (meta && meta.floor) || { hearthRestU: 0.725 };
+    const fw = (meta && meta.floor_walk) || {};
+    const fl = (meta && meta.floor) || { hearthRestU: 0.68 };
+    const restU = Number.isFinite(fw.hearthRestU) ? fw.hearthRestU : (fl.hearthRestU ?? 0.68);
     const zProj = Math.max(0.85, (this.baseCamZ - (-0.35)) / Math.max(1.0, this.baseCamZ - PLANE_Z));
-    const startX = ((fl.hearthRestU ?? 0.725) - 0.5) * this.W_room * zProj;
+    const startX = (restU - 0.5) * this.W_room * zProj;
     this.petRig.configure({
       enabled: true,
       species: sp,
@@ -2539,9 +2764,10 @@ class LivingBookshelfEngine {
     this.outdoorAtmoMat = null;
     if (!this.windowRect) return;
 
+    const intDef = this.getInteriorDef();
     const win = this.settings.light_window || "warm";
-    const outFile = this._outdoorFileForWeather(win);
-    const outTex = this.texCache.get(outFile);
+    const vistaFile = this._outdoorFileForInterior(intDef);
+    const outTex = this.texCache.get(`vista:${intDef.id}`) || this.texCache.get(vistaFile) || this.texCache.get("out_garden_day.jpg");
     const wCode = this._weatherCode(win);
     const wi = Math.max(0.1, Math.min(1.0, Number(this.settings.weather_intensity ?? 0.65)));
 
@@ -3052,8 +3278,8 @@ class LivingBookshelfEngine {
         const frame = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.04, ph + 0.03, 0.022), brassDark);
         frame.position.set(sd.cx, sd.y - ph * 0.5 - 0.012, sd.zCenter + 0.26);
         this.plaquesGroup.add(frame);
-        const plaque = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, 0.028), pMat);
-        plaque.position.set(sd.cx, sd.y - ph * 0.5 - 0.012, sd.zCenter + 0.262);
+        const plaque = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, 0.022), pMat);
+        plaque.position.set(sd.cx, sd.y - ph * 0.5 - 0.012, sd.zCenter + 0.272);
         this.plaquesGroup.add(plaque);
       }
     }
@@ -3667,6 +3893,107 @@ class LivingBookshelfEngine {
     if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playBookPlace();
   }
 
+  _toggleBookLayFlat(grp) {
+    if (!grp || !grp.userData || grp === this.takenBook) return;
+    const ud = grp.userData;
+    const sd = this._resolveShelfById(ud.shelfId);
+    if (!sd) return;
+    const wasFlat = ud.pose === "flat";
+    if (wasFlat) {
+      ud.pose = "stand";
+      ud.yaw = 0;
+      ud.pitch = 0;
+      ud.roll = 0;
+    } else {
+      ud.pose = "flat";
+      ud.yaw = 0;
+      ud.pitch = 0;
+      ud.roll = Math.PI * 0.5;
+    }
+    const cl = this._clampBookToShelf(sd, ud, ud.phys.x, ud.phys.z, ud.yaw, ud.roll, ud.pose);
+    ud.phys.x = cl.x;
+    ud.phys.z = cl.z;
+    ud.phys.settling = true;
+    ud.phys.vy = -0.25;
+    ud.phys.landedSoundPlayed = false;
+    ud.homeRot.set(ud.pitch, ud.yaw, ud.roll);
+    ud.homePos.set(cl.x, ud.phys.y, cl.z);
+    if (wasFlat) this._wakeShelfStackAbove(sd);
+    this._resolveShelfCollisions(sd, grp);
+    this._persistBookPlacements(true);
+    this._showMiniBar(grp);
+    if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playBookPlace();
+  }
+
+  _speakParrotPhrase(rawText) {
+    const txt = String(rawText || "").trim() || PARROT_PHRASES[Math.floor(Math.random() * PARROT_PHRASES.length)];
+    const breed = this.settings.pet_breed || "macaw";
+    const audio = window.STORM_SANCTUARY_AUDIO || window.StormSanctuaryAudio;
+    if (audio && typeof audio.unlock === "function") {
+      audio.unlock({
+        enabled: this.settings.sound_enabled !== false,
+        fire: this.settings.light_fire !== false,
+        windowMode: this.settings.light_window || "warm",
+        weatherIntensity: Number(this.settings.weather_intensity ?? 0.65),
+        volume: Number(this.settings.ambient_volume ?? 0.55),
+      });
+    }
+    const actor = this.petActor || this.petRig;
+    if (actor && typeof actor.speak === "function") {
+      actor.speak(txt, { breed });
+    } else {
+      if (audio && typeof audio.speakParrot === "function") {
+        audio.speakParrot(txt, { breed });
+      } else if (audio && typeof audio.playPetVoice === "function") {
+        audio.playPetVoice("parrot", breed, 1.0);
+      }
+      if (actor && typeof actor.triggerAlert === "function") {
+        actor.triggerAlert(0.65);
+      }
+    }
+    const own3dBubble = actor && (actor.speechBubbleSprite || actor.speechSprite);
+    const hasOwn3dBubble = Boolean(own3dBubble && own3dBubble.visible);
+    if (!hasOwn3dBubble) {
+      this._showParrotBubble(txt);
+    } else if (this.parrotBubbleEl) {
+      this.parrotBubbleEl.classList.add("hidden");
+    }
+  }
+
+  _showParrotBubble(text) {
+    if (!this.parrotBubbleEl || !text) return;
+    if (this._parrotBubbleTimer) { clearTimeout(this._parrotBubbleTimer); this._parrotBubbleTimer = 0; }
+    this.parrotBubbleEl.textContent = `"${text}"`;
+    this.parrotBubbleEl.classList.remove("hidden");
+    this._positionParrotBubble();
+    this._parrotBubbleTimer = setTimeout(() => {
+      this._parrotBubbleTimer = 0;
+      if (this.parrotBubbleEl) this.parrotBubbleEl.classList.add("hidden");
+    }, 3600);
+  }
+
+  _positionParrotBubble() {
+    if (!this.parrotBubbleEl || this.parrotBubbleEl.classList.contains("hidden") || !this.petRig || !this.camera || !this.container) return;
+    if (this.viewMode === "window" || this.petRig.state === "gone") {
+      this.parrotBubbleEl.classList.add("hidden");
+      return;
+    }
+    const rect = this.container.getBoundingClientRect();
+    const px = Number.isFinite(this.petRig.x) ? this.petRig.x : this.petRig.group.position.x;
+    const py = (Number.isFinite(this.petRig.y) ? this.petRig.y : this.petRig.group.position.y) + (this.petRig.size || 1.4) * 0.92;
+    const pz = Number.isFinite(this.petRig.z) ? this.petRig.z : this.petRig.group.position.z;
+    this._tmpProjVec.set(px, py, pz);
+    this._tmpProjVec.project(this.camera);
+    const sx = (this._tmpProjVec.x * 0.5 + 0.5) * rect.width;
+    const sy = (-this._tmpProjVec.y * 0.5 + 0.5) * rect.height;
+    const bw = Math.max(120, this.parrotBubbleEl.offsetWidth || 180);
+    const bh = Math.max(30, this.parrotBubbleEl.offsetHeight || 34);
+    const left = Math.max(12, Math.min(rect.width - bw - 12, Math.round(sx - bw * 0.5)));
+    const top = Math.max(58, Math.min(rect.height - bh - 56, Math.round(sy - bh - 8)));
+    this.parrotBubbleEl.style.left = `${left}px`;
+    this.parrotBubbleEl.style.top = `${top}px`;
+  }
+
   _resetShelfArrangement() {
     this.settings.shelf_mode = "auto";
     this.settings.shelf_slots = {};
@@ -3702,7 +4029,7 @@ class LivingBookshelfEngine {
     this.miniBarEl.innerHTML = `
       <button type="button" class="sanc-btn" data-mb="rotL" title="${this.esc(this.tf("sanc_rot_left", "Повернуть влево (Q)"))}">↺</button>
       <button type="button" class="sanc-btn" data-mb="rotR" title="${this.esc(this.tf("sanc_rot_right", "Повернуть вправо (E)"))}">↻</button>
-      <button type="button" class="sanc-btn" data-mb="pose" title="${this.esc(this.tf("sanc_pose_hint", "Сменить положение (R)"))}">${this.esc(poseLbl)}</button>
+      <button type="button" class="sanc-btn" data-mb="pose" title="${this.esc(this.tf("sanc_pose_hint", "Сменить положение (R / L)"))}">${this.esc(poseLbl)}</button>
       <button type="button" class="sanc-btn" data-mb="open" title="${this.esc(this.tf("sanc_btn_read", "Открыть книгу"))}">${this.esc(this.tf("sanc_open_book_btn", "Открыть книгу"))}</button>
       <button type="button" class="sanc-btn" data-mb="reset" title="${this.esc(this.tf("sanc_arrange_auto", "Сброс расстановки"))}">${this.esc(this.tf("sanc_reset_layout", "Сброс расстановки"))}</button>
     `;
@@ -3756,13 +4083,13 @@ class LivingBookshelfEngine {
     if (this.miniBarEl) this.miniBarEl.classList.add("hidden");
   }
 
-  loadRealCover(bk, group, useHd = false) {
+  loadRealCover(bk, group, useHd = false, seq = this._mountSeq) {
     const url = useHd ? `/api/cover-hd/${encodeURIComponent(bk.id)}` : `/api/cover/${encodeURIComponent(bk.id)}`;
     const p = new Promise((resolve) => {
       const img = new Image();
       img.crossOrigin = "same-origin";
       img.onload = () => {
-        if (!this.active) { resolve(false); return; }
+        if (!this.active || seq !== this._mountSeq) { resolve(false); return; }
         const W = useHd ? 1024 : 512;
         const H = useHd ? 1536 : 768;
         const cv = document.createElement("canvas");
@@ -3857,9 +4184,12 @@ class LivingBookshelfEngine {
     }
     const pulse = this.lightningFlash > 0.7 || (this.lightningFlash > 0.34 && this.lightningFlash < 0.5) ? this.lightningFlash : this.lightningFlash * 0.15;
 
-    // Smooth low-pass organic firelight (0.9..2.8 Hz, ZERO high-frequency strobing!)
+    // Lively flame oscillation for 3D candle flame mesh & pet warm bounce (ROOM_FRAG has its own rich firelight)
     const fireFlicker = 0.90 + 0.055 * Math.sin(t * 1.15) + 0.032 * Math.sin(t * 1.95 + 1.4) + 0.018 * Math.sin(t * 2.75 + 2.9);
     const candleFlicker = 0.92 + 0.045 * Math.sin(t * 1.35 + 0.7) + 0.025 * Math.sin(t * 2.45 + 2.1);
+    // P1-403: Clamp 3D point-light modulation to subtle +-2.5% low-frequency warmth (eliminates spine foil shimmer!)
+    const fireLightMod = 1.0 + 0.016 * Math.sin(t * 0.72) + 0.009 * Math.sin(t * 1.18 + 1.3);
+    const candleLightMod = 1.0 + 0.015 * Math.sin(t * 0.85 + 0.7) + 0.008 * Math.sin(t * 1.32 + 2.0);
 
     // Smoothly lerp ALL 3 room light sources (Lamp, Fireplace, Candle) + hover highlight
     const lEase = 1.0 - Math.exp(-dt * 7.5);
@@ -3883,15 +4213,15 @@ class LivingBookshelfEngine {
       this.roomMat.uniforms.uHoverUv.value.copy(this._hoverUv);
     }
 
-    // Drive real 3D multi-source lights illuminating ALL 3D shelf books
+    // Drive real 3D multi-source lights illuminating ALL 3D shelf books (zero foil shimmer!)
     if (this.lampPointLight) {
       this.lampPointLight.intensity = 12.5 * bright * this._lampMix;
     }
     if (this.firePointLight) {
-      this.firePointLight.intensity = 15.0 * bright * this._fireMix * fireFlicker;
+      this.firePointLight.intensity = 15.0 * bright * this._fireMix * fireLightMod;
     }
     if (this.candlePointLight) {
-      this.candlePointLight.intensity = 7.2 * bright * this._candleMix * candleFlicker;
+      this.candlePointLight.intensity = 7.2 * bright * this._candleMix * candleLightMod;
     }
     if (this.keyLight && typeof this._baseKeyIntensity === "number") {
       this.keyLight.intensity = this._baseKeyIntensity + pulse * wi * 2.2;
@@ -3900,11 +4230,12 @@ class LivingBookshelfEngine {
     // Animate 3D mantel candle flame & glow
     if (this.candleGroup) {
       this.candleGroup.visible = this.viewMode !== "window";
+      const cSc = (this.candleUv && this.candleUv.scale) ? this.candleUv.scale : 1.0;
       if (this.candleFlameMesh) {
         const cVis = this._candleMix > 0.02;
         this.candleFlameMesh.visible = cVis;
         if (cVis) {
-          const s = (0.45 + 0.55 * this._candleMix) * candleFlicker;
+          const s = (0.45 + 0.55 * this._candleMix) * candleFlicker * cSc;
           this.candleFlameMesh.scale.set(s, s * (0.94 + 0.12 * Math.sin(t * 2.6)), s);
           this.candleFlameMesh.rotation.z = Math.sin(t * 1.8) * 0.08;
         }
@@ -3914,7 +4245,7 @@ class LivingBookshelfEngine {
         this.candleBloomSprite.visible = cVis;
         if (cVis) {
           this.candleBloomSprite.material.opacity = 0.68 * this._candleMix * candleFlicker;
-          const bs = 0.72 * (0.65 + 0.35 * this._candleMix) * candleFlicker;
+          const bs = 0.76 * cSc * (0.65 + 0.35 * this._candleMix) * candleFlicker;
           this.candleBloomSprite.scale.set(bs, bs, 1);
         }
       }
@@ -3978,43 +4309,62 @@ class LivingBookshelfEngine {
       }
     }
 
-    // Smooth camera glide: Full Study View vs "Look Out the Window" View!
-    let tCamX = this.mouseNdc.x * 0.14;
-    let tCamY = this.mouseNdc.y * 0.09;
-    let tCamZ = this.baseCamZ;
-    let tLookX = 0, tLookY = 0, tLookZ = PLANE_Z;
+    // Smooth camera glide + P0-404 zoom/pan interpolation in BOTH "room" and "window" views!
+    const zEase = 1.0 - Math.exp(-dt * 11.0);
+    this.zoom += (this.targetZoom - this.zoom) * zEase;
+    if (Math.abs(this.targetZoom - this.zoom) < 0.0005) this.zoom = this.targetZoom;
+    this.panX += (this.targetPanX - this.panX) * zEase;
+    this.panY += (this.targetPanY - this.panY) * zEase;
+
+    const clampedPan = this._clampPan(this.panX, this.panY, this.zoom);
+    this.panX = clampedPan.x;
+    this.panY = clampedPan.y;
+
+    const swayScale = 1.0 / Math.max(1.0, this.zoom);
+    let tCamX = clampedPan.x + this.mouseNdc.x * 0.11 * swayScale;
+    let tCamY = clampedPan.y + this.mouseNdc.y * 0.07 * swayScale;
+    let tCamZ = PLANE_Z + (this.baseCamZ - PLANE_Z) / Math.max(1.0, this.zoom);
+    let tLookX = clampedPan.x;
+    let tLookY = clampedPan.y;
+    let tLookZ = PLANE_Z;
 
     if (this.viewMode === "window" && this.windowRect) {
       const tanHalf = Math.tan(THREE.MathUtils.degToRad(CAM_FOV * 0.5));
       const wcx = ((this.windowRect.x0 + this.windowRect.x1) * 0.5 - 0.5) * this.W_room;
       const wcy = (0.5 - (this.windowRect.y0 + this.windowRect.y1) * 0.5) * this.H_room;
       const wSpanY = (this.windowRect.y1 - this.windowRect.y0) * this.H_room;
-      const zoomD = Math.max(3.6, (wSpanY * 0.58) / tanHalf);
+      const baseWinD = Math.max(3.6, (wSpanY * 0.58) / tanHalf);
+      const zoomD = Math.max(1.85, baseWinD / Math.max(1.0, this.zoom));
       const visHalfH = zoomD * tanHalf;
       const visHalfW = visHalfH * (this.camera.aspect || ROOM_ASPECT);
       const minX = -this.W_room * 0.495 + visHalfW;
       const maxX = this.W_room * 0.495 - visHalfW;
       const minY = -this.H_room * 0.495 + visHalfH;
       const maxY = this.H_room * 0.495 - visHalfH;
-      const clampedX = minX <= maxX ? Math.max(minX, Math.min(maxX, wcx)) : 0;
-      const clampedY = minY <= maxY ? Math.max(minY, Math.min(maxY, wcy)) : 0;
-      tCamX = clampedX + this.mouseNdc.x * 0.08;
-      tCamY = clampedY + this.mouseNdc.y * 0.06;
+      const clampedX = minX <= maxX ? Math.max(minX, Math.min(maxX, wcx + clampedPan.x)) : 0;
+      const clampedY = minY <= maxY ? Math.max(minY, Math.min(maxY, wcy + clampedPan.y)) : 0;
+      tCamX = clampedX + this.mouseNdc.x * 0.06 * swayScale;
+      tCamY = clampedY + this.mouseNdc.y * 0.05 * swayScale;
       tCamZ = PLANE_Z + zoomD;
       tLookX = clampedX; tLookY = clampedY; tLookZ = OUTDOOR_Z;
     }
 
-    const cs = Math.min(1, dt * 4.5);
+    const cs = 1.0 - Math.exp(-dt * (this.panDrag || this._pinchState ? 18.0 : 8.5));
     this.camera.position.x += (tCamX - this.camera.position.x) * cs;
     this.camera.position.y += (tCamY - this.camera.position.y) * cs;
     this.camera.position.z += (tCamZ - this.camera.position.z) * cs;
-    this.camera.lookAt(tLookX, tLookY, tLookZ);
+    this._camLook.x += (tLookX - this._camLook.x) * cs;
+    this._camLook.y += (tLookY - this._camLook.y) * cs;
+    this._camLook.z += (tLookZ - this._camLook.z) * cs;
+    this.camera.lookAt(this._camLook);
 
     // Step real-time shelf gravity, stacking, tipping & collision physics
     this.stepBookPhysics(dt);
 
     // Animate all real 3D books + 360-degree lifted hero inspection (ZERO per-frame Vector3 allocs!)
     const sp = Math.min(1, dt * 11);
+    const heroCamDist = Math.min(5.2, Math.max(2.3, (this.camera.position.z - PLANE_Z) * 0.42));
+    const heroScaleRatio = heroCamDist / 5.2;
     for (let i = 0; i < this.bookMeshes.length; i++) {
       const grp = this.bookMeshes[i];
       const ud = grp.userData;
@@ -4023,10 +4373,14 @@ class LivingBookshelfEngine {
       const isHovered = !this.dragState && !isTaken && (this.hoveredBook === grp || this.selectedBook === grp) && this.viewMode === "room";
 
       if (isTaken) {
-        const targetScale = 1.98 / Math.max(0.5, ud.bookH);
+        const targetScale = (1.98 / Math.max(0.5, ud.bookH)) * heroScaleRatio;
         this._tmpScaleVec.set(targetScale, targetScale, targetScale);
         grp.scale.lerp(this._tmpScaleVec, sp);
-        ud.targetPos.set(0, 0.08 + Math.sin(t * 1.1) * 0.02, this.baseCamZ - 5.2);
+        ud.targetPos.set(
+          this._camLook.x,
+          this._camLook.y + 0.08 * heroScaleRatio + Math.sin(t * 1.1) * 0.02 * heroScaleRatio,
+          this.camera.position.z - heroCamDist
+        );
         ud.targetRot.set(this.takenRotX, this.takenRotY, 0);
         ud.rimMat.opacity += (0.0 - ud.rimMat.opacity) * sp;
         if (ud.shadowMesh) ud.shadowMesh.visible = false;
@@ -4053,11 +4407,12 @@ class LivingBookshelfEngine {
     }
 
     if (this._miniBarBook) this._positionMiniBar();
+    this._positionParrotBubble();
 
     const showMix = this.takenBook ? 1.0 : 0.0;
-    this.showcaseKey.position.set(-1.6, 1.4, this.baseCamZ - 1.2);
+    this.showcaseKey.position.set(this._camLook.x - 1.6, this._camLook.y + 1.4, this.camera.position.z - 1.2);
     this.showcaseKey.intensity += (showMix * 18 - this.showcaseKey.intensity) * Math.min(1, dt * 6);
-    this.showcaseRim.position.set(2.2, 0.8, this.baseCamZ - 6.0);
+    this.showcaseRim.position.set(this._camLook.x + 2.2, this._camLook.y + 0.8, this.camera.position.z - 6.0);
     this.showcaseRim.intensity += (showMix * 14 - this.showcaseRim.intensity) * Math.min(1, dt * 6);
 
     if (this.petRig) {
@@ -4219,12 +4574,18 @@ class LivingBookshelfEngine {
       this.camera.updateProjectionMatrix();
       this.computeCameraFit(w, h);
       this.renderer.setSize(w, h, false);
+      const cl = this._clampPan(this.targetPanX, this.targetPanY, this.targetZoom);
+      this.targetPanX = cl.x;
+      this.targetPanY = cl.y;
+      this.panX = cl.x;
+      this.panY = cl.y;
       if (this.viewMode === "room") {
-        this.camera.position.z = this.baseCamZ;
+        this.camera.position.z = PLANE_Z + (this.baseCamZ - PLANE_Z) / Math.max(1.0, this.zoom);
       }
       this._syncPointPixelRatio(this._curDpr);
       this._positionPopovers();
       this._positionMiniBar();
+      this._positionParrotBubble();
     };
     window.addEventListener("resize", this._onResize);
     if (typeof ResizeObserver === "function" && (this.host || this.container)) {
@@ -4239,9 +4600,52 @@ class LivingBookshelfEngine {
       this.mouseNdc.y = -((ev.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
     };
 
+    const getWorldPerPx = () => {
+      const rect = dom.getBoundingClientRect();
+      const tanHalf = Math.tan(THREE.MathUtils.degToRad(CAM_FOV * 0.5));
+      const dist = Math.max(1.0, this.camera ? (this.camera.position.z - PLANE_Z) : (this.baseCamZ - PLANE_Z));
+      return (2 * dist * tanHalf) / Math.max(1, rect.height);
+    };
+
     this._onPointerMove = (ev) => {
       if (!this.camera) return;
       updateNdc(ev);
+
+      // 2-finger touch pinch-zoom + pan for Android / touchscreens (P0-404)
+      if (ev.pointerType === "touch" && this._touchPointers.has(ev.pointerId)) {
+        this._touchPointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        if (this._touchPointers.size >= 2) {
+          const pts = Array.from(this._touchPointers.values());
+          const dxP = pts[1].x - pts[0].x;
+          const dyP = pts[1].y - pts[0].y;
+          const dist = Math.max(12, Math.hypot(dxP, dyP));
+          const midX = (pts[0].x + pts[1].x) * 0.5;
+          const midY = (pts[0].y + pts[1].y) * 0.5;
+          if (!this._pinchState) {
+            this._pinchState = { dist, midX, midY };
+          } else {
+            const rect = dom.getBoundingClientRect();
+            const ancNdcX = ((midX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+            const ancNdcY = -((midY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+            const ratio = dist / Math.max(12, this._pinchState.dist);
+            if (Math.abs(ratio - 1.0) > 0.002) {
+              this.setZoom(this.targetZoom * ratio, ancNdcX, ancNdcY);
+            }
+            const panDx = midX - this._pinchState.midX;
+            const panDy = midY - this._pinchState.midY;
+            if (Math.abs(panDx) > 0.2 || Math.abs(panDy) > 0.2) {
+              const wpp = getWorldPerPx();
+              const cl = this._clampPan(this.targetPanX - panDx * wpp, this.targetPanY + panDy * wpp, this.targetZoom);
+              this.targetPanX = cl.x;
+              this.targetPanY = cl.y;
+            }
+            this._pinchState.dist = dist;
+            this._pinchState.midX = midX;
+            this._pinchState.midY = midY;
+          }
+          return;
+        }
+      }
 
       if (this.inspectDrag && this.takenBook) {
         const dx = ev.clientX - this.inspectDrag.x;
@@ -4254,6 +4658,29 @@ class LivingBookshelfEngine {
         this.takenRotY += dx * 0.0085;
         this.takenRotX = Math.max(-0.65, Math.min(0.65, this.takenRotX + dy * 0.006));
         dom.style.cursor = "grabbing";
+        return;
+      }
+
+      if (this.panDrag) {
+        const movedDist = Math.hypot(ev.clientX - this.panDrag.startX, ev.clientY - this.panDrag.startY);
+        const bounds = this._clampPan(this.targetPanX, this.targetPanY, this.targetZoom);
+        const canPan = this.targetZoom > 1.03 || bounds.maxPanX > 0.05 || bounds.maxPanY > 0.05;
+        if (canPan && movedDist > 5) {
+          this.panDrag.moved = true;
+          const dx = ev.clientX - this.panDrag.lastX;
+          const dy = ev.clientY - this.panDrag.lastY;
+          this.panDrag.lastX = ev.clientX;
+          this.panDrag.lastY = ev.clientY;
+          const wpp = getWorldPerPx();
+          const cl = this._clampPan(this.targetPanX - dx * wpp, this.targetPanY + dy * wpp, this.targetZoom);
+          this.targetPanX = cl.x;
+          this.targetPanY = cl.y;
+          this.hideTooltip();
+          dom.style.cursor = "grabbing";
+          return;
+        }
+        this.panDrag.lastX = ev.clientX;
+        this.panDrag.lastY = ev.clientY;
         return;
       }
 
@@ -4284,7 +4711,7 @@ class LivingBookshelfEngine {
 
       if (this.viewMode === "window") {
         this._hoverHotspot = null;
-        dom.style.cursor = "zoom-out";
+        dom.style.cursor = this.targetZoom > 1.03 ? "grab" : "zoom-out";
         this.showHotspotTooltip("window", ev.clientX, ev.clientY);
         return;
       }
@@ -4327,19 +4754,44 @@ class LivingBookshelfEngine {
         this.showHotspotTooltip(hs.id, ev.clientX, ev.clientY);
       } else {
         this._hoverHotspot = null;
-        dom.style.cursor = "default";
+        const bounds = this._clampPan(this.targetPanX, this.targetPanY, this.targetZoom);
+        dom.style.cursor = (this.targetZoom > 1.03 || bounds.maxPanX > 0.05) ? "grab" : "default";
         this.hideTooltip();
       }
     };
 
     this._onPointerDown = (ev) => {
-      if (ev.button !== 0 || !this.camera) return;
+      if (!this.camera) return;
+      if (ev.pointerType === "touch") {
+        this._touchPointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        if (this._touchPointers.size >= 2) {
+          this.dragState = null;
+          this.panDrag = null;
+          this.inspectDrag = null;
+          if (this.dropMarker) this.dropMarker.visible = false;
+          const pts = Array.from(this._touchPointers.values());
+          this._pinchState = {
+            dist: Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
+            midX: (pts[0].x + pts[1].x) * 0.5,
+            midY: (pts[0].y + pts[1].y) * 0.5,
+          };
+          return;
+        }
+      }
+      if (ev.button !== 0 && ev.pointerType !== "touch") return;
       updateNdc(ev);
       if (this.openPopover) { this.openPopover = null; this.renderHud(); }
       this.raycaster.setFromCamera(this.mouseNdc, this.camera);
 
       if (this.viewMode === "window") {
-        this.setViewMode("room");
+        this.panDrag = {
+          startX: ev.clientX,
+          startY: ev.clientY,
+          lastX: ev.clientX,
+          lastY: ev.clientY,
+          moved: false,
+          hotspot: { id: "window_exit" },
+        };
         return;
       }
 
@@ -4378,12 +4830,14 @@ class LivingBookshelfEngine {
         this.selectedBook = null;
         this._hideMiniBar();
         const hs = this._hitRoomHotspot(this.raycaster);
-        if (hs) {
-          if (hs.id === "lamp") this._toggleLamp();
-          else if (hs.id === "hearth") this._toggleFire();
-          else if (hs.id === "candle") this._toggleCandle();
-          else if (hs.id === "window") this.setViewMode("window");
-        }
+        this.panDrag = {
+          startX: ev.clientX,
+          startY: ev.clientY,
+          lastX: ev.clientX,
+          lastY: ev.clientY,
+          moved: false,
+          hotspot: hs,
+        };
         return;
       }
 
@@ -4408,7 +4862,27 @@ class LivingBookshelfEngine {
       }
     };
 
-    this._onPointerUp = () => {
+    this._onPointerUp = (ev) => {
+      if (ev && ev.pointerType === "touch") {
+        this._touchPointers.delete(ev.pointerId);
+        if (this._touchPointers.size < 2) {
+          this._pinchState = null;
+        }
+      }
+      if (this.panDrag) {
+        const pd = this.panDrag;
+        this.panDrag = null;
+        dom.style.cursor = "default";
+        if (!pd.moved && pd.hotspot) {
+          const hid = pd.hotspot.id;
+          if (hid === "window_exit") this.setViewMode("room");
+          else if (hid === "lamp") this._toggleLamp();
+          else if (hid === "hearth") this._toggleFire();
+          else if (hid === "candle") this._toggleCandle();
+          else if (hid === "window") this.setViewMode("window");
+        }
+        return;
+      }
       if (this.inspectDrag) {
         const idrag = this.inspectDrag;
         this.inspectDrag = null;
@@ -4463,18 +4937,50 @@ class LivingBookshelfEngine {
     };
 
     this._onWheel = (ev) => {
-      if (!this.active || this.viewMode !== "room") return;
-      const target = (this.dragState && this.dragState.mesh) || this.hoveredBook || this.selectedBook || this.takenBook;
-      if (!target) return;
-      ev.preventDefault();
-      const dir = ev.deltaY > 0 ? 1 : -1;
-      this._rotateBookYaw(target, dir * 0.22);
+      if (!this.active) return;
+      updateNdc(ev);
+      // P0-404: Alt + Wheel rotates book yaw; plain Wheel smoothly zooms room/window camera toward cursor!
+      if (ev.altKey && this.viewMode === "room") {
+        const target = (this.dragState && this.dragState.mesh) || this.hoveredBook || this.selectedBook || this.takenBook;
+        if (!target) return;
+        ev.preventDefault();
+        const dir = ev.deltaY > 0 ? 1 : -1;
+        this._rotateBookYaw(target, dir * 0.22);
+        return;
+      }
+      if (this.viewMode === "room" || this.viewMode === "window") {
+        ev.preventDefault();
+        const mag = Math.min(1.6, Math.max(0.25, Math.abs(ev.deltaY) / 100));
+        const factor = ev.deltaY < 0 ? Math.pow(1.15, mag) : Math.pow(1 / 1.15, mag);
+        this.setZoom(this.targetZoom * factor, this.mouseNdc.x, this.mouseNdc.y);
+      }
     };
 
     this._onKeyDown = (ev) => {
-      if (!this.active || this.viewMode !== "room") return;
+      if (!this.active) return;
       const tag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : "";
       if (tag === "input" || tag === "textarea" || tag === "select" || (ev.target && ev.target.isContentEditable)) return;
+
+      // P0-404: Shelf camera zoom shortcuts (+ / =, -, 0) without Ctrl/Alt/Meta
+      if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        if (ev.code === "Equal" || ev.code === "NumpadAdd") {
+          ev.preventDefault();
+          this.setZoom(this.targetZoom * 1.18, 0, 0);
+          return;
+        }
+        if (ev.code === "Minus" || ev.code === "NumpadSubtract") {
+          ev.preventDefault();
+          this.setZoom(this.targetZoom / 1.18, 0, 0);
+          return;
+        }
+        if (ev.code === "Digit0" || ev.code === "Numpad0") {
+          ev.preventDefault();
+          this.resetZoom();
+          return;
+        }
+      }
+
+      if (this.viewMode !== "room") return;
       const target = (this.dragState && this.dragState.mesh) || this.hoveredBook || this.selectedBook || this.takenBook;
       if (!target) return;
       if (ev.code === "KeyQ") {
@@ -4486,12 +4992,21 @@ class LivingBookshelfEngine {
       } else if (ev.code === "KeyR") {
         ev.preventDefault();
         this._cycleBookPose(target);
+      } else if (ev.code === "KeyL") {
+        // P2-402: Lay-flat shelf hotkey
+        ev.preventDefault();
+        this._toggleBookLayFlat(target);
       }
     };
 
-    this._onPointerCancel = () => {
+    this._onPointerCancel = (ev) => {
+      if (ev && ev.pointerType === "touch") {
+        this._touchPointers.delete(ev.pointerId);
+        if (this._touchPointers.size < 2) this._pinchState = null;
+      }
       this.inspectDrag = null;
       this.dragState = null;
+      this.panDrag = null;
       if (this.dropMarker) this.dropMarker.visible = false;
       dom.style.cursor = "default";
     };
@@ -4552,6 +5067,7 @@ class LivingBookshelfEngine {
 
   setViewMode(mode) {
     this.viewMode = mode === "window" ? "window" : "room";
+    this.resetZoom();
     if (this.viewMode === "window") {
       this.takenBook = null;
       this.selectedBook = null;
@@ -4736,6 +5252,11 @@ class LivingBookshelfEngine {
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke="var(--ico-orange)"/></svg>
             <span>${this.esc(this.t("sanc_light_btn"))}</span>
           </button>
+          <span class="sanc-sep" aria-hidden="true"></span>
+          <button class="sanc-mini-icon" id="sancShelfZoomOut" type="button" title="${this.esc(this.tf("sanc_zoom_out", "Отдалить (-)"))}">-</button>
+          <button class="sanc-mini-icon sanc-zoom-lbl tabular ${this.targetZoom > 1.02 ? "active" : ""}" id="sancShelfZoomPct" type="button" style="width:auto;min-width:46px;padding:0 6px;font-size:11.5px;" title="${this.esc(this.tf("sanc_zoom_reset", "Сбросить масштаб (0)"))}">${Math.round(this.targetZoom * 100)}%</button>
+          <button class="sanc-mini-icon" id="sancShelfZoomIn" type="button" title="${this.esc(this.tf("sanc_zoom_in", "Приблизить (+)"))}">+</button>
+          <span class="sanc-sep" aria-hidden="true"></span>
           <button class="sanc-btn sanc-sq-sound ${soundOn ? "" : "muted"}" id="sancBtnSound" type="button" title="${this.esc(this.t(soundOn ? "sanc_sound_on" : "sanc_sound_off"))}">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${soundOn ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-cyan)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/>' : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-rose)" fill-opacity="0.20" stroke="var(--ico-rose)"/><line x1="23" y1="9" x2="17" y2="15" stroke="var(--ico-orange)"/><line x1="17" y1="9" x2="23" y2="15" stroke="var(--ico-orange)"/>'}</svg>
           </button>
@@ -4830,8 +5351,22 @@ class LivingBookshelfEngine {
               ${breeds.map((b) => `<button type="button" class="sanc-chip ${this.settings.pet_breed === b.id ? "active" : ""}" data-sanc-breed="${b.id}">${this.esc(this.t(b.nameKey))}</button>`).join("")}
             </div>
           </div>
+          ${petSp === "parrot" ? (() => {
+            const curBreed = this.settings.pet_breed || "macaw";
+            const isTalker = SPEAKING_PARROT_BREEDS.has(curBreed);
+            return `<div class="sanc-section" id="sancParrotTalkBox">
+            <div class="sanc-pop-sub"><span>${this.esc(this.tf("sanc_parrot_talk_title", "Говорящий попугай"))}</span><span>${this.esc(isTalker ? this.tf("sanc_parrot_speech_badge", "Речь") : this.tf("sanc_parrot_mimic_badge", "Подражатель"))}</span></div>
+            <div style="display:flex;gap:5px;align-items:center;">
+              <input type="text" id="sancParrotPhraseInp" maxlength="80" placeholder="${this.esc(this.tf("sanc_parrot_phrase_ph", "Что сказать попугаю..."))}" style="flex:1;min-width:0;height:28px;padding:0 8px;border-radius:6px;border:1px solid var(--border);background:var(--surface-solid);color:var(--text);font-family:inherit;font-size:12px;"/>
+              <button type="button" class="sanc-chip active" id="sancBtnParrotSpeak" style="flex:0 0 auto;height:28px;padding:0 10px;">${this.esc(this.tf("sanc_parrot_say_btn", "Сказать"))}</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px;margin-top:5px;">
+              <button type="button" class="sanc-chip" id="sancBtnParrotRandom" style="width:100%;">${this.esc(this.tf("sanc_parrot_random_btn", "Случайная фраза"))}</button>
+              <button type="button" class="sanc-chip active" id="sancBtnParrotFly" style="width:100%;">${this.esc(this.t("sanc_act_parrot_fly"))}</button>
+            </div>
+          </div>`;
+          })() : ""}
           <div class="sanc-section">
-            ${petSp === "parrot" ? `<button type="button" class="sanc-chip active" id="sancBtnParrotFly">${this.esc(this.t("sanc_act_parrot_fly"))}</button>` : ""}
             <div class="sanc-color-row">
               <label>${this.esc(this.t("sanc_pet_color"))} <input type="color" id="sancPetColor" value="${this.settings.pet_color || "#c88a55"}"/></label>
               <button type="button" class="sanc-mini-btn" id="sancPetColorReset">${this.esc(this.t("sanc_color_reset"))}</button>
@@ -4917,6 +5452,10 @@ class LivingBookshelfEngine {
       this.setViewMode("room");
       return true;
     }
+    if (this.targetZoom > 1.02) {
+      this.resetZoom();
+      return true;
+    }
     if (this.app && typeof this.app.closeSanctuary === "function") {
       this.app.closeSanctuary();
     } else {
@@ -4935,6 +5474,12 @@ class LivingBookshelfEngine {
 
     const winBtn = q("#sancBtnWindow");
     if (winBtn) winBtn.onclick = () => this.setViewMode(this.viewMode === "window" ? "room" : "window");
+    const zOut = q("#sancShelfZoomOut");
+    if (zOut) zOut.onclick = () => this.setZoom(this.targetZoom / 1.2, 0, 0);
+    const zPct = q("#sancShelfZoomPct");
+    if (zPct) zPct.onclick = () => this.resetZoom();
+    const zIn = q("#sancShelfZoomIn");
+    if (zIn) zIn.onclick = () => this.setZoom(this.targetZoom * 1.2, 0, 0);
 
     const sInp = q("#sancSearchInp");
     if (sInp) {
@@ -5000,6 +5545,31 @@ class LivingBookshelfEngine {
         this.petRig.flyToNextPerch();
       }
     };
+    const parrotInp = q("#sancParrotPhraseInp");
+    const parrotSpeakBtn = q("#sancBtnParrotSpeak");
+    const parrotRandBtn = q("#sancBtnParrotRandom");
+    if (parrotSpeakBtn) {
+      parrotSpeakBtn.onclick = () => {
+        const phrase = parrotInp ? parrotInp.value : "";
+        this._speakParrotPhrase(phrase);
+      };
+    }
+    if (parrotInp) {
+      parrotInp.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          this._speakParrotPhrase(parrotInp.value);
+        }
+      };
+    }
+    if (parrotRandBtn) {
+      parrotRandBtn.onclick = () => {
+        const pick = PARROT_PHRASES[Math.floor(Math.random() * PARROT_PHRASES.length)];
+        if (parrotInp) parrotInp.value = pick;
+        this._speakParrotPhrase(pick);
+      };
+    }
     const pcInp = q("#sancPetColor");
     if (pcInp) pcInp.oninput = (e) => {
       this.settings.pet_color = e.target.value;
@@ -5032,8 +5602,12 @@ class LivingBookshelfEngine {
         this.settings.wall_color = "";
         this.settings.wood_color = "";
         const intDef = this.getInteriorDef();
-        this.readyPromise = this._loadRoomAssets(intDef.roomKey).then(() => {
-          if (this.active) { this.rebuildScene(); this.renderHud(); }
+        const seq = this._mountSeq;
+        this.readyPromise = Promise.all([
+          this._loadRoomAssets(intDef.roomKey, seq),
+          this._loadVistaAsset(intDef, seq),
+        ]).then(() => {
+          if (this.active && seq === this._mountSeq) { this.rebuildScene(); this.renderHud(); }
         });
         this.app && this.app.updateSanctuarySettings({ interior: this.settings.interior, wall_color: "", wood_color: "" }, true);
       };
@@ -5084,8 +5658,10 @@ class LivingBookshelfEngine {
     this.hudLayer.querySelectorAll("[data-sanc-win]").forEach((btn) => {
       btn.onclick = () => {
         this.settings.light_window = btn.dataset.sancWin;
-        this.readyPromise = this._loadOutdoorAsset(this._outdoorFileForWeather(this.settings.light_window)).then(() => {
-          if (this.active) {
+        const intDef = this.getInteriorDef();
+        const seq = this._mountSeq;
+        this.readyPromise = this._loadVistaAsset(intDef, seq).then(() => {
+          if (this.active && seq === this._mountSeq) {
             this.rebuildOutdoorWeather();
             this.applyRoomUniforms();
             this.syncAudio(true);

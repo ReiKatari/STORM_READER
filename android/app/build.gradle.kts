@@ -30,8 +30,8 @@ android {
         applicationId = "com.storm.reader"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10025
-        versionName = "1.0.25"
+        versionCode = 10026
+        versionName = "1.0.26"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
@@ -86,7 +86,7 @@ dependencies {
 }
 
 val sanctuaryAssetsDir = layout.buildDirectory.dir("generated/sanctuaryAssets")
-val syncSanctuaryAssets = tasks.register<Copy>("syncSanctuaryAssets") {
+val syncSanctuaryAssets = tasks.register<Sync>("syncSanctuaryAssets") {
     from(rootProject.file("../assets/sanctuary"))
     into(sanctuaryAssetsDir.map { it.dir("sanctuary") })
 }

@@ -18,7 +18,7 @@ export const PROP_DEFS = [
     defaults: {
       desk: [1.06, -1.58],
       side_table: [0.78, -1.72],
-      flank: [2.62, -1.28],
+      flank: [2.78, -1.42],
     },
   },
   {
@@ -33,7 +33,7 @@ export const PROP_DEFS = [
     defaults: {
       desk: [1.74, -1.58],
       side_table: [1.48, -1.52],
-      flank: [3.22, -1.24],
+      flank: [3.48, -0.78],
     },
   },
   {
@@ -47,7 +47,7 @@ export const PROP_DEFS = [
     defaults: {
       desk: [-2.34, -0.26],
       side_table: [-2.20, -0.05],
-      flank: [-2.54, 0.14],
+      flank: [-2.78, 0.18],
     },
   },
   {
@@ -61,7 +61,7 @@ export const PROP_DEFS = [
     defaults: {
       desk: [-2.44, -1.48],
       side_table: [-1.54, -1.48],
-      flank: [-2.54, -1.02],
+      flank: [-2.78, -1.02],
     },
   },
   {
@@ -75,7 +75,7 @@ export const PROP_DEFS = [
     defaults: {
       desk: [-3.08, -1.50],
       side_table: [-0.82, -1.76],
-      flank: [-3.10, -1.36],
+      flank: [-3.46, -1.38],
     },
   },
   {
@@ -89,7 +89,7 @@ export const PROP_DEFS = [
     defaults: {
       desk: [-2.38, 0.42],
       side_table: [-1.42, 1.86],
-      flank: [-2.62, 0.72],
+      flank: [-2.82, 0.92],
     },
   },
   {
@@ -103,7 +103,7 @@ export const PROP_DEFS = [
     defaults: {
       desk: [2.36, 0.24],
       side_table: [2.22, -0.10],
-      flank: [3.16, -0.42],
+      flank: [3.48, 0.08],
     },
   },
   {
@@ -117,7 +117,7 @@ export const PROP_DEFS = [
     defaults: {
       desk: [2.18, 1.00],
       side_table: [1.52, 1.76],
-      flank: [2.60, -0.28],
+      flank: [2.78, -0.36],
     },
   },
   {
@@ -131,7 +131,7 @@ export const PROP_DEFS = [
     defaults: {
       desk: [2.52, 0.56],
       side_table: [2.22, 0.72],
-      flank: [2.62, 0.44],
+      flank: [2.78, 0.56],
     },
   },
   {
@@ -160,6 +160,16 @@ const DEFAULT_FALLBACK_LAYOUT = {
 
 const _physicsStateMap = new WeakMap();
 const _PBR_CACHE = new Map();
+const _plantAssetCache = {
+  geos: new Map(),
+  mats: new Map(),
+  prototypes: new Map(),
+};
+const _propAssetCache = {
+  geos: new Map(),
+  mats: new Map(),
+};
+let _botanicalWarmupScheduled = false;
 const _TZ_OFFSET_MS = new Date().getTimezoneOffset() * 60000;
 const _scratchInvRoot = new THREE.Matrix4();
 const _scratchRelMat = new THREE.Matrix4();
@@ -246,9 +256,9 @@ function createTracker() {
       return t;
     },
     dispose() {
-      for (const t of textures) t.dispose();
-      for (const m of materials) m.dispose();
-      for (const g of geometries) g.dispose();
+      for (const t of textures) if (!t.userData || !t.userData._stormCached) t.dispose();
+      for (const m of materials) if (!m.userData || !m.userData._stormCached) m.dispose();
+      for (const g of geometries) if (!g.userData || !g.userData._stormCached) g.dispose();
       textures.clear();
       materials.clear();
       geometries.clear();
@@ -351,43 +361,133 @@ function getCachedPack(key, builderFn) {
   return pack;
 }
 
+function getCachedPlantGeo(key, factory) {
+  if (_plantAssetCache.geos.has(key)) return _plantAssetCache.geos.get(key);
+  const g = factory();
+  if (g) g.userData = Object.assign(g.userData || {}, { _stormCached: true });
+  _plantAssetCache.geos.set(key, g);
+  return g;
+}
+
+function getCachedPlantMat(key, factory) {
+  if (_plantAssetCache.mats.has(key)) return _plantAssetCache.mats.get(key);
+  const m = factory();
+  if (m) m.userData = Object.assign(m.userData || {}, { _stormCached: true });
+  _plantAssetCache.mats.set(key, m);
+  return m;
+}
+
+function getCachedPropGeo(key, factory) {
+  if (_propAssetCache.geos.has(key)) return _propAssetCache.geos.get(key);
+  const g = factory();
+  if (g) g.userData = Object.assign(g.userData || {}, { _stormCached: true });
+  _propAssetCache.geos.set(key, g);
+  return g;
+}
+
+const _PBR_BUILDERS = {
+  contactAO: ["contactAO", () => buildContactAOTexture()],
+  brass: ["brushed_brass", () => buildBrushedBrassPack()],
+  cork: ["cork", () => buildCorkPack()],
+  stoneware: ["stoneware_espresso", () => buildStonewarePack()],
+  ceramicGlaze: ["ceramic_glaze", () => buildCeramicGlazePack()],
+  coffeeCrema: ["coffee_crema", () => buildCoffeeCremaTexture()],
+  porcelain: ["porcelain", () => buildPorcelainPack()],
+  beeswax: ["melted_wax", () => buildBeeswaxPack()],
+  walnut: ["carved_wood", () => buildWalnutPack()],
+  bark: ["bark", () => buildBarkPack()],
+  watchDial: ["watch_dial", () => buildWatchDialTexture()],
+  clockDial: ["clock_dial", () => buildClockDialTexture()],
+  terracotta: ["terracotta", () => buildTerracottaPack()],
+  soil: ["soil_granules", () => buildSoilPack()],
+  sand: ["sand_granules", () => buildSandPack()],
+  feather: ["feather", () => buildFeatherTexture()],
+  tortoise: ["tortoise", () => buildTortoiseTexture()],
+  felt: ["felt_baize", () => buildFeltPack()],
+  leather: ["leather", () => buildLeatherPack()],
+  leafBroad: ["leaf_broad", () => buildBroadLeafPack()],
+  leafMonstera: ["leaf_monstera", () => buildMonsteraLeafPack()],
+  leafFern: ["leaf_fern", () => buildFernFrondPack()],
+  leafSnake: ["leaf_strap_snake", () => buildStrapLeafPack("snake")],
+  leafSpider: ["leaf_strap_spider", () => buildStrapLeafPack("spider")],
+  leafDracaena: ["leaf_strap_dracaena", () => buildStrapLeafPack("dracaena")],
+  leafAloe: ["leaf_strap_aloe", () => buildStrapLeafPack("aloe")],
+  leafCalathea: ["leaf_calathea", () => buildStrapLeafPack("calathea")],
+  leafNeedle: ["leaf_needle", () => buildNeedleLeafPack()],
+  leafIvy: ["leaf_ivy", () => buildIvyLeafPack()],
+  leafBamboo: ["leaf_bamboo", () => buildBambooLeafPack()],
+  flowerOrchid: ["flower_orchid", () => buildOrchidFlowerPack()],
+  flowerLavender: ["flower_lavender", () => buildLavenderFlowerPack()],
+  flowerBloom: ["flower_bloom", () => buildBloomFlowerPack()],
+  flowerPeaceLily: ["flower_peace_lily", () => buildPeaceLilyFlowerPack()],
+};
+
+let _lazyPbrAccessor = null;
+
 export function getCachedPBRTextures() {
-  return {
-    contactAO: getCachedPack("contactAO", () => buildContactAOTexture()),
-    brass: getCachedPack("brushed_brass", () => buildBrushedBrassPack()),
-    cork: getCachedPack("cork", () => buildCorkPack()),
-    stoneware: getCachedPack("stoneware_espresso", () => buildStonewarePack()),
-    ceramicGlaze: getCachedPack("ceramic_glaze", () => buildCeramicGlazePack()),
-    coffeeCrema: getCachedPack("coffee_crema", () => buildCoffeeCremaTexture()),
-    porcelain: getCachedPack("porcelain", () => buildPorcelainPack()),
-    beeswax: getCachedPack("melted_wax", () => buildBeeswaxPack()),
-    walnut: getCachedPack("carved_wood", () => buildWalnutPack()),
-    bark: getCachedPack("bark", () => buildBarkPack()),
-    watchDial: getCachedPack("watch_dial", () => buildWatchDialTexture()),
-    clockDial: getCachedPack("clock_dial", () => buildClockDialTexture()),
-    terracotta: getCachedPack("terracotta", () => buildTerracottaPack()),
-    soil: getCachedPack("soil_granules", () => buildSoilPack()),
-    sand: getCachedPack("sand_granules", () => buildSandPack()),
-    feather: getCachedPack("feather", () => buildFeatherTexture()),
-    tortoise: getCachedPack("tortoise", () => buildTortoiseTexture()),
-    felt: getCachedPack("felt_baize", () => buildFeltPack()),
-    leather: getCachedPack("leather", () => buildLeatherPack()),
-    leafBroad: getCachedPack("leaf_broad", () => buildBroadLeafPack()),
-    leafMonstera: getCachedPack("leaf_monstera", () => buildMonsteraLeafPack()),
-    leafFern: getCachedPack("leaf_fern", () => buildFernFrondPack()),
-    leafSnake: getCachedPack("leaf_strap_snake", () => buildStrapLeafPack("snake")),
-    leafSpider: getCachedPack("leaf_strap_spider", () => buildStrapLeafPack("spider")),
-    leafDracaena: getCachedPack("leaf_strap_dracaena", () => buildStrapLeafPack("dracaena")),
-    leafAloe: getCachedPack("leaf_strap_aloe", () => buildStrapLeafPack("aloe")),
-    leafCalathea: getCachedPack("leaf_calathea", () => buildStrapLeafPack("calathea")),
-    leafNeedle: getCachedPack("leaf_needle", () => buildNeedleLeafPack()),
-    leafIvy: getCachedPack("leaf_ivy", () => buildIvyLeafPack()),
-    leafBamboo: getCachedPack("leaf_bamboo", () => buildBambooLeafPack()),
-    flowerOrchid: getCachedPack("flower_orchid", () => buildOrchidFlowerPack()),
-    flowerLavender: getCachedPack("flower_lavender", () => buildLavenderFlowerPack()),
-    flowerBloom: getCachedPack("flower_bloom", () => buildBloomFlowerPack()),
-    flowerPeaceLily: getCachedPack("flower_peace_lily", () => buildPeaceLilyFlowerPack()),
+  if (_lazyPbrAccessor) return _lazyPbrAccessor;
+  const obj = {};
+  for (const prop of Object.keys(_PBR_BUILDERS)) {
+    const [cacheKey, fn] = _PBR_BUILDERS[prop];
+    Object.defineProperty(obj, prop, {
+      enumerable: true,
+      get() {
+        return getCachedPack(cacheKey, fn);
+      },
+    });
+  }
+  _lazyPbrAccessor = obj;
+  return obj;
+}
+
+const _BOTANICAL_WARMUP_KEYS = [
+  "terracotta",
+  "ceramicGlaze",
+  "soil",
+  "bark",
+  "leafFern",
+  "leafBroad",
+  "leafMonstera",
+  "leafSnake",
+  "leafSpider",
+  "leafDracaena",
+  "leafAloe",
+  "leafCalathea",
+  "leafNeedle",
+  "leafIvy",
+  "leafBamboo",
+  "flowerOrchid",
+  "flowerLavender",
+  "flowerBloom",
+  "flowerPeaceLily",
+];
+
+export function warmUpBotanicalAssets() {
+  if (_botanicalWarmupScheduled || typeof window === "undefined") return;
+  _botanicalWarmupScheduled = true;
+  let idx = 0;
+  const scheduleNext = (cb) => {
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(cb, { timeout: 600 });
+    } else {
+      window.setTimeout(cb, 48);
+    }
   };
+  const step = () => {
+    while (idx < _BOTANICAL_WARMUP_KEYS.length) {
+      const prop = _BOTANICAL_WARMUP_KEYS[idx++];
+      const spec = _PBR_BUILDERS[prop];
+      if (!spec || _PBR_CACHE.has(spec[0])) continue;
+      try {
+        getCachedPack(spec[0], spec[1]);
+      } catch (_e) {}
+      break;
+    }
+    if (idx < _BOTANICAL_WARMUP_KEYS.length) {
+      scheduleNext(step);
+    }
+  };
+  scheduleNext(step);
 }
 
 // Exported helper for Wave 4B tabletop & furniture seamless tiled wood PBR
@@ -431,19 +531,28 @@ function buildContactAOTexture() {
 }
 
 function makeContactAODisc(tr, aoTex, rx, rz = rx, opacity = 0.85, x = 0, z = 0) {
-  const geo = tr.geo(new THREE.CircleGeometry(1, 32));
-  geo.rotateX(-Math.PI / 2);
-  const mat = tr.mat(
-    new THREE.MeshBasicMaterial({
-      map: aoTex,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    })
-  );
+  const geo = getCachedPropGeo("unit_contact_ao_disc", () => {
+    const g = new THREE.CircleGeometry(1, 32);
+    g.rotateX(-Math.PI / 2);
+    return g;
+  });
+  const opKey = `contact_ao_mat:${opacity.toFixed(2)}`;
+  const mat = _propAssetCache.mats.has(opKey)
+    ? _propAssetCache.mats.get(opKey)
+    : (() => {
+        const m = new THREE.MeshBasicMaterial({
+          map: aoTex,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        });
+        m.userData._stormCached = true;
+        _propAssetCache.mats.set(opKey, m);
+        return m;
+      })();
   const mesh = new THREE.Mesh(geo, mat);
   mesh.scale.set(rx, 1, rz);
   mesh.position.set(x, 0.002, z);
@@ -3920,250 +4029,428 @@ export const PLANT_SPECIES = [
   { id: "lucky_bamboo", nameKey: "sanc_plant_lucky_bamboo", form: "bamboo", potColor: "#28363d", leafColor: "#4c8a38", accentColor: "#86bf52", potStyle: "bowl" },
 ];
 
-const MULTI_PLANT_SLOTS = {
-  desk: [[-3.18, 0.35], [3.18, 0.32], [-2.98, -1.25], [2.98, -1.20], [-3.42, -0.45], [3.42, -0.42]],
-  side_table: [[-2.18, 0.78], [2.18, 1.18], [-1.96, -0.96], [1.96, -0.92], [-0.08, -1.96], [0.20, 2.02]],
-  flank: [[-2.94, 0.72], [2.94, 0.72], [-2.94, -1.18], [2.94, -1.18], [-2.68, 0.12], [2.68, 0.12]],
+const PLANT_SPECIES_ALIASES = {
+  spider: "spider_plant",
+  zz: "zz_plant",
+  snake: "snake_plant",
+  jade: "jade_plant",
+  bamboo: "lucky_bamboo",
+  pothos: "ivy",
+  palm: "fern",
+  pilea: "peperomia",
 };
 
-// Curved 3D leaf card for vertical botanical textures (base at v=0 -> x=0, tip at v=1 -> x=len)
-function makeCurvedLeafCardGeo(tr, len, width, arch = 0.24, droop = 0.38, vFold = 0.16, twist = 0.0, segsLen = 6, segsW = 2) {
-  const geo = tr.geo(new THREE.PlaneGeometry(width, len, segsW, segsLen));
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const px = pos.getX(i); // -width/2 .. +width/2
-    const py = pos.getY(i); // -len/2 .. +len/2
-    const u = clamp((py + len * 0.5) / len, 0, 1);
-    const wNorm = px / Math.max(1e-5, width * 0.5);
-    const lx = u * len;
-    let ly = Math.sin(u * Math.PI * 0.78) * len * arch - Math.pow(u, 2.2) * len * droop;
-    ly += Math.abs(wNorm) * width * vFold;
-    let lz = px;
-    if (twist !== 0) {
-      const a = twist * u;
+export function resolvePlantSpecies(speciesId) {
+  const raw = String(speciesId || "fern");
+  const canonical = PLANT_SPECIES_ALIASES[raw] || raw;
+  const found = PLANT_SPECIES.find((x) => x.id === canonical) || PLANT_SPECIES[0];
+  if (raw === "pothos") {
+    return Object.assign({}, found, { id: "pothos", form: "pothos", potColor: "#c8b79e", leafColor: "#2d7838", accentColor: "#c9e06e", potStyle: "porcelain" });
+  }
+  if (raw === "palm") {
+    return Object.assign({}, found, { id: "palm", form: "palm", potColor: "#9c7c5c", leafColor: "#246632", accentColor: "#589e48", potStyle: "tall" });
+  }
+  if (raw === "pilea") {
+    return Object.assign({}, found, { id: "pilea", form: "pilea", potColor: "#d8cfc2", leafColor: "#2d703e", accentColor: "#78c07c", potStyle: "porcelain" });
+  }
+  return found;
+}
+
+export const MULTI_PLANT_SLOTS = {
+  desk: [[-3.52, 0.78], [3.52, 0.78], [-3.48, -0.34], [3.48, -0.18], [-3.45, -1.32], [3.45, 1.56]],
+  side_table: [[-2.04, 0.96], [2.04, 1.02], [-1.92, -0.90], [0.02, -1.94], [-0.94, 1.98], [0.96, 1.96]],
+  flank: [[-3.22, 0.94], [3.22, 0.94], [-3.22, -0.26], [3.22, -0.14], [-3.22, -1.32], [2.72, 0.48]],
+};
+
+// Tapered curved 3D stem / petiole geometry (organic botanical taper from r0 to r1)
+function makeTaperedStemGeo(curve, tubularSegs = 10, r0 = 0.009, r1 = 0.0045, radialSegs = 6) {
+  const frames = curve.computeFrenetFrames(tubularSegs, false);
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+  const p = new THREE.Vector3();
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+
+  for (let i = 0; i <= tubularSegs; i++) {
+    const u = i / tubularSegs;
+    curve.getPointAt(u, p);
+    const r = r0 + (r1 - r0) * Math.pow(u, 0.85);
+    const N = frames.normals[i];
+    const B = frames.binormals[i];
+    for (let j = 0; j <= radialSegs; j++) {
+      const a = (j / radialSegs) * Math.PI * 2;
       const ca = Math.cos(a);
       const sa = Math.sin(a);
-      const ny = ly * ca - lz * sa;
-      const nz = ly * sa + lz * ca;
-      ly = ny;
-      lz = nz;
+      n.set(ca * N.x + sa * B.x, ca * N.y + sa * B.y, ca * N.z + sa * B.z).normalize();
+      v.copy(p).addScaledVector(n, r);
+      positions.push(v.x, v.y, v.z);
+      normals.push(n.x, n.y, n.z);
+      uvs.push(j / radialSegs, u);
     }
-    pos.setXYZ(i, lx, ly, lz);
   }
-  geo.computeVertexNormals();
+  const stride = radialSegs + 1;
+  for (let i = 0; i < tubularSegs; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * stride + j;
+      const b = (i + 1) * stride + j;
+      const c = (i + 1) * stride + j + 1;
+      const d = i * stride + j + 1;
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
   return geo;
 }
 
-// Curved 3D frond ribbon for horizontal fern texture (base at u=0 -> x=0, tip at u=1 -> x=len)
-function makeCurvedFrondGeo(tr, len, width, arch = 0.34, droop = 0.65, vFold = 0.18) {
-  const geo = tr.geo(new THREE.PlaneGeometry(len, width, 10, 2));
-  const fp = geo.attributes.position;
-  for (let i = 0; i < fp.count; i++) {
-    const lx = Math.max(0, fp.getX(i) + len * 0.5);
-    const lz = fp.getY(i);
-    const u = clamp(lx / len, 0, 1);
-    const archY = Math.sin(u * Math.PI * 0.76) * len * arch - Math.pow(u, 2.2) * len * 0.30 * droop;
-    const vFoldY = Math.abs(lz) * vFold;
-    fp.setXYZ(i, lx, archY + vFoldY, lz);
-  }
-  geo.computeVertexNormals();
-  return geo;
+// Sculpted volumetric 3D leaf blade with midrib V-fold, transverse cupping, tip curl & edge wave
+function getCachedSculptedLeafGeo(len, width, arch = 0.24, droop = 0.36, vFold = 0.18, twist = 0.0, opts = {}) {
+  const cup = opts.cup ?? 0.08;
+  const tipCurl = opts.tipCurl ?? 0.12;
+  const waveAmp = opts.waveAmp ?? 0.012;
+  const waveFreq = opts.waveFreq ?? 10.0;
+  const segsLen = opts.segsLen ?? 9;
+  const segsW = opts.segsW ?? 6;
+  const centerOrigin = Boolean(opts.centerOrigin);
+  const key = `leaf3d:${len.toFixed(3)}:${width.toFixed(3)}:${arch.toFixed(2)}:${droop.toFixed(2)}:${vFold.toFixed(2)}:${twist.toFixed(2)}:${cup.toFixed(2)}:${tipCurl.toFixed(2)}:${waveAmp.toFixed(3)}:${segsLen}:${segsW}:${centerOrigin ? 1 : 0}`;
+  return getCachedPlantGeo(key, () => {
+    const geo = new THREE.PlaneGeometry(width, len, segsW, segsLen);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const u = clamp((py + len * 0.5) / len, 0, 1);
+      const wNorm = px / Math.max(1e-5, width * 0.5);
+      const absW = Math.abs(wNorm);
+      // Longitudinal arch + organic reflexed tip curl
+      let lx = u * len;
+      let ly = Math.sin(u * Math.PI * 0.78) * len * arch
+        - Math.pow(u, 2.15) * len * droop
+        - Math.pow(Math.max(0, u - 0.62) / 0.38, 2.0) * len * tipCurl;
+      // Distinct central midrib V-channel fold + cupped cross-section + organic margin undulation
+      const midribGroove = Math.pow(absW, 1.25) * width * vFold * Math.sin(clamp(u * 0.92 + 0.08, 0, 1) * Math.PI);
+      const camber = -(wNorm * wNorm) * width * cup * Math.sin(u * Math.PI);
+      const edgeWave = Math.sin(u * waveFreq + (wNorm > 0 ? 0.5 : -0.5)) * width * waveAmp * absW * Math.sin(u * Math.PI);
+      ly += midribGroove + camber + edgeWave;
+      let lz = px;
+      if (twist !== 0) {
+        const a = twist * u;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const ny = ly * ca - lz * sa;
+        const nz = ly * sa + lz * ca;
+        ly = ny;
+        lz = nz;
+      }
+      if (centerOrigin) lx -= len * 0.5;
+      pos.setXYZ(i, lx, ly, lz);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  });
 }
 
-function makeBotanicalMat(tr, pack, tintHex = 0xffffff, opts = {}) {
-  return tr.mat(
-    new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(tintHex),
-      map: pack.map,
-      bumpMap: pack.bumpMap,
+// Sculpted volumetric 3D arched fern frond blade (horizontal texture: base u=0 -> x=0, tip u=1 -> x=len)
+function getCachedFrond3DGeo(len, width, arch = 0.36, droop = 0.66, vFold = 0.22) {
+  const key = `frond3d:${len.toFixed(3)}:${width.toFixed(3)}:${arch.toFixed(2)}:${droop.toFixed(2)}:${vFold.toFixed(2)}`;
+  return getCachedPlantGeo(key, () => {
+    const geo = new THREE.PlaneGeometry(len, width, 12, 4);
+    const fp = geo.attributes.position;
+    for (let i = 0; i < fp.count; i++) {
+      const lx = Math.max(0, fp.getX(i) + len * 0.5);
+      const lz = fp.getY(i);
+      const u = clamp(lx / len, 0, 1);
+      const wNorm = lz / Math.max(1e-5, width * 0.5);
+      const archY = Math.sin(u * Math.PI * 0.76) * len * arch
+        - Math.pow(u, 2.25) * len * 0.34 * droop
+        - Math.pow(Math.max(0, u - 0.68) / 0.32, 2.0) * len * 0.08;
+      const vFoldY = Math.pow(Math.abs(wNorm), 1.2) * width * 0.5 * vFold;
+      const pinnaWave = Math.sin(u * 26.0) * 0.005 * Math.abs(wNorm);
+      fp.setXYZ(i, lx, archY + vFoldY + pinnaWave, lz);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  });
+}
+
+// True 3D closed fleshy volumetric leaf/petal (for succulents, jade pads, aloe blades, 3D orchid petals)
+function getCachedFleshyLeafGeo(len, width, thick, arch = 0.14, cup = 0.22, taperExp = 0.68) {
+  const key = `fleshy3d:${len.toFixed(3)}:${width.toFixed(3)}:${thick.toFixed(3)}:${arch.toFixed(2)}:${cup.toFixed(2)}:${taperExp.toFixed(2)}`;
+  return getCachedPlantGeo(key, () => {
+    const geo = new THREE.SphereGeometry(1, 12, 10);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const sx = pos.getX(i); // -1..+1 along width
+      const sy = pos.getY(i); // -1..+1 along thickness
+      const sz = pos.getZ(i); // -1..+1 along length
+      const u = (sz + 1.0) * 0.5; // 0 base .. 1 tip
+      const widthEnv = Math.pow(Math.sin(clamp(u * 0.92 + 0.06, 0, 1) * Math.PI), taperExp) * (1.0 - Math.pow(u, 3.2) * 0.35);
+      const thickEnv = (1.0 - u * 0.72) * Math.sin(clamp(u * 0.95 + 0.05, 0, 1) * Math.PI * 0.85);
+      const lx = u * len;
+      const lz = sx * width * 0.5 * widthEnv;
+      // Plump rounded underside + slightly cupped upper face + gentle inward arch
+      const faceY = sy > 0 ? sy * thick * 0.38 * thickEnv : sy * thick * 0.72 * thickEnv;
+      const cupY = (sx * sx) * width * cup * widthEnv * 0.35;
+      const archY = Math.sin(u * Math.PI * 0.85) * len * arch - Math.pow(u, 2.4) * len * 0.08;
+      pos.setXYZ(i, lx, faceY + cupY + archY, lz);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  });
+}
+
+// Cached waxy botanical material with warm subsurface chlorophyll glow & sheen
+function getCachedBotanicalMat(key, pack, tintHex = 0xffffff, opts = {}) {
+  const fullKey = `botmat:${key}:${tintHex}:${opts.roughness ?? 0.44}:${opts.clearcoat ?? 0.22}`;
+  return getCachedPlantMat(fullKey, () => {
+    const col = new THREE.Color(tintHex);
+    const subCol = opts.subsurfaceColor
+      ? new THREE.Color(opts.subsurfaceColor)
+      : col.clone().lerp(new THREE.Color(0x3a6e1c), 0.55).multiplyScalar(0.18);
+    return new THREE.MeshStandardMaterial({
+      color: col,
+      map: pack ? pack.map : null,
+      bumpMap: pack ? pack.bumpMap : null,
       bumpScale: opts.bumpScale ?? 0.0045,
-      roughnessMap: pack.roughnessMap,
-      roughness: opts.roughness ?? 0.48,
-      metalness: 0.0,
-      alphaTest: opts.alphaTest ?? 0.34,
-      side: THREE.DoubleSide,
-      clearcoat: opts.clearcoat ?? 0.14,
-      clearcoatRoughness: opts.clearcoatRoughness ?? 0.36,
-      sheen: opts.sheen ?? 0.32,
-      sheenRoughness: 0.55,
-      sheenColor: new THREE.Color(opts.sheenColor ?? 0xa6d870),
-    })
-  );
+      roughnessMap: pack ? pack.roughnessMap : null,
+      roughness: Math.max(0.18, (opts.roughness ?? 0.44) - (opts.clearcoat ?? 0.22) * 0.16),
+      metalness: 0.02,
+      envMapIntensity: 1.15 + (opts.clearcoat ?? 0.22) * 0.55,
+      alphaTest: pack ? (opts.alphaTest ?? 0.34) : 0.0,
+      side: pack ? THREE.DoubleSide : THREE.FrontSide,
+      emissive: subCol,
+      emissiveIntensity: opts.subsurfaceIntensity ?? 0.16,
+    });
+  });
 }
 
-// Shared handcrafted multi-part pot + saucer dish + bumped soil + organic pebbles
-function buildBotanicalPot(tr, mats, pbr, sp, rng) {
+// Shared handcrafted lathe-turned pot + thickened beveled rim + rim AO + saucer + organic soil/pebbles/moss
+function buildBotanicalPot(pbr, sp, rng) {
   const grp = new THREE.Group();
   const isTerra = sp.potStyle === "terracotta";
-  const potMat = isTerra
-    ? tr.mat(
-        new THREE.MeshStandardMaterial({
-          color: new THREE.Color(sp.potColor).lerp(new THREE.Color(0xffffff), 0.14),
-          map: pbr.terracotta.map,
-          bumpMap: pbr.terracotta.bumpMap,
-          bumpScale: 0.006,
-          roughnessMap: pbr.terracotta.roughnessMap,
-          roughness: 0.86,
-          metalness: 0.0,
-        })
-      )
-    : tr.mat(
-        new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color(sp.potColor).lerp(new THREE.Color(0x4c4034), 0.14),
-          map: pbr.ceramicGlaze.map,
-          bumpMap: pbr.ceramicGlaze.bumpMap,
-          bumpScale: 0.004,
-          roughnessMap: pbr.ceramicGlaze.roughnessMap,
-          roughness: sp.potStyle === "bonsai" ? 0.38 : 0.28,
-          metalness: sp.potStyle === "bonsai" ? 0.06 : 0.02,
-          clearcoat: sp.potStyle === "bonsai" ? 0.44 : 0.68,
-          clearcoatRoughness: 0.18,
-        })
-      );
-  const innerLipMat = tr.mat(
-    new THREE.MeshStandardMaterial({
-      color: new THREE.Color(sp.potColor).lerp(new THREE.Color(0x282018), 0.50),
-      roughness: 0.68,
-      metalness: 0.02,
-    })
-  );
+  const isPorcelain = sp.potStyle === "porcelain";
+  const isBonsai = sp.potStyle === "bonsai";
 
-  let potTopY = 0.27;
-  let potR = 0.20;
-  let saucerR = 0.215;
+  const potMatKey = `potmat:${sp.potStyle}:${sp.potColor}`;
+  const potMat = getCachedPlantMat(potMatKey, () => {
+    if (isTerra) {
+      return new THREE.MeshStandardMaterial({
+        color: new THREE.Color(sp.potColor).lerp(new THREE.Color(0xffffff), 0.12),
+        map: pbr.terracotta.map,
+        bumpMap: pbr.terracotta.bumpMap,
+        bumpScale: 0.0065,
+        roughnessMap: pbr.terracotta.roughnessMap,
+        roughness: 0.86,
+        metalness: 0.0,
+      });
+    }
+    if (isPorcelain) {
+      return new THREE.MeshStandardMaterial({
+        color: new THREE.Color(sp.potColor),
+        map: pbr.ceramicGlaze.map,
+        bumpMap: pbr.ceramicGlaze.bumpMap,
+        bumpScale: 0.0025,
+        roughnessMap: pbr.ceramicGlaze.roughnessMap,
+        roughness: 0.14,
+        metalness: 0.06,
+        envMapIntensity: 1.45,
+      });
+    }
+    return new THREE.MeshStandardMaterial({
+      color: new THREE.Color(sp.potColor).lerp(new THREE.Color(0x4c4034), 0.12),
+      map: pbr.ceramicGlaze.map,
+      bumpMap: pbr.ceramicGlaze.bumpMap,
+      bumpScale: 0.0042,
+      roughnessMap: pbr.ceramicGlaze.roughnessMap,
+      roughness: isBonsai ? 0.30 : 0.24,
+      metalness: isBonsai ? 0.08 : 0.04,
+      envMapIntensity: 1.25,
+    });
+  });
 
-  if (sp.potStyle === "bonsai") {
-    potTopY = 0.145;
-    potR = 0.24;
-    saucerR = 0.245;
-    // Glazed shallow bonsai tray on 4 bracket feet
-    const trayPts = [
-      new THREE.Vector2(0.0, 0.022),
-      new THREE.Vector2(0.195, 0.022),
-      new THREE.Vector2(0.242, 0.115),
-      new THREE.Vector2(0.258, 0.125),
-      new THREE.Vector2(0.262, 0.148),
-      new THREE.Vector2(0.228, 0.150),
+  const rimAOMat = getCachedPlantMat(`potrimao:${sp.potColor}`, () => new THREE.MeshStandardMaterial({
+    color: new THREE.Color(sp.potColor).lerp(new THREE.Color(0x18120c), 0.62),
+    roughness: 0.82,
+    metalness: 0.02,
+  }));
+
+  const soilMat = getCachedPlantMat("shared_potting_soil", () => new THREE.MeshStandardMaterial({
+    map: pbr.soil.map,
+    bumpMap: pbr.soil.bumpMap,
+    bumpScale: 0.016,
+    roughnessMap: pbr.soil.roughnessMap,
+    roughness: 0.96,
+    metalness: 0.0,
+  }));
+
+  let potTopY = 0.278;
+  let potR = 0.205;
+  let saucerR = 0.214;
+
+  if (isBonsai) {
+    potTopY = 0.152;
+    potR = 0.244;
+    saucerR = 0.252;
+    const trayGeo = getCachedPlantGeo("pot_geo_bonsai", () => new THREE.LatheGeometry([
+      new THREE.Vector2(0.0, 0.024),
+      new THREE.Vector2(0.196, 0.024),
+      new THREE.Vector2(0.244, 0.114),
+      new THREE.Vector2(0.264, 0.128),
+      new THREE.Vector2(0.268, 0.148),
+      new THREE.Vector2(0.260, 0.154),
+      new THREE.Vector2(0.228, 0.154),
       new THREE.Vector2(0.212, 0.115),
       new THREE.Vector2(0.0, 0.112),
-    ];
-    grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.LatheGeometry(trayPts, 36)), potMat)));
+    ], 36));
+    grp.add(setShadowFlags(new THREE.Mesh(trayGeo, potMat)));
+    const footGeo = getCachedPlantGeo("pot_bonsai_foot", () => new THREE.BoxGeometry(0.044, 0.026, 0.044));
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2 + Math.PI / 4;
-      const foot = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.BoxGeometry(0.042, 0.024, 0.042)), potMat));
-      foot.position.set(Math.cos(a) * 0.16, 0.012, Math.sin(a) * 0.16);
+      const foot = setShadowFlags(new THREE.Mesh(footGeo, potMat));
+      foot.position.set(Math.cos(a) * 0.162, 0.013, Math.sin(a) * 0.162);
       foot.rotation.y = a;
       grp.add(foot);
     }
   } else {
-    let potPts;
-    if (sp.potStyle === "bowl") {
-      potTopY = 0.205;
-      potR = 0.21;
-      saucerR = 0.195;
-      potPts = [
-        new THREE.Vector2(0.0, 0.014),
-        new THREE.Vector2(0.132, 0.014),
-        new THREE.Vector2(0.218, 0.105),
-        new THREE.Vector2(0.226, 0.172),
-        new THREE.Vector2(0.214, 0.208),
-        new THREE.Vector2(0.190, 0.208),
-        new THREE.Vector2(0.180, 0.162),
-        new THREE.Vector2(0.0, 0.162),
-      ];
-    } else if (sp.potStyle === "tall") {
-      potTopY = 0.34;
-      potR = 0.18;
-      saucerR = 0.195;
-      potPts = [
-        new THREE.Vector2(0.0, 0.014),
-        new THREE.Vector2(0.128, 0.014),
-        new THREE.Vector2(0.178, 0.285),
-        new THREE.Vector2(0.194, 0.305),
-        new THREE.Vector2(0.196, 0.342),
-        new THREE.Vector2(0.168, 0.342),
-        new THREE.Vector2(0.158, 0.292),
-        new THREE.Vector2(0.0, 0.292),
-      ];
+    const styleKey = sp.potStyle === "bowl" ? "bowl" : (sp.potStyle === "tall" ? "tall" : (isPorcelain ? "porcelain" : "classic"));
+    if (styleKey === "bowl") {
+      potTopY = 0.210;
+      potR = 0.212;
+      saucerR = 0.202;
+    } else if (styleKey === "tall") {
+      potTopY = 0.344;
+      potR = 0.184;
+      saucerR = 0.202;
     } else {
-      potTopY = 0.275;
-      potR = 0.20;
-      saucerR = 0.205;
-      potPts = [
-        new THREE.Vector2(0.0, 0.014),
-        new THREE.Vector2(0.132, 0.014),
-        new THREE.Vector2(0.192, 0.218),
-        new THREE.Vector2(0.216, 0.236),
-        new THREE.Vector2(0.220, 0.276),
-        new THREE.Vector2(0.190, 0.278),
-        new THREE.Vector2(0.176, 0.228),
-        new THREE.Vector2(0.0, 0.228),
-      ];
+      potTopY = 0.278;
+      potR = 0.204;
+      saucerR = 0.214;
     }
-    const potGeo = tr.geo(new THREE.LatheGeometry(potPts, 40));
-    if (sp.potStyle === "bowl") {
-      // Subtle artisanal vertical fluting on bowl planters
-      const pp = potGeo.attributes.position;
-      for (let i = 0; i < pp.count; i++) {
-        const x = pp.getX(i);
-        const y = pp.getY(i);
-        const z = pp.getZ(i);
-        const r = Math.hypot(x, z);
-        if (r > 0.16 && y > 0.03 && y < 0.195) {
-          const ang = Math.atan2(z, x);
-          const rib = Math.sin(ang * 20) * 0.004;
-          pp.setX(i, x + Math.cos(ang) * rib);
-          pp.setZ(i, z + Math.sin(ang) * rib);
-        }
+
+    const potGeo = getCachedPlantGeo(`pot_geo_${styleKey}`, () => {
+      let pts;
+      if (styleKey === "bowl") {
+        pts = [
+          new THREE.Vector2(0.0, 0.016),
+          new THREE.Vector2(0.132, 0.016),
+          new THREE.Vector2(0.216, 0.098),
+          new THREE.Vector2(0.230, 0.168),
+          new THREE.Vector2(0.228, 0.194),
+          new THREE.Vector2(0.218, 0.210),
+          new THREE.Vector2(0.190, 0.210),
+          new THREE.Vector2(0.180, 0.162),
+          new THREE.Vector2(0.0, 0.162),
+        ];
+      } else if (styleKey === "tall") {
+        pts = [
+          new THREE.Vector2(0.0, 0.016),
+          new THREE.Vector2(0.128, 0.016),
+          new THREE.Vector2(0.180, 0.284),
+          new THREE.Vector2(0.198, 0.298),
+          new THREE.Vector2(0.202, 0.336),
+          new THREE.Vector2(0.194, 0.344),
+          new THREE.Vector2(0.166, 0.344),
+          new THREE.Vector2(0.158, 0.292),
+          new THREE.Vector2(0.0, 0.292),
+        ];
+      } else {
+        // Thickened beveled terracotta / stoneware collar lip
+        pts = [
+          new THREE.Vector2(0.0, 0.016),
+          new THREE.Vector2(0.134, 0.016),
+          new THREE.Vector2(0.192, 0.214),
+          new THREE.Vector2(0.220, 0.230),
+          new THREE.Vector2(0.226, 0.268),
+          new THREE.Vector2(0.218, 0.278),
+          new THREE.Vector2(0.188, 0.278),
+          new THREE.Vector2(0.176, 0.228),
+          new THREE.Vector2(0.0, 0.228),
+        ];
       }
-      potGeo.computeVertexNormals();
-    }
+      const g = new THREE.LatheGeometry(pts, 40);
+      if (styleKey === "bowl") {
+        const pp = g.attributes.position;
+        for (let i = 0; i < pp.count; i++) {
+          const x = pp.getX(i);
+          const y = pp.getY(i);
+          const z = pp.getZ(i);
+          const r = Math.hypot(x, z);
+          if (r > 0.16 && y > 0.03 && y < 0.196) {
+            const ang = Math.atan2(z, x);
+            const rib = Math.sin(ang * 22) * 0.0042;
+            pp.setX(i, x + Math.cos(ang) * rib);
+            pp.setZ(i, z + Math.sin(ang) * rib);
+          }
+        }
+        g.computeVertexNormals();
+      }
+      return g;
+    });
     grp.add(setShadowFlags(new THREE.Mesh(potGeo, potMat)));
 
-    // Matching separate saucer dish underneath (sits cleanly at y = 0.000)
-    const saucerPts = [
+    // Sculpted matching drip saucer sitting cleanly at y = 0.000
+    const saucerGeo = getCachedPlantGeo(`pot_saucer_${saucerR.toFixed(3)}`, () => new THREE.LatheGeometry([
       new THREE.Vector2(0.0, 0.0),
-      new THREE.Vector2(saucerR * 0.72, 0.0),
+      new THREE.Vector2(saucerR * 0.74, 0.0),
       new THREE.Vector2(saucerR * 0.96, 0.018),
-      new THREE.Vector2(saucerR, 0.036),
-      new THREE.Vector2(saucerR - 0.010, 0.038),
-      new THREE.Vector2(saucerR * 0.72, 0.014),
-      new THREE.Vector2(0.0, 0.014),
-    ];
-    grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.LatheGeometry(saucerPts, 36)), potMat)));
+      new THREE.Vector2(saucerR, 0.038),
+      new THREE.Vector2(saucerR - 0.012, 0.040),
+      new THREE.Vector2(saucerR * 0.74, 0.016),
+      new THREE.Vector2(0.0, 0.016),
+    ], 36));
+    grp.add(setShadowFlags(new THREE.Mesh(saucerGeo, potMat)));
   }
 
-  // Darker inner rim lip collar so pot tops never glow bright white under study lights
-  const innerLipRing = setShadowFlags(
-    new THREE.Mesh(tr.geo(new THREE.TorusGeometry(potR * 0.90, 0.014, 10, 36)), innerLipMat)
-  );
-  innerLipRing.rotation.x = Math.PI / 2;
-  innerLipRing.position.y = potTopY - 0.008;
-  grp.add(innerLipRing);
+  // Subtle dark inner rim AO shadow collar inside pot top
+  const rimGeo = getCachedPlantGeo(`pot_rimao_${potR.toFixed(3)}`, () => {
+    const g = new THREE.TorusGeometry(potR * 0.89, 0.015, 10, 36);
+    g.rotateX(Math.PI / 2);
+    return g;
+  });
+  const rimMesh = setShadowFlags(new THREE.Mesh(rimGeo, rimAOMat), false, true);
+  rimMesh.position.y = potTopY - 0.011;
+  grp.add(rimMesh);
 
-  // Bumped organic potting soil mound + river pebbles/moss accents
-  const soilGeo = tr.geo(new THREE.SphereGeometry(potR * 0.88, 22, 10, 0, Math.PI * 2, 0, Math.PI * 0.45));
-  soilGeo.scale(1.0, 0.28, 1.0);
+  // Dark granular organic potting soil mound
+  const soilGeo = getCachedPlantGeo(`pot_soil_${potR.toFixed(3)}`, () => {
+    const g = new THREE.SphereGeometry(potR * 0.89, 22, 10, 0, Math.PI * 2, 0, Math.PI * 0.45);
+    g.scale(1.0, 0.29, 1.0);
+    return g;
+  });
   const soilY = potTopY - 0.046;
-  const soil = setShadowFlags(new THREE.Mesh(soilGeo, mats.soil));
+  const soil = setShadowFlags(new THREE.Mesh(soilGeo, soilMat), false, true);
   soil.position.y = soilY;
   grp.add(soil);
 
-  const pebbleMat = tr.mat(
-    new THREE.MeshStandardMaterial({
-      color: sp.form === "bonsai" || sp.form === "orchid" ? 0x466b32 : 0x8d8274,
-      roughness: 0.85,
-      metalness: 0.02,
-    })
-  );
-  const pebbleCount = sp.form === "bamboo" ? 9 : 5;
+  // Scattered organic pebbles + velvety moss tufts on soil surface
+  const hasMoss = sp.form === "bonsai" || sp.form === "orchid" || sp.form === "fern" || sp.form === "monstera" || sp.form === "peace_lily";
+  const pebbleMat = getCachedPlantMat(hasMoss ? "soil_moss_mat" : "soil_pebble_mat", () => new THREE.MeshStandardMaterial({
+    color: hasMoss ? 0x3b632a : 0x8b8072,
+    roughness: hasMoss ? 0.96 : 0.82,
+    metalness: 0.02,
+  }));
+  const stoneMat = getCachedPlantMat("soil_riverstone_mat", () => new THREE.MeshStandardMaterial({
+    color: 0x776e62,
+    roughness: 0.78,
+    metalness: 0.04,
+  }));
+  const pebbleGeo = getCachedPlantGeo("soil_pebble_unit", () => {
+    const g = new THREE.DodecahedronGeometry(1.0, 1);
+    g.scale(1.22, 0.50, 0.92);
+    return g;
+  });
+  const pebbleCount = sp.form === "bamboo" ? 11 : 6;
   for (let i = 0; i < pebbleCount; i++) {
     const a = rng() * Math.PI * 2;
-    const rad = potR * (0.30 + rng() * 0.46);
-    const pr = 0.014 + rng() * 0.016;
-    const pGeo = tr.geo(new THREE.DodecahedronGeometry(pr, 1));
-    pGeo.scale(1.2, 0.52, 0.9);
-    const pb = setShadowFlags(new THREE.Mesh(pGeo, pebbleMat));
+    const rad = potR * (0.26 + rng() * 0.50);
+    const pr = 0.013 + rng() * 0.018;
+    const pb = setShadowFlags(new THREE.Mesh(pebbleGeo, (hasMoss && i % 2 === 0) ? pebbleMat : stoneMat), true, true);
+    pb.scale.setScalar(pr);
     pb.position.set(Math.cos(a) * rad, soilY + potR * 0.14, Math.sin(a) * rad);
     pb.rotation.set(rng() * 0.4, rng() * Math.PI, rng() * 0.4);
     grp.add(pb);
@@ -4172,363 +4459,520 @@ function buildBotanicalPot(tr, mats, pbr, sp, rng) {
   return { grp, potTopY, potR, saucerR, soilY: soilY + potR * 0.16 };
 }
 
-function buildSpeciesPlantProp(tr, mats, aoTex, speciesId) {
-  const sp = PLANT_SPECIES.find((x) => x.id === speciesId) || PLANT_SPECIES[0];
-  const pbr = getCachedPBRTextures();
-  const rng = makeRng(sp.id.split("").reduce((a, c) => a * 31 + c.charCodeAt(0), 137));
+// Sculpted 3D volumetric multi-petal orchid bloom (3 sepals + 2 broad moth petals + 3D crimson-gold lip)
+function build3DOrchidBloom(petalMat, lipMat, centerMat, scale = 1.0) {
+  const fl = new THREE.Group();
+  const sepalGeo = getCachedFleshyLeafGeo(0.056, 0.024, 0.0045, 0.16, 0.24, 0.62);
+  const petalGeo = getCachedFleshyLeafGeo(0.052, 0.044, 0.0045, 0.14, 0.26, 0.52);
+  const lipGeo = getCachedFleshyLeafGeo(0.032, 0.026, 0.009, 0.24, 0.55, 0.58);
+  const colGeo = getCachedPlantGeo("orchid_col_unit", () => new THREE.SphereGeometry(0.0085, 8, 6));
 
-  const potBuilt = buildBotanicalPot(tr, mats, pbr, sp, rng);
+  // Dorsal & two lateral sepals
+  for (const ang of [Math.PI * 0.5, -Math.PI * 0.18, -Math.PI * 0.82]) {
+    const s = setShadowFlags(new THREE.Mesh(sepalGeo, petalMat), true, true);
+    s.rotation.z = ang;
+    s.rotation.y = -0.22;
+    fl.add(s);
+  }
+  // Broad left & right moth petals
+  for (const ang of [0.18, Math.PI - 0.18]) {
+    const p = setShadowFlags(new THREE.Mesh(petalGeo, petalMat), true, true);
+    p.rotation.z = ang;
+    p.rotation.y = -0.10;
+    p.position.z = 0.003;
+    fl.add(p);
+  }
+  // Protruding cupped labellum lip
+  const lip = setShadowFlags(new THREE.Mesh(lipGeo, lipMat), true, true);
+  lip.rotation.z = -Math.PI * 0.5;
+  lip.rotation.x = 0.45;
+  lip.position.set(0, -0.004, 0.008);
+  fl.add(lip);
+
+  const col = setShadowFlags(new THREE.Mesh(colGeo, centerMat), false, false);
+  col.position.set(0, 0.002, 0.011);
+  fl.add(col);
+  fl.scale.setScalar(scale);
+  return fl;
+}
+
+// Sculpted 3D multi-ring flower blossom (for cactus crown & begonia blooms)
+function build3DRosetteBloom(petalMat, centerMat, radius = 0.044, rings = 2) {
+  const fl = new THREE.Group();
+  const petalGeo = getCachedFleshyLeafGeo(radius, radius * 0.62, 0.0045, 0.24, 0.34, 0.56);
+  const centerGeo = getCachedPlantGeo("rosette_bloom_center", () => new THREE.SphereGeometry(0.012, 10, 8));
+  for (let r = 0; r < rings; r++) {
+    const cnt = r === 0 ? 7 : 5;
+    const pitch = r === 0 ? 0.36 : 0.72;
+    const sc = r === 0 ? 1.0 : 0.72;
+    for (let i = 0; i < cnt; i++) {
+      const a = (i / cnt) * Math.PI * 2 + r * 0.45;
+      const pv = new THREE.Group();
+      pv.rotation.y = a;
+      const pm = setShadowFlags(new THREE.Mesh(petalGeo, petalMat), true, true);
+      pm.scale.setScalar(sc);
+      pm.rotation.z = pitch;
+      pv.add(pm);
+      fl.add(pv);
+    }
+  }
+  const ctr = setShadowFlags(new THREE.Mesh(centerGeo, centerMat), false, false);
+  ctr.scale.set(1.0, 0.68, 1.0);
+  ctr.position.y = 0.008;
+  fl.add(ctr);
+  return fl;
+}
+
+// Clone a compiled cached species prototype cleanly (0ms runtime stall, shared geometries & materials)
+function clonePlantPrototype(proto) {
+  const clonedRoot = proto.root.clone(true);
+  const fernFronds = [];
+  clonedRoot.traverse((obj) => {
+    if (obj.userData && obj.userData._swayMeta) {
+      const m = obj.userData._swayMeta;
+      fernFronds.push({
+        pivot: obj,
+        baseZ: m.baseZ,
+        baseX: m.baseX,
+        phase: m.phase,
+        amp: m.amp,
+      });
+    }
+  });
+  return {
+    grp: clonedRoot,
+    fernFronds,
+    speciesId: proto.speciesId,
+  };
+}
+
+function buildSpeciesPlantPrototype(pbr, aoTex, sp) {
+  const rng = makeRng(sp.id.split("").reduce((a, c) => a * 31 + c.charCodeAt(0), 137));
+  const potBuilt = buildBotanicalPot(pbr, sp, rng);
   const grp = potBuilt.grp;
   grp.name = `prop_plant_${sp.id}`;
   const { potTopY, potR, saucerR, soilY } = potBuilt;
 
-  const fernFronds = [];
-  const addSwayPart = (obj, px, py, pz, ry, rz, rx = 0, amp = 0.014) => {
+  const addSwayPart = (obj, px, py, pz, ry, rz, rx = 0, amp = 0.015) => {
     const pv = new THREE.Group();
     pv.position.set(px, py, pz);
     pv.rotation.order = "YXZ";
     pv.rotation.set(rx, ry, rz);
+    pv.userData._swayMeta = { baseZ: rz, baseX: rx, phase: rng() * Math.PI * 2, amp };
     pv.add(obj);
     grp.add(pv);
-    fernFronds.push({ pivot: pv, baseZ: rz, baseX: rx, phase: rng() * Math.PI * 2, amp });
     return pv;
   };
 
-  const trunkMat = tr.mat(
-    new THREE.MeshStandardMaterial({
-      color: sp.form === "olive" ? 0x8d8272 : 0x6b4e32,
-      map: pbr.bark.map,
-      bumpMap: pbr.bark.bumpMap,
-      bumpScale: 0.008,
-      roughness: 0.90,
-      metalness: 0.0,
-    })
-  );
-  const greenStemMat = tr.mat(
-    new THREE.MeshStandardMaterial({
-      color: new THREE.Color(sp.leafColor).multiplyScalar(0.88),
-      roughness: 0.56,
-      metalness: 0.0,
-    })
-  );
+  const trunkMat = getCachedPlantMat(`trunk:${sp.form === "olive" ? "olive" : "wood"}`, () => new THREE.MeshStandardMaterial({
+    color: sp.form === "olive" ? 0x8d8272 : 0x67492e,
+    map: pbr.bark.map,
+    bumpMap: pbr.bark.bumpMap,
+    bumpScale: 0.009,
+    roughness: 0.90,
+    metalness: 0.0,
+  }));
 
-  // Botanical foliage materials (main, lighter young tip, deep mature inner)
-  const leafCol = new THREE.Color(sp.leafColor);
-  const youngCol = leafCol.clone().lerp(new THREE.Color(sp.accentColor), 0.55);
-  const deepCol = leafCol.clone().multiplyScalar(0.76);
+  const greenStemMat = getCachedPlantMat(`gstem:${sp.leafColor}`, () => new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(sp.leafColor).multiplyScalar(0.86),
+    roughness: 0.48,
+    metalness: 0.0,
+    clearcoat: 0.18,
+    clearcoatRoughness: 0.42,
+  }));
 
-  if (sp.form === "fern") {
-    const mMain = makeBotanicalMat(tr, pbr.leafFern, 0xffffff, { sheenColor: 0x98d45a });
-    const mLight = makeBotanicalMat(tr, pbr.leafFern, 0xdff4b8, { sheenColor: 0xb6e878 });
+  if (sp.form === "fern" || sp.form === "palm") {
+    const isPalm = sp.form === "palm";
+    const mMain = getCachedBotanicalMat(`${sp.form}_main`, pbr.leafFern, isPalm ? 0xd0f0a8 : 0xffffff, { sheenColor: 0x9de062, clearcoat: isPalm ? 0.28 : 0.16 });
+    const mLight = getCachedBotanicalMat(`${sp.form}_light`, pbr.leafFern, 0xe4f8be, { sheenColor: 0xbef282, clearcoat: 0.20 });
     const specs = [];
-    for (let i = 0; i < 6; i++) {
-      specs.push({ ang: (i / 6) * Math.PI * 2 + (rng() - 0.5) * 0.3, len: 0.40 + rng() * 0.09, w: 0.21 + rng() * 0.04, pitch: 0.92 + rng() * 0.16, droop: 0.50, light: true });
+    const innerCnt = isPalm ? 5 : 7;
+    const outerCnt = isPalm ? 8 : 11;
+    for (let i = 0; i < innerCnt; i++) {
+      specs.push({
+        ang: (i / innerCnt) * Math.PI * 2 + (rng() - 0.5) * 0.28,
+        len: (isPalm ? 0.46 : 0.38) + rng() * 0.10,
+        w: (isPalm ? 0.22 : 0.20) + rng() * 0.04,
+        pitch: (isPalm ? 1.04 : 0.92) + rng() * 0.18,
+        droop: isPalm ? 0.52 : 0.48,
+        light: true,
+      });
     }
-    for (let i = 0; i < 10; i++) {
-      specs.push({ ang: (i / 10) * Math.PI * 2 + 0.32 + (rng() - 0.5) * 0.24, len: 0.54 + rng() * 0.12, w: 0.24 + rng() * 0.04, pitch: 0.44 + rng() * 0.22, droop: 0.78, light: i % 3 === 0 });
+    for (let i = 0; i < outerCnt; i++) {
+      specs.push({
+        ang: (i / outerCnt) * Math.PI * 2 + 0.30 + (rng() - 0.5) * 0.22,
+        len: (isPalm ? 0.56 : 0.52) + rng() * 0.13,
+        w: (isPalm ? 0.25 : 0.24) + rng() * 0.04,
+        pitch: 0.42 + rng() * 0.24,
+        droop: 0.80,
+        light: i % 3 === 0,
+      });
     }
     for (const f of specs) {
-      const geo = makeCurvedFrondGeo(tr, f.len, f.w, 0.34, f.droop, 0.18);
-      const mesh = setShadowFlags(new THREE.Mesh(geo, f.light ? mLight : mMain), true, true);
-      addSwayPart(mesh, Math.cos(f.ang) * 0.032, soilY, Math.sin(f.ang) * 0.032, f.ang, f.pitch, 0, 0.014);
+      const holder = new THREE.Group();
+      // Tapered arched 3D central rachis stem underneath frond blade
+      const rCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(f.len * 0.45, f.len * 0.34, 0),
+        new THREE.Vector3(f.len * 0.88, f.len * (0.20 - 0.24 * f.droop), 0),
+      ]);
+      holder.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(rCurve, 8, 0.0055, 0.0018, 5), greenStemMat), true, false));
+      const geo = getCachedFrond3DGeo(f.len, f.w, 0.36, f.droop, 0.22);
+      holder.add(setShadowFlags(new THREE.Mesh(geo, f.light ? mLight : mMain), true, true));
+      addSwayPart(holder, Math.cos(f.ang) * 0.030, soilY, Math.sin(f.ang) * 0.030, f.ang, f.pitch, 0, 0.017);
     }
   } else if (sp.form === "monstera") {
-    const mLeaf = makeBotanicalMat(tr, pbr.leafMonstera, 0xffffff, { clearcoat: 0.28, roughness: 0.34 });
-    const mYoung = makeBotanicalMat(tr, pbr.leafMonstera, 0xc8f0a8, { clearcoat: 0.26, roughness: 0.38 });
-    for (let i = 0; i < 11; i++) {
-      const ang = (i / 11) * Math.PI * 2 + (rng() - 0.5) * 0.28;
+    const mLeaf = getCachedBotanicalMat("monstera_main", pbr.leafMonstera, 0xffffff, { clearcoat: 0.36, roughness: 0.30, sheenColor: 0x8ad668 });
+    const mYoung = getCachedBotanicalMat("monstera_young", pbr.leafMonstera, 0xcdf4ae, { clearcoat: 0.32, roughness: 0.34 });
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2 + (rng() - 0.5) * 0.26;
       const tier = i < 4 ? 1 : 0;
-      const h = (tier ? 0.32 : 0.20) + rng() * 0.09;
-      const reach = (tier ? 0.12 : 0.19) + rng() * 0.05;
+      const h = (tier ? 0.34 : 0.20) + rng() * 0.10;
+      const reach = (tier ? 0.12 : 0.20) + rng() * 0.05;
       const petCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(Math.cos(ang) * 0.025, soilY - 0.01, Math.sin(ang) * 0.025),
-        new THREE.Vector3(Math.cos(ang) * (reach * 0.55), soilY + h * 0.65, Math.sin(ang) * (reach * 0.55)),
+        new THREE.Vector3(Math.cos(ang) * (reach * 0.52), soilY + h * 0.68, Math.sin(ang) * (reach * 0.52)),
         new THREE.Vector3(Math.cos(ang) * reach, soilY + h, Math.sin(ang) * reach),
       ]);
       const pNode = new THREE.Group();
-      pNode.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(petCurve, 10, 0.0075, 6, false)), greenStemMat)));
-      const leafSize = (tier ? 0.21 : 0.26) + rng() * 0.04;
-      const lGeo = makeCurvedLeafCardGeo(tr, leafSize, leafSize * 0.92, 0.18, 0.36, 0.12, (rng() - 0.5) * 0.18, 7, 3);
+      pNode.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(petCurve, 10, 0.009, 0.0055, 6), greenStemMat), true, true));
+      const leafSize = (tier ? 0.22 : 0.27) + rng() * 0.04;
+      const lGeo = getCachedSculptedLeafGeo(leafSize, leafSize * 0.94, 0.20, 0.36, 0.18, (rng() - 0.5) * 0.18, { cup: 0.12, tipCurl: 0.16, waveAmp: 0.022, segsLen: 9, segsW: 6 });
       const lMesh = setShadowFlags(new THREE.Mesh(lGeo, tier ? mYoung : mLeaf), true, true);
       lMesh.position.set(Math.cos(ang) * reach, soilY + h, Math.sin(ang) * reach);
       lMesh.rotation.order = "YXZ";
-      lMesh.rotation.set(0, -ang, -0.35 - tier * 0.15);
+      lMesh.rotation.set(0, -ang, -0.34 - tier * 0.14);
       pNode.add(lMesh);
       addSwayPart(pNode, 0, 0, 0, 0, 0, 0, 0.016);
     }
-    // Slender aerial roots
-    for (let r = 0; r < 3; r++) {
-      const a = r * 2.1 + 0.4;
+    for (let r = 0; r < 4; r++) {
+      const a = r * 1.62 + 0.3;
       const rc = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(Math.cos(a) * 0.04, soilY + 0.14, Math.sin(a) * 0.04),
+        new THREE.Vector3(Math.cos(a) * 0.04, soilY + 0.15, Math.sin(a) * 0.04),
         new THREE.Vector3(Math.cos(a) * 0.09, soilY + 0.06, Math.sin(a) * 0.09),
-        new THREE.Vector3(Math.cos(a) * 0.11, soilY - 0.01, Math.sin(a) * 0.11),
+        new THREE.Vector3(Math.cos(a) * 0.12, soilY - 0.01, Math.sin(a) * 0.12),
       ]);
-      grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(rc, 8, 0.004, 5, false)), trunkMat)));
+      grp.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(rc, 8, 0.0045, 0.0028, 5), trunkMat)));
     }
   } else if (sp.form === "ficus" || sp.form === "olive" || sp.form === "jade") {
     const isOlive = sp.form === "olive";
     const isJade = sp.form === "jade";
     const pack = isOlive ? pbr.leafBamboo : pbr.leafBroad;
-    const mMain = makeBotanicalMat(tr, pack, isOlive ? 0xaec498 : (isJade ? 0x6ea86a : 0x528f48), { clearcoat: isJade ? 0.34 : 0.22 });
-    const mYoung = makeBotanicalMat(tr, pack, isOlive ? 0xc8dab2 : (isJade ? 0x8ec47e : 0x7bc260), { clearcoat: 0.25 });
-    const mDeep = makeBotanicalMat(tr, pack, isOlive ? 0x7b9268 : 0x386934, { clearcoat: 0.18 });
+    const mMain = getCachedBotanicalMat(`${sp.form}_main`, isJade ? null : pack, isOlive ? 0xaec498 : (isJade ? 0x468852 : 0x528f48), { clearcoat: isJade ? 0.42 : 0.26, roughness: isJade ? 0.30 : 0.38 });
+    const mYoung = getCachedBotanicalMat(`${sp.form}_young`, isJade ? null : pack, isOlive ? 0xc8dab2 : (isJade ? 0x6db06a : 0x7bc260), { clearcoat: 0.34, roughness: 0.32 });
+    const mDeep = getCachedBotanicalMat(`${sp.form}_deep`, isJade ? null : pack, isOlive ? 0x7b9268 : (isJade ? 0x2f633c : 0x386934), { clearcoat: 0.22 });
 
-    // Organic curved woody main trunk + 4 curving forked branches
-    const trunkH = isJade ? 0.24 : 0.38;
+    const trunkH = isJade ? 0.24 : 0.40;
     const tCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, soilY - 0.02, 0),
-      new THREE.Vector3(0.016, soilY + trunkH * 0.42, -0.012),
-      new THREE.Vector3(-0.012, soilY + trunkH * 0.85, 0.014),
+      new THREE.Vector3(0.018, soilY + trunkH * 0.42, -0.012),
+      new THREE.Vector3(-0.012, soilY + trunkH * 0.88, 0.014),
     ]);
-    grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(tCurve, 14, isJade ? 0.024 : 0.020, 8, false)), trunkMat)));
+    grp.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(tCurve, 12, isJade ? 0.028 : 0.023, isJade ? 0.018 : 0.012, 8), trunkMat)));
 
-    const branchCount = 5;
+    const branchCount = 6;
     for (let b = 0; b < branchCount; b++) {
-      const ba = (b / branchCount) * Math.PI * 2 + (rng() - 0.5) * 0.35;
-      const bStart = tCurve.getPointAt(0.45 + (b % 3) * 0.22);
+      const ba = (b / branchCount) * Math.PI * 2 + (rng() - 0.5) * 0.32;
+      const bStart = tCurve.getPointAt(0.42 + (b % 3) * 0.24);
       const bMid = new THREE.Vector3(bStart.x + Math.cos(ba) * 0.075, bStart.y + 0.075, bStart.z + Math.sin(ba) * 0.075);
-      const bEnd = new THREE.Vector3(bStart.x + Math.cos(ba) * 0.145, bStart.y + 0.145 + rng() * 0.06, bStart.z + Math.sin(ba) * 0.145);
+      const bEnd = new THREE.Vector3(bStart.x + Math.cos(ba) * 0.155, bStart.y + 0.150 + rng() * 0.06, bStart.z + Math.sin(ba) * 0.155);
       const bCurve = new THREE.CatmullRomCurve3([bStart, bMid, bEnd]);
-      const brMesh = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(bCurve, 10, isJade ? 0.013 : 0.0085, 6, false)), trunkMat));
-      grp.add(brMesh);
+      grp.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(bCurve, 10, isJade ? 0.014 : 0.0095, isJade ? 0.007 : 0.004, 6), trunkMat)));
 
-      // 7-8 oriented curved leaves radiating along each branch (35-40 leaves total, ZERO green balls!)
-      const leafPerBranch = isOlive ? 8 : 7;
+      const leafPerBranch = isOlive ? 8 : (isJade ? 8 : 7);
       for (let l = 0; l < leafPerBranch; l++) {
-        const lt = 0.32 + (l / (leafPerBranch - 1)) * 0.68;
+        const lt = 0.28 + (l / (leafPerBranch - 1)) * 0.72;
         const pt = bCurve.getPointAt(lt);
-        const la = ba + (l % 2 === 0 ? 1 : -1) * (0.55 + rng() * 0.65) + (rng() - 0.5) * 0.3;
-        const lLen = isOlive ? 0.115 : (isJade ? 0.088 : 0.125);
-        const lWid = isOlive ? 0.048 : (isJade ? 0.064 : 0.074);
-        const geo = makeCurvedLeafCardGeo(tr, lLen, lWid, isJade ? -0.10 : 0.22, isJade ? 0.05 : 0.32, isJade ? 0.24 : 0.16, (rng() - 0.5) * 0.45);
-        const mat = lt > 0.82 ? mYoung : (lt < 0.50 ? mDeep : mMain);
+        const la = ba + (l % 2 === 0 ? 1 : -1) * (0.58 + rng() * 0.62) + (rng() - 0.5) * 0.28;
+        const mat = lt > 0.80 ? mYoung : (lt < 0.48 ? mDeep : mMain);
+        const geo = isJade
+          ? getCachedFleshyLeafGeo(0.062, 0.044, 0.016, 0.08, 0.18, 0.52)
+          : getCachedSculptedLeafGeo(isOlive ? 0.118 : 0.128, isOlive ? 0.050 : 0.076, 0.22, 0.30, 0.18, (rng() - 0.5) * 0.42, { cup: 0.10, tipCurl: 0.14 });
         const lMesh = setShadowFlags(new THREE.Mesh(geo, mat), true, true);
-        addSwayPart(lMesh, pt.x, pt.y, pt.z, -la, 0.22 + rng() * 0.55, (rng() - 0.5) * 0.3, 0.015);
+        addSwayPart(lMesh, pt.x, pt.y, pt.z, -la, 0.20 + rng() * 0.55, (rng() - 0.5) * 0.28, 0.015);
       }
     }
     if (isOlive) {
-      const oliveMat = tr.mat(new THREE.MeshPhysicalMaterial({ color: 0x526b2e, roughness: 0.28, clearcoat: 0.6 }));
-      for (let o = 0; o < 5; o++) {
-        const oa = o * 1.25 + 0.3;
-        const ol = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.SphereGeometry(0.014, 8, 6)), oliveMat));
-        ol.scale.set(0.85, 1.25, 0.85);
-        ol.position.set(Math.cos(oa) * 0.11, soilY + 0.34 + (o % 2) * 0.05, Math.sin(oa) * 0.11);
+      const oliveMat = getCachedPlantMat("olive_fruit_mat", () => new THREE.MeshPhysicalMaterial({ color: 0x526b2e, roughness: 0.26, clearcoat: 0.65 }));
+      const olGeo = getCachedPlantGeo("olive_fruit_geo", () => {
+        const g = new THREE.SphereGeometry(0.014, 8, 6);
+        g.scale(0.85, 1.25, 0.85);
+        return g;
+      });
+      for (let o = 0; o < 6; o++) {
+        const oa = o * 1.05 + 0.3;
+        const ol = setShadowFlags(new THREE.Mesh(olGeo, oliveMat));
+        ol.position.set(Math.cos(oa) * 0.115, soilY + 0.34 + (o % 2) * 0.05, Math.sin(oa) * 0.115);
         grp.add(ol);
       }
     }
   } else if (sp.form === "cactus") {
-    // Sculpted 10-ribbed fluted barrel/columnar cactus + curved ribbed arms + spine tufts + crown blossom
-    const cMat = tr.mat(
-      new THREE.MeshStandardMaterial({
-        color: 0x2f7444,
-        roughness: 0.72,
-        bumpMap: pbr.terracotta.bumpMap,
-        bumpScale: 0.004,
-      })
-    );
-    const bodyGeo = tr.geo(new THREE.CylinderGeometry(0.095, 0.088, 0.34, 30, 10));
-    const bp = bodyGeo.attributes.position;
-    for (let i = 0; i < bp.count; i++) {
-      const x = bp.getX(i);
-      const y = bp.getY(i);
-      const z = bp.getZ(i);
-      const r = Math.hypot(x, z);
-      if (r > 0.02) {
-        const ang = Math.atan2(z, x);
-        const rib = Math.pow(Math.abs(Math.cos(ang * 5)), 1.6) * 0.018;
-        const dome = y > 0.11 ? Math.cos(clamp((y - 0.11) / 0.06, 0, 1) * Math.PI * 0.45) : 1.0;
-        const scale = (r + rib * dome) / r;
-        bp.setX(i, x * scale);
-        bp.setZ(i, z * scale);
+    const cMat = getCachedPlantMat("cactus_skin_mat", () => new THREE.MeshPhysicalMaterial({
+      color: 0x2d7444,
+      roughness: 0.66,
+      clearcoat: 0.12,
+      sheen: 0.28,
+      sheenColor: new THREE.Color(0x8bc98a),
+      bumpMap: pbr.terracotta.bumpMap,
+      bumpScale: 0.004,
+    }));
+    const bodyGeo = getCachedPlantGeo("cactus_fluted_body", () => {
+      const g = new THREE.CylinderGeometry(0.096, 0.088, 0.34, 30, 10);
+      const bp = g.attributes.position;
+      for (let i = 0; i < bp.count; i++) {
+        const x = bp.getX(i);
+        const y = bp.getY(i);
+        const z = bp.getZ(i);
+        const r = Math.hypot(x, z);
+        if (r > 0.02) {
+          const ang = Math.atan2(z, x);
+          const rib = Math.pow(Math.abs(Math.cos(ang * 5)), 1.6) * 0.019;
+          const dome = y > 0.11 ? Math.cos(clamp((y - 0.11) / 0.06, 0, 1) * Math.PI * 0.45) : 1.0;
+          const scale = (r + rib * dome) / r;
+          bp.setX(i, x * scale);
+          bp.setZ(i, z * scale);
+        }
       }
-    }
-    bodyGeo.computeVertexNormals();
+      g.computeVertexNormals();
+      return g;
+    });
     const body = setShadowFlags(new THREE.Mesh(bodyGeo, cMat));
     body.position.y = soilY + 0.16;
     grp.add(body);
 
-    const capGeo = tr.geo(new THREE.SphereGeometry(0.096, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5));
-    const cp = capGeo.attributes.position;
-    for (let i = 0; i < cp.count; i++) {
-      const x = cp.getX(i);
-      const z = cp.getZ(i);
-      const r = Math.hypot(x, z);
-      if (r > 0.015) {
-        const ang = Math.atan2(z, x);
-        const rib = Math.pow(Math.abs(Math.cos(ang * 5)), 1.6) * 0.016 * clamp(r / 0.09, 0, 1);
-        cp.setX(i, x * ((r + rib) / r));
-        cp.setZ(i, z * ((r + rib) / r));
+    const capGeo = getCachedPlantGeo("cactus_fluted_cap", () => {
+      const g = new THREE.SphereGeometry(0.097, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+      const cp = g.attributes.position;
+      for (let i = 0; i < cp.count; i++) {
+        const x = cp.getX(i);
+        const z = cp.getZ(i);
+        const r = Math.hypot(x, z);
+        if (r > 0.015) {
+          const ang = Math.atan2(z, x);
+          const rib = Math.pow(Math.abs(Math.cos(ang * 5)), 1.6) * 0.017 * clamp(r / 0.09, 0, 1);
+          cp.setX(i, x * ((r + rib) / r));
+          cp.setZ(i, z * ((r + rib) / r));
+        }
       }
-    }
-    capGeo.computeVertexNormals();
+      g.computeVertexNormals();
+      return g;
+    });
     const cap = setShadowFlags(new THREE.Mesh(capGeo, cMat));
     cap.position.y = soilY + 0.33;
     grp.add(cap);
 
-    // 2 curved ribbed cactus arms
+    const tipSphereGeo = getCachedPlantGeo("cactus_arm_tip", () => new THREE.SphereGeometry(0.044, 12, 8));
     for (const sx of [-1, 1]) {
       const armCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(sx * 0.078, soilY + 0.17 + (sx > 0 ? 0.04 : 0), 0),
         new THREE.Vector3(sx * 0.155, soilY + 0.20 + (sx > 0 ? 0.04 : 0), 0),
         new THREE.Vector3(sx * 0.165, soilY + 0.30 + (sx > 0 ? 0.04 : 0), 0),
       ]);
-      grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(armCurve, 12, 0.044, 10, false)), cMat)));
-      const aTip = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.SphereGeometry(0.044, 10, 8)), cMat));
+      grp.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(armCurve, 12, 0.045, 0.042, 10), cMat)));
+      const aTip = setShadowFlags(new THREE.Mesh(tipSphereGeo, cMat));
       aTip.position.copy(armCurve.getPointAt(1));
       grp.add(aTip);
     }
 
-    // Tiny golden-ivory cactus spine tufts along the 10 ribs
-    const spineMat = tr.mat(new THREE.MeshStandardMaterial({ color: 0xeadcb8, roughness: 0.7 }));
-    const spineGeo = tr.geo(new THREE.ConeGeometry(0.0025, 0.022, 4));
+    const spineMat = getCachedPlantMat("cactus_spine_mat", () => new THREE.MeshStandardMaterial({ color: 0xf0e0b6, roughness: 0.65 }));
+    const spineGeo = getCachedPlantGeo("cactus_spine_geo", () => new THREE.ConeGeometry(0.0024, 0.024, 4));
     for (let rib = 0; rib < 10; rib++) {
-      const a = (rib / 10) * Math.PI;
+      const a = (rib / 10) * Math.PI * 2;
       for (let row = 0; row < 4; row++) {
         const sy = soilY + 0.08 + row * 0.075;
         const spMesh = new THREE.Mesh(spineGeo, spineMat);
-        spMesh.position.set(Math.cos(a) * 0.112, sy, Math.sin(a) * 0.112);
+        spMesh.position.set(Math.cos(a) * 0.114, sy, Math.sin(a) * 0.114);
         spMesh.rotation.z = -Math.PI / 2;
         spMesh.rotation.y = -a;
         grp.add(spMesh);
       }
     }
 
-    // Layered desert blossom at crown
-    const flMat = makeBotanicalMat(tr, pbr.flowerBloom, 0xf26882, { bumpScale: 0.003 });
-    for (let f = 0; f < 3; f++) {
-      const flGeo = makeCurvedLeafCardGeo(tr, 0.075, 0.075, 0.12, 0.04, 0.18);
-      flGeo.translate(-0.0375, 0, 0);
-      const fl = setShadowFlags(new THREE.Mesh(flGeo, flMat));
-      fl.position.set(0, soilY + 0.432, 0);
-      fl.rotation.set(0.25, (f * Math.PI) / 3, 0.1);
-      grp.add(fl);
-    }
+    // True 3D sculpted desert crown flower
+    const flMat = getCachedBotanicalMat("cactus_bloom", null, 0xf25c7c, { roughness: 0.42, clearcoat: 0.18, sheenColor: 0xffb8cc, subsurfaceColor: 0x6a1428 });
+    const ctrMat = getCachedPlantMat("cactus_bloom_ctr", () => new THREE.MeshStandardMaterial({ color: 0xffd24a, roughness: 0.48 }));
+    const crownBloom = build3DRosetteBloom(flMat, ctrMat, 0.048, 2);
+    crownBloom.position.set(0, soilY + 0.428, 0);
+    grp.add(crownBloom);
   } else if (sp.form === "bonsai") {
-    // Gnarled twisted S-curve trunk + mossy root flare + 35 tufted pine needle spray cards
     const trunkCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-0.045, soilY - 0.015, 0.015),
-      new THREE.Vector3(-0.075, soilY + 0.08, -0.02),
-      new THREE.Vector3(0.035, soilY + 0.19, 0.018),
-      new THREE.Vector3(-0.025, soilY + 0.30, -0.01),
-      new THREE.Vector3(0.015, soilY + 0.38, 0.0),
+      new THREE.Vector3(-0.078, soilY + 0.085, -0.022),
+      new THREE.Vector3(0.036, soilY + 0.195, 0.020),
+      new THREE.Vector3(-0.026, soilY + 0.305, -0.012),
+      new THREE.Vector3(0.016, soilY + 0.390, 0.0),
     ]);
-    grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(trunkCurve, 22, 0.026, 10, false)), trunkMat)));
+    grp.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(trunkCurve, 22, 0.034, 0.014, 10), trunkMat)));
 
-    // Exposed root flare (nebari)
-    for (let r = 0; r < 4; r++) {
-      const ra = (r / 4) * Math.PI * 2 + 0.4;
+    // Exposed gnarled root flare (nebari)
+    for (let r = 0; r < 5; r++) {
+      const ra = (r / 5) * Math.PI * 2 + 0.3;
       const rc = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.045, soilY + 0.025, 0.015),
-        new THREE.Vector3(-0.045 + Math.cos(ra) * 0.06, soilY + 0.008, 0.015 + Math.sin(ra) * 0.06),
-        new THREE.Vector3(-0.045 + Math.cos(ra) * 0.10, soilY - 0.01, 0.015 + Math.sin(ra) * 0.10),
+        new THREE.Vector3(-0.045, soilY + 0.030, 0.015),
+        new THREE.Vector3(-0.045 + Math.cos(ra) * 0.065, soilY + 0.010, 0.015 + Math.sin(ra) * 0.065),
+        new THREE.Vector3(-0.045 + Math.cos(ra) * 0.115, soilY - 0.012, 0.015 + Math.sin(ra) * 0.115),
       ]);
-      grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(rc, 8, 0.011, 6, false)), trunkMat)));
+      grp.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(rc, 8, 0.014, 0.006, 6), trunkMat)));
     }
 
-    const mNeedle = makeBotanicalMat(tr, pbr.leafNeedle, 0xffffff, { roughness: 0.64, sheenColor: 0x8ac468 });
-    const mNeedleTip = makeBotanicalMat(tr, pbr.leafNeedle, 0xd8f0b8, { roughness: 0.58, sheenColor: 0xaee07a });
+    const mNeedle = getCachedBotanicalMat("bonsai_needle", pbr.leafNeedle, 0xffffff, { roughness: 0.60, sheenColor: 0x8fd06c });
+    const mNeedleTip = getCachedBotanicalMat("bonsai_needle_tip", pbr.leafNeedle, 0xdaf4b8, { roughness: 0.56, sheenColor: 0xb6ea80 });
+    const mCanopyCore = getCachedBotanicalMat("bonsai_canopy_core", null, 0x224d24, { roughness: 0.78, clearcoat: 0.05 });
+    const padCoreGeo = getCachedPlantGeo("bonsai_pad_core", () => {
+      const g = new THREE.DodecahedronGeometry(1.0, 1);
+      g.scale(1.25, 0.44, 1.12);
+      return g;
+    });
     const padCenters = [
-      { pt: new THREE.Vector3(-0.14, soilY + 0.22, 0.04), rad: 0.09 },
-      { pt: new THREE.Vector3(0.14, soilY + 0.27, -0.04), rad: 0.095 },
-      { pt: new THREE.Vector3(-0.08, soilY + 0.34, -0.09), rad: 0.085 },
-      { pt: new THREE.Vector3(0.08, soilY + 0.38, 0.08), rad: 0.085 },
-      { pt: new THREE.Vector3(0.01, soilY + 0.44, 0.0), rad: 0.105 },
+      { pt: new THREE.Vector3(-0.145, soilY + 0.225, 0.045), rad: 0.095 },
+      { pt: new THREE.Vector3(0.148, soilY + 0.275, -0.042), rad: 0.098 },
+      { pt: new THREE.Vector3(-0.085, soilY + 0.345, -0.092), rad: 0.088 },
+      { pt: new THREE.Vector3(0.088, soilY + 0.388, 0.084), rad: 0.088 },
+      { pt: new THREE.Vector3(0.012, soilY + 0.452, 0.0), rad: 0.112 },
     ];
     for (const pad of padCenters) {
-      const bStart = trunkCurve.getPointAt(clamp((pad.pt.y - soilY) / 0.42, 0.2, 0.98));
-      const brC = new THREE.CatmullRomCurve3([bStart, pad.pt]);
-      grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(brC, 8, 0.010, 6, false)), trunkMat)));
-      for (let k = 0; k < 7; k++) {
-        const ka = (k / 7) * Math.PI * 2 + rng() * 0.4;
-        const geo = makeCurvedLeafCardGeo(tr, pad.rad * 1.45, pad.rad * 1.15, 0.20, 0.10, 0.14);
+      const bStart = trunkCurve.getPointAt(clamp((pad.pt.y - soilY) / 0.44, 0.2, 0.98));
+      const bMid = bStart.clone().lerp(pad.pt, 0.52);
+      bMid.y += 0.018;
+      const brC = new THREE.CatmullRomCurve3([bStart, bMid, pad.pt]);
+      grp.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(brC, 8, 0.012, 0.006, 6), trunkMat)));
+
+      // Soft inner volumetric foliage core so canopies feel lush and three-dimensional from every angle
+      const coreMesh = setShadowFlags(new THREE.Mesh(padCoreGeo, mCanopyCore), true, true);
+      coreMesh.scale.setScalar(pad.rad * 0.56);
+      addSwayPart(coreMesh, pad.pt.x, pad.pt.y, pad.pt.z, rng() * Math.PI, 0, 0, 0.008);
+
+      for (let k = 0; k < 9; k++) {
+        const ka = (k / 9) * Math.PI * 2 + rng() * 0.35;
+        const geo = getCachedSculptedLeafGeo(pad.rad * 1.48, pad.rad * 1.18, 0.22, 0.10, 0.16, 0.0, { cup: 0.14 });
         const m = setShadowFlags(new THREE.Mesh(geo, k % 2 === 0 ? mNeedle : mNeedleTip), true, true);
-        addSwayPart(m, pad.pt.x, pad.pt.y, pad.pt.z, -ka, 0.08 + rng() * 0.28, (rng() - 0.5) * 0.25, 0.010);
+        addSwayPart(m, pad.pt.x, pad.pt.y + (k % 3 - 1) * 0.012, pad.pt.z, -ka, 0.06 + rng() * 0.30, (rng() - 0.5) * 0.24, 0.012);
       }
     }
-  } else if (sp.form === "succulent" || sp.form === "peperomia") {
-    const isSuc = sp.form === "succulent";
-    const mLeaf = makeBotanicalMat(tr, pbr.leafBroad, isSuc ? 0x7cb894 : 0x5ea668, { clearcoat: 0.32, roughness: 0.36 });
-    const mTip = makeBotanicalMat(tr, pbr.leafBroad, isSuc ? 0xb4d8ba : 0x86cc86, { clearcoat: 0.34, roughness: 0.34 });
-    const rings = [5, 8, 11];
-    rings.forEach((cnt, rIdx) => {
-      for (let i = 0; i < cnt; i++) {
-        const ang = (i / cnt) * Math.PI * 2 + rIdx * 0.62;
-        const len = (isSuc ? 0.075 : 0.092) + rIdx * 0.032;
-        const wid = len * (isSuc ? 0.88 : 0.94);
-        const geo = makeCurvedLeafCardGeo(tr, len, wid, isSuc ? -0.18 : 0.24, isSuc ? -0.08 : 0.28, isSuc ? 0.32 : 0.18);
-        const m = setShadowFlags(new THREE.Mesh(geo, rIdx === 0 ? mTip : mLeaf), true, true);
-        const rad = 0.018 + rIdx * 0.032;
-        const pitch = isSuc ? (1.02 - rIdx * 0.28) : (0.78 - rIdx * 0.22);
-        addSwayPart(m, Math.cos(ang) * rad, soilY + (2 - rIdx) * 0.018, Math.sin(ang) * rad, -ang, pitch, 0, 0.008);
-      }
-    });
-  } else if (sp.form === "aloe" || sp.form === "snake" || sp.form === "dracaena" || sp.form === "spider") {
-    const pack = sp.form === "aloe"
-      ? pbr.leafAloe
-      : (sp.form === "snake" ? pbr.leafSnake : (sp.form === "dracaena" ? pbr.leafDracaena : pbr.leafSpider));
-    const mBlade = makeBotanicalMat(tr, pack, 0xffffff, { clearcoat: 0.24, roughness: 0.38 });
-    const cnt = sp.form === "snake" ? 11 : (sp.form === "aloe" ? 16 : 22);
+  } else if (sp.form === "succulent") {
+    // True thick volumetric fleshy echeveria rosette petals in Fibonacci spiral tiers
+    const mInner = getCachedBotanicalMat("succ_inner", null, 0x8cc29e, { clearcoat: 0.28, roughness: 0.42, sheenColor: 0xd8f2d8 });
+    const mMid = getCachedBotanicalMat("succ_mid", null, 0x5c9674, { clearcoat: 0.26, roughness: 0.44, sheenColor: 0xbce2c2 });
+    const mOuter = getCachedBotanicalMat("succ_outer", null, 0x4b7f64, { clearcoat: 0.22, roughness: 0.48, sheenColor: 0xd69ba8 });
+    const totalPetals = 26;
+    for (let i = 0; i < totalPetals; i++) {
+      const t = i / (totalPetals - 1);
+      const ang = i * 2.39996;
+      const len = 0.048 + t * 0.095;
+      const wid = len * 0.72;
+      const thick = 0.014 + (1 - t) * 0.008;
+      const geo = getCachedFleshyLeafGeo(len, wid, thick, 0.16 - t * 0.08, 0.34, 0.56);
+      const mat = t < 0.28 ? mInner : (t < 0.68 ? mMid : mOuter);
+      const m = setShadowFlags(new THREE.Mesh(geo, mat), true, true);
+      const rad = 0.008 + t * 0.056;
+      const pitch = 1.24 - t * 0.94;
+      addSwayPart(m, Math.cos(ang) * rad, soilY + (1 - t) * 0.036, Math.sin(ang) * rad, -ang, pitch, 0, 0.006);
+    }
+  } else if (sp.form === "peperomia" || sp.form === "pilea") {
+    const isPilea = sp.form === "pilea";
+    const mLeaf = getCachedBotanicalMat(`${sp.form}_main`, isPilea ? null : pbr.leafBroad, isPilea ? 0x3b864c : 0x5ca466, { clearcoat: 0.36, roughness: 0.30 });
+    const mTip = getCachedBotanicalMat(`${sp.form}_tip`, isPilea ? null : pbr.leafBroad, isPilea ? 0x62aa68 : 0x84cc84, { clearcoat: 0.38, roughness: 0.28 });
+    const coinGeo = isPilea ? getCachedFleshyLeafGeo(0.088, 0.086, 0.007, 0.06, 0.22, 0.45) : null;
+    const count = isPilea ? 16 : 22;
+    for (let i = 0; i < count; i++) {
+      const ang = i * 2.39996;
+      const tier = i / count;
+      const h = 0.09 + (1 - tier) * 0.14 + rng() * 0.04;
+      const reach = 0.04 + tier * 0.13;
+      const pCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(Math.cos(ang) * 0.015, soilY - 0.01, Math.sin(ang) * 0.015),
+        new THREE.Vector3(Math.cos(ang) * reach * 0.55, soilY + h * 0.72, Math.sin(ang) * reach * 0.55),
+        new THREE.Vector3(Math.cos(ang) * reach, soilY + h, Math.sin(ang) * reach),
+      ]);
+      const pNode = new THREE.Group();
+      pNode.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(pCurve, 8, 0.0048, 0.003, 5), greenStemMat)));
+      const lGeo = isPilea
+        ? coinGeo
+        : getCachedSculptedLeafGeo(0.095 + tier * 0.035, 0.088 + tier * 0.030, 0.20, 0.26, 0.20, 0.0, { cup: 0.14 });
+      const lm = setShadowFlags(new THREE.Mesh(lGeo, tier < 0.35 ? mTip : mLeaf), true, true);
+      lm.position.set(Math.cos(ang) * reach, soilY + h, Math.sin(ang) * reach);
+      lm.rotation.order = "YXZ";
+      lm.rotation.set(0, -ang, isPilea ? -0.18 : (0.32 - tier * 0.22));
+      pNode.add(lm);
+      addSwayPart(pNode, 0, 0, 0, 0, 0, 0, 0.014);
+    }
+  } else if (sp.form === "aloe") {
+    // True thick sculpted fleshy 3D succulent aloe blades with pale marginal teeth
+    const mAloe = getCachedBotanicalMat("aloe_3d_fleshy", pbr.leafAloe, 0xffffff, { clearcoat: 0.30, roughness: 0.34, sheenColor: 0x9cd8a4 });
+    const mAloeInner = getCachedBotanicalMat("aloe_3d_inner", pbr.leafAloe, 0xd4f4d0, { clearcoat: 0.32, roughness: 0.32 });
+    const cnt = 18;
+    for (let i = 0; i < cnt; i++) {
+      const ang = i * 2.39996 + (rng() - 0.5) * 0.14;
+      const tier = i / (cnt - 1);
+      const len = 0.20 + tier * 0.17;
+      const wid = 0.056 + tier * 0.018;
+      const thick = 0.024 + tier * 0.008;
+      const geo = getCachedFleshyLeafGeo(len, wid, thick, -0.06, 0.36, 0.72);
+      const m = setShadowFlags(new THREE.Mesh(geo, tier < 0.3 ? mAloeInner : mAloe), true, true);
+      const rad = 0.014 + tier * 0.052;
+      const pitch = 1.24 - tier * 0.66;
+      addSwayPart(m, Math.cos(ang) * rad, soilY, Math.sin(ang) * rad, -ang, pitch, 0, 0.010);
+    }
+  } else if (sp.form === "snake" || sp.form === "dracaena" || sp.form === "spider") {
+    const pack = sp.form === "snake" ? pbr.leafSnake : (sp.form === "dracaena" ? pbr.leafDracaena : pbr.leafSpider);
+    const mBlade = getCachedBotanicalMat(`${sp.form}_blade`, pack, 0xffffff, { clearcoat: 0.28, roughness: 0.34 });
+    const cnt = sp.form === "snake" ? 13 : (sp.form === "spider" ? 26 : 22);
     if (sp.form === "dracaena") {
-      const cane = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.CylinderGeometry(0.022, 0.028, 0.24, 12)), trunkMat));
-      cane.position.y = soilY + 0.11;
+      const caneGeo = getCachedPlantGeo("dracaena_cane", () => new THREE.CylinderGeometry(0.023, 0.030, 0.25, 12));
+      const cane = setShadowFlags(new THREE.Mesh(caneGeo, trunkMat));
+      cane.position.y = soilY + 0.115;
       grp.add(cane);
     }
-    const baseRise = sp.form === "dracaena" ? soilY + 0.20 : soilY;
+    const baseRise = sp.form === "dracaena" ? soilY + 0.21 : soilY;
     for (let i = 0; i < cnt; i++) {
-      const ang = i * 2.39996 + (rng() - 0.5) * 0.18;
+      const ang = i * 2.39996 + (rng() - 0.5) * 0.16;
       const tier = i / cnt;
-      let len = 0.32 + rng() * 0.10;
+      let len = 0.34 + rng() * 0.10;
       let wid = 0.068;
       let arch = 0.16;
       let droop = 0.22;
       let pitch = 0.85;
+      let twist = (rng() - 0.5) * 0.35;
       if (sp.form === "snake") {
-        len = 0.38 + (1 - tier) * 0.20;
-        wid = 0.088;
-        arch = 0.05;
+        len = 0.38 + (1 - tier) * 0.22;
+        wid = 0.090;
+        arch = 0.06;
         droop = 0.04;
-        pitch = 1.38 - tier * 0.22;
-      } else if (sp.form === "aloe") {
-        len = 0.20 + tier * 0.14;
-        wid = 0.072;
-        arch = -0.10;
-        droop = 0.14;
-        pitch = 1.15 - tier * 0.55;
+        pitch = 1.40 - tier * 0.22;
+        twist = (i % 2 === 0 ? 1 : -1) * (0.28 + rng() * 0.24);
       } else if (sp.form === "spider") {
-        len = 0.28 + tier * 0.08;
+        len = 0.28 + tier * 0.10;
         wid = 0.052;
-        arch = 0.36;
-        droop = 0.56;
-        pitch = 0.98 - tier * 0.34;
+        arch = 0.38;
+        droop = 0.58;
+        pitch = 1.00 - tier * 0.38;
       } else {
-        len = 0.26 + tier * 0.08;
-        wid = 0.058;
-        arch = 0.26;
+        len = 0.27 + tier * 0.09;
+        wid = 0.060;
+        arch = 0.28;
         droop = 0.54;
-        pitch = 1.05 - tier * 0.62;
+        pitch = 1.08 - tier * 0.64;
       }
-      const geo = makeCurvedLeafCardGeo(tr, len, wid, arch, droop, 0.20, (rng() - 0.5) * 0.32, 8, 2);
+      const geo = getCachedSculptedLeafGeo(len, wid, arch, droop, 0.24, twist, { cup: 0.12, tipCurl: 0.15, segsLen: 10, segsW: 4 });
       const m = setShadowFlags(new THREE.Mesh(geo, mBlade), true, true);
-      const rad = sp.form === "dracaena" ? 0.014 : 0.02 + tier * 0.06;
-      addSwayPart(m, Math.cos(ang) * rad, baseRise, Math.sin(ang) * rad, -ang, pitch, 0, 0.015);
+      const rad = sp.form === "dracaena" ? 0.014 : 0.02 + tier * 0.062;
+      addSwayPart(m, Math.cos(ang) * rad, baseRise, Math.sin(ang) * rad, -ang, pitch, 0, 0.017);
     }
     if (sp.form === "spider") {
-      // 2 graceful hanging stolon runners with baby spiderettes (stopping well above desk y > 0.14!)
-      for (let s = 0; s < 2; s++) {
-        const sa = s * 2.8 + 0.7;
+      for (let s = 0; s < 3; s++) {
+        const sa = s * 2.1 + 0.4;
         const sc = new THREE.CatmullRomCurve3([
           new THREE.Vector3(Math.cos(sa) * 0.04, soilY + 0.04, Math.sin(sa) * 0.04),
-          new THREE.Vector3(Math.cos(sa) * 0.20, soilY + 0.16, Math.sin(sa) * 0.20),
-          new THREE.Vector3(Math.cos(sa) * 0.28, Math.max(0.15, soilY - 0.05), Math.sin(sa) * 0.28),
+          new THREE.Vector3(Math.cos(sa) * 0.21, soilY + 0.17, Math.sin(sa) * 0.21),
+          new THREE.Vector3(Math.cos(sa) * 0.29, Math.max(0.15, soilY - 0.04), Math.sin(sa) * 0.29),
         ]);
-        grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(sc, 12, 0.004, 6, false)), greenStemMat)));
+        grp.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(sc, 12, 0.0045, 0.0028, 5), greenStemMat)));
         const tipPt = sc.getPointAt(1);
-        for (let b = 0; b < 4; b++) {
-          const ba = (b / 4) * Math.PI * 2;
-          const bGeo = makeCurvedLeafCardGeo(tr, 0.09, 0.024, 0.24, 0.52, 0.14);
+        for (let b = 0; b < 5; b++) {
+          const ba = (b / 5) * Math.PI * 2;
+          const bGeo = getCachedSculptedLeafGeo(0.095, 0.024, 0.26, 0.54, 0.16);
           const bm = setShadowFlags(new THREE.Mesh(bGeo, mBlade), true, true);
-          addSwayPart(bm, tipPt.x, tipPt.y, tipPt.z, ba, 0.35, 0, 0.022);
+          addSwayPart(bm, tipPt.x, tipPt.y, tipPt.z, ba, 0.36, 0, 0.024);
         }
       }
     }
@@ -4536,222 +4980,288 @@ function buildSpeciesPlantProp(tr, mats, aoTex, speciesId) {
     const isCal = sp.form === "calathea";
     const isLily = sp.form === "peace_lily";
     const pack = isCal ? pbr.leafCalathea : pbr.leafBroad;
-    const mLeaf = makeBotanicalMat(tr, pack, isCal ? 0xffffff : (isLily ? 0x3b8048 : 0x34783e), { clearcoat: 0.32, roughness: 0.34 });
+    const mLeaf = getCachedBotanicalMat(`${sp.form}_main`, pack, isCal ? 0xffffff : (isLily ? 0x387d45 : 0x2f743a), { clearcoat: 0.36, roughness: 0.30 });
 
     if (sp.form === "zz") {
-      // 6 stout arching rachis stems + 36 glossy paired oval leaflets
-      for (let s = 0; s < 6; s++) {
-        const sa = (s / 6) * Math.PI * 2 + rng() * 0.3;
-        const h = 0.34 + rng() * 0.12;
+      for (let s = 0; s < 7; s++) {
+        const sa = (s / 7) * Math.PI * 2 + rng() * 0.3;
+        const h = 0.35 + rng() * 0.12;
         const sCurve = new THREE.CatmullRomCurve3([
           new THREE.Vector3(Math.cos(sa) * 0.02, soilY - 0.01, Math.sin(sa) * 0.02),
-          new THREE.Vector3(Math.cos(sa) * 0.06, soilY + h * 0.55, Math.sin(sa) * 0.06),
-          new THREE.Vector3(Math.cos(sa) * 0.13, soilY + h, Math.sin(sa) * 0.13),
+          new THREE.Vector3(Math.cos(sa) * 0.06, soilY + h * 0.56, Math.sin(sa) * 0.06),
+          new THREE.Vector3(Math.cos(sa) * 0.135, soilY + h, Math.sin(sa) * 0.135),
         ]);
         const rNode = new THREE.Group();
-        rNode.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(sCurve, 10, 0.0085, 6, false)), greenStemMat)));
-        for (let p = 0; p < 6; p++) {
-          const pt = sCurve.getPointAt(0.28 + (p / 5) * 0.70);
+        rNode.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(sCurve, 10, 0.012, 0.005, 6), greenStemMat)));
+        for (let p = 0; p < 7; p++) {
+          const pt = sCurve.getPointAt(0.24 + (p / 6) * 0.74);
           const side = p % 2 === 0 ? 1 : -1;
-          const lGeo = makeCurvedLeafCardGeo(tr, 0.105, 0.068, 0.16, 0.18, 0.18);
+          const lGeo = getCachedSculptedLeafGeo(0.105, 0.068, 0.18, 0.18, 0.22, 0.0, { cup: 0.14 });
           const lm = setShadowFlags(new THREE.Mesh(lGeo, mLeaf), true, true);
           lm.position.copy(pt);
           lm.rotation.order = "YXZ";
           lm.rotation.set(0, -sa + side * 1.15, 0.32);
           rNode.add(lm);
         }
-        addSwayPart(rNode, 0, 0, 0, 0, 0, 0, 0.014);
+        addSwayPart(rNode, 0, 0, 0, 0, 0, 0, 0.015);
       }
     } else {
-      const cnt = isCal ? 14 : 16;
+      const cnt = isCal ? 15 : 17;
+      const calStemMat = isCal
+        ? getCachedPlantMat("calathea_stem", () => new THREE.MeshStandardMaterial({ color: 0x703244, roughness: 0.56 }))
+        : greenStemMat;
       for (let i = 0; i < cnt; i++) {
-        const ang = (i / cnt) * Math.PI * 2 + (rng() - 0.5) * 0.25;
+        const ang = (i / cnt) * Math.PI * 2 + (rng() - 0.5) * 0.24;
         const tier = i < 6 ? 1 : 0;
-        const h = (tier ? 0.22 : 0.13) + rng() * 0.08;
-        const reach = (tier ? 0.08 : 0.14) + rng() * 0.05;
+        const h = (tier ? 0.23 : 0.13) + rng() * 0.08;
+        const reach = (tier ? 0.08 : 0.145) + rng() * 0.05;
         const pCurve = new THREE.CatmullRomCurve3([
           new THREE.Vector3(Math.cos(ang) * 0.02, soilY - 0.01, Math.sin(ang) * 0.02),
+          new THREE.Vector3(Math.cos(ang) * reach * 0.6, soilY + h * 0.65, Math.sin(ang) * reach * 0.6),
           new THREE.Vector3(Math.cos(ang) * reach, soilY + h, Math.sin(ang) * reach),
         ]);
         const pNode = new THREE.Group();
-        const stemMat = isCal
-          ? tr.mat(new THREE.MeshStandardMaterial({ color: 0x703444, roughness: 0.6 }))
-          : greenStemMat;
-        pNode.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(pCurve, 8, 0.0055, 6, false)), stemMat)));
-        const lGeo = makeCurvedLeafCardGeo(tr, isCal ? 0.20 : 0.22, isCal ? 0.135 : 0.115, 0.22, 0.38, 0.16, (rng() - 0.5) * 0.22);
+        pNode.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(pCurve, 8, 0.0065, 0.004, 6), calStemMat)));
+        const lGeo = getCachedSculptedLeafGeo(isCal ? 0.21 : 0.23, isCal ? 0.14 : 0.118, 0.24, 0.38, 0.20, (rng() - 0.5) * 0.22, { cup: 0.12, waveAmp: isCal ? 0.026 : 0.014 });
         const lm = setShadowFlags(new THREE.Mesh(lGeo, mLeaf), true, true);
         lm.position.set(Math.cos(ang) * reach, soilY + h, Math.sin(ang) * reach);
         lm.rotation.order = "YXZ";
         lm.rotation.set(0, -ang, 0.16 - tier * 0.10);
         pNode.add(lm);
-        addSwayPart(pNode, 0, 0, 0, 0, 0, 0, 0.015);
+        addSwayPart(pNode, 0, 0, 0, 0, 0, 0, 0.016);
       }
       if (isLily) {
-        const mSpathe = makeBotanicalMat(tr, pbr.flowerPeaceLily, 0xffffff, { roughness: 0.42, sheenColor: 0xffffff });
-        for (let f = 0; f < 4; f++) {
-          const fa = (f / 4) * Math.PI * 2 + 0.45;
-          const fh = 0.34 + (f % 2) * 0.07;
-          const fr = 0.08;
+        // Sculpted 3D cupped snow-white peace-lily spathe hoods wrapping golden-cream spadix cylinders
+        const mSpathe = getCachedBotanicalMat("peace_lily_spathe3d", null, 0xfaf8f2, { roughness: 0.34, clearcoat: 0.24, sheenColor: 0xffffff, subsurfaceColor: 0x323a2c });
+        const mSpadix = getCachedPlantMat("peace_lily_spadix", () => new THREE.MeshStandardMaterial({ color: 0xe6cb7a, roughness: 0.72, bumpMap: pbr.terracotta.bumpMap, bumpScale: 0.006 }));
+        const hoodGeo = getCachedSculptedLeafGeo(0.135, 0.098, 0.26, 0.08, 0.42, 0.0, { cup: -0.32, tipCurl: 0.18, segsLen: 9, segsW: 6 });
+        const spadixGeo = getCachedPlantGeo("peace_lily_spadix_geo", () => new THREE.CylinderGeometry(0.0085, 0.0095, 0.072, 10));
+        for (let f = 0; f < 5; f++) {
+          const fa = (f / 5) * Math.PI * 2 + 0.42;
+          const fh = 0.34 + (f % 2) * 0.075;
+          const fr = 0.085;
           const sc = new THREE.CatmullRomCurve3([
             new THREE.Vector3(Math.cos(fa) * 0.02, soilY - 0.01, Math.sin(fa) * 0.02),
+            new THREE.Vector3(Math.cos(fa) * fr * 0.65, soilY + fh * 0.65, Math.sin(fa) * fr * 0.65),
             new THREE.Vector3(Math.cos(fa) * fr, soilY + fh, Math.sin(fa) * fr),
           ]);
           const fNode = new THREE.Group();
-          fNode.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(sc, 8, 0.006, 6, false)), greenStemMat)));
-          const flGeo = makeCurvedLeafCardGeo(tr, 0.14, 0.105, 0.18, 0.10, 0.28);
-          const fl = setShadowFlags(new THREE.Mesh(flGeo, mSpathe), true, true);
-          fl.position.set(Math.cos(fa) * fr, soilY + fh, Math.sin(fa) * fr);
-          fl.rotation.order = "YXZ";
-          fl.rotation.set(0, -fa, 0.85);
-          fNode.add(fl);
+          fNode.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(sc, 8, 0.0065, 0.0045, 6), greenStemMat)));
+          const hoodGrp = new THREE.Group();
+          hoodGrp.position.set(Math.cos(fa) * fr, soilY + fh, Math.sin(fa) * fr);
+          hoodGrp.rotation.order = "YXZ";
+          hoodGrp.rotation.set(0, -fa, 0.92);
+          hoodGrp.add(setShadowFlags(new THREE.Mesh(hoodGeo, mSpathe), true, true));
+          const spad = setShadowFlags(new THREE.Mesh(spadixGeo, mSpadix), true, true);
+          spad.rotation.z = -Math.PI * 0.5;
+          spad.position.set(0.056, 0.026, 0);
+          hoodGrp.add(spad);
+          fNode.add(hoodGrp);
           addSwayPart(fNode, 0, 0, 0, 0, 0, 0, 0.018);
         }
       }
     }
   } else if (sp.form === "orchid") {
-    const mBaseLeaf = makeBotanicalMat(tr, pbr.leafBroad, 0x3b7844, { clearcoat: 0.30, roughness: 0.36 });
-    const mBloom = makeBotanicalMat(tr, pbr.flowerOrchid, 0xffffff, { roughness: 0.44, sheenColor: 0xffd2ec });
+    const mBaseLeaf = getCachedBotanicalMat("orchid_base_leaf", pbr.leafBroad, 0x347440, { clearcoat: 0.34, roughness: 0.32 });
+    const mPetal = getCachedBotanicalMat("orchid_petal3d", null, 0xfdf2f8, { roughness: 0.36, clearcoat: 0.22, sheenColor: 0xffcce8, subsurfaceColor: 0x5c2444 });
+    const mLip = getCachedBotanicalMat("orchid_lip3d", null, 0xc82274, { roughness: 0.40, clearcoat: 0.26, sheenColor: 0xffd268, subsurfaceColor: 0x540a2a });
+    const mCenter = getCachedPlantMat("orchid_center", () => new THREE.MeshStandardMaterial({ color: 0xffd44d, roughness: 0.45 }));
+    const mBud = getCachedBotanicalMat("orchid_bud3d", null, 0xe8a4cc, { roughness: 0.38, clearcoat: 0.28 });
+
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 + 0.3;
-      const lGeo = makeCurvedLeafCardGeo(tr, 0.19, 0.085, 0.18, 0.32, 0.24);
+      const lGeo = getCachedSculptedLeafGeo(0.20, 0.088, 0.20, 0.32, 0.28, 0.0, { cup: 0.16 });
       const lm = setShadowFlags(new THREE.Mesh(lGeo, mBaseLeaf), true, true);
       addSwayPart(lm, Math.cos(a) * 0.025, soilY, Math.sin(a) * 0.025, -a, 0.44, 0, 0.010);
     }
-    // Slender bamboo stake + 2 graceful arching orchid flower spikes with 6 detailed moth blossoms
-    const stake = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.CylinderGeometry(0.0045, 0.0055, 0.44, 6)), trunkMat));
-    stake.position.set(0.02, soilY + 0.21, -0.02);
+
+    const stakeGeo = getCachedPlantGeo("orchid_stake", () => new THREE.CylinderGeometry(0.0045, 0.0058, 0.46, 6));
+    const stake = setShadowFlags(new THREE.Mesh(stakeGeo, trunkMat));
+    stake.position.set(0.02, soilY + 0.22, -0.02);
     grp.add(stake);
+
+    const budGeo = getCachedPlantGeo("orchid_bud_geo", () => {
+      const g = new THREE.SphereGeometry(0.013, 10, 8);
+      g.scale(1.0, 1.25, 0.9);
+      return g;
+    });
 
     for (let s = 0; s < 2; s++) {
       const sa = s * 2.4 + 0.5;
       const sc = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, soilY, 0),
         new THREE.Vector3(Math.cos(sa) * 0.04, soilY + 0.28, Math.sin(sa) * 0.04),
-        new THREE.Vector3(Math.cos(sa) * 0.14, soilY + 0.48, Math.sin(sa) * 0.14),
-        new THREE.Vector3(Math.cos(sa) * 0.22, soilY + 0.44, Math.sin(sa) * 0.22),
+        new THREE.Vector3(Math.cos(sa) * 0.14, soilY + 0.49, Math.sin(sa) * 0.14),
+        new THREE.Vector3(Math.cos(sa) * 0.23, soilY + 0.45, Math.sin(sa) * 0.23),
       ]);
       const spGrp = new THREE.Group();
-      spGrp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(sc, 14, 0.0055, 6, false)), greenStemMat)));
-      for (let b = 0; b < 3; b++) {
-        const pt = sc.getPointAt(0.54 + b * 0.21);
-        const fGeo = makeCurvedLeafCardGeo(tr, 0.105, 0.105, 0.08, 0.05, 0.16);
-        fGeo.translate(-0.0525, 0, 0);
-        const fl = setShadowFlags(new THREE.Mesh(fGeo, mBloom), true, true);
-        fl.position.copy(pt);
-        fl.rotation.order = "YXZ";
-        fl.rotation.set(0.35, -sa + (b % 2 === 0 ? 0.35 : -0.35), 0.72);
-        spGrp.add(fl);
+      spGrp.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(sc, 16, 0.0065, 0.0032, 6), greenStemMat)));
+      for (let b = 0; b < 4; b++) {
+        const pt = sc.getPointAt(0.46 + b * 0.155);
+        const bloom = build3DOrchidBloom(mPetal, mLip, mCenter, 1.0 - b * 0.08);
+        bloom.position.copy(pt);
+        bloom.rotation.order = "YXZ";
+        bloom.rotation.set(0.28, -sa + Math.PI * 0.5 + (b % 2 === 0 ? 0.36 : -0.36), 0.12);
+        spGrp.add(bloom);
       }
+      const budPt = sc.getPointAt(0.98);
+      const bud = setShadowFlags(new THREE.Mesh(budGeo, mBud));
+      bud.position.copy(budPt);
+      spGrp.add(bud);
       addSwayPart(spGrp, 0, 0, 0, 0, 0, 0, 0.020);
     }
   } else if (sp.form === "lavender" || sp.form === "rosemary") {
     const isLav = sp.form === "lavender";
-    const mNeedle = makeBotanicalMat(tr, pbr.leafNeedle, isLav ? 0xb4cab8 : 0x9ac098, { roughness: 0.66 });
-    const cnt = isLav ? 16 : 26;
+    const mNeedle = getCachedBotanicalMat(`${sp.form}_needle`, pbr.leafNeedle, isLav ? 0xb4cab8 : 0x9ac098, { roughness: 0.62 });
+    const cnt = isLav ? 18 : 28;
     for (let i = 0; i < cnt; i++) {
       const a = (i / cnt) * Math.PI * 2 + (rng() - 0.5) * 0.28;
       const tier = i / cnt;
-      const len = (isLav ? 0.20 : 0.24) + rng() * 0.08;
-      const lGeo = makeCurvedLeafCardGeo(tr, len, isLav ? 0.11 : 0.13, 0.14, 0.12, 0.12);
+      const len = (isLav ? 0.20 : 0.25) + rng() * 0.08;
+      const lGeo = getCachedSculptedLeafGeo(len, isLav ? 0.11 : 0.135, 0.16, 0.12, 0.16);
       const lm = setShadowFlags(new THREE.Mesh(lGeo, mNeedle), true, true);
-      addSwayPart(lm, Math.cos(a) * (0.02 + tier * 0.05), soilY, Math.sin(a) * (0.02 + tier * 0.05), -a, 1.05 - tier * 0.45, 0, 0.014);
+      addSwayPart(lm, Math.cos(a) * (0.02 + tier * 0.055), soilY, Math.sin(a) * (0.02 + tier * 0.055), -a, 1.05 - tier * 0.45, 0, 0.015);
     }
     if (isLav) {
-      const mSpike = makeBotanicalMat(tr, pbr.flowerLavender, 0xffffff, { roughness: 0.68, sheenColor: 0xc2a8ff });
+      // Sculpted volumetric 3D lavender bud whorls along tall slender curved stems
+      const mBudA = getCachedBotanicalMat("lav_bud_a", null, 0x7b56c4, { roughness: 0.58, sheenColor: 0xd0bcff, subsurfaceColor: 0x361e66 });
+      const mBudB = getCachedBotanicalMat("lav_bud_b", null, 0xa27ee2, { roughness: 0.54, sheenColor: 0xe2d4ff, subsurfaceColor: 0x422678 });
+      const budGeo = getCachedPlantGeo("lav_bud_unit", () => {
+        const g = new THREE.SphereGeometry(0.0082, 7, 6);
+        g.scale(0.85, 1.45, 0.85);
+        return g;
+      });
       for (let s = 0; s < 14; s++) {
         const a = (s / 14) * Math.PI * 2 + rng() * 0.3;
-        const len = 0.26 + rng() * 0.11;
-        const sGeo = makeCurvedLeafCardGeo(tr, len, 0.085, 0.12, 0.08, 0.10);
-        const sm = setShadowFlags(new THREE.Mesh(sGeo, mSpike), true, true);
-        addSwayPart(sm, Math.cos(a) * (0.02 + (s % 3) * 0.025), soilY + 0.02, Math.sin(a) * (0.02 + (s % 3) * 0.025), -a, 1.32 - (s % 3) * 0.14, 0, 0.022);
+        const h = 0.25 + rng() * 0.12;
+        const lean = 0.035 + rng() * 0.055;
+        const sc = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(lean * 0.45, h * 0.55, 0),
+          new THREE.Vector3(lean, h, 0),
+        ]);
+        const stalk = new THREE.Group();
+        stalk.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(sc, 8, 0.0036, 0.0020, 5), greenStemMat)));
+        for (let row = 0; row < 6; row++) {
+          const rt = 0.58 + (row / 5) * 0.40;
+          const pt = sc.getPointAt(rt);
+          const budsInRow = row < 4 ? 4 : 3;
+          for (let k = 0; k < budsInRow; k++) {
+            const ba = (k / budsInRow) * Math.PI * 2 + row * 0.7;
+            const bm = setShadowFlags(new THREE.Mesh(budGeo, (row + k) % 2 === 0 ? mBudA : mBudB), true, false);
+            bm.position.set(pt.x + Math.cos(ba) * 0.0085, pt.y, pt.z + Math.sin(ba) * 0.0085);
+            bm.rotation.z = Math.cos(ba) * 0.25;
+            stalk.add(bm);
+          }
+        }
+        addSwayPart(stalk, Math.cos(a) * (0.02 + (s % 3) * 0.026), soilY + 0.01, Math.sin(a) * (0.02 + (s % 3) * 0.026), -a, 0.08 * (s % 3), 0, 0.024);
       }
     }
-  } else if (sp.form === "ivy" || sp.form === "begonia") {
-    const isIvy = sp.form === "ivy";
-    const mLeaf = makeBotanicalMat(tr, isIvy ? pbr.leafIvy : pbr.leafBroad, isIvy ? 0xffffff : 0x528056, { clearcoat: 0.22 });
-    // Crown foliage cards
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2 + rng() * 0.3;
-      const len = 0.12 + rng() * 0.05;
-      const lGeo = makeCurvedLeafCardGeo(tr, len, len * 0.96, 0.22, 0.32, 0.14);
+  } else if (sp.form === "ivy" || sp.form === "pothos" || sp.form === "begonia") {
+    const isTrailing = sp.form === "ivy" || sp.form === "pothos";
+    const pack = sp.form === "ivy" ? pbr.leafIvy : pbr.leafBroad;
+    const tint = sp.form === "pothos" ? 0xd2f09a : (sp.form === "ivy" ? 0xffffff : 0x4c7e52);
+    const mLeaf = getCachedBotanicalMat(`${sp.form}_main`, pack, tint, { clearcoat: 0.28, roughness: 0.34 });
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + rng() * 0.28;
+      const len = 0.125 + rng() * 0.048;
+      const lGeo = getCachedSculptedLeafGeo(len, len * 0.96, 0.22, 0.32, 0.18, 0.0, { cup: 0.12 });
       const lm = setShadowFlags(new THREE.Mesh(lGeo, mLeaf), true, true);
-      addSwayPart(lm, Math.cos(a) * (0.02 + (i % 3) * 0.04), soilY + 0.02, Math.sin(a) * (0.02 + (i % 3) * 0.04), -a, 0.65 - (i % 3) * 0.22, 0, 0.014);
+      addSwayPart(lm, Math.cos(a) * (0.02 + (i % 3) * 0.042), soilY + 0.02, Math.sin(a) * (0.02 + (i % 3) * 0.042), -a, 0.65 - (i % 3) * 0.22, 0, 0.015);
     }
-    if (isIvy) {
-      // 6 cascading trailing vines draping gracefully over the pot rim (staying above y >= 0.065!)
-      for (let v = 0; v < 6; v++) {
-        const va = (v / 6) * Math.PI * 2 + 0.25;
-        const dropY = 0.075 + (v % 3) * 0.032;
+    if (isTrailing) {
+      // 7 lush cascading 3D trailing vines draping organically over the thickened pot rim
+      for (let v = 0; v < 7; v++) {
+        const va = (v / 7) * Math.PI * 2 + 0.22;
+        const dropY = 0.072 + (v % 3) * 0.032;
         const vc = new THREE.CatmullRomCurve3([
           new THREE.Vector3(Math.cos(va) * 0.06, soilY + 0.02, Math.sin(va) * 0.06),
-          new THREE.Vector3(Math.cos(va) * (potR + 0.04), potTopY + 0.02, Math.sin(va) * (potR + 0.04)),
-          new THREE.Vector3(Math.cos(va) * (potR + 0.065), dropY + 0.05, Math.sin(va) * (potR + 0.065)),
-          new THREE.Vector3(Math.cos(va) * (potR + 0.055), dropY, Math.sin(va) * (potR + 0.055)),
+          new THREE.Vector3(Math.cos(va) * (potR + 0.042), potTopY + 0.024, Math.sin(va) * (potR + 0.042)),
+          new THREE.Vector3(Math.cos(va) * (potR + 0.072), dropY + 0.055, Math.sin(va) * (potR + 0.072)),
+          new THREE.Vector3(Math.cos(va) * (potR + 0.060), dropY, Math.sin(va) * (potR + 0.060)),
         ]);
         const vNode = new THREE.Group();
-        vNode.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(vc, 12, 0.0045, 5, false)), greenStemMat)));
-        for (let k = 0; k < 4; k++) {
-          const pt = vc.getPointAt(0.28 + k * 0.23);
-          const lGeo = makeCurvedLeafCardGeo(tr, 0.095, 0.092, 0.16, 0.28, 0.12);
+        vNode.add(setShadowFlags(new THREE.Mesh(makeTaperedStemGeo(vc, 12, 0.0052, 0.0028, 5), greenStemMat)));
+        for (let k = 0; k < 5; k++) {
+          const pt = vc.getPointAt(0.22 + k * 0.19);
+          const lGeo = getCachedSculptedLeafGeo(0.098, 0.094, 0.18, 0.28, 0.16, 0.0, { cup: 0.12 });
           const lm = setShadowFlags(new THREE.Mesh(lGeo, mLeaf), true, true);
           lm.position.copy(pt);
           lm.rotation.order = "YXZ";
-          lm.rotation.set(0.35, -va + (k % 2 === 0 ? 0.45 : -0.45), -0.45);
+          lm.rotation.set(0.36, -va + (k % 2 === 0 ? 0.48 : -0.48), -0.44);
           vNode.add(lm);
         }
-        addSwayPart(vNode, 0, 0, 0, 0, 0, 0, 0.018);
+        addSwayPart(vNode, 0, 0, 0, 0, 0, 0, 0.020);
       }
     } else {
-      const mBloom = makeBotanicalMat(tr, pbr.flowerBloom, 0xe85a70, { roughness: 0.52 });
-      for (let f = 0; f < 10; f++) {
-        const fa = (f / 10) * Math.PI * 2 + 0.2;
-        const fGeo = makeCurvedLeafCardGeo(tr, 0.088, 0.088, 0.12, 0.06, 0.16);
-        fGeo.translate(-0.044, 0, 0);
-        const fm = setShadowFlags(new THREE.Mesh(fGeo, mBloom), true, true);
-        addSwayPart(fm, Math.cos(fa) * (0.04 + (f % 2) * 0.04), soilY + 0.08 + (f % 3) * 0.03, Math.sin(fa) * (0.04 + (f % 2) * 0.04), -fa, 0.45, 0, 0.016);
+      const mBloom = getCachedBotanicalMat("begonia_bloom3d", null, 0xe84866, { roughness: 0.44, clearcoat: 0.16, sheenColor: 0xffb6c8, subsurfaceColor: 0x5c1222 });
+      const mCtr = getCachedPlantMat("begonia_ctr", () => new THREE.MeshStandardMaterial({ color: 0xffd25a, roughness: 0.50 }));
+      for (let f = 0; f < 9; f++) {
+        const fa = (f / 9) * Math.PI * 2 + 0.2;
+        const fl = build3DRosetteBloom(mBloom, mCtr, 0.036, 2);
+        addSwayPart(fl, Math.cos(fa) * (0.045 + (f % 2) * 0.045), soilY + 0.09 + (f % 3) * 0.032, Math.sin(fa) * (0.045 + (f % 2) * 0.045), -fa, 0.24, 0.18, 0.017);
       }
     }
   } else if (sp.form === "bamboo") {
-    // 5 segmented jointed bamboo culms with raised nodal rings + red ribbon + 20 dainty leaf sprays
-    const culmMat = tr.mat(new THREE.MeshPhysicalMaterial({ color: 0x528f3c, roughness: 0.34, clearcoat: 0.35 }));
-    const nodeRingMat = tr.mat(new THREE.MeshStandardMaterial({ color: 0x7ab852, roughness: 0.45 }));
-    const tieMat = tr.mat(new THREE.MeshStandardMaterial({ color: 0x9e1b24, roughness: 0.58 }));
-    const mBamLeaf = makeBotanicalMat(tr, pbr.leafBamboo, 0xffffff, { clearcoat: 0.22 });
+    const culmMat = getCachedPlantMat("bamboo_culm", () => new THREE.MeshPhysicalMaterial({ color: 0x4e8d38, roughness: 0.30, clearcoat: 0.42 }));
+    const nodeRingMat = getCachedPlantMat("bamboo_node_ring", () => new THREE.MeshStandardMaterial({ color: 0x7ebe54, roughness: 0.42 }));
+    const tieMat = getCachedPlantMat("bamboo_tie", () => new THREE.MeshStandardMaterial({ color: 0xa41c26, roughness: 0.54 }));
+    const mBamLeaf = getCachedBotanicalMat("bamboo_leaf", pbr.leafBamboo, 0xffffff, { clearcoat: 0.26, roughness: 0.34 });
 
-    const tie = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TorusGeometry(0.068, 0.006, 8, 24)), tieMat));
-    tie.rotation.x = Math.PI / 2;
+    const tieGeo = getCachedPlantGeo("bamboo_tie_geo", () => {
+      const g = new THREE.TorusGeometry(0.068, 0.0065, 8, 24);
+      g.rotateX(Math.PI / 2);
+      return g;
+    });
+    const tie = setShadowFlags(new THREE.Mesh(tieGeo, tieMat));
     tie.position.y = soilY + 0.16;
     grp.add(tie);
 
+    const ringGeo = getCachedPlantGeo("bamboo_ring_geo", () => {
+      const g = new THREE.TorusGeometry(0.021, 0.0038, 6, 14);
+      g.rotateX(Math.PI / 2);
+      return g;
+    });
     for (let i = 0; i < 5; i++) {
       const ang = (i / 5) * Math.PI * 2;
-      const h = 0.34 + (i % 3) * 0.095;
+      const h = 0.35 + (i % 3) * 0.095;
       const px = Math.cos(ang) * 0.046;
       const pz = Math.sin(ang) * 0.046;
-      const culm = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.CylinderGeometry(0.019, 0.022, h, 10)), culmMat));
+      const culmGeo = getCachedPlantGeo(`bamboo_culm_${h.toFixed(3)}`, () => new THREE.CylinderGeometry(0.019, 0.022, h, 10));
+      const culm = setShadowFlags(new THREE.Mesh(culmGeo, culmMat));
       culm.position.set(px, soilY + h * 0.48, pz);
       grp.add(culm);
 
-      // Raised bamboo internode rings
       for (let seg = 1; seg <= 3; seg++) {
-        const ring = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TorusGeometry(0.021, 0.0036, 6, 14)), nodeRingMat));
-        ring.rotation.x = Math.PI / 2;
+        const ring = setShadowFlags(new THREE.Mesh(ringGeo, nodeRingMat));
         ring.position.set(px, soilY + (seg / 3.6) * h, pz);
         grp.add(ring);
       }
 
-      for (let l = 0; l < 4; l++) {
-        const la = ang + l * 1.55;
-        const lGeo = makeCurvedLeafCardGeo(tr, 0.16, 0.12, 0.22, 0.42, 0.16);
+      for (let l = 0; l < 5; l++) {
+        const la = ang + l * 1.25;
+        const lGeo = getCachedSculptedLeafGeo(0.165, 0.118, 0.24, 0.44, 0.18);
         const lm = setShadowFlags(new THREE.Mesh(lGeo, mBamLeaf), true, true);
-        addSwayPart(lm, px, soilY + h * (0.76 + (l % 2) * 0.14), pz, -la, 0.45 + rng() * 0.3, 0, 0.018);
+        addSwayPart(lm, px, soilY + h * (0.74 + (l % 2) * 0.16), pz, -la, 0.45 + rng() * 0.3, 0, 0.019);
       }
     }
   }
 
-  grp.add(makeContactAODisc(tr, aoTex, saucerR * 1.15, saucerR * 1.15, 0.85));
+  grp.add(makeContactAODisc(null, aoTex, saucerR * 1.15, saucerR * 1.15, 0.85));
   getPropGroundingHelper(grp);
-  return { grp, fernFronds, speciesId: sp.id };
+  return { root: grp, speciesId: sp.id };
+}
+
+export function buildSpeciesPlantProp(tr, mats, aoTex, speciesId) {
+  const sp = resolvePlantSpecies(speciesId);
+  const cacheKey = sp.id;
+  let proto = _plantAssetCache.prototypes.get(cacheKey);
+  if (!proto) {
+    const pbr = getCachedPBRTextures();
+    proto = buildSpeciesPlantPrototype(pbr, aoTex || pbr.contactAO, sp);
+    _plantAssetCache.prototypes.set(cacheKey, proto);
+  }
+  return clonePlantPrototype(proto);
 }
 
 function buildPlantProp(tr, mats, aoTex) {
@@ -4761,7 +5271,7 @@ function buildPlantProp(tr, mats, aoTex) {
 export function syncMultiPlants(props3d, plantIds, surfaceId = "desk", customPositions = null, layout = null) {
   if (!props3d || !props3d.nodes || !props3d._tr) return;
   const want = Array.isArray(plantIds)
-    ? [...new Set(plantIds.filter((id) => PLANT_SPECIES.some((s) => s.id === id)))].slice(0, 6)
+    ? [...new Set(plantIds.map((id) => resolvePlantSpecies(id).id).filter((id) => PLANT_SPECIES.some((s) => s.id === id) || ["pothos", "palm", "pilea"].includes(id)))].slice(0, 6)
     : [];
 
   const legacyPlant = props3d.nodes.get("plant");
@@ -5117,56 +5627,8 @@ export function buildAllDeskProps3D() {
         metalness: 0.0,
       })
     ),
-    terracotta: tr.mat(
-      new THREE.MeshStandardMaterial({
-        map: pbr.terracotta.map,
-        roughnessMap: pbr.terracotta.roughnessMap,
-        bumpMap: pbr.terracotta.bumpMap,
-        bumpScale: 0.006,
-        roughness: 0.88,
-        metalness: 0.0,
-      })
-    ),
-    soil: tr.mat(
-      new THREE.MeshStandardMaterial({
-        map: pbr.soil.map,
-        bumpMap: pbr.soil.bumpMap,
-        bumpScale: 0.014,
-        roughnessMap: pbr.soil.roughnessMap,
-        roughness: 0.96,
-        metalness: 0.0,
-      })
-    ),
-    fern: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        map: pbr.leafFern.map,
-        bumpMap: pbr.leafFern.bumpMap,
-        bumpScale: 0.004,
-        roughnessMap: pbr.leafFern.roughnessMap,
-        alphaTest: 0.34,
-        side: THREE.DoubleSide,
-        roughness: 0.56,
-        metalness: 0.0,
-        sheen: 0.32,
-        sheenColor: new THREE.Color(0x9bd464),
-      })
-    ),
-    fernLight: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        map: pbr.leafFern.map,
-        bumpMap: pbr.leafFern.bumpMap,
-        bumpScale: 0.004,
-        roughnessMap: pbr.leafFern.roughnessMap,
-        color: 0xdff2b8,
-        alphaTest: 0.34,
-        side: THREE.DoubleSide,
-        roughness: 0.52,
-        metalness: 0.0,
-        sheen: 0.36,
-        sheenColor: new THREE.Color(0xb6e878),
-      })
-    ),
   };
+  warmUpBotanicalAssets();
 
   const builders = {
     coffee: () => buildCoffeeProp(tr, mats, aoTex),
@@ -5412,7 +5874,7 @@ function resolveCircleBox(p, r, box, bounceVel = false) {
 }
 
 function resolveCircleObstacle(p, r, obs, bounceVel = false) {
-  const minDist = r + (obs.r || 0);
+  const minDist = r + (obs.r || 0) + (Number.isFinite(obs.clearance) ? obs.clearance : 0);
   const dx = p.x - obs.x;
   const dz = p.z - obs.z;
   const d = Math.hypot(dx, dz);
@@ -5538,7 +6000,7 @@ export function resetPropLayout(nodes, surfaceId = "desk", customPositions = nul
         if (!B.visible) continue;
         if (A.isDragged || B.isDragged) continue;
         if (Math.abs(A.p.surfaceY - B.p.surfaceY) >= 0.12) continue;
-        const minDist = A.r + B.r + 0.14;
+        const minDist = A.r + B.r + 0.22;
         const dx = B.p.x - A.p.x;
         const dz = B.p.z - A.p.z;
         const d = Math.hypot(dx, dz);
@@ -5568,6 +6030,7 @@ export function resetPropLayout(nodes, surfaceId = "desk", customPositions = nul
       for (let k = 0; k < obstacles.length; k++) {
         const obs = obstacles[k];
         if (!obs || !Number.isFinite(obs.x) || !Number.isFinite(obs.z)) continue;
+        if (obs.ownerId && obs.ownerId === E.id) continue;
         if (Math.abs(E.p.surfaceY - (Number.isFinite(obs.surfaceY) ? obs.surfaceY : 0)) < 0.12) {
           resolveCircleObstacle(E.p, E.r, obs, false);
         }
@@ -5714,6 +6177,7 @@ export function stepPropPhysics(nodes, dt = 0.016, layout = null, dragState = nu
       for (let k = 0; k < obstacles.length; k++) {
         const obs = obstacles[k];
         if (!obs || !Number.isFinite(obs.x) || !Number.isFinite(obs.z)) continue;
+        if (obs.ownerId && obs.ownerId === E.id) continue;
         if (Math.abs(E.p.surfaceY - (Number.isFinite(obs.surfaceY) ? obs.surfaceY : 0)) < 0.12) {
           resolveCircleObstacle(E.p, E.r, obs, true);
         }
@@ -5847,6 +6311,7 @@ export function auditPropOverlaps(nodes, layout = null) {
     for (let k = 0; k < obstacles.length; k++) {
       const obs = obstacles[k];
       if (!obs || !Number.isFinite(obs.x) || !Number.isFinite(obs.z)) continue;
+      if (obs.ownerId && obs.ownerId === A.id) continue;
       if (Math.abs(A.surfaceY - (Number.isFinite(obs.surfaceY) ? obs.surfaceY : 0)) >= 0.12) continue;
       const dist = Math.hypot(A.x - obs.x, A.z - obs.z);
       const minDist = A.r + (obs.r || 0);
@@ -6104,13 +6569,16 @@ export function updateDeskProps3D(nodes, t = 0, dt = 0.016, state = null) {
       const waterBoost = (state && typeof state.waterPulse === "number" && state.waterPulse > 0) ? state.waterPulse : 0;
       const wScale = 1.0 + waterBoost * 0.06 * Math.sin(time * 9.0);
       node.grp.scale.set(wScale, 1.0 + waterBoost * 0.08, wScale);
+      const globalGust = 0.78 + 0.22 * Math.sin(time * 0.42 + (node.phys ? node.phys.x * 0.5 : 0));
       for (let i = 0; i < node.fernFronds.length; i++) {
         const f = node.fernFronds[i];
         const ang = f.pivot.rotation.y;
         const radial = Math.cos(ang) * tx + Math.sin(ang) * tz;
         const lateral = -Math.sin(ang) * tx + Math.cos(ang) * tz;
-        f.pivot.rotation.z = f.baseZ + Math.sin(time * 1.15 + f.phase) * f.amp * windGain - radial * 0.28;
-        f.pivot.rotation.x = f.baseX + Math.cos(time * 0.85 + f.phase * 1.3) * (f.amp * 0.65 * windGain) + lateral * 0.22;
+        const swayZ = (Math.sin(time * 1.12 + f.phase) + 0.34 * Math.sin(time * 2.18 + f.phase * 1.7)) * f.amp * windGain * globalGust;
+        const swayX = (Math.cos(time * 0.86 + f.phase * 1.3) + 0.28 * Math.sin(time * 1.74 + f.phase * 0.8)) * (f.amp * 0.68 * windGain * globalGust);
+        f.pivot.rotation.z = f.baseZ + swayZ - radial * 0.28;
+        f.pivot.rotation.x = f.baseX + swayX + lateral * 0.22;
       }
     }
   }

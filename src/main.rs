@@ -1897,6 +1897,7 @@ fn run_self_test_inner() -> Result<(), String> {
             "/vendor/djvu.js",
             "/vendor/three.module.min.js",
             "/sanctuary_audio.js",
+            "/sanctuary_interiors.js",
             "/sanctuary_shelf.js",
             "/sanctuary_pets.js",
             "/sanctuary_book.js",

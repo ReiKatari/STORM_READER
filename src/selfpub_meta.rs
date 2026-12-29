@@ -183,6 +183,7 @@ pub fn extract_book_annotation(
         let hlow = ch.html.to_lowercase();
         let is_dup_title_front = content.chapters.len() > 1
             && ch.index <= 2
+            && ch.word_count <= 350
             && !bt_norm.is_empty()
             && tl_norm == bt_norm
             && !hl.contains("cover");
@@ -511,11 +512,139 @@ fn count_word_prefix_hits(haystack: &str, needle: &str, max_hits: usize) -> usiz
     count
 }
 
+const KIDS_GENRE_IDS: &[u64] = &[1135, 1138, 1130, 1132, 1129, 1128, 1136];
+const STRICT_SIXTEEN_GENRE_IDS: &[u64] = &[1906, 1907, 1114, 1113, 1110];
+const ALL_SIXTEEN_GENRE_IDS: &[u64] = &[1906, 1907, 1110, 1113, 1114, 1902, 1120, 1903];
+const ADULT_TERMS: &[&str] = &[
+    "суицид", "самоубийств", "наркотик", "героин", "кокаин", "передозировк",
+    "изнасилован", "расчленен", "расчленён", "оргия", "постельная сцена",
+    "обнаженная грудь", "страстно целовал", "стонал от удовольств", "эротическ",
+    "жестокая пытка", "вырвал сердце", "вскрыл вены", "повесилс",
+];
+const KIDS_TERMS: &[&str] = &[
+    "сказк", "волшеб", "щенок", "котенок", "котёнок", "пушист", "малыш",
+    "девятилетн", "восьмилетн", "семилетн", "шестилетн", "десятилетн",
+    "принцесс", "гномик", "фея", "игрушк", "школьник", "детск",
+    "ребятишк", "зверят", "добрые приключения", "сказочн",
+];
+const SIXTEEN_TERMS: &[&str] = &[
+    "убийств", "убийц", "труп", "кровь", "крови", "кровав", "мертвец", "смерть",
+    "призрак", "кошмар", "ужас", "мистик", "проклят", "могил", "кладбищ", "маньяк",
+    "преступлен", "пистолет", "выстрел", "нож", "рана", "пытки", "страх", "тьма",
+    "алкогол", "водк", "виски", "сигарет", "курил", "пьян", "война", "окоп",
+    "жутк", "зловещ", "привиден", "склеп", "покойник", "безуми", "оккульт", "демон", "чудовищ",
+];
+
+fn is_pure_age_marker(s: &str) -> bool {
+    matches!(s.trim(), "0+" | "6+" | "12+" | "16+" | "18+")
+}
+
+pub fn extract_explicit_age_marker(text: &str) -> Option<u8> {
+    static RE_AGE: OnceLock<Regex> = OnceLock::new();
+    let re = RE_AGE.get_or_init(|| Regex::new(r"(18|16|12|6|0)\+").expect("valid age regex"));
+    let mut best: Option<u8> = None;
+    for cap in re.captures_iter(text) {
+        let Some(m) = cap.get(0) else {
+            continue;
+        };
+        let prev_ok = text[..m.start()]
+            .chars()
+            .next_back()
+            .map_or(true, |c| !c.is_alphanumeric() && c != '.' && c != '+');
+        let next_ok = text[m.end()..]
+            .chars()
+            .next()
+            .map_or(true, |c| !c.is_ascii_digit() && c != '+');
+        if prev_ok && next_ok {
+            if let Some(val) = cap.get(1).and_then(|g| g.as_str().parse::<u8>().ok()) {
+                best = Some(best.map_or(val, |p| p.max(val)));
+            }
+        }
+    }
+    best
+}
+
+pub fn extract_age_from_dedicated_field(text: &str) -> Option<u8> {
+    if let Some(a) = extract_explicit_age_marker(text) {
+        return Some(a);
+    }
+    static RE_BARE_AGE: OnceLock<Regex> = OnceLock::new();
+    let re = RE_BARE_AGE.get_or_init(|| {
+        Regex::new(r"(?i)^\s*(18|16|12|6|0)\s*(?:\+|-|лет|years?)?\s*$")
+            .expect("valid bare age regex")
+    });
+    re.captures(text)
+        .and_then(|c| c.get(1))
+        .and_then(|g| g.as_str().parse::<u8>().ok())
+}
+
+pub fn extract_explicit_book_age_rating(
+    book_desc: Option<&str>,
+    meta_genres: &[String],
+    content: &BookContent,
+) -> Option<u8> {
+    let mut best: Option<u8> = None;
+    let mut absorb = |text: &str| {
+        if let Some(a) = extract_explicit_age_marker(text) {
+            best = Some(best.map_or(a, |p| p.max(a)));
+        }
+    };
+
+    for mg in meta_genres {
+        absorb(mg);
+    }
+    if let Some(desc) = book_desc {
+        absorb(desc);
+    }
+    if let Some(desc) = content.description.as_deref() {
+        absorb(desc);
+    }
+
+    for ch in &content.chapters {
+        let hl = ch.href.to_ascii_lowercase();
+        let tl = ch.title.trim().to_lowercase();
+        let hlow = ch.html.to_ascii_lowercase();
+        let is_frontmatter = (ch.index <= 2 && ch.word_count <= 350)
+            || hl.contains("title")
+            || hl.contains("annot")
+            || hl.contains("cover")
+            || hl.contains("copyright")
+            || hl.contains("colophon")
+            || hl.contains("front")
+            || tl.contains("аннотац")
+            || tl.contains("титул")
+            || tl.contains("обложк")
+            || tl.contains("выходные")
+            || hlow.contains("titlepage")
+            || hlow.contains("book-annotation");
+        if is_frontmatter {
+            let plain = clean_plain_text(&ch.html);
+            absorb(&plain);
+        } else if ch.index == 0 {
+            let plain = clean_plain_text(&ch.html);
+            let head: String = plain.chars().take(1200).collect();
+            absorb(&head);
+        }
+    }
+
+    best
+}
+
 pub fn classify_age_rating(
     full_text: &str,
     genres: &[SelfPubGenreEntry],
     obscene: bool,
     lgbt: bool,
+) -> (u8, String) {
+    classify_age_rating_with_explicit(full_text, genres, obscene, lgbt, None)
+}
+
+pub fn classify_age_rating_with_explicit(
+    full_text: &str,
+    genres: &[SelfPubGenreEntry],
+    obscene: bool,
+    lgbt: bool,
+    explicit_age: Option<u8>,
 ) -> (u8, String) {
     if obscene && lgbt {
         return (18, "Нецензурная лексика и упоминание нетрадиционных установок (18+)".to_string());
@@ -533,38 +662,41 @@ pub fn classify_age_rating(
     }
 
     let lower = full_text.to_lowercase();
-    let adult_terms = [
-        "суицид", "самоубийств", "наркотик", "героин", "кокаин", "передозировк",
-        "изнасилован", "расчленен", "расчленён", "оргия", "постельная сцена",
-        "обнаженная грудь", "страстно целовал", "стонал от удовольств", "эротическ",
-        "жестокая пытка", "вырвал сердце", "вскрыл вены", "повесилс",
-    ];
-    let adult_score: usize = adult_terms.iter().filter(|t| contains_word_prefix(&lower, t)).count();
+    let adult_score: usize = ADULT_TERMS.iter().filter(|t| contains_word_prefix(&lower, t)).count();
     if adult_score >= 2 {
         return (18, "Взрослые сцены / насилие / наркотики (18+)".to_string());
     }
 
-    // Children's & fairy-tale genres (prevents kids fantasy from misclassifying as Horror 16+)
-    let kids_genres = [1135u64, 1138, 1130, 1132, 1129, 1128, 1136];
-    let kids_terms = [
-        "сказк", "волшеб", "дедушк", "бабушк", "щенок", "котенок", "котёнок",
-        "пушист", "малыш", "ребят", "девятилетн", "восьмилетн", "семилетн",
-        "шестилетн", "десятилетн", "дружб", "звери", "принцесс", "гномик",
-        "фея", "чудес", "игрушк", "школьник", "детск", "приключени",
-    ];
-    let kids_hits: usize = kids_terms.iter().filter(|t| contains_word_prefix(&lower, t)).count();
-    let has_kids_genre = kids_genres.iter().any(|id| genre_ids.contains(id));
+    if explicit_age == Some(18) {
+        return (18, "Возрастное ограничение указано в метаданных книги (18+)".to_string());
+    }
 
-    let sixteen_genres = [1906u64, 1907, 1110, 1113, 1114, 1902, 1120, 1903];
-    let sixteen_terms = [
-        "убийств", "убийц", "труп", "кровь", "крови", "кровав", "мертвец", "смерть",
-        "призрак", "кошмар", "ужас", "мистик", "проклят", "могил", "кладбищ", "маньяк",
-        "преступлен", "пистолет", "выстрел", "нож", "рана", "пытки", "страх", "тьма",
-        "алкогол", "водк", "виски", "сигарет", "курил", "пьян", "война", "окоп",
-    ];
-    let sixteen_hits: usize = sixteen_terms.iter().filter(|t| contains_word_prefix(&lower, t)).count();
-    if (!has_kids_genre || sixteen_hits >= 8)
-        && (sixteen_genres.iter().any(|id| genre_ids.contains(id)) || sixteen_hits >= 4)
+    let kids_hits: usize = KIDS_TERMS.iter().filter(|t| contains_word_prefix(&lower, t)).count();
+    let has_kids_genre = KIDS_GENRE_IDS.iter().any(|id| genre_ids.contains(id));
+
+    let has_strict_sixteen_genre = STRICT_SIXTEEN_GENRE_IDS.iter().any(|id| genre_ids.contains(id));
+    let has_horror_or_sixteen_genre = ALL_SIXTEEN_GENRE_IDS.iter().any(|id| genre_ids.contains(id));
+    let sixteen_hits: usize = SIXTEEN_TERMS.iter().filter(|t| contains_word_prefix(&lower, t)).count();
+
+    if explicit_age == Some(16) {
+        return (16, String::new());
+    }
+
+    if let Some(exp) = explicit_age {
+        let has_horror_adult_markers = adult_score >= 1 || sixteen_hits >= 4;
+        if has_strict_sixteen_genre && has_horror_adult_markers {
+            return (16, String::new());
+        }
+        return (exp, String::new());
+    }
+
+    // Unconditional 16+ floor whenever Mysticism (1906), Horror (1907), Thriller (1114), or Action (1113/1110) is resolved
+    if has_strict_sixteen_genre {
+        return (16, String::new());
+    }
+
+    if (!has_kids_genre || sixteen_hits >= 6)
+        && (has_horror_or_sixteen_genre || sixteen_hits >= 4)
     {
         return (16, String::new());
     }
@@ -576,18 +708,20 @@ pub fn classify_age_rating(
         "интриг", "приключен", "экспедици", "подземель",
     ];
     let twelve_hits: usize = twelve_terms.iter().filter(|t| contains_word_prefix(&lower, t)).count();
-    if has_kids_genre && kids_hits >= 3 && sixteen_hits < 4 {
+
+    if (has_kids_genre && !has_horror_or_sixteen_genre && kids_hits >= 2 && sixteen_hits < 3)
+        || (kids_hits >= 4 && !has_horror_or_sixteen_genre && sixteen_hits == 0)
+    {
         return (6, String::new());
     }
     if twelve_genres.iter().any(|id| genre_ids.contains(id)) || twelve_hits >= 3 {
         return (12, String::new());
     }
 
-    if kids_hits >= 2 {
-        return (6, String::new());
-    }
-
-    if lower.contains("азбука") || lower.contains("стишок") || lower.contains("малыш") {
+    if !has_horror_or_sixteen_genre
+        && sixteen_hits == 0
+        && (lower.contains("азбука") || lower.contains("стишок") || (has_kids_genre && lower.contains("малыш")))
+    {
         return (0, String::new());
     }
 
@@ -603,42 +737,42 @@ struct GenreRule {
 const GENRE_RULES: &[GenreRule] = &[
     GenreRule {
         id: 1138, // Сказки
-        keywords: &["сказк", "волшеб", "дедушк", "бабушк", "пушист", "чудес", "заколдован", "принцесс", "котенок", "котёнок", "щенок", "гномик", "фея", "лесной домик", "fairy tale"],
+        keywords: &["сказк", "волшебн", "пушист", "заколдован", "принцесс", "котенок", "котёнок", "щенок", "гномик", "фея", "лесной домик", "fairy tale"],
         meta_codes: &["child_tale", "tales", "fairytale"],
     },
     GenreRule {
         id: 1130, // Детская фантастика
-        keywords: &["девятилетн", "восьмилетн", "семилетн", "шестилетн", "десятилетн", "волшебный", "портал", "хрусталик", "искра", "малыш", "ребят", "юный герой", "школьник", "детская фантастика"],
+        keywords: &["девятилетн", "восьмилетн", "семилетн", "шестилетн", "десятилетн", "волшебный хрусталик", "малыш", "юный герой", "школьник", "детская фантастика", "детское фэнтези"],
         meta_codes: &["child_sf", "children_fantasy"],
     },
     GenreRule {
         id: 1132, // Детские приключения
-        keywords: &["дедушк", "приключени", "карта", "ключ", "пушист", "смелый", "дружб", "перекресток", "перекрёсток", "отважн", "поход", "детские приключения"],
+        keywords: &["детские приключения", "добрые приключения", "пушист", "юный искатель", "веселые приключения", "весёлые приключения", "ребятишк", "непосед", "зверят"],
         meta_codes: &["child_adv"],
     },
     GenreRule {
         id: 1135, // Книги для детей
-        keywords: &["для детей", "детская книга", "детский", "ребенок", "ребёнок", "детей", "мальчик", "девочка", "сказочн", "children"],
+        keywords: &["для детей", "детская книга", "детская литература", "детский рассказ", "сказочн", "малышам", "children's book", "for children"],
         meta_codes: &["children", "child_prose", "kids"],
     },
     GenreRule {
         id: 1129, // Детская проза
-        keywords: &["детская проза", "школьн", "каникул", "двор", "друзья", "одноклассник", "учитель", "котенок", "щенок"],
+        keywords: &["детская проза", "школьн", "каникул", "одноклассник", "первоклассник", "котенок", "котёнок", "щенок", "ребятишк"],
         meta_codes: &["child_prose"],
     },
     GenreRule {
         id: 1128, // Детская познавательная и развивающая литература
-        keywords: &["энциклопеди", "познавательн", "интересные факты", "наука для детей", "почемучка"],
+        keywords: &["детская энциклопеди", "познавательн", "интересные факты", "наука для детей", "почемучка"],
         meta_codes: &["child_education"],
     },
     GenreRule {
         id: 1906, // Мистика
-        keywords: &["мистик", "призрак", "потусторон", "паранормал", "экстрасенс", "привиден", "фантом", "проклят", "одержим", "оккульт", "камертон", "зазор", "эхо", "шепот", "шёпот", "пульс", "тень", "теней", "сверхъестеств"],
+        keywords: &["мистик", "призрак", "потусторон", "паранормал", "экстрасенс", "привиден", "фантом", "проклят", "одержим", "оккульт", "камертон", "зазор", "эхо", "шепот", "шёпот", "пульс", "тень", "теней", "сверхъестеств", "готическ", "готик", "призрачн", "нечист", "ритуал", "загробн", "двойник", "колдовств"],
         meta_codes: &["sf_mystic", "mystic", "mystery", "paranormal"],
     },
     GenreRule {
         id: 1907, // Ужасы
-        keywords: &["ужас", "хоррор", "кошмар", "жуть", "жутью", "монстр", "тварь", "мертвец", "могил", "кладбищ", "кровь", "крови", "тьма", "мрак", "страх", "безуми", "маньяк", "труп", "зомби", "демон", "ад", "склеп", "horror"],
+        keywords: &["ужас", "хоррор", "кошмар", "жуть", "жутью", "жутк", "зловещ", "монстр", "тварь", "чудовищ", "мертвец", "мертв", "покойник", "могил", "кладбищ", "кровь", "крови", "тьма", "мрак", "страх", "безуми", "маньяк", "труп", "зомби", "демон", "ад", "склеп", "horror"],
         meta_codes: &["sf_horror", "horror", "thriller_horror"],
     },
     GenreRule {
@@ -856,7 +990,7 @@ pub fn classify_genres(
     // Direct metadata exact/substring matching against entire 911-genre catalog
     for mg in &meta_l {
         let mg_trim = mg.trim();
-        if mg_trim.chars().count() < 3 {
+        if mg_trim.chars().count() < 3 || is_pure_age_marker(mg_trim) {
             continue;
         }
         for g in catalog {
@@ -872,24 +1006,71 @@ pub fn classify_genres(
         if !by_id.contains_key(&rule.id) {
             continue;
         }
+        let is_kids_rule = KIDS_GENRE_IDS.contains(&rule.id);
         let mut sc = 0u64;
+        let mut has_meta_code = false;
+        let mut distinct_kw_hits = 0usize;
         for mc in rule.meta_codes {
             if meta_l.iter().any(|m| m.contains(mc)) {
                 sc += 55;
+                has_meta_code = true;
             }
         }
         for kw in rule.keywords {
+            let mut hit_this_kw = false;
             if contains_word_prefix(&title_l, kw) {
                 sc += 28;
+                hit_this_kw = true;
             }
             if contains_word_prefix(&ann_l, kw) {
                 sc += 18;
+                hit_this_kw = true;
             }
             let body_hits = count_word_prefix_hits(&text_l, kw, 40) as u64;
-            sc += body_hits * 2;
+            if body_hits > 0 {
+                sc += body_hits * 2;
+                hit_this_kw = true;
+            }
+            if hit_this_kw {
+                distinct_kw_hits += 1;
+            }
+        }
+        // Require genuinely kids-specific context (metadata code, title+ann match, or >=2 distinct kids cues)
+        if is_kids_rule && !has_meta_code && distinct_kw_hits < 2 && sc < 28 {
+            continue;
         }
         if sc > 0 {
             *scores.entry(rule.id).or_insert(0) += sc;
+        }
+    }
+
+    // Suppress incidental kids-genre matches when horror/mysticism/thriller/adult cues exist
+    let has_explicit_kids_meta = meta_l.iter().any(|m| {
+        m.contains("child_")
+            || m.contains("детск")
+            || m.contains("для детей")
+            || m.contains("сказк")
+            || m.contains("children")
+            || m.contains("kids")
+            || m.contains("fairytale")
+    });
+    let dark_genre_score: u64 = [1906u64, 1907, 1114, 1113, 1110, 1948, 1946, 1949, 1513, 1930, 1903]
+        .iter()
+        .filter_map(|id| scores.get(id))
+        .copied()
+        .sum();
+    let dark_text_hits: usize = SIXTEEN_TERMS
+        .iter()
+        .filter(|t| contains_word_prefix(&text_l, t))
+        .count()
+        + ADULT_TERMS
+            .iter()
+            .filter(|t| contains_word_prefix(&text_l, t))
+            .count()
+            * 3;
+    if !has_explicit_kids_meta && (dark_genre_score >= 16 || dark_text_hits >= 3) {
+        for kid_id in KIDS_GENRE_IDS {
+            scores.remove(kid_id);
         }
     }
 
@@ -989,7 +1170,13 @@ pub fn extract_tag_candidates(
 
     for mt in meta_tags {
         let clean = mt.trim().to_lowercase();
-        if !clean.is_empty() && clean != "самиздат" && seen.insert(clean.clone()) {
+        let is_machine_code = clean.is_ascii() && clean.contains('_');
+        if !clean.is_empty()
+            && clean != "самиздат"
+            && !is_pure_age_marker(&clean)
+            && !is_machine_code
+            && seen.insert(clean.clone())
+        {
             scored.push((100, clean));
         }
     }
@@ -1100,8 +1287,15 @@ pub fn analyze_book(
     let genres = classify_genres(&title, meta_genres, &annotation, &full_text, active_catalog);
     let (obscene_language, obscene_matches) = detect_obscene_language(&full_text);
     let (lgbt_mark, lgbt_matches) = detect_lgbt_mark(&full_text);
-    let (age, age_reason) = classify_age_rating(&full_text, &genres, obscene_language, lgbt_mark);
-    let tag_candidates = extract_tag_candidates(&title, &[], &annotation, &full_text, &genres);
+    let explicit_age = extract_explicit_book_age_rating(book_desc, meta_genres, content);
+    let (age, age_reason) = classify_age_rating_with_explicit(
+        &full_text,
+        &genres,
+        obscene_language,
+        lgbt_mark,
+        explicit_age,
+    );
+    let tag_candidates = extract_tag_candidates(&title, meta_genres, &annotation, &full_text, &genres);
 
     SelfPubAutoMeta {
         title,
@@ -1344,5 +1538,102 @@ mod tests {
         assert!(ann.starts_with("После редкой песчаной бури"));
         assert!(!ann.contains("ХОРРОР"));
         assert!(!ann.contains("СЛОГАН"));
+    }
+
+    #[test]
+    fn gothic_horror_with_incidental_nouns_gets_16_plus_not_kids_6_plus() {
+        let cat = bundled_genres();
+        let body = "В старой усадьбе Вересковый Ключ дедушка и бабушка оставили странную карту подземелий и ржавый ключ. Ночью мальчик и девочка из старых портретов шептали из черного зеркала, и их дружба обернулась леденящим ужасом. ".repeat(18);
+        let c = sample_content(
+            "Дом чёрного зеркала",
+            Some("Мрачная готическая история в усадьбе Вересковый Ключ. Призрак, кошмар, тень в зеркале и зловещая тайна старого рода."),
+            &body,
+        );
+        let meta = analyze_book(
+            &c.title,
+            c.description.as_deref(),
+            &["Готический роман".to_string(), "16+".to_string()],
+            &c,
+            cat,
+            true,
+        );
+        assert_eq!(meta.age, 16);
+        assert!(
+            meta.genres.iter().all(|g| !KIDS_GENRE_IDS.contains(&g.id)),
+            "Incidental nouns must not trigger kids genres: {:?}",
+            meta.genres
+        );
+        assert!(
+            meta.genres.iter().any(|g| [1906, 1907, 1114].contains(&g.id)),
+            "Expected horror/mysticism/thriller genre, got {:?}",
+            meta.genres
+        );
+        // P2-401: meta_genres forwarded to tag_candidates, pure age markers excluded
+        assert!(
+            meta.tag_candidates.iter().any(|t| t == "готический роман"),
+            "Expected meta_genres in tag_candidates: {:?}",
+            meta.tag_candidates
+        );
+        assert!(
+            !meta.tag_candidates.iter().any(|t| t == "16+"),
+            "Age rating marker must not pollute tag_candidates: {:?}",
+            meta.tag_candidates
+        );
+    }
+
+    #[test]
+    fn explicit_age_markers_parsed_with_highest_precedence_and_boundary_safety() {
+        assert_eq!(extract_explicit_age_marker("Возрастное ограничение: 16+"), Some(16));
+        assert_eq!(extract_explicit_age_marker("Категория 12+, расширенная версия (18+)"), Some(18));
+        assert_eq!(extract_explicit_age_marker("Для малышей 0+, сказка 6+"), Some(6));
+        assert_eq!(extract_explicit_age_marker("6+6=12, версия v1.6+, дата 2026-12-29T10:00:06+03:00, C++"), None);
+
+        let cat = bundled_genres();
+        // Explicit 18+ in frontmatter overrides neutral prose
+        let mut c = sample_content(
+            "Тихая улица",
+            Some("Спокойный рассказ о городском вечере без острых сцен."),
+            "Обычный осенний вечер в тихом городе.",
+        );
+        c.chapters.insert(
+            0,
+            BookChapter {
+                index: 0,
+                id: "titlepage".to_string(),
+                title: "Титульный лист".to_string(),
+                href: "OEBPS/titlepage.xhtml".to_string(),
+                html: "<section><p>Издание 18+</p></section>".to_string(),
+                word_count: 2,
+            },
+        );
+        c.chapters[1].index = 1;
+        let meta = analyze_book(&c.title, c.description.as_deref(), &[], &c, cat, false);
+        assert_eq!(meta.age, 18);
+
+        // Explicit 16+ in description respected even on mild text
+        let c16 = sample_content(
+            "Тихий архив",
+            Some("Возрастное ограничение: 16+. Хроника старого архива."),
+            "Спокойное описание осеннего вечера.",
+        );
+        let meta16 = analyze_book(&c16.title, c16.description.as_deref(), &[], &c16, cat, false);
+        assert_eq!(meta16.age, 16);
+
+        // Unconditional 16+ floor when Mysticism/Horror/Thriller/Action is resolved without explicit lower tag
+        let mild_mystic = sample_content(
+            "Эхо коридора",
+            Some("Легкая мистика и таинственный шепот в пустом зале."),
+            "Загадочный призрак и тихая тень.",
+        );
+        let meta_m = analyze_book(
+            &mild_mystic.title,
+            mild_mystic.description.as_deref(),
+            &["Мистика".to_string()],
+            &mild_mystic,
+            cat,
+            false,
+        );
+        assert!(meta_m.genres.iter().any(|g| g.id == 1906));
+        assert_eq!(meta_m.age, 16);
     }
 }

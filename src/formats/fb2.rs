@@ -15,6 +15,7 @@ use crate::formats::{
     read_bounded, strip_html_tags, MAX_ZIP_ENTRY_BYTES,
 };
 use crate::models::{estimate_pages, BookChapter, BookContent, ParsedMeta, TocEntry};
+use crate::selfpub_meta;
 
 const MAX_FB2_BIN_CACHE: usize = 3;
 
@@ -172,6 +173,54 @@ pub fn load_binary(path: &Path, id: &str) -> Option<(String, Vec<u8>)> {
     found
 }
 
+fn extract_age_rating_from_fb2_xml(xml: &str) -> Option<u8> {
+    static RE_CUSTOM_INFO: OnceLock<Regex> = OnceLock::new();
+    static RE_STRIP_NOISE: OnceLock<Regex> = OnceLock::new();
+    let re_custom = RE_CUSTOM_INFO.get_or_init(|| {
+        Regex::new(r#"(?is)<custom-info([^>]*)>(.*?)</custom-info>"#)
+            .expect("valid fb2 custom-info regex")
+    });
+    let re_noise = RE_STRIP_NOISE.get_or_init(|| {
+        Regex::new(r"(?is)<(?:date|id|isbn|version)\b[^>]*>.*?</(?:date|id|isbn|version)>")
+            .expect("valid fb2 noise strip regex")
+    });
+
+    let desc_block = extract_tag_inner(xml, "description")
+        .or_else(|| extract_tag_inner(xml, "title-info"))
+        .unwrap_or_default();
+    if desc_block.is_empty() {
+        return None;
+    }
+
+    let mut best: Option<u8> = None;
+    let mut absorb = |cand: Option<u8>| {
+        if let Some(a) = cand {
+            best = Some(best.map_or(a, |prev| prev.max(a)));
+        }
+    };
+
+    for cap in re_custom.captures_iter(&desc_block) {
+        let attrs = cap[1].to_ascii_lowercase();
+        let inner = strip_html_tags(&cap[2]);
+        if attrs.contains("age") || attrs.contains("rars") {
+            absorb(selfpub_meta::extract_age_from_dedicated_field(&inner));
+        } else {
+            absorb(selfpub_meta::extract_explicit_age_marker(&inner));
+        }
+    }
+
+    let cleaned_desc = re_noise.replace_all(&desc_block, " ");
+    let plain = strip_html_tags(&cleaned_desc);
+    absorb(selfpub_meta::extract_explicit_age_marker(&plain));
+    best
+}
+
+pub fn extract_fb2_age_rating(path: &Path) -> Option<u8> {
+    read_fb2_xml(path)
+        .ok()
+        .and_then(|xml| extract_age_rating_from_fb2_xml(&xml))
+}
+
 pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
     static RE_GENRE: OnceLock<Regex> = OnceLock::new();
     static RE_SEQ: OnceLock<Regex> = OnceLock::new();
@@ -197,12 +246,24 @@ pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
     let re_genre = RE_GENRE.get_or_init(|| {
         Regex::new(r"(?is)<genre[^>]*>(.*?)</genre>").expect("valid fb2 genre regex")
     });
-    let genres: Vec<String> = re_genre
+    let mut genres: Vec<String> = re_genre
         .captures_iter(&title_info)
         .filter_map(|c| c.get(1).map(|m| strip_html_tags(m.as_str()).trim().to_string()))
         .filter(|s| !s.is_empty())
         .take(8)
         .collect();
+    if let Some(age) = extract_age_rating_from_fb2_xml(&xml) {
+        let existing_max = genres
+            .iter()
+            .filter_map(|g| selfpub_meta::extract_explicit_age_marker(g))
+            .max();
+        if existing_max.map_or(true, |m| m < age) {
+            let marker = format!("{age}+");
+            if !genres.contains(&marker) {
+                genres.push(marker);
+            }
+        }
+    }
 
     let re_seq = RE_SEQ.get_or_init(|| {
         Regex::new(r#"(?is)<sequence[^>]*name\s*=\s*["']([^"']+)["'][^>]*>"#).expect("valid fb2 seq regex")
@@ -873,5 +934,38 @@ mod tests {
         assert!(content.chapters[0].html.contains("Annotation summary text."));
         assert_eq!(content.chapters[1].index, 1);
         assert_eq!(content.chapters[1].title, "Chapter 1");
+    }
+
+    #[test]
+    fn fb2_extracts_explicit_age_markers_from_description_and_custom_info() {
+        let tmp = std::env::temp_dir().join(format!(
+            "storm_reader_fb2_age_marker_{}.fb2",
+            std::process::id()
+        ));
+        let fb2_xml = r##"<?xml version="1.0" encoding="utf-8"?>
+<FictionBook xmlns:l="http://www.w3.org/1999/xlink">
+  <description>
+    <title-info>
+      <genre>sf_mystic</genre>
+      <book-title>Дом теней</book-title>
+      <annotation><p>Мрачный роман (16+).</p></annotation>
+    </title-info>
+    <custom-info info-type="age_rating">18</custom-info>
+  </description>
+  <body>
+    <section><title><p>Глава 1</p></title><p>Ночь опустилась на сад.</p></section>
+  </body>
+</FictionBook>"##;
+        fs::write(&tmp, fb2_xml.as_bytes()).unwrap();
+        let meta = parse_metadata(&tmp).unwrap();
+        let extracted = extract_fb2_age_rating(&tmp);
+        let _ = fs::remove_file(&tmp);
+
+        assert_eq!(extracted, Some(18));
+        assert!(
+            meta.genres.iter().any(|g| g == "18+"),
+            "Expected 18+ in FB2 genres: {:?}",
+            meta.genres
+        );
     }
 }

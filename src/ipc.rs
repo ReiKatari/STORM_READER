@@ -1457,15 +1457,31 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 let res = tokio::task::spawn_blocking(move || {
                     let content = lib.load_content_cached(&bid_c)?;
                     let preview = crate::selfpub::build_preview(&content, &opts);
+                    let book_path = Path::new(&book.file_path);
                     let has_cov =
-                        formats::extract_original_cover(Path::new(&book.file_path), &book.format)
+                        formats::extract_original_cover(book_path, &book.format)
                             .is_some()
                             || storage::cover_path_for(&book.id).exists()
                             || crate::selfpub::has_cover_in_chapters(&content);
+                    let mut preview_genres: Vec<String> = book.genres.clone();
+                    let fmt_low = book.format.trim().to_ascii_lowercase();
+                    let file_age = if fmt_low == "epub" {
+                        formats::epub::extract_opf_age_rating(book_path)
+                    } else if fmt_low == "fb2" || fmt_low == "fb2.zip" || fmt_low == "fbz" {
+                        formats::fb2::extract_fb2_age_rating(book_path)
+                    } else {
+                        None
+                    };
+                    if let Some(age) = file_age {
+                        let marker = format!("{age}+");
+                        if !preview_genres.contains(&marker) {
+                            preview_genres.push(marker);
+                        }
+                    }
                     let auto_meta = selfpub_meta::analyze_book(
                         &book.title,
                         book.description.as_deref(),
-                        &book.genres,
+                        &preview_genres,
                         &content,
                         selfpub_meta::bundled_genres(),
                         has_cov,

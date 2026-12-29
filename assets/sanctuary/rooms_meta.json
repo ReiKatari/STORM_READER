@@ -93,12 +93,31 @@
         "cx": 0.118,
         "cy": 0.5793
       },
+      "mantel": {
+        "x0": 0.728,
+        "x1": 0.985,
+        "yTop": 0.513
+      },
+      "candle": {
+        "u": 0.788,
+        "v": 0.513,
+        "zOff": 0.06,
+        "scale": 1.0
+      },
       "_floor_extended_v2": true,
+      "floor_walk": {
+        "minU": 0.14,
+        "maxU": 0.69,
+        "hearthRestU": 0.66,
+        "hearthApronU": 0.735,
+        "zFront": 0.0,
+        "zBack": -0.22
+      },
       "floor": {
         "floorY": 0.972,
-        "hearthRestU": 0.755,
-        "walkMinU": 0.18,
-        "walkMaxU": 0.77,
+        "hearthRestU": 0.66,
+        "walkMinU": 0.14,
+        "walkMaxU": 0.69,
         "perchU": 0.735,
         "petScale": 0.82,
         "darkWoodFloor": true
@@ -197,11 +216,30 @@
         "cx": 0.094,
         "cy": 0.598
       },
+      "mantel": {
+        "x0": 0.775,
+        "x1": 0.99,
+        "yTop": 0.575
+      },
+      "candle": {
+        "u": 0.822,
+        "v": 0.575,
+        "zOff": 0.06,
+        "scale": 1.0
+      },
+      "floor_walk": {
+        "minU": 0.14,
+        "maxU": 0.66,
+        "hearthRestU": 0.62,
+        "hearthApronU": 0.785,
+        "zFront": 0.0,
+        "zBack": -0.22
+      },
       "floor": {
         "floorY": 0.976,
-        "hearthRestU": 0.77,
-        "walkMinU": 0.18,
-        "walkMaxU": 0.785,
+        "hearthRestU": 0.62,
+        "walkMinU": 0.14,
+        "walkMaxU": 0.66,
         "perchU": 0.768,
         "petScale": 0.8,
         "darkWoodFloor": false
@@ -300,11 +338,30 @@
         "cx": 0.104,
         "cy": 0.586
       },
+      "mantel": {
+        "x0": 0.75,
+        "x1": 0.975,
+        "yTop": 0.538
+      },
+      "candle": {
+        "u": 0.822,
+        "v": 0.538,
+        "zOff": 0.06,
+        "scale": 1.0
+      },
+      "floor_walk": {
+        "minU": 0.14,
+        "maxU": 0.71,
+        "hearthRestU": 0.68,
+        "hearthApronU": 0.755,
+        "zFront": 0.0,
+        "zBack": -0.22
+      },
       "floor": {
         "floorY": 0.974,
-        "hearthRestU": 0.76,
-        "walkMinU": 0.2,
-        "walkMaxU": 0.78,
+        "hearthRestU": 0.68,
+        "walkMinU": 0.14,
+        "walkMaxU": 0.71,
         "perchU": 0.748,
         "petScale": 0.8,
         "darkWoodFloor": true
@@ -403,11 +460,30 @@
         "cx": 0.15,
         "cy": 0.625
       },
+      "mantel": {
+        "x0": 0.765,
+        "x1": 0.98,
+        "yTop": 0.61
+      },
+      "candle": {
+        "u": 0.835,
+        "v": 0.61,
+        "zOff": 0.06,
+        "scale": 1.0
+      },
+      "floor_walk": {
+        "minU": 0.14,
+        "maxU": 0.74,
+        "hearthRestU": 0.71,
+        "hearthApronU": 0.79,
+        "zFront": 0.0,
+        "zBack": -0.22
+      },
       "floor": {
         "floorY": 0.978,
-        "hearthRestU": 0.755,
-        "walkMinU": 0.18,
-        "walkMaxU": 0.775,
+        "hearthRestU": 0.71,
+        "walkMinU": 0.14,
+        "walkMaxU": 0.74,
         "perchU": 0.745,
         "petScale": 0.82,
         "darkWoodFloor": true

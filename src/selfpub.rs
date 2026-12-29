@@ -1867,10 +1867,26 @@ impl SelfPubClient {
             None => None,
         };
 
+        let mut effective_meta_genres: Vec<String> = meta_genres.to_vec();
+        let fmt_low = book_format.trim().to_ascii_lowercase();
+        let file_age = if fmt_low == "epub" {
+            formats::epub::extract_opf_age_rating(book_path)
+        } else if fmt_low == "fb2" || fmt_low == "fb2.zip" || fmt_low == "fbz" {
+            formats::fb2::extract_fb2_age_rating(book_path)
+        } else {
+            None
+        };
+        if let Some(age) = file_age {
+            let marker = format!("{age}+");
+            if !effective_meta_genres.contains(&marker) {
+                effective_meta_genres.push(marker);
+            }
+        }
+
         let mut auto_meta = selfpub_meta::analyze_book(
             book_title,
             book_desc,
-            meta_genres,
+            &effective_meta_genres,
             content,
             &catalog,
             prepared_cover.is_some(),
@@ -2163,19 +2179,7 @@ impl SelfPubClient {
 
         let groups = split_blocks_into_chapters(&plan.blocks);
         if groups.is_empty() {
-            return Ok(PushEditorOutcome {
-                chapter_id: existing_chapters.first().map(|c| c.id),
-                editor_url: format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?"),
-                chapters_count: 0,
-                paragraphs_count: 0,
-                images_included: 0,
-                total_blocks: 0,
-                verified_chapters: 0,
-                verified_paragraphs: 0,
-                verified_images: 0,
-                verified_all_chapters: true,
-                max_fallback_level: 0,
-            });
+            return Err("ERR:err_sp_empty_content".to_string());
         }
 
         let mut cids: Vec<u64> = Vec::with_capacity(groups.len());
@@ -2282,7 +2286,12 @@ impl SelfPubClient {
         }
         let verified_all_chapters = verified_chapters_ok == cids.len();
 
-        if total_paragraphs > 0 && verified_paragraphs == 0 {
+        if total_paragraphs == 0 && total_images_included == 0 {
+            return Err("ERR:err_sp_empty_content".to_string());
+        }
+        if (total_paragraphs > 0 && verified_paragraphs == 0)
+            || (total_paragraphs == 0 && total_images_included > 0 && verified_images == 0)
+        {
             return Err("ERR:err_sp_editor_verify_empty".to_string());
         }
 
@@ -2322,6 +2331,9 @@ impl SelfPubClient {
             return Err("ERR:err_sp_not_auth".to_string());
         }
         let target = parse_editor_url(editor_url_input)?;
+        let plan = build_editorjs_plan(content, opts);
+        validate_editorjs_plan_non_empty(&plan)?;
+
         self.ensure_csrf().await?;
 
         let meta = self.get_book_meta(target.book_id).await?;
@@ -2343,7 +2355,6 @@ impl SelfPubClient {
         let progress_cb = Arc::new(on_progress);
         progress_cb("prepare".to_string(), 0, 1, String::new());
 
-        let plan = build_editorjs_plan(content, opts);
         let mut warnings = plan.warnings.clone();
 
         let mut image_refs: Vec<String> = Vec::new();
@@ -2463,12 +2474,17 @@ impl SelfPubClient {
                 }
             } else {
                 let (vh2, vp, vi) = count_verified_editor_blocks(&readback);
-                if patch_out.paragraphs_count > 0 && vp == 0 {
+                if patch_out.paragraphs_count == 0 && patch_out.images_count == 0 {
+                    return Err("ERR:err_sp_empty_content".to_string());
+                }
+                if (patch_out.paragraphs_count > 0 && vp == 0)
+                    || (patch_out.paragraphs_count == 0 && patch_out.images_count > 0 && vi == 0)
+                {
                     return Err("ERR:err_sp_editor_verify_empty".to_string());
                 }
                 let vch = if vh2 > 0 {
                     vh2
-                } else if vp > 0 {
+                } else if vp > 0 || vi > 0 {
                     1
                 } else {
                     0
@@ -2510,25 +2526,16 @@ impl SelfPubClient {
             warnings.push("ERR:warn_sp_patch_fallback".to_string());
         }
 
-        let mut editor_verify_items = vec![SelfPubVerifyItem {
-            field: "editor_content".to_string(),
-            label: Some("Текст и главы".to_string()),
-            ok: verified_all_chapters
-                && (chapters_count == 0 || verified_chapters >= chapters_count)
-                && (paragraphs_count == 0 || verified_paragraphs >= paragraphs_count),
-            expected: format!("{chapters_count} гл., {paragraphs_count} абз."),
-            actual: format!("{verified_chapters} гл., {verified_paragraphs} абз."),
-        }];
         let expected_images = total_images_included.max(images_uploaded);
-        if expected_images > 0 {
-            editor_verify_items.push(SelfPubVerifyItem {
-                field: "editor_images".to_string(),
-                label: Some("Иллюстрации".to_string()),
-                ok: verified_all_chapters && verified_images >= expected_images,
-                expected: format!("{expected_images}"),
-                actual: format!("{verified_images}"),
-            });
-        }
+        let editor_verify_items = build_editor_verify_items(
+            chapters_count,
+            paragraphs_count,
+            verified_chapters,
+            verified_paragraphs,
+            expected_images,
+            verified_images,
+            verified_all_chapters,
+        );
         let editor_all_ok = editor_verify_items.iter().all(|it| it.ok);
 
         // Sync master card (cover, annotation, up to 3 genres, up to 5 tags, age, obscene, lgbt, OWNER_ARCHIVE, without_audiobook) + 100% GET verify
@@ -4319,20 +4326,52 @@ fn extract_cover_from_chapters(book_path: &Path, book_format: &str, content: &Bo
     None
 }
 
+const MAX_ANNOTATION_WORDS: usize = 350;
+
+fn chapter_effective_word_count(ch: &crate::models::BookChapter) -> usize {
+    let html_wc = formats::count_words(&formats::strip_html_tags(&ch.html));
+    ch.word_count.max(html_wc)
+}
+
+fn chapter_has_body_paragraph(html: &str) -> bool {
+    static RE_BODY_P: OnceLock<Regex> = OnceLock::new();
+    let re = RE_BODY_P.get_or_init(|| {
+        Regex::new(r#"(?is)<(p|li|blockquote)\b([^>]*)>(.*?)</(?:p|li|blockquote)>"#).expect("r")
+    });
+    for cap in re.captures_iter(html) {
+        let attrs = cap.get(2).map(|m| m.as_str()).unwrap_or("").to_ascii_lowercase();
+        if attrs.contains("caption") || attrs.contains("figcaption") {
+            continue;
+        }
+        if let Some(inner) = cap.get(3) {
+            if !formats::strip_html_tags(inner.as_str()).trim().is_empty() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn is_annotation_chapter_for_book(
     ch: &crate::models::BookChapter,
     book_title: &str,
     book_desc: Option<&str>,
     total_chapters: usize,
     is_cover: bool,
+    has_remaining_body: bool,
+    seen_annotation: bool,
 ) -> bool {
-    if is_cover {
+    if is_cover || seen_annotation || total_chapters <= 1 || !has_remaining_body {
+        return false;
+    }
+    let effective_wc = chapter_effective_word_count(ch);
+    if effective_wc > MAX_ANNOTATION_WORDS {
         return false;
     }
     if is_annotation_chapter(&ch.href, &ch.title, &ch.html, book_desc) {
         return true;
     }
-    if total_chapters > 1 && ch.index <= 2 && !is_story_chapter_title(&ch.title) {
+    if ch.index <= 2 && !is_story_chapter_title(&ch.title) {
         static RE_STORY_H: OnceLock<Regex> = OnceLock::new();
         let re_story_h = RE_STORY_H.get_or_init(|| {
             Regex::new(r"(?is)<h[1-6][^>]*>\s*(?:глава|пролог|эпилог|часть|chapter|prologue|epilogue|part)\b")
@@ -4356,6 +4395,7 @@ fn is_annotation_chapter_for_book(
 pub fn is_annotation_chapter(href: &str, title: &str, html: &str, book_desc: Option<&str>) -> bool {
     let hl = href.to_ascii_lowercase();
     let hlow = html.to_ascii_lowercase();
+    let plain_words = formats::count_words(&formats::strip_html_tags(html));
     if hl.contains("titlepage")
         || hl.contains("/title.")
         || hl == "title.xhtml"
@@ -4369,6 +4409,9 @@ pub fn is_annotation_chapter(href: &str, title: &str, html: &str, book_desc: Opt
     }
     if is_explicit_annotation_title(title) {
         return true;
+    }
+    if plain_words > MAX_ANNOTATION_WORDS {
+        return false;
     }
     static RE_ANN_ATTR: OnceLock<Regex> = OnceLock::new();
     static RE_STORY_H: OnceLock<Regex> = OnceLock::new();
@@ -4631,9 +4674,17 @@ pub fn build_master_card_patch_payload(
     obj
 }
 
-pub fn account_default_author(email: &str) -> Option<(&'static str, &'static str)> {
-    let norm = email.trim().to_ascii_lowercase();
+pub fn default_author_for_account_email_with_hash(
+    email: Option<&str>,
+    target_sha256: &str,
+) -> Option<(&'static str, &'static str)> {
+    let raw = email?;
+    let norm = raw.trim().to_ascii_lowercase();
     if norm.is_empty() {
+        return None;
+    }
+    let target = target_sha256.trim();
+    if target.len() != 64 {
         return None;
     }
     let digest = Sha256::digest(norm.as_bytes());
@@ -4642,11 +4693,19 @@ pub fn account_default_author(email: &str) -> Option<(&'static str, &'static str
         use std::fmt::Write as _;
         let _ = write!(&mut hex, "{byte:02x}");
     }
-    if hex == ACCOUNT_DEFAULT_AUTHOR_EMAIL_SHA256 {
+    if hex.eq_ignore_ascii_case(target) {
         Some(("Станислав", "Рубинов"))
     } else {
         None
     }
+}
+
+pub fn default_author_for_account_email(email: Option<&str>) -> Option<(&'static str, &'static str)> {
+    default_author_for_account_email_with_hash(email, ACCOUNT_DEFAULT_AUTHOR_EMAIL_SHA256)
+}
+
+pub fn account_default_author(email: &str) -> Option<(&'static str, &'static str)> {
+    default_author_for_account_email(Some(email))
 }
 
 fn json_u64(v: &Value) -> Option<u64> {
@@ -4986,6 +5045,110 @@ pub fn format_selfpub_annotation_html(raw: &str) -> String {
     }
 }
 
+pub fn validate_editorjs_plan_non_empty(plan: &EditorJsPlan) -> Result<(), String> {
+    let has_body_content = plan.blocks.iter().any(|b| {
+        matches!(
+            b,
+            PlannedBlock::Paragraph { .. }
+                | PlannedBlock::Epigraph { .. }
+                | PlannedBlock::Poem { .. }
+                | PlannedBlock::Quote { .. }
+                | PlannedBlock::Image { .. }
+        )
+    });
+    if plan.blocks.is_empty()
+        || (!has_body_content && plan.total_paragraphs == 0 && plan.total_images == 0)
+    {
+        return Err("ERR:err_sp_empty_content".to_string());
+    }
+    Ok(())
+}
+
+pub fn build_editor_verify_items(
+    chapters_count: usize,
+    paragraphs_count: usize,
+    verified_chapters: usize,
+    verified_paragraphs: usize,
+    expected_images: usize,
+    verified_images: usize,
+    verified_all_chapters: bool,
+) -> Vec<SelfPubVerifyItem> {
+    let has_expected_content = paragraphs_count > 0 || expected_images > 0;
+    let has_verified_content = verified_paragraphs > 0 || verified_images > 0;
+    let chapters_ok = if chapters_count > 0 {
+        verified_chapters >= chapters_count
+    } else {
+        has_verified_content
+    };
+    let paragraphs_ok = if paragraphs_count > 0 {
+        verified_paragraphs >= paragraphs_count
+    } else {
+        has_verified_content
+    };
+    let content_ok = verified_all_chapters
+        && has_expected_content
+        && has_verified_content
+        && chapters_ok
+        && paragraphs_ok;
+
+    let mut items = vec![SelfPubVerifyItem {
+        field: "editor_content".to_string(),
+        label: Some("Текст и главы".to_string()),
+        ok: content_ok,
+        expected: format!("{chapters_count} гл., {paragraphs_count} абз."),
+        actual: format!("{verified_chapters} гл., {verified_paragraphs} абз."),
+    }];
+    if expected_images > 0 {
+        items.push(SelfPubVerifyItem {
+            field: "editor_images".to_string(),
+            label: Some("Иллюстрации".to_string()),
+            ok: verified_all_chapters && verified_images >= expected_images,
+            expected: format!("{expected_images}"),
+            actual: format!("{verified_images}"),
+        });
+    }
+    items
+}
+
+struct ParsedChapterPlan {
+    ch_index: usize,
+    orig_title: String,
+    is_cover: bool,
+    is_ann: bool,
+    skipped_default: bool,
+    selected: bool,
+    effective_wc: usize,
+    ch_blocks: Vec<PlannedBlock>,
+    ch_paras: usize,
+    ch_imgs: usize,
+    ch_chars: usize,
+}
+
+fn ensure_chapter_leading_header(
+    blocks: &mut Vec<PlannedBlock>,
+    chars: &mut usize,
+    title: &str,
+    normalize_hyphens: bool,
+) {
+    let has_leading_header = blocks
+        .iter()
+        .take(2)
+        .take_while(|b| !matches!(b, PlannedBlock::Paragraph { .. }))
+        .any(|b| matches!(b, PlannedBlock::Header { .. }));
+    if !has_leading_header && !title.trim().is_empty() && !blocks.is_empty() {
+        let ht = normalize_text(title.trim(), normalize_hyphens);
+        *chars += ht.chars().count();
+        blocks.insert(
+            0,
+            PlannedBlock::Header {
+                id: gen_block_id(),
+                level: 2,
+                text: ht,
+            },
+        );
+    }
+}
+
 pub fn build_editorjs_plan(content: &BookContent, opts: &SelfPubPushOptions) -> EditorJsPlan {
     let mut blocks: Vec<PlannedBlock> = Vec::new();
     let mut preview_chapters: Vec<SelfPubPreviewChapter> = Vec::new();
@@ -5015,22 +5178,53 @@ pub fn build_editorjs_plan(content: &BookContent, opts: &SelfPubPushOptions) -> 
     ).expect("r"));
     let re_img = RE_IMG.get_or_init(|| Regex::new(r#"(?is)<img[^>]+src=["']([^"']+)["'][^>]*>"#).expect("r"));
 
-    // Detect chapter-level annotation cutoff within opening chapters (index <= 5)
-    let mut last_annotation_idx: Option<usize> = None;
-    let mut hit_story = false;
     let ch_total = content.chapters.len();
-    for ch in &content.chapters {
-        if ch.index > 5 {
-            break;
-        }
-        let is_cov = is_cover_chapter_for_book(ch);
+    let is_cover_flags: Vec<bool> = content
+        .chapters
+        .iter()
+        .map(is_cover_chapter_for_book)
+        .collect();
+    let effective_wcs: Vec<usize> = content
+        .chapters
+        .iter()
+        .map(chapter_effective_word_count)
+        .collect();
+    let has_body_para_flags: Vec<bool> = content
+        .chapters
+        .iter()
+        .map(|ch| chapter_has_body_paragraph(&ch.html))
+        .collect();
+
+    // Allow AT MOST ONE annotation chapter per book (seen_annotation tracking)
+    let mut is_ann_flags: Vec<bool> = Vec::with_capacity(ch_total);
+    let mut seen_annotation = false;
+    for (i, ch) in content.chapters.iter().enumerate() {
+        let has_remaining_body = (i + 1..ch_total)
+            .any(|j| !is_cover_flags[j] && (effective_wcs[j] >= 25 || has_body_para_flags[j]));
         let is_ann = is_annotation_chapter_for_book(
             ch,
             &content.title,
             content.description.as_deref(),
             ch_total,
-            is_cov,
+            is_cover_flags[i],
+            has_remaining_body,
+            seen_annotation,
         );
+        if is_ann {
+            seen_annotation = true;
+        }
+        is_ann_flags.push(is_ann);
+    }
+
+    // Detect chapter-level annotation cutoff within opening chapters (index <= 5)
+    let mut last_annotation_idx: Option<usize> = None;
+    let mut hit_story = false;
+    for (i, ch) in content.chapters.iter().enumerate() {
+        if ch.index > 5 {
+            break;
+        }
+        let is_cov = is_cover_flags[i];
+        let is_ann = is_ann_flags[i];
         if is_ann && (!hit_story || is_explicit_annotation_title(&ch.title)) {
             last_annotation_idx = Some(ch.index);
         } else if !is_cov && is_story_chapter_title(&ch.title) && !is_ann {
@@ -5044,21 +5238,12 @@ pub fn build_editorjs_plan(content: &BookContent, opts: &SelfPubPushOptions) -> 
         }
     }
 
-    let mut total_chapters = 0usize;
-    let mut total_paragraphs = 0usize;
-    let mut total_images = 0usize;
-    let mut total_chars = 0usize;
     let mut did_inline_trim = false;
+    let mut parsed_chapters: Vec<ParsedChapterPlan> = Vec::with_capacity(ch_total);
 
-    for ch in &content.chapters {
-        let is_cover = is_cover_chapter_for_book(ch);
-        let is_ann = is_annotation_chapter_for_book(
-            ch,
-            &content.title,
-            content.description.as_deref(),
-            ch_total,
-            is_cover,
-        );
+    for (i, ch) in content.chapters.iter().enumerate() {
+        let is_cover = is_cover_flags[i];
+        let is_ann = is_ann_flags[i];
         let skipped_default = if ch_total <= 1 {
             false
         } else if is_cover || is_ann {
@@ -5230,49 +5415,105 @@ pub fn build_editorjs_plan(content: &BookContent, opts: &SelfPubPushOptions) -> 
         }
 
         // Prevent duplicate chapter header if HTML already starts with a heading (even inside a wrapper div)
-        let has_leading_header = ch_blocks
-            .iter()
-            .take(2)
-            .take_while(|b| !matches!(b, PlannedBlock::Paragraph { .. }))
-            .any(|b| matches!(b, PlannedBlock::Header { .. }));
-        if !has_leading_header && !ch.title.trim().is_empty() && !skipped_default && !is_cover && !is_ann && !ch_blocks.is_empty() {
-            let ht = normalize_text(ch.title.trim(), opts.normalize_hyphens);
-            ch_chars += ht.chars().count();
-            ch_blocks.insert(
-                0,
-                PlannedBlock::Header {
-                    id: gen_block_id(),
-                    level: 2,
-                    text: ht,
-                },
+        if !skipped_default && !is_cover && !is_ann {
+            ensure_chapter_leading_header(
+                &mut ch_blocks,
+                &mut ch_chars,
+                &ch.title,
+                opts.normalize_hyphens,
             );
         }
 
-        let preview_title = if is_cover {
+        parsed_chapters.push(ParsedChapterPlan {
+            ch_index: ch.index,
+            orig_title: ch.title.clone(),
+            is_cover,
+            is_ann,
+            skipped_default,
+            selected,
+            effective_wc: effective_wcs[i],
+            ch_blocks,
+            ch_paras,
+            ch_imgs,
+            ch_chars,
+        });
+    }
+
+    // Hard safety invariant: if filtering covers/annotations left ZERO selected body chapters,
+    // unflag the longest/last substantive non-cover chapter allowed by selection so its full
+    // body text + illustrations are ALWAYS included with its real title (never "Аннотация").
+    let has_selected_body = parsed_chapters
+        .iter()
+        .any(|p| p.selected && !p.ch_blocks.is_empty());
+    if !has_selected_body {
+        let best_idx = parsed_chapters
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                let allowed = match &opts.selected_chapters {
+                    Some(list) => list.contains(&p.ch_index),
+                    None => true,
+                };
+                !p.is_cover
+                    && allowed
+                    && (p.ch_paras > 0 || p.ch_imgs > 0 || !p.ch_blocks.is_empty())
+            })
+            .max_by_key(|(_, p)| (p.ch_chars, p.effective_wc, p.ch_index))
+            .map(|(idx, _)| idx);
+
+        if let Some(idx) = best_idx {
+            let p = &mut parsed_chapters[idx];
+            p.is_ann = false;
+            p.skipped_default = false;
+            p.selected = true;
+            if p.orig_title.trim().is_empty() || is_explicit_annotation_title(&p.orig_title) {
+                let fallback_title = content.title.trim();
+                if !fallback_title.is_empty() && !is_explicit_annotation_title(fallback_title) {
+                    p.orig_title = fallback_title.to_string();
+                } else {
+                    p.orig_title = format!("Глава {}", p.ch_index + 1);
+                }
+            }
+            ensure_chapter_leading_header(
+                &mut p.ch_blocks,
+                &mut p.ch_chars,
+                &p.orig_title,
+                opts.normalize_hyphens,
+            );
+        }
+    }
+
+    let mut total_chapters = 0usize;
+    let mut total_paragraphs = 0usize;
+    let mut total_images = 0usize;
+    let mut total_chars = 0usize;
+
+    for p in parsed_chapters {
+        let preview_title = if p.is_cover {
             "Обложка".to_string()
-        } else if is_ann {
+        } else if p.is_ann {
             "Аннотация".to_string()
         } else {
-            ch.title.clone()
+            p.orig_title
         };
         preview_chapters.push(SelfPubPreviewChapter {
-            index: ch.index,
+            index: p.ch_index,
             title: preview_title,
-            paragraphs: ch_paras,
-            images: ch_imgs,
-            chars: ch_chars,
-            skipped_by_default: skipped_default,
-            is_cover,
-            is_annotation: is_ann,
+            paragraphs: p.ch_paras,
+            images: p.ch_imgs,
+            chars: p.ch_chars,
+            skipped_by_default: p.skipped_default,
+            is_cover: p.is_cover,
+            is_annotation: p.is_ann,
         });
 
-        if selected && !ch_blocks.is_empty() {
+        if p.selected && !p.ch_blocks.is_empty() {
             total_chapters += 1;
-            total_paragraphs += ch_paras;
-            total_images += ch_imgs;
-            total_chars += ch_chars;
-            blocks.extend(ch_blocks);
-            if opts.insert_trial_end_after_chapter == Some(ch.index) {
+            total_paragraphs += p.ch_paras;
+            total_images += p.ch_imgs;
+            total_chars += p.ch_chars;
+            blocks.extend(p.ch_blocks);
+            if opts.insert_trial_end_after_chapter == Some(p.ch_index) {
                 blocks.push(PlannedBlock::TrialEnd { id: gen_block_id() });
             }
         }
@@ -6487,25 +6728,58 @@ mod tests {
 
     #[test]
     fn account_default_author_matches_only_target_account_hash() {
-        assert_eq!(account_default_author(""), None);
-        assert_eq!(account_default_author("   "), None);
-        assert_eq!(account_default_author("other@example.com"), None);
-        assert_eq!(account_default_author("user@outlook.com"), None);
+        let synthetic_email = "reader-test@example.com";
+        let digest = Sha256::digest(synthetic_email.as_bytes());
+        let mut synthetic_hash = String::with_capacity(64);
+        for byte in digest {
+            use std::fmt::Write as _;
+            let _ = write!(&mut synthetic_hash, "{byte:02x}");
+        }
 
-        let target_lower = ["rei", "katari", "@", "outlook.com"].concat();
         assert_eq!(
-            account_default_author(&target_lower),
+            default_author_for_account_email_with_hash(None, &synthetic_hash),
+            None
+        );
+        assert_eq!(
+            default_author_for_account_email_with_hash(Some(""), &synthetic_hash),
+            None
+        );
+        assert_eq!(
+            default_author_for_account_email_with_hash(Some("   "), &synthetic_hash),
+            None
+        );
+        assert_eq!(
+            default_author_for_account_email_with_hash(Some("other@example.com"), &synthetic_hash),
+            None
+        );
+        assert_eq!(
+            default_author_for_account_email_with_hash(Some(synthetic_email), &synthetic_hash),
             Some(("Станислав", "Рубинов"))
         );
-
-        let target_mixed = format!("  {}  ", ["Rei", "Katari", "@", "OUTLOOK.COM"].concat());
         assert_eq!(
-            account_default_author(&target_mixed),
+            default_author_for_account_email_with_hash(
+                Some("  Reader-Test@EXAMPLE.COM  "),
+                &synthetic_hash
+            ),
             Some(("Станислав", "Рубинов"))
         );
+        assert_eq!(
+            default_author_for_account_email_with_hash(
+                Some("reader-test2@example.com"),
+                &synthetic_hash
+            ),
+            None
+        );
+        assert_eq!(
+            default_author_for_account_email_with_hash(Some(synthetic_email), "invalid"),
+            None
+        );
 
-        let near_miss = ["rei", "katari2", "@", "outlook.com"].concat();
-        assert_eq!(account_default_author(&near_miss), None);
+        assert!(default_author_for_account_email(Some("other@example.com")).is_none());
+        assert!(default_author_for_account_email(None).is_none());
+        assert!(default_author_for_account_email(Some("")).is_none());
+        assert!(account_default_author("other@example.com").is_none());
+        assert!(account_default_author("").is_none());
     }
 
     #[test]
@@ -6664,5 +6938,227 @@ mod tests {
             verify_author_in_employees(Some(&different_author), "Станислав", "Рубинов"),
             (false, "Иван Петров".to_string())
         );
+    }
+
+    #[test]
+    fn chapterless_three_spine_story_keeps_body_and_never_duplicates_annotation() {
+        let mut story_paras = Vec::new();
+        for i in 1..=20 {
+            story_paras.push(format!(
+                "<p>В старой усадьбе Вересковый Ключ царил зловещий мрак и леденящий ужас (абзац {i}). Черное зеркало в коридоре отражало призрак без лица, шепот теней полз по холодным стенам склепа, страх сковывал дыхание, и мрачная мистика поглощала старый дом, где дедушка когда-то спрятал ключ и карту проклятой комнаты.</p>"
+            ));
+        }
+        let story_html = format!(
+            "<h1>Дом чёрного зеркала</h1><figure><img src=\"/api/book/b_mirror/res/OEBPS/mirror.jpg\"/></figure>{}",
+            story_paras.join("")
+        );
+        let story_wc = formats::count_words(&formats::strip_html_tags(&story_html));
+        assert!(story_wc >= 550, "expected >= 550 words, got {story_wc}");
+
+        let ann_text = "Старая усадьба Вересковый Ключ хранит страшную тайну. Когда наследник находит черное зеркало, ночной ужас и призраки прошлого просыпаются в пустых комнатах.";
+        let content = BookContent {
+            book_id: "b_mirror".to_string(),
+            format: "epub".to_string(),
+            mode: "reflow".to_string(),
+            title: "Дом чёрного зеркала".to_string(),
+            authors: vec!["Станислав Рубинов".to_string()],
+            description: Some(ann_text.to_string()),
+            chapters: vec![
+                BookChapter {
+                    index: 0,
+                    id: "cover".to_string(),
+                    title: "Обложка".to_string(),
+                    href: "OEBPS/cover.xhtml".to_string(),
+                    html: r#"<div class="cover-container"><img src="/api/book/b_mirror/res/OEBPS/cover.jpg"/></div>"#.to_string(),
+                    word_count: 0,
+                },
+                BookChapter {
+                    index: 1,
+                    id: "annotation".to_string(),
+                    title: "Аннотация".to_string(),
+                    href: "OEBPS/annotation.xhtml".to_string(),
+                    html: format!("<section><h2>Аннотация</h2><p>{ann_text}</p></section>"),
+                    word_count: 24,
+                },
+                BookChapter {
+                    index: 2,
+                    id: "story".to_string(),
+                    title: "Дом чёрного зеркала".to_string(),
+                    href: "OEBPS/story.xhtml".to_string(),
+                    html: story_html,
+                    word_count: story_wc,
+                },
+            ],
+            toc: Vec::new(),
+            footnotes: BTreeMap::new(),
+            comic_pages: Vec::new(),
+            total_pages: 5,
+            word_count: story_wc + 24,
+            drm_protected: false,
+            warning: None,
+            raw_url: None,
+        };
+
+        let opts = SelfPubPushOptions::default();
+        let plan = build_editorjs_plan(&content, &opts);
+        let preview = build_preview(&content, &opts);
+
+        assert_eq!(plan.chapters.len(), 3);
+        assert_eq!(plan.chapters.iter().filter(|c| c.is_cover).count(), 1);
+        assert_eq!(plan.chapters.iter().filter(|c| c.is_annotation).count(), 1);
+
+        assert!(plan.chapters[0].is_cover);
+        assert_eq!(plan.chapters[0].title, "Обложка");
+        assert!(plan.chapters[1].is_annotation);
+        assert_eq!(plan.chapters[1].title, "Аннотация");
+
+        // Chapter 2 is the real story body: selected, never labeled "Аннотация"
+        assert!(!plan.chapters[2].is_cover);
+        assert!(!plan.chapters[2].is_annotation);
+        assert!(!plan.chapters[2].skipped_by_default);
+        assert_ne!(plan.chapters[2].title, "Аннотация");
+        assert_eq!(plan.chapters[2].title, "Дом чёрного зеркала");
+        assert_eq!(preview.chapters[2].title, "Дом чёрного зеркала");
+
+        assert_eq!(plan.total_chapters, 1);
+        assert_eq!(plan.total_paragraphs, 20);
+        assert_eq!(plan.total_images, 1);
+        assert!(validate_editorjs_plan_non_empty(&plan).is_ok());
+
+        let pushed_paras = plan
+            .blocks
+            .iter()
+            .filter(|b| matches!(b, PlannedBlock::Paragraph { .. }))
+            .count();
+        assert_eq!(pushed_paras, 20);
+        assert!(plan.blocks.iter().any(|b| matches!(b, PlannedBlock::Image { source_ref, .. } if source_ref.contains("mirror.jpg"))));
+
+        // Age rating for atmospheric horror story must be 16+, never 6+
+        let auto_meta = selfpub_meta::analyze_book(
+            &content.title,
+            content.description.as_deref(),
+            &[],
+            &content,
+            selfpub_meta::bundled_genres(),
+            true,
+        );
+        assert_eq!(auto_meta.age, 16, "Gothic horror must be 16+, got {}+ (genres: {:?})", auto_meta.age, auto_meta.genres);
+        assert!(
+            auto_meta.genres.iter().any(|g| [1906, 1907, 1114].contains(&g.id)),
+            "Expected horror/mysticism/thriller genre, got {:?}",
+            auto_meta.genres
+        );
+    }
+
+    #[test]
+    fn hard_safety_invariant_rescues_sole_non_cover_body_chapter() {
+        let content = BookContent {
+            book_id: "b_rescue".to_string(),
+            format: "epub".to_string(),
+            mode: "reflow".to_string(),
+            title: "Ночной смотритель".to_string(),
+            authors: vec!["Автор".to_string()],
+            description: None,
+            chapters: vec![
+                BookChapter {
+                    index: 0,
+                    id: "cover".to_string(),
+                    title: "Обложка".to_string(),
+                    href: "OEBPS/cover.xhtml".to_string(),
+                    html: r#"<div><img src="/api/book/b_rescue/res/cover.jpg"/></div>"#.to_string(),
+                    word_count: 0,
+                },
+                BookChapter {
+                    index: 1,
+                    id: "front".to_string(),
+                    title: "Аннотация".to_string(),
+                    href: "OEBPS/copyright.xhtml".to_string(),
+                    html: r#"<p>Единственный текст короткого рассказа внутри странного файла.</p><figure><img src="/api/book/b_rescue/res/scene.jpg"/></figure>"#.to_string(),
+                    word_count: 10,
+                },
+            ],
+            toc: Vec::new(),
+            footnotes: BTreeMap::new(),
+            comic_pages: Vec::new(),
+            total_pages: 1,
+            word_count: 10,
+            drm_protected: false,
+            warning: None,
+            raw_url: None,
+        };
+        let plan = build_editorjs_plan(&content, &SelfPubPushOptions::default());
+        assert_eq!(plan.total_chapters, 1);
+        assert_eq!(plan.total_paragraphs, 1);
+        assert_eq!(plan.total_images, 1);
+        assert!(!plan.chapters[1].is_annotation);
+        assert!(!plan.chapters[1].skipped_by_default);
+        assert_eq!(plan.chapters[1].title, "Ночной смотритель");
+        assert!(validate_editorjs_plan_non_empty(&plan).is_ok());
+    }
+
+    #[test]
+    fn empty_plan_and_zero_verified_editor_blocks_fail_closed() {
+        let content = BookContent {
+            book_id: "b_empty".to_string(),
+            format: "epub".to_string(),
+            mode: "reflow".to_string(),
+            title: "Пустой черновик".to_string(),
+            authors: vec!["Автор".to_string()],
+            description: None,
+            chapters: vec![BookChapter {
+                index: 0,
+                id: "cover".to_string(),
+                title: "Обложка".to_string(),
+                href: "OEBPS/cover.xhtml".to_string(),
+                html: r#"<div class="cover-container"><img src="/api/book/b_empty/res/cover.jpg"/></div>"#.to_string(),
+                word_count: 0,
+            }],
+            toc: Vec::new(),
+            footnotes: BTreeMap::new(),
+            comic_pages: Vec::new(),
+            total_pages: 0,
+            word_count: 0,
+            drm_protected: false,
+            warning: None,
+            raw_url: None,
+        };
+        let plan = build_editorjs_plan(&content, &SelfPubPushOptions::default());
+        assert!(plan.blocks.is_empty());
+        assert_eq!(
+            validate_editorjs_plan_non_empty(&plan).unwrap_err(),
+            "ERR:err_sp_empty_content"
+        );
+
+        // User explicitly selecting zero chapters also fails closed
+        let explicit_empty_opts = SelfPubPushOptions {
+            selected_chapters: Some(vec![]),
+            ..Default::default()
+        };
+        let content_with_text = BookContent {
+            chapters: vec![BookChapter {
+                index: 0,
+                id: "ch1".to_string(),
+                title: "Глава 1".to_string(),
+                href: "ch1.xhtml".to_string(),
+                html: "<p>Текст главы.</p>".to_string(),
+                word_count: 2,
+            }],
+            ..content
+        };
+        let plan_empty_sel = build_editorjs_plan(&content_with_text, &explicit_empty_opts);
+        assert_eq!(
+            validate_editorjs_plan_non_empty(&plan_empty_sel).unwrap_err(),
+            "ERR:err_sp_empty_content"
+        );
+
+        // Post-save verification NEVER marks empty or zero-readback pushes as ok
+        let v_zero = build_editor_verify_items(0, 0, 0, 0, 0, 0, true);
+        assert!(!v_zero[0].ok, "0 chapters / 0 paragraphs must NEVER be ok: true");
+
+        let v_lost = build_editor_verify_items(1, 20, 1, 0, 0, 0, true);
+        assert!(!v_lost[0].ok, "expected_paragraphs > 0 && verified_paragraphs == 0 must NEVER be ok: true");
+
+        let v_ok = build_editor_verify_items(1, 20, 1, 20, 1, 1, true);
+        assert!(v_ok.iter().all(|it| it.ok));
     }
 }
