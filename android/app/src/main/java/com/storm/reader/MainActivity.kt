@@ -27,6 +27,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -51,6 +52,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_STORAGE = 1001
         private const val REQ_NOTIFY = 1002
+        private const val REQ_RECORD_AUDIO = 1003
         private const val REQ_PICK_BOOKS = 2001
         private const val REQ_PICK_FOLDER = 2002
         private const val REQ_PICK_COVER = 2003
@@ -79,6 +81,8 @@ class MainActivity : Activity() {
     private var pendingWatch: Boolean = false
     private var pendingRecursive: Boolean = true
     private var pendingCoverBookId: String = ""
+    private var pendingWebPermReq: PermissionRequest? = null
+    private var awaitingAudioPermResult: Boolean = false
     private var storagePromoted: Boolean = false
     private var lastBackMs: Long = 0L
     private var requestedPermsOnce: Boolean = false
@@ -116,7 +120,9 @@ class MainActivity : Activity() {
             for (sub in listOf("settings", "books", "covers", "backups", "updates", "exports", "logs")) {
                 File(root, sub).mkdirs()
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            android.util.Log.d("StormReader", "Ignored non-fatal error: ${e.message}")
+        }
     }
 
     private fun detectOsLanguage(): String {
@@ -180,7 +186,54 @@ class MainActivity : Activity() {
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(webView, false)
 
-        webView.webChromeClient = WebChromeClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                if (request == null) return
+                val origin = request.origin
+                val port = serverPort
+                val originOk = port > 0 &&
+                    origin != null &&
+                    origin.scheme == "http" &&
+                    origin.host == "127.0.0.1" &&
+                    origin.port == port
+                val res = request.resources
+                val audioOnly = res != null &&
+                    res.isNotEmpty() &&
+                    res.all { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
+                if (!originOk || !audioOnly) {
+                    runCatching { request.deny() }
+                    return
+                }
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    runOnUiThread {
+                        runCatching {
+                            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                        }
+                    }
+                    return
+                }
+                runOnUiThread {
+                    pendingWebPermReq?.let { stale ->
+                        runCatching { stale.deny() }
+                    }
+                    pendingWebPermReq = request
+                    awaitingAudioPermResult = true
+                    requestPermissions(
+                        arrayOf(Manifest.permission.RECORD_AUDIO),
+                        REQ_RECORD_AUDIO
+                    )
+                }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest?) {
+                runOnUiThread {
+                    if (request != null && pendingWebPermReq === request) {
+                        pendingWebPermReq = null
+                        awaitingAudioPermResult = false
+                    }
+                }
+            }
+        }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 val uri = request?.url ?: return super.shouldInterceptRequest(view, request)
@@ -211,10 +264,14 @@ class MainActivity : Activity() {
                                 file.endsWith(".wav", true) -> "audio/wav"
                                 else -> "application/octet-stream"
                             }
-                            val headers = mapOf(
+                            val port = serverPort
+                            val headers = mutableMapOf(
                                 "Cache-Control" to "public, max-age=86400",
-                                "Access-Control-Allow-Origin" to "*"
+                                "X-Content-Type-Options" to "nosniff"
                             )
+                            if (port > 0) {
+                                headers["Access-Control-Allow-Origin"] = "http://127.0.0.1:$port"
+                            }
                             return WebResourceResponse(
                                 mime,
                                 if (mime == "application/json" || mime == "image/svg+xml") "utf-8" else null,
@@ -303,6 +360,12 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        if (!awaitingAudioPermResult) {
+            pendingWebPermReq?.let { req ->
+                runCatching { req.deny() }
+                pendingWebPermReq = null
+            }
+        }
         if (::webView.isInitialized) {
             runCatching {
                 webView.evaluateJavascript("window.__stormOnAppPause && window.__stormOnAppPause();", null)
@@ -311,6 +374,52 @@ class MainActivity : Activity() {
             }
         }
         super.onPause()
+    }
+
+    override fun onStop() {
+        awaitingAudioPermResult = false
+        pendingWebPermReq?.let { req ->
+            runCatching { req.deny() }
+            pendingWebPermReq = null
+        }
+        super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_RECORD_AUDIO) {
+            awaitingAudioPermResult = false
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            val req = pendingWebPermReq
+            pendingWebPermReq = null
+            if (req != null) {
+                runCatching {
+                    if (granted) {
+                        req.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    } else {
+                        req.deny()
+                    }
+                }
+            }
+            if (::webView.isInitialized) {
+                val jsVal = if (granted) "true" else "false"
+                webView.post {
+                    if (!isFinishing && !isDestroyed) {
+                        runCatching {
+                            webView.evaluateJavascript(
+                                "window.__stormOnAudioPermResult && window.__stormOnAudioPermResult($jsVal);",
+                                null
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -364,6 +473,11 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        awaitingAudioPermResult = false
+        pendingWebPermReq?.let { req ->
+            runCatching { req.deny() }
+            pendingWebPermReq = null
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backCallback?.let { cb ->
                 runCatching { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb) }

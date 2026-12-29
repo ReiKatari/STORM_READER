@@ -114,7 +114,7 @@
         "zBack": -0.22
       },
       "floor": {
-        "floorY": 0.972,
+        "floorY": 0.956,
         "hearthRestU": 0.66,
         "walkMinU": 0.14,
         "walkMaxU": 0.69,
@@ -236,7 +236,7 @@
         "zBack": -0.22
       },
       "floor": {
-        "floorY": 0.976,
+        "floorY": 0.958,
         "hearthRestU": 0.62,
         "walkMinU": 0.14,
         "walkMaxU": 0.66,
@@ -358,7 +358,7 @@
         "zBack": -0.22
       },
       "floor": {
-        "floorY": 0.974,
+        "floorY": 0.957,
         "hearthRestU": 0.68,
         "walkMinU": 0.14,
         "walkMaxU": 0.71,
@@ -480,7 +480,7 @@
         "zBack": -0.22
       },
       "floor": {
-        "floorY": 0.978,
+        "floorY": 0.96,
         "hearthRestU": 0.71,
         "walkMinU": 0.14,
         "walkMaxU": 0.74,

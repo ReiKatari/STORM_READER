@@ -54,6 +54,19 @@ const UI_SANCTUARY_SHELF_JS: &str = include_str!("../ui/sanctuary_shelf.js");
 const UI_SANCTUARY_PETS_JS: &str = include_str!("../ui/sanctuary_pets.js");
 const UI_SANCTUARY_PROPS_3D_JS: &str = include_str!("../ui/sanctuary_props_3d.js");
 const UI_SANCTUARY_BOOK_JS: &str = include_str!("../ui/sanctuary_book.js");
+const PARROT_MIC_WORKLET_JS: &str = r#"class StormParrotMicProcessor extends AudioWorkletProcessor {
+  process(inputs) {
+    const inp = inputs && inputs[0] && inputs[0][0];
+    if (inp && inp.length > 0) {
+      const copy = new Float32Array(inp.length);
+      copy.set(inp);
+      this.port.postMessage(copy.buffer, [copy.buffer]);
+    }
+    return true;
+  }
+}
+registerProcessor("storm-parrot-mic", StormParrotMicProcessor);
+"#;
 const GUIDE_LIB_PNG: &[u8] = include_bytes!("../assets/guide/library.png");
 const GUIDE_READER_PNG: &[u8] = include_bytes!("../assets/guide/reader.png");
 const GUIDE_PUBLISH_PNG: &[u8] = include_bytes!("../assets/guide/publish.png");
@@ -323,7 +336,9 @@ pub async fn start_local_server(
         .route("/sanctuary_pets.js", get(serve_sanctuary_pets_js))
         .route("/sanctuary_props_3d.js", get(serve_sanctuary_props_3d_js))
         .route("/sanctuary_book.js", get(serve_sanctuary_book_js))
+        .route("/parrot_mic_worklet.js", get(serve_parrot_mic_worklet))
         .route("/sanctuary/tex/{file}", get(serve_sanctuary_tex))
+        .route("/sanctuary/audio/{*file}", get(serve_sanctuary_audio))
         .route("/api/sanctuary/asset/{file}", get(serve_sanctuary_tex))
         .route("/api/ipc", post(handle_api_ipc))
         .route("/api/folders/sync", post(handle_folders_sync))
@@ -671,6 +686,17 @@ async fn serve_sanctuary_book_js() -> Response {
     )
         .into_response()
 }
+async fn serve_parrot_mic_worklet() -> Response {
+    (
+        [
+            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (CACHE_CONTROL, "no-cache"),
+            (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        PARROT_MIC_WORKLET_JS,
+    )
+        .into_response()
+}
 #[cfg(not(target_os = "android"))]
 async fn serve_sanctuary_tex(AxumPath(file): AxumPath<String>) -> Response {
     let entry: Option<(&'static str, &'static [u8])> = match file.as_str() {
@@ -825,6 +851,22 @@ async fn serve_sanctuary_tex(AxumPath(file): AxumPath<String>) -> Response {
         "pet_parrot_amazon_fly.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_amazon_fly.webp"))),
         "pet_parrot_lovebird_fly.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_lovebird_fly.webp"))),
         "pet_parrot_lorikeet_fly.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pet_parrot_lorikeet_fly.webp"))),
+        "pbr_bookcase_alb.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_bookcase_alb.webp"))),
+        "pbr_bookcase_nrm.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_bookcase_nrm.webp"))),
+        "pbr_bookcase_rgh.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_bookcase_rgh.webp"))),
+        "pbr_duvet_alb.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_duvet_alb.webp"))),
+        "pbr_duvet_nrm.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_duvet_nrm.webp"))),
+        "pbr_duvet_rgh.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_duvet_rgh.webp"))),
+        "pbr_paintings_alb.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_paintings_alb.webp"))),
+        "pbr_pillow_alb.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_pillow_alb.webp"))),
+        "pbr_pillow_nrm.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_pillow_nrm.webp"))),
+        "pbr_pillow_rgh.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_pillow_rgh.webp"))),
+        "pbr_rug_alb.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_rug_alb.webp"))),
+        "pbr_rug_nrm.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_rug_nrm.webp"))),
+        "pbr_rug_rgh.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_rug_rgh.webp"))),
+        "pbr_stone_alb.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_stone_alb.webp"))),
+        "pbr_stone_nrm.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_stone_nrm.webp"))),
+        "pbr_stone_rgh.webp" => Some(("image/webp", include_bytes!("../assets/sanctuary/pbr_stone_rgh.webp"))),
         _ => None,
     };
     match entry {
@@ -832,6 +874,7 @@ async fn serve_sanctuary_tex(AxumPath(file): AxumPath<String>) -> Response {
             [
                 (CONTENT_TYPE, mime),
                 (CACHE_CONTROL, "public, max-age=86400"),
+                (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             ],
             data,
         )
@@ -841,6 +884,66 @@ async fn serve_sanctuary_tex(AxumPath(file): AxumPath<String>) -> Response {
 }
 #[cfg(target_os = "android")]
 async fn serve_sanctuary_tex(AxumPath(_file): AxumPath<String>) -> Response {
+    StatusCode::NOT_FOUND.into_response()
+}
+#[cfg(not(target_os = "android"))]
+async fn serve_sanctuary_audio(AxumPath(file): AxumPath<String>) -> Response {
+    let key = file.trim_start_matches('/');
+    let entry: Option<(&'static str, &'static [u8])> = match key {
+        "voice_packs_manifest.json" => Some(("application/json; charset=utf-8", include_bytes!("../assets/sanctuary/audio/voice_packs_manifest.json"))),
+        "cat_meow_bright_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/cat_meow_bright_01.ogg"))),
+        "cat_meow_deep_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/cat_meow_deep_01.ogg"))),
+        "cat_meow_play_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/cat_meow_play_01.ogg"))),
+        "cat_meow_siamese_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/cat_meow_siamese_01.ogg"))),
+        "cat_meow_soft_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/cat_meow_soft_01.ogg"))),
+        "cat_meow_warm_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/cat_meow_warm_01.ogg"))),
+        "cat_meow_warm_02.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/cat_meow_warm_02.ogg"))),
+        "cat_purr_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/cat_purr_01.ogg"))),
+        "cat_purr_02.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/cat_purr_02.ogg"))),
+        "dog_bark_large_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/dog_bark_large_01.ogg"))),
+        "dog_bark_med_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/dog_bark_med_01.ogg"))),
+        "dog_bark_small_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/dog_bark_small_01.ogg"))),
+        "dog_bark_yip_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/dog_bark_yip_01.ogg"))),
+        "dog_howl_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/dog_howl_01.ogg"))),
+        "dog_talk_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/dog_talk_01.ogg"))),
+        "parrot_amazon_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_amazon_01.ogg"))),
+        "parrot_budgie_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_budgie_01.ogg"))),
+        "parrot_cockatiel_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_cockatiel_01.ogg"))),
+        "parrot_cockatoo_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_cockatoo_01.ogg"))),
+        "parrot_grey_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_grey_01.ogg"))),
+        "parrot_grey_02.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_grey_02.ogg"))),
+        "parrot_lovebird_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_lovebird_01.ogg"))),
+        "parrot_macaw_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_macaw_01.ogg"))),
+        "parrot_ringneck_01.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_ringneck_01.ogg"))),
+        "parrot_say_goodbook.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_say_goodbook.ogg"))),
+        "parrot_say_hello.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_say_hello.ogg"))),
+        "parrot_say_horoshiy.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_say_horoshiy.ogg"))),
+        "parrot_say_kesha_durak.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_say_kesha_durak.ogg"))),
+        "parrot_say_kniga.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_say_kniga.ogg"))),
+        "parrot_say_krasavchik.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_say_krasavchik.ogg"))),
+        "parrot_say_oreshek.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_say_oreshek.ogg"))),
+        "parrot_say_poglad.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_say_poglad.ogg"))),
+        "parrot_say_polly.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_say_polly.ogg"))),
+        "parrot_say_pretty.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_say_pretty.ogg"))),
+        "parrot_say_privet.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_say_privet.ogg"))),
+        "parrot_say_umnitsa.ogg" => Some(("audio/ogg", include_bytes!("../assets/sanctuary/audio/parrot_say_umnitsa.ogg"))),
+        _ => None,
+    };
+    match entry {
+        Some((mime, data)) => (
+            [
+                (CONTENT_TYPE, mime),
+                (CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            data,
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+#[cfg(target_os = "android")]
+async fn serve_sanctuary_audio(AxumPath(_file): AxumPath<String>) -> Response {
     StatusCode::NOT_FOUND.into_response()
 }
 async fn serve_system_fonts() -> impl IntoResponse {
@@ -1696,6 +1799,124 @@ mod tests {
         assert!(body.contains("export const INTERIORS"));
         assert!(body.contains("export function getInteriorById"));
         assert!(body.contains("STORM_INTERIORS_CATALOG"));
+        srv.join.abort();
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[tokio::test]
+    async fn sanctuary_audio_pbr_and_mic_worklet_routes_verified() {
+        let lib = LibraryEngine::empty_for_test();
+        let srv = start_local_server(lib, None).await.unwrap();
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .pool_max_idle_per_host(0)
+            .build()
+            .unwrap();
+
+        let manifest = client
+            .get(format!("http://127.0.0.1:{}/sanctuary/audio/voice_packs_manifest.json", srv.port))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(manifest.status(), StatusCode::OK);
+        assert!(manifest
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .starts_with("application/json"));
+        assert_eq!(
+            manifest
+                .headers()
+                .get("x-content-type-options")
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+        let manifest_bytes = manifest.bytes().await.unwrap();
+        assert!(!manifest_bytes.is_empty());
+        let _: serde_json::Value = serde_json::from_slice(&manifest_bytes).expect("valid manifest JSON");
+
+        for audio_file in [
+            "parrot_say_kesha_durak.ogg",
+            "cat_meow_warm_01.ogg",
+            "dog_bark_large_01.ogg",
+        ] {
+            let r = client
+                .get(format!("http://127.0.0.1:{}/sanctuary/audio/{audio_file}", srv.port))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::OK, "/sanctuary/audio/{audio_file}");
+            assert_eq!(
+                r.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+                Some("audio/ogg")
+            );
+            assert_eq!(
+                r.headers().get("x-content-type-options").and_then(|v| v.to_str().ok()),
+                Some("nosniff")
+            );
+            assert!(!r.bytes().await.unwrap().is_empty());
+        }
+
+        for pbr_file in [
+            "pbr_bookcase_alb.webp",
+            "pbr_bookcase_nrm.webp",
+            "pbr_bookcase_rgh.webp",
+            "pbr_duvet_alb.webp",
+            "pbr_duvet_nrm.webp",
+            "pbr_duvet_rgh.webp",
+            "pbr_paintings_alb.webp",
+            "pbr_pillow_alb.webp",
+            "pbr_pillow_nrm.webp",
+            "pbr_pillow_rgh.webp",
+            "pbr_rug_alb.webp",
+            "pbr_rug_nrm.webp",
+            "pbr_rug_rgh.webp",
+            "pbr_stone_alb.webp",
+            "pbr_stone_nrm.webp",
+            "pbr_stone_rgh.webp",
+        ] {
+            let r = client
+                .get(format!("http://127.0.0.1:{}/sanctuary/tex/{pbr_file}", srv.port))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::OK, "/sanctuary/tex/{pbr_file}");
+            assert_eq!(
+                r.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+                Some("image/webp")
+            );
+            assert!(!r.bytes().await.unwrap().is_empty());
+        }
+
+        let worklet = client
+            .get(format!("http://127.0.0.1:{}/parrot_mic_worklet.js", srv.port))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(worklet.status(), StatusCode::OK);
+        assert_eq!(
+            worklet.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+            Some("application/javascript; charset=utf-8")
+        );
+        let worklet_body = worklet.text().await.unwrap();
+        assert!(worklet_body.contains("StormParrotMicProcessor"));
+        assert!(worklet_body.contains("storm-parrot-mic"));
+
+        for bad_path in [
+            "/sanctuary/audio/..%2Frooms_meta.json",
+            "/sanctuary/audio/sub/cat_meow_warm_01.ogg",
+            "/sanctuary/audio/does_not_exist.ogg",
+            "/sanctuary/tex/..%2F..%2FCargo.toml",
+        ] {
+            let r = client
+                .get(format!("http://127.0.0.1:{}{bad_path}", srv.port))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "traversal must 404: {bad_path}");
+        }
+
         srv.join.abort();
     }
 }

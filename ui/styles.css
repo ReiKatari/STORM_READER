@@ -4367,28 +4367,34 @@ body.is-android .desktop-only { display: none !important; }
 #sancParrotTalkBox {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   border-radius: 8px;
+}
+.sanc-ico-inline {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  vertical-align: -2px;
 }
 .sanc-parrot-talk .sanc-parrot-row,
 #sancParrotTalkBox .sanc-parrot-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 .sanc-parrot-talk input[type="text"],
 #sancParrotTalkBox input[type="text"],
 #sbParrotPhrase {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: 26px;
   padding: 0 8px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--input-bg, var(--surface-solid));
   color: var(--text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 11.8px;
   outline: none;
   transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
@@ -4402,6 +4408,290 @@ body.is-android .desktop-only { display: none !important; }
 #sancParrotTalkBox button {
   border-radius: 6px;
 }
+.sanc-parrot-talk .sanc-chip,
+#sancParrotTalkBox .sanc-chip {
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 11px;
+  display: block;
+  line-height: 22px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* STORM HYPERION 2026 Parrot Memory & Live Mic Controls (DEF-010/012/024) */
+.sanc-parrot-mic-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.sanc-parrot-mic-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border-style: solid;
+  border-width: var(--f-width, 1px);
+  border-top-color: var(--f-top);
+  border-left-color: var(--f-left);
+  border-right-color: var(--f-right);
+  border-bottom-color: var(--f-bot);
+  background: var(--bg-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.6px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.sanc-parrot-mic-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.sanc-parrot-mic-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sanc-parrot-mic-btn:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+.sanc-parrot-mic-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.sanc-parrot-mic-btn.recording {
+  background: rgba(225, 29, 72, 0.14);
+  border: 1.5px solid #e11d48;
+  color: var(--text);
+  animation: sancMicPulse 1.35s ease-in-out infinite;
+}
+.sanc-parrot-mic-btn.recording::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+  background: #e11d48;
+  box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.28);
+  flex-shrink: 0;
+  animation: sancMicDotBlink 1.1s ease-in-out infinite;
+}
+@keyframes sancMicPulse {
+  0%, 100% {
+    border-color: #e11d48;
+    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.34);
+  }
+  50% {
+    border-color: #f43f5e;
+    box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.16);
+  }
+}
+@keyframes sancMicDotBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.42; }
+}
+body.reduced-motion .sanc-parrot-mic-btn.recording,
+body.reduced-motion .sanc-parrot-mic-btn.recording::before {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sanc-parrot-mic-btn.recording,
+  .sanc-parrot-mic-btn.recording::before {
+    animation: none;
+  }
+}
+.sanc-parrot-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+.sanc-parrot-quick-grid > button,
+.sanc-parrot-quick-grid > .sanc-chip {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  min-height: 24px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sanc-parrot-mem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 76px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 3px 2px 0;
+  min-width: 0;
+}
+.sanc-parrot-mem-list::-webkit-scrollbar {
+  width: 6px;
+}
+.sanc-parrot-mem-list::-webkit-scrollbar-track {
+  background: var(--scroll-track);
+  border-radius: 4px;
+}
+.sanc-parrot-mem-list::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border: 1px solid var(--scroll-thumb-border, transparent);
+  border-radius: 4px;
+}
+.sanc-parrot-mem-list::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .sanc-parrot-mem-list {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+  }
+}
+.sanc-parrot-mem-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 3px 4px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.sanc-parrot-mem-item:hover {
+  border-color: rgba(var(--accent-rgb), 0.58);
+  background: var(--hover);
+}
+.sanc-parrot-mem-item > button:first-child,
+.sanc-parrot-mem-play,
+.sanc-parrot-mem-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.4px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sanc-parrot-mem-item > button:first-child > span,
+.sanc-parrot-mem-play > span,
+.sanc-parrot-mem-btn > span,
+.sanc-parrot-mem-text {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sanc-parrot-mem-item > button:first-child:hover,
+.sanc-parrot-mem-play:hover,
+.sanc-parrot-mem-btn:hover {
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--text);
+}
+.sanc-parrot-mem-item > button:last-child:not(:first-child),
+.sanc-parrot-mem-del {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.sanc-parrot-mem-item > button:last-child:not(:first-child):hover,
+.sanc-parrot-mem-del:hover {
+  background: rgba(225, 29, 72, 0.16);
+  border-color: var(--err-color, #be123c);
+  color: var(--err-color, #be123c);
+}
+.sanc-parrot-mem-empty {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+  opacity: 0.85;
+  padding: 5px 6px;
+  text-align: center;
+}
+.sanc-parrot-privacy {
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--muted);
+  opacity: 0.86;
+  margin: 0;
+}
+.sanc-parrot-clear-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.sanc-parrot-clear-btn:hover {
+  background: rgba(225, 29, 72, 0.14);
+  border-color: var(--err-color, #be123c);
+  color: var(--err-color, #be123c);
+}
 
 /* Structured HYPERION 2026 Popover Cards (Zero pill-soup!) */
 .sanc-popover {
@@ -4410,9 +4700,11 @@ body.is-android .desktop-only { display: none !important; }
   z-index: 9600;
   width: 348px;
   max-width: calc(100vw - 24px - var(--sal, env(safe-area-inset-left, 0px)) - var(--sar, env(safe-area-inset-right, 0px)));
-  max-height: calc(100vh - 116px - var(--sat, env(safe-area-inset-top, 0px)) - var(--sab, env(safe-area-inset-bottom, 0px)));
+  max-height: calc(100vh - 126px - var(--sat, env(safe-area-inset-top, 0px)) - var(--sab, env(safe-area-inset-bottom, 0px)));
   overflow-y: auto;
-  padding: 12px 12px 16px;
+  overflow-x: hidden;
+  padding: 9px 11px 16px;
+  scroll-padding-bottom: 16px;
   border-radius: 8px;
   background: var(--surface-solid);
   border-style: solid;
@@ -4424,7 +4716,28 @@ body.is-android .desktop-only { display: none !important; }
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.50);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
+}
+.sanc-popover::-webkit-scrollbar {
+  width: 6px;
+}
+.sanc-popover::-webkit-scrollbar-track {
+  background: var(--scroll-track);
+  border-radius: 4px;
+}
+.sanc-popover::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border: 1px solid var(--scroll-thumb-border, transparent);
+  border-radius: 4px;
+}
+.sanc-popover::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .sanc-popover {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+  }
 }
 .sanc-pop-right { right: 12px; }
 .sanc-pop-left { left: 12px; }
@@ -4433,7 +4746,7 @@ body.is-android .desktop-only { display: none !important; }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 8px;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
 }
 .sanc-pop-title {
@@ -4448,14 +4761,14 @@ body.is-android .desktop-only { display: none !important; }
 .sanc-section {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 9px;
+  gap: 5px;
+  padding: 6px 8px;
   border-radius: 8px;
   background: var(--surface-2);
   border: 1px solid var(--border);
 }
 .sanc-pop-sub {
-  font-size: 11px;
+  font-size: 10.6px;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -4464,9 +4777,23 @@ body.is-android .desktop-only { display: none !important; }
   align-items: center;
   justify-content: space-between;
 }
-.sanc-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
-.sanc-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
-.sanc-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.sanc-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.sanc-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.sanc-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.sanc-grid-2 > *,
+.sanc-grid-3 > *,
+.sanc-grid-4 > * { min-width: 0; }
+.sanc-popover .sanc-grid-2 .sanc-chip {
+  padding: 4px 7px;
+  min-height: 26px;
+  height: auto;
+  line-height: 1.2;
+}
+.sanc-popover .sanc-grid-4 .sanc-chip {
+  height: 26px;
+  padding: 0 5px;
+  font-size: 11.2px;
+}
 .sanc-chip-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
 .sanc-chip {
   height: 30px;
@@ -4544,7 +4871,7 @@ body.is-android .desktop-only { display: none !important; }
 }
 .sanc-color-row input[type="color"] {
   width: 26px;
-  height: 24px;
+  height: 22px;
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: 5px;
@@ -4552,8 +4879,8 @@ body.is-android .desktop-only { display: none !important; }
   cursor: pointer;
 }
 .sanc-mini-btn {
-  height: 28px;
-  padding: 0 10px;
+  height: 24px;
+  padding: 0 9px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
@@ -4596,6 +4923,10 @@ body.is-android .desktop-only { display: none !important; }
   padding-right: 3px;
   padding-bottom: 4px;
 }
+.sanc-plant-grid .sanc-chip {
+  height: 24px;
+  font-size: 11px;
+}
 .sanc-slider-row {
   display: grid;
   grid-template-columns: 92px 1fr 38px;
@@ -4623,19 +4954,33 @@ body.is-android .desktop-only { display: none !important; }
 }
 .sanc-toc-list button:hover { background: var(--hover); border-color: var(--border); }
 
-.sanc-tt-hint { font-size: 11px; color: var(--muted); line-height: 1.35; }
 .sanc-tooltip {
   position: absolute;
-  max-width: 260px;
-  padding: 9px 11px;
-  border-radius: 8px;
+  max-width: 280px;
+  padding: 7px 11px;
+  border-radius: 6px;
   background: var(--surface-solid);
   border: 1px solid var(--border-strong);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   color: var(--text);
   font-size: 12px;
+  line-height: 1.35;
   pointer-events: none;
-  z-index: 40;
+  z-index: 45;
+}
+.sanc-tooltip > strong {
+  display: block;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.sanc-tt-hint {
+  display: block;
+  margin-top: 3px;
+  opacity: 0.85;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--muted);
 }
 .sanc-tt-sub { font-size: 11.2px; color: var(--muted); margin-top: 2px; }
 .sanc-tt-meta { display: flex; gap: 8px; font-size: 11px; color: var(--accent); font-weight: 700; margin-top: 4px; }
@@ -4831,6 +5176,8 @@ body.is-android .desktop-only { display: none !important; }
     flex-wrap: wrap;
   }
   .sanc-tool-btn { width: 28px; height: 28px; }
+  .sanc-tooltip { max-width: min(280px, calc(100vw - 24px)); }
+  .sanc-parrot-mem-list { max-height: 124px; }
 }
 
 
@@ -6005,7 +6352,7 @@ body:not(.theme-day):not(.theme-dream):not(.theme-elements):not(.theme-city) .pu
   body.theme-cyberpunk_2077,
   body.theme-warhammer-40k,
   body.theme-warhammer_40k
-) :is(.page-sub, .hv-switch-card-desc, .sanc-tt-hint, .sanc-tt-sub, .sanc-bb-meta span, .hotkey-map-note, .brand-subtitle) {
+) :is(.page-sub, .hv-switch-card-desc, .sanc-tt-hint, .sanc-tt-sub, .sanc-bb-meta span, .sanc-parrot-privacy, .sanc-parrot-mem-empty, .hotkey-map-note, .brand-subtitle) {
   color: #cbd5e1;
 }
 

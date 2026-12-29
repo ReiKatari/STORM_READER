@@ -1,0 +1,140 @@
+{
+  "version": "1.0.27",
+  "clips": [
+    "cat_meow_bright_01.ogg",
+    "cat_meow_deep_01.ogg",
+    "cat_meow_play_01.ogg",
+    "cat_meow_siamese_01.ogg",
+    "cat_meow_soft_01.ogg",
+    "cat_meow_warm_01.ogg",
+    "cat_meow_warm_02.ogg",
+    "cat_purr_01.ogg",
+    "cat_purr_02.ogg",
+    "dog_bark_large_01.ogg",
+    "dog_bark_med_01.ogg",
+    "dog_bark_small_01.ogg",
+    "dog_bark_yip_01.ogg",
+    "dog_howl_01.ogg",
+    "dog_talk_01.ogg",
+    "parrot_amazon_01.ogg",
+    "parrot_budgie_01.ogg",
+    "parrot_cockatiel_01.ogg",
+    "parrot_cockatoo_01.ogg",
+    "parrot_grey_01.ogg",
+    "parrot_grey_02.ogg",
+    "parrot_lovebird_01.ogg",
+    "parrot_macaw_01.ogg",
+    "parrot_ringneck_01.ogg",
+    "parrot_say_goodbook.ogg",
+    "parrot_say_hello.ogg",
+    "parrot_say_horoshiy.ogg",
+    "parrot_say_kesha_durak.ogg",
+    "parrot_say_kniga.ogg",
+    "parrot_say_krasavchik.ogg",
+    "parrot_say_oreshek.ogg",
+    "parrot_say_poglad.ogg",
+    "parrot_say_polly.ogg",
+    "parrot_say_pretty.ogg",
+    "parrot_say_privet.ogg",
+    "parrot_say_umnitsa.ogg"
+  ],
+  "signature_phrases": [
+    {
+      "id": "parrot_say_kesha_durak",
+      "file": "parrot_say_kesha_durak.ogg",
+      "lang": "ru",
+      "text": "КЕША ДУРРРРАААК!",
+      "duration_sec": 1.38,
+      "bytes": 9830
+    },
+    {
+      "id": "parrot_say_krasavchik",
+      "file": "parrot_say_krasavchik.ogg",
+      "lang": "ru",
+      "text": "КРРРАСАВЧИК!",
+      "duration_sec": 1.43,
+      "bytes": 10028
+    },
+    {
+      "id": "parrot_say_privet",
+      "file": "parrot_say_privet.ogg",
+      "lang": "ru",
+      "text": "ПРИВЕЕЕТ! КТО ПРИШЁЛ?",
+      "duration_sec": 1.31,
+      "bytes": 9495
+    },
+    {
+      "id": "parrot_say_horoshiy",
+      "file": "parrot_say_horoshiy.ogg",
+      "lang": "ru",
+      "text": "КЕША ХОРРРОШИЙ!",
+      "duration_sec": 1.7,
+      "bytes": 10810
+    },
+    {
+      "id": "parrot_say_oreshek",
+      "file": "parrot_say_oreshek.ogg",
+      "lang": "ru",
+      "text": "ДАЙ ОРРРЕШЕК! ДАЙ!",
+      "duration_sec": 1.4,
+      "bytes": 9769
+    },
+    {
+      "id": "parrot_say_umnitsa",
+      "file": "parrot_say_umnitsa.ogg",
+      "lang": "ru",
+      "text": "ПОПУГАЙ УМНИЦА!",
+      "duration_sec": 1.39,
+      "bytes": 9413
+    },
+    {
+      "id": "parrot_say_kniga",
+      "file": "parrot_say_kniga.ogg",
+      "lang": "ru",
+      "text": "КАКАЯ КНИГА! ЧИТАЕМ!",
+      "duration_sec": 1.53,
+      "bytes": 10179
+    },
+    {
+      "id": "parrot_say_poglad",
+      "file": "parrot_say_poglad.ogg",
+      "lang": "ru",
+      "text": "ПОГЛАДЬ КЕШУ!",
+      "duration_sec": 1.52,
+      "bytes": 10058
+    },
+    {
+      "id": "parrot_say_polly",
+      "file": "parrot_say_polly.ogg",
+      "lang": "en",
+      "text": "POLLY WANTS A CRACKER!",
+      "duration_sec": 1.64,
+      "bytes": 10292
+    },
+    {
+      "id": "parrot_say_pretty",
+      "file": "parrot_say_pretty.ogg",
+      "lang": "en",
+      "text": "PRETTY BIRD!",
+      "duration_sec": 1.48,
+      "bytes": 10113
+    },
+    {
+      "id": "parrot_say_hello",
+      "file": "parrot_say_hello.ogg",
+      "lang": "en",
+      "text": "HELLO FRIEND!",
+      "duration_sec": 1.49,
+      "bytes": 9980
+    },
+    {
+      "id": "parrot_say_goodbook",
+      "file": "parrot_say_goodbook.ogg",
+      "lang": "en",
+      "text": "GOOD BOOK!",
+      "duration_sec": 1.5,
+      "bytes": 10053
+    }
+  ],
+  "provenance_count": 36
+}

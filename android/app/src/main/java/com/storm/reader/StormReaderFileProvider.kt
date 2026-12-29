@@ -35,7 +35,9 @@ class StormReaderFileProvider : ContentProvider() {
                         break
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                android.util.Log.d("StormReader", "Ignored non-fatal error: ${e.message}")
+            }
             val b = Uri.Builder()
                 .scheme("content")
                 .authority(authority)
@@ -65,7 +67,9 @@ class StormReaderFileProvider : ContentProvider() {
                     if (cc.startsWith(rc + File.separator) && cand.exists() && cand.isFile) {
                         return cand
                     }
-                } catch (_: Exception) {}
+                } catch (e: Exception) {
+                    android.util.Log.d("StormReader", "Ignored non-fatal error: ${e.message}")
+                }
             }
             // Second pass: known subdirectories & flat fallback
             val subdirs = listOf("exports", "backups", "updates", "books", "covers")
@@ -81,7 +85,9 @@ class StormReaderFileProvider : ContentProvider() {
                         }
                     }
                     // Flat unscoped fallback intentionally omitted to prevent cross-subdir collisions
-                } catch (_: Exception) {}
+                } catch (e: Exception) {
+                    android.util.Log.d("StormReader", "Ignored non-fatal error: ${e.message}")
+                }
             }
             return null
         }

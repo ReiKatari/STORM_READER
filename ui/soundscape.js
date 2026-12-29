@@ -35,7 +35,7 @@
           },
         };
       }
-    } catch {}
+    } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
     return JSON.parse(JSON.stringify(DEFAULT_STATE));
   }
 
@@ -76,7 +76,7 @@
     listeners: new Set(),
 
     save() {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state)); } catch {}
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state)); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
     },
 
     onChange(fn) {
@@ -85,7 +85,7 @@
 
     notify() {
       this.listeners.forEach((fn) => {
-        try { fn(this.playing, this.state); } catch {}
+        try { fn(this.playing, this.state); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       });
     },
 

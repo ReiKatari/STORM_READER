@@ -51,7 +51,7 @@
           this.status = await res.json();
           this.emitUi();
         }
-      } catch {}
+      } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       if (window.STORM_APP) window.STORM_APP.ipc("tts_get_status");
     },
 
@@ -496,7 +496,7 @@
       if (this.pauseTimer) { clearTimeout(this.pauseTimer); this.pauseTimer = 0; }
       if (this.chapterAdvanceTimer) { clearTimeout(this.chapterAdvanceTimer); this.chapterAdvanceTimer = 0; }
       if (this.activeSource) {
-        try { this.activeSource.onended = null; this.activeSource.stop(); } catch {}
+        try { this.activeSource.onended = null; this.activeSource.stop(); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
         this.activeSource = null;
       }
       if (window.speechSynthesis) window.speechSynthesis.cancel();
@@ -523,7 +523,7 @@
       const wasPlaying = this.playing && !this.paused;
       if (this.pauseTimer) { clearTimeout(this.pauseTimer); this.pauseTimer = 0; }
       if (this.activeSource) {
-        try { this.activeSource.onended = null; this.activeSource.stop(); } catch {}
+        try { this.activeSource.onended = null; this.activeSource.stop(); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
         this.activeSource = null;
       }
       if (window.speechSynthesis) window.speechSynthesis.cancel();
@@ -592,7 +592,7 @@
       if (this.chapterAdvanceTimer) { clearTimeout(this.chapterAdvanceTimer); this.chapterAdvanceTimer = 0; }
       if (!keepQueue) this.clearSleepTimer();
       if (this.activeSource) {
-        try { this.activeSource.onended = null; this.activeSource.stop(); } catch {}
+        try { this.activeSource.onended = null; this.activeSource.stop(); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
         this.activeSource = null;
       }
       if (window.speechSynthesis) window.speechSynthesis.cancel();

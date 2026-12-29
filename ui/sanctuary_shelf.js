@@ -11,16 +11,137 @@ import { SanctuaryPetRig, PET_BREEDS } from "/sanctuary_pets.js";
 import { buildParrotPerch3D } from "/sanctuary_props_3d.js";
 
 const SPEAKING_PARROT_BREEDS = new Set(["african_grey", "macaw", "cockatoo", "amazon", "budgie"]);
-const PARROT_PHRASES = [
-  "Привет, читатель!",
-  "Какая интересная книга!",
-  "Почитай мне ещё главу!",
-  "Кеша хороший! Пора читать!",
-  "Как уютно у камина!",
-  "Ого, вот это поворот!",
-  "Переверни страницу!",
-  "Доброго вечера в кабинете!",
-];
+
+function canParrotBreedTalk(breed) {
+  const audio = typeof window !== "undefined" ? (window.STORM_SANCTUARY_AUDIO || window.StormSanctuaryAudio) : null;
+  if (audio && typeof audio.canParrotTalk === "function") return audio.canParrotTalk(breed);
+  return SPEAKING_PARROT_BREEDS.has(String(breed || "").toLowerCase());
+}
+
+function _logShelfCatch(tag, err) {
+  if (typeof window !== "undefined" && window.__STORM_DEBUG_LOG && typeof console !== "undefined") {
+    console.debug("[SanctuaryShelf:" + tag + "]", err);
+  }
+}
+
+function acquireSharedSanctuaryRenderer(antialias = true) {
+  if (typeof window === "undefined") {
+    return new THREE.WebGLRenderer({ antialias: Boolean(antialias), powerPreference: "high-performance", alpha: false, preserveDrawingBuffer: false });
+  }
+  let r = window.__STORM_SANCTUARY_SHARED_RENDERER || null;
+  if (r) {
+    try {
+      const gl = typeof r.getContext === "function" ? r.getContext() : null;
+      if (!gl || (typeof gl.isContextLost === "function" && gl.isContextLost())) {
+        r = null;
+        window.__STORM_SANCTUARY_SHARED_RENDERER = null;
+      }
+    } catch (err) {
+      _logShelfCatch("sharedRendererCheck", err);
+      r = null;
+      window.__STORM_SANCTUARY_SHARED_RENDERER = null;
+    }
+  }
+  if (!r) {
+    r = new THREE.WebGLRenderer({
+      antialias: Boolean(antialias),
+      powerPreference: "high-performance",
+      alpha: false,
+      preserveDrawingBuffer: false,
+    });
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.autoUpdate = false;
+    window.__STORM_SANCTUARY_SHARED_RENDERER = r;
+  }
+  const dom = r.domElement;
+  if (dom && dom.parentNode) {
+    dom.parentNode.removeChild(dom);
+  }
+  return r;
+}
+
+function disposeSharedSanctuaryRenderer() {
+  if (typeof window === "undefined") return;
+  const shared = window.__STORM_SANCTUARY_SHARED_CACHE;
+  const pmremEnv = window.__STORM_SANCTUARY_PMREM_ENV;
+  const disposedRts = new Set();
+  if (shared && shared.envRT) {
+    try { shared.envRT.dispose(); } catch (err) { _logShelfCatch("disposeSharedEnvRT", err); }
+    disposedRts.add(shared.envRT);
+    shared.envRT = null;
+    shared.envRenderer = null;
+  }
+  if (pmremEnv && pmremEnv.envRT && !disposedRts.has(pmremEnv.envRT)) {
+    try { pmremEnv.envRT.dispose(); } catch (err) { _logShelfCatch("disposePmremEnvRT", err); }
+  }
+  window.__STORM_SANCTUARY_PMREM_ENV = null;
+  const r = window.__STORM_SANCTUARY_SHARED_RENDERER;
+  if (r) {
+    const dom = r.domElement;
+    if (dom && dom.parentNode) {
+      try { dom.parentNode.removeChild(dom); } catch (err) { _logShelfCatch("detachCanvasOnTrim", err); }
+    }
+    try { if (r.renderLists) r.renderLists.dispose(); } catch (err) { _logShelfCatch("disposeRenderLists", err); }
+    try { if (typeof r.forceContextLoss === "function") r.forceContextLoss(); } catch (err) { _logShelfCatch("forceContextLoss", err); }
+    try { r.dispose(); } catch (err) { _logShelfCatch("disposeRenderer", err); }
+    window.__STORM_SANCTUARY_SHARED_RENDERER = null;
+  }
+}
+
+function isMobileTier() {
+  try {
+    if (typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "")) return true;
+    if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches && (window.innerWidth || 0) <= 1024) return true;
+    if (typeof window !== "undefined" && window.innerWidth && window.innerWidth <= 820 && ("ontouchstart" in window || (navigator.maxTouchPoints || 0) > 1)) return true;
+  } catch (err) {
+    _logShelfCatch("isMobileTier", err);
+  }
+  return false;
+}
+
+function getSharedSanctuaryCache() {
+  if (typeof window === "undefined") return null;
+  if (!window.__STORM_SANCTUARY_SHARED_CACHE) {
+    window.__STORM_SANCTUARY_SHARED_CACHE = {
+      roomsMeta: null,
+      roomsMetaPromise: null,
+      propsPetsMeta: null,
+      propsPetsMetaPromise: null,
+      textures: new Map(),
+      texPromises: new Map(),
+      envRT: null,
+      envRenderer: null,
+      headbandPool: new Map(),
+      plaquePool: new Map(),
+      edgeTex: null,
+      aoStripTex: null,
+      contactShadowTex: null,
+      candleBloomTex: null,
+    };
+  }
+  return window.__STORM_SANCTUARY_SHARED_CACHE;
+}
+
+function getGlobalBookTexCache() {
+  if (typeof window === "undefined") return new Map();
+  if (!window.__STORM_SHELF_BOOK_TEX_CACHE) {
+    window.__STORM_SHELF_BOOK_TEX_CACHE = new Map();
+  }
+  return window.__STORM_SHELF_BOOK_TEX_CACHE;
+}
+
+function quantizeHeadbandKey(baseColor) {
+  const dark = isDarkHex(baseColor);
+  const c = new THREE.Color(baseColor || "#4a2c1a");
+  const hsl = {};
+  c.getHSL(hsl);
+  // Quantize to <= 12 pooled keys globally (6 hue buckets x light/dark)
+  const hBucket = Math.floor(((hsl.h % 1) + 1) % 1 * 6) % 6;
+  return `${dark ? "d" : "l"}_${hBucket}`;
+}
 
 const SERIES_PALETTE = [
   "#174c3c", "#5d1d28", "#1a2c50", "#472c1a", "#204952",
@@ -227,6 +348,11 @@ function makeContactShadowTexture() {
 }
 
 function makeHeadbandTexture(baseColor) {
+  const shared = getSharedSanctuaryCache();
+  const key = quantizeHeadbandKey(baseColor);
+  if (shared && shared.headbandPool.has(key)) {
+    return shared.headbandPool.get(key);
+  }
   const cv = document.createElement("canvas");
   cv.width = 64;
   cv.height = 16;
@@ -238,23 +364,34 @@ function makeHeadbandTexture(baseColor) {
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  if (shared) shared.headbandPool.set(key, tex);
   return tex;
 }
 
-function makeSpineTextureSet(book, baseColor, hasBands, seriesNum, maxAniso = 8) {
-  const W = 384;
-  const H = 1024;
+function makeSpineTextureSet(book, baseColor, hasBands, seriesNum, opts = {}) {
+  const mobile = Boolean(opts && opts.mobile);
+  const W = (opts && opts.width) || (mobile ? 192 : 256);
+  const H = (opts && opts.height) || (mobile ? 384 : 512);
+  const dark = isDarkHex(baseColor);
+
   const albCv = document.createElement("canvas");
   albCv.width = W; albCv.height = H;
   const g = albCv.getContext("2d");
-  const metCv = document.createElement("canvas");
-  metCv.width = W; metCv.height = H;
-  const mg = metCv.getContext("2d");
-  mg.fillStyle = "#161616"; mg.fillRect(0, 0, W, H);
-  const rghCv = document.createElement("canvas");
-  rghCv.width = W; rghCv.height = H;
-  const rg = rghCv.getContext("2d");
-  rg.fillStyle = "#e6e6e6"; rg.fillRect(0, 0, W, H);
+
+  let metCv = null, mg = null, rghCv = null, rg = null;
+  if (dark) {
+    metCv = document.createElement("canvas");
+    metCv.width = W; metCv.height = H;
+    mg = metCv.getContext("2d");
+    mg.fillStyle = "#161616"; mg.fillRect(0, 0, W, H);
+    rghCv = document.createElement("canvas");
+    rghCv.width = W; rghCv.height = H;
+    rg = rghCv.getContext("2d");
+    rg.fillStyle = "#e6e6e6"; rg.fillRect(0, 0, W, H);
+  }
 
   const grad = g.createLinearGradient(0, 0, W, 0);
   grad.addColorStop(0.0, shadeHex(baseColor, -0.20));
@@ -273,43 +410,49 @@ function makeSpineTextureSet(book, baseColor, hasBands, seriesNum, maxAniso = 8)
   g.fillStyle = vGrad;
   g.fillRect(0, 0, W, H);
 
-  const dark = isDarkHex(baseColor);
   const foil = dark ? "#f5d98a" : "#1c1108";
   const textFoil = dark ? "#fff3d1" : "#1a0f07";
   const embossStroke = dark ? "rgba(8,5,2,0.82)" : "rgba(255,248,232,0.55)";
 
   const drawFoil = (fn) => {
     g.fillStyle = foil; g.strokeStyle = foil; fn(g, false);
-    if (dark) {
+    if (dark && mg && rg) {
       mg.fillStyle = "#ffffff"; mg.strokeStyle = "#ffffff"; fn(mg, true);
       rg.fillStyle = "#969696"; rg.strokeStyle = "#969696"; fn(rg, true);
     }
   };
 
-  const bandYs = hasBands ? [92, 182, 842, 932] : [64, 960];
+  const padX = Math.round(W * 0.07);
+  const bandW = W - padX * 2;
+  const lineH = Math.max(2, Math.round(H * 0.0045));
+  const bandOff = Math.max(3, Math.round(H * 0.006));
+  const bandYs = hasBands
+    ? [Math.round(H * 0.09), Math.round(H * 0.178), Math.round(H * 0.822), Math.round(H * 0.91)]
+    : [Math.round(H * 0.062), Math.round(H * 0.938)];
   drawFoil((ctx) => {
     for (const y of bandYs) {
-      ctx.fillRect(24, y - 5, W - 48, 4);
-      ctx.fillRect(24, y + 5, W - 48, 4);
+      ctx.fillRect(padX, y - bandOff, bandW, lineH);
+      ctx.fillRect(padX, y + bandOff, bandW, lineH);
     }
     if (hasBands) {
-      ctx.lineWidth = 3;
-      ctx.strokeRect(30, 206, W - 60, 612);
+      ctx.lineWidth = Math.max(1.5, W * 0.008);
+      ctx.strokeRect(padX + 4, Math.round(H * 0.201), bandW - 8, Math.round(H * 0.598));
     }
   });
 
-  // Large crisp 2-line auto-wrapped spine title (fs = 48..28) along vertical axis
-  const maxTitleLen = hasBands ? 560 : 730;
+  // Crisp 2-line auto-wrapped spine title along vertical axis (aspect-accurate!)
+  const maxTitleLen = Math.round(H * (hasBands ? 0.55 : 0.71));
   const rawTitle = String(book.title || "Untitled").trim();
-  const titleCY = 504;
+  const titleCY = Math.round(H * 0.492);
   const fontFam = 'Georgia, "Times New Roman", serif';
+  const startSz = Math.max(18, Math.round(W * 0.145));
+  const minSz = Math.max(11, Math.round(W * 0.085));
 
-  const measureWrap2 = (ctx, text, maxW, maxLines, startSz, minSz) => {
+  const measureWrap2 = (ctx, text, maxW, maxLines, szHi, szLo) => {
     const words = text.split(/\s+/).filter(Boolean);
-    if (!words.length) return { lines: ["Untitled"], size: minSz };
-    for (let sz = startSz; sz >= minSz; sz -= 2) {
+    if (!words.length) return { lines: ["Untitled"], size: szLo };
+    for (let sz = szHi; sz >= szLo; sz -= 2) {
       ctx.font = `700 ${sz}px ${fontFam}`;
-      // Prefer single bold line if it fits cleanly at large size >= 38
       if (ctx.measureText(text).width <= maxW) {
         return { lines: [text], size: sz };
       }
@@ -327,7 +470,7 @@ function makeSpineTextureSet(book, baseColor, hasBands, seriesNum, maxAniso = 8)
         if (ok && lines.length <= maxLines) return { lines, size: sz };
       }
     }
-    ctx.font = `700 ${minSz}px ${fontFam}`;
+    ctx.font = `700 ${szLo}px ${fontFam}`;
     const lines = [];
     let cur = "";
     for (const w of words) {
@@ -344,10 +487,10 @@ function makeSpineTextureSet(book, baseColor, hasBands, seriesNum, maxAniso = 8)
         out[i] = ln + "...";
       }
     }
-    return { lines: out, size: minSz };
+    return { lines: out, size: szLo };
   };
 
-  const wrapped = measureWrap2(g, rawTitle, maxTitleLen, 2, 48, 28);
+  const wrapped = measureWrap2(g, rawTitle, maxTitleLen, 2, startSz, minSz);
   const fs = wrapped.size;
   const lineStep = Math.round(fs * 1.18);
 
@@ -364,9 +507,9 @@ function makeSpineTextureSet(book, baseColor, hasBands, seriesNum, maxAniso = 8)
       const ln = wrapped.lines[i];
       if (!isMask) {
         ctx.lineJoin = "round";
-        ctx.lineWidth = Math.max(4, Math.round(fs * 0.14));
+        ctx.lineWidth = Math.max(2, Math.round(fs * 0.13));
         ctx.strokeStyle = embossStroke;
-        ctx.strokeText(ln, 0, ly + 1.5);
+        ctx.strokeText(ln, 0, ly + 1);
         ctx.fillStyle = textFoil;
         ctx.fillText(ln, 0, ly);
       } else {
@@ -377,7 +520,7 @@ function makeSpineTextureSet(book, baseColor, hasBands, seriesNum, maxAniso = 8)
   };
 
   renderTitleTo(g, false);
-  if (dark) {
+  if (dark && mg && rg) {
     mg.fillStyle = "#ffffff";
     renderTitleTo(mg, true);
     rg.fillStyle = "#8c8c8c";
@@ -388,19 +531,19 @@ function makeSpineTextureSet(book, baseColor, hasBands, seriesNum, maxAniso = 8)
     ? String(seriesNum).trim()
     : (book.format ? String(book.format).toUpperCase() : "");
   if (badge) {
-    const by = hasBands ? 886 : 908;
-    const bfs = seriesNum ? 40 : 28;
+    const by = Math.round(H * (hasBands ? 0.865 : 0.887));
+    const bfs = Math.max(12, Math.round(W * (seriesNum ? 0.125 : 0.095)));
     g.save();
     g.font = `700 ${bfs}px ${fontFam}`;
     g.textAlign = "center"; g.textBaseline = "middle";
     g.lineJoin = "round";
-    g.lineWidth = 4;
+    g.lineWidth = Math.max(2, Math.round(bfs * 0.12));
     g.strokeStyle = embossStroke;
     g.strokeText(badge, W * 0.5, by + 1);
     g.fillStyle = foil;
     g.fillText(badge, W * 0.5, by);
     g.restore();
-    if (dark) {
+    if (dark && mg && rg) {
       mg.fillStyle = "#ffffff"; mg.font = `700 ${bfs}px ${fontFam}`;
       mg.textAlign = "center"; mg.textBaseline = "middle";
       mg.fillText(badge, W * 0.5, by);
@@ -410,34 +553,36 @@ function makeSpineTextureSet(book, baseColor, hasBands, seriesNum, maxAniso = 8)
     }
   }
 
-  const aniso = Math.min(8, Math.max(1, maxAniso || 4));
   const map = new THREE.CanvasTexture(albCv);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.generateMipmaps = true;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = false;
+  map.minFilter = THREE.LinearFilter;
   map.magFilter = THREE.LinearFilter;
-  map.anisotropy = aniso;
 
-  const metalnessMap = new THREE.CanvasTexture(metCv);
-  metalnessMap.colorSpace = THREE.NoColorSpace;
-  metalnessMap.generateMipmaps = true;
-  metalnessMap.minFilter = THREE.LinearMipmapLinearFilter;
-  metalnessMap.magFilter = THREE.LinearFilter;
-  metalnessMap.anisotropy = aniso;
+  let metalnessMap = null;
+  let roughnessMap = null;
+  if (dark && metCv && rghCv) {
+    metalnessMap = new THREE.CanvasTexture(metCv);
+    metalnessMap.colorSpace = THREE.NoColorSpace;
+    metalnessMap.generateMipmaps = false;
+    metalnessMap.minFilter = THREE.LinearFilter;
+    metalnessMap.magFilter = THREE.LinearFilter;
 
-  const roughnessMap = new THREE.CanvasTexture(rghCv);
-  roughnessMap.colorSpace = THREE.NoColorSpace;
-  roughnessMap.generateMipmaps = true;
-  roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
-  roughnessMap.magFilter = THREE.LinearFilter;
-  roughnessMap.anisotropy = aniso;
+    roughnessMap = new THREE.CanvasTexture(rghCv);
+    roughnessMap.colorSpace = THREE.NoColorSpace;
+    roughnessMap.generateMipmaps = false;
+    roughnessMap.minFilter = THREE.LinearFilter;
+    roughnessMap.magFilter = THREE.LinearFilter;
+  }
 
   return { map, metalnessMap, roughnessMap };
 }
 
-function makeMinimalLeatherCoverTexture(book, baseColor, isBack = false) {
-  const W = 512;
-  const H = 768;
+function makeMinimalLeatherCoverTexture(book, baseColor, isBack = false, opts = {}) {
+  const mobile = Boolean(opts && opts.mobile);
+  const W = (opts && opts.width) || (mobile ? 192 : (isBack ? 256 : 384));
+  const H = (opts && opts.height) || (mobile ? 384 : (isBack ? 384 : 512));
+  const sc = Math.min(W / 512, H / 768);
   const cv = document.createElement("canvas");
   cv.width = W; cv.height = H;
   const g = cv.getContext("2d");
@@ -449,87 +594,102 @@ function makeMinimalLeatherCoverTexture(book, baseColor, isBack = false) {
   g.fillStyle = grad;
   g.fillRect(0, 0, W, H);
 
+  const pad1 = Math.round(W * 0.07);
+  const pad2 = Math.round(W * 0.095);
   const foil = isDarkHex(baseColor) ? "#e8c474" : "#26180a";
   g.strokeStyle = foil;
-  g.lineWidth = 3;
-  g.strokeRect(36, 36, W - 72, H - 72);
-  g.lineWidth = 1.2;
-  g.strokeRect(48, 48, W - 96, H - 96);
+  g.lineWidth = Math.max(1.5, 3 * sc);
+  g.strokeRect(pad1, pad1, W - pad1 * 2, H - pad1 * 2);
+  g.lineWidth = Math.max(0.8, 1.2 * sc);
+  g.strokeRect(pad2, pad2, W - pad2 * 2, H - pad2 * 2);
 
-  const safeW = W - 150;
+  const safeW = Math.max(60, W - pad2 * 2 - Math.round(W * 0.08));
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.fillStyle = isDarkHex(baseColor) ? "#f9ecc8" : "#201308";
 
   if (isBack) {
-    const wrapped = wrapTextClamped(g, book.title || "", safeW, 3, 30, 18, 'Georgia, "Times New Roman", serif');
+    const wrapped = wrapTextClamped(g, book.title || "", safeW, 3, Math.max(14, Math.round(30 * sc)), Math.max(10, Math.round(18 * sc)), 'Georgia, "Times New Roman", serif');
     g.font = `700 ${wrapped.size}px Georgia, "Times New Roman", serif`;
-    wrapped.lines.forEach((ln, i) => g.fillText(ln, W * 0.5, 220 + i * wrapped.size * 1.28));
+    wrapped.lines.forEach((ln, i) => g.fillText(ln, W * 0.5, H * 0.28 + i * wrapped.size * 1.28));
 
     const metaLines = [];
     if (Array.isArray(book.authors) && book.authors.length) metaLines.push(book.authors.join(", "));
     if (book.series) metaLines.push(book.series + (book.series_index ? ` #${book.series_index}` : ""));
     if (book.format) metaLines.push(`${String(book.format).toUpperCase()} - ${book.total_pages || "?"} p.`);
     g.fillStyle = foil;
-    g.fillRect(W * 0.5 - 56, 340, 112, 2);
+    const ruleW = Math.round(W * 0.22);
+    g.fillRect(W * 0.5 - ruleW * 0.5, H * 0.44, ruleW, Math.max(1, Math.round(2 * sc)));
     g.fillStyle = isDarkHex(baseColor) ? "rgba(249,236,200,0.82)" : "rgba(32,19,8,0.8)";
-    let my = 398;
+    let my = H * 0.52;
     for (const ml of metaLines) {
-      const w = wrapTextClamped(g, ml, safeW, 2, 22, 15, 'Georgia, "Times New Roman", serif');
+      const w = wrapTextClamped(g, ml, safeW, 2, Math.max(11, Math.round(22 * sc)), Math.max(9, Math.round(15 * sc)), 'Georgia, "Times New Roman", serif');
       g.font = `500 ${w.size}px Georgia, "Times New Roman", serif`;
       w.lines.forEach((ln) => { g.fillText(ln, W * 0.5, my); my += w.size * 1.32; });
-      my += 12;
+      my += Math.round(10 * sc);
     }
-    g.font = `600 13px "Century Gothic", sans-serif`;
+    g.font = `600 ${Math.max(8, Math.round(13 * sc))}px "Century Gothic", sans-serif`;
     g.globalAlpha = 0.55;
-    g.fillText("STORM READER", W * 0.5, H - 78);
+    g.fillText("STORM READER", W * 0.5, H - Math.round(H * 0.10));
     g.globalAlpha = 1;
   } else {
-    const wrapped = wrapTextClamped(g, book.title || "Untitled", safeW, 4, 40, 20, 'Georgia, "Times New Roman", serif');
+    const wrapped = wrapTextClamped(g, book.title || "Untitled", safeW, 4, Math.max(16, Math.round(40 * sc)), Math.max(11, Math.round(20 * sc)), 'Georgia, "Times New Roman", serif');
     g.font = `700 ${wrapped.size}px Georgia, "Times New Roman", serif`;
     const lh = wrapped.size * 1.28;
-    const sy = 310 - ((wrapped.lines.length - 1) * lh) * 0.5;
+    const sy = H * 0.40 - ((wrapped.lines.length - 1) * lh) * 0.5;
     wrapped.lines.forEach((ln, i) => g.fillText(ln, W * 0.5, sy + i * lh));
 
     g.fillStyle = foil;
-    g.fillRect(W * 0.5 - 58, 495, 116, 2);
+    const ruleW = Math.round(W * 0.23);
+    g.fillRect(W * 0.5 - ruleW * 0.5, H * 0.64, ruleW, Math.max(1, Math.round(2 * sc)));
     const auth = Array.isArray(book.authors) && book.authors.length ? book.authors[0] : "";
     if (auth) {
-      const aw = wrapTextClamped(g, auth, safeW, 2, 24, 16, 'Georgia, "Times New Roman", serif');
+      const aw = wrapTextClamped(g, auth, safeW, 2, Math.max(12, Math.round(24 * sc)), Math.max(10, Math.round(16 * sc)), 'Georgia, "Times New Roman", serif');
       g.font = `500 ${aw.size}px Georgia, "Times New Roman", serif`;
-      aw.lines.forEach((ln, i) => g.fillText(ln, W * 0.5, 558 + i * aw.size * 1.24));
+      aw.lines.forEach((ln, i) => g.fillText(ln, W * 0.5, H * 0.73 + i * aw.size * 1.24));
     }
     decoratePhysicalCover(g, W, H);
   }
 
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
 }
 
 function makePlaqueTexture(label, brassHex) {
+  const shared = getSharedSanctuaryCache();
+  const key = `${String(label || "").trim()}|${String(brassHex || "")}`;
+  if (shared && shared.plaquePool.has(key)) {
+    return shared.plaquePool.get(key);
+  }
   const cv = document.createElement("canvas");
-  cv.width = 512; cv.height = 72;
+  cv.width = 384; cv.height = 56;
   const g = cv.getContext("2d");
   const base = shadeHex(brassHex, -0.05);
-  const grad = g.createLinearGradient(0, 0, 0, 72);
+  const grad = g.createLinearGradient(0, 0, 0, 56);
   grad.addColorStop(0, shadeHex(base, 0.14));
   grad.addColorStop(0.5, base);
   grad.addColorStop(1, shadeHex(base, -0.14));
-  g.fillStyle = grad; g.fillRect(0, 0, 512, 72);
-  g.strokeStyle = "rgba(24,14,4,0.88)"; g.lineWidth = 4; g.strokeRect(4, 4, 504, 64);
-  g.strokeStyle = "rgba(255,232,174,0.34)"; g.lineWidth = 1.5; g.strokeRect(9, 9, 494, 54);
+  g.fillStyle = grad; g.fillRect(0, 0, 384, 56);
+  g.strokeStyle = "rgba(24,14,4,0.88)"; g.lineWidth = 3; g.strokeRect(3, 3, 378, 50);
+  g.strokeStyle = "rgba(255,232,174,0.34)"; g.lineWidth = 1.2; g.strokeRect(7, 7, 370, 42);
   let txt = String(label || "").trim();
   if (txt.length > 26) txt = txt.slice(0, 24) + "...";
-  let fs = 30;
+  let fs = 23;
   g.font = `700 ${fs}px Georgia, "Times New Roman", serif`;
-  while (g.measureText(txt).width > 432 && fs > 18) { fs -= 2; g.font = `700 ${fs}px Georgia, "Times New Roman", serif`; }
+  while (g.measureText(txt).width > 330 && fs > 14) { fs -= 2; g.font = `700 ${fs}px Georgia, "Times New Roman", serif`; }
   g.textAlign = "center"; g.textBaseline = "middle";
-  g.fillStyle = "rgba(255,240,198,0.28)"; g.fillText(txt, 256, 38);
-  g.fillStyle = "#160b03"; g.fillText(txt, 256, 36);
+  g.fillStyle = "rgba(255,240,198,0.28)"; g.fillText(txt, 192, 29);
+  g.fillStyle = "#160b03"; g.fillText(txt, 192, 28);
   const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  if (shared) shared.plaquePool.set(key, tex);
   return tex;
 }
 
@@ -762,8 +922,8 @@ const ROOM_FRAG = `
     if (uHoverAmt > 0.01) {
       vec2 dH = (vUv - uHoverUv) * vec2(1.78, 1.0);
       float hDist = length(dH);
-      float hGlow = exp(-hDist * 14.0) * 0.28 + smoothstep(0.10, 0.065, abs(hDist - 0.078)) * 0.12;
-      lit += vec3(1.0, 0.84, 0.48) * hGlow * uHoverAmt;
+      float hGlow = exp(-hDist * 16.0) * 0.11 + smoothstep(0.095, 0.068, abs(hDist - 0.078)) * 0.03;
+      lit += vec3(1.0, 0.88, 0.65) * hGlow * uHoverAmt;
     }
 
     // Subtle warm cinematic vignette around study frame edges
@@ -1324,16 +1484,71 @@ class LivingBookshelfEngine {
     this.candleInnerFlameMesh = null;
     this.candleBlueFlameMesh = null;
 
-    // Reusable scratch vectors (zero per-frame heap allocations!)
+    // Reusable scratch vectors & preallocated pet lighting struct (zero per-frame heap allocations!)
     this._tmpScaleVec = new THREE.Vector3(1, 1, 1);
     this._tmpUnitVec = new THREE.Vector3(1, 1, 1);
     this._tmpHitPt = new THREE.Vector3();
     this._tmpProjVec = new THREE.Vector3();
+    this._petLightArg = {
+      ambientGain: 0.5,
+      ambientTint: "#efe0cc",
+      fireColor: "#ff923a",
+      fireAmt: 0.9,
+      fireDirX: 1.0,
+      winColor: "#ffe6bc",
+      winAmt: 0.3,
+      groundTint: "#2c1b10",
+      contactAO: 0.44,
+      shadowColor: "#0e0804",
+      shadowOpacity: 0.96,
+      reflOpacity: 0.14,
+    };
 
-    // Shared book geometries & adaptive DPR governor
+    // Shared book geometries, pooled materials, streaming queue & adaptive DPR governor
     this._unitBoxGeo = null;
     this._unitPlaneGeo = null;
     this._spineGeoCache = new Map();
+    this._sharedPageMat = null;
+    this._sharedContactShadowMat = null;
+    this._sharedHitMat = null;
+    this._headbandMatPool = new Map();
+    this._sideMatPool = new Map();
+    this._ribMatPool = new Map();
+    this._texStreamQueue = [];
+    this._coverFetchQueue = [];
+    this._inFlightCovers = 0;
+    this._physicsDirty = false;
+    this._shadowsDirty = true;
+    this._pointerDirty = false;
+    this._lastPointerClientX = 0;
+    this._lastPointerClientY = 0;
+    this._cachedRect = { left: 0, top: 0, width: 1280, height: 720 };
+    this._cachedDomRect = { left: 0, top: 0, width: 1280, height: 720 };
+    this._lastMiniBarPos = { x: -9999, y: -9999 };
+    this._lastParrotBubblePos = { x: -9999, y: -9999 };
+    this._miniBarSize = { w: 320, h: 38 };
+    this._parrotBubbleSize = { w: 180, h: 34 };
+    this._activeRoomKey = "";
+    this._cachedIntDef = null;
+    this._isMobile = false;
+    this._mountStartTs = 0;
+    this._micState = "idle";
+    this._micCountdownStart = 0;
+    this._micUiTimer = 0;
+    this._micLevel = 0;
+    this._micStatusMsg = "";
+    this._micErrorMsg = "";
+    this._unsubParrotMem = null;
+    this._metrics = {
+      mountToFirstSceneMs: 0,
+      lastRebuildSceneMs: 0,
+      lastInteriorSwitchMs: 0,
+      rebuildSceneCount: 0,
+      interiorInPlaceCount: 0,
+      booksPaintedOnce: 0,
+      bookCacheHits: 0,
+    };
+
     this.maxAniso = 4;
     this._dprCap = 1.5;
     this._curDpr = 1.0;
@@ -1351,7 +1566,147 @@ class LivingBookshelfEngine {
 
   getInteriorDef() {
     const id = (this.settings && this.settings.interior) || "walnut_study";
-    return getInteriorById(id);
+    if (this._cachedIntDef && this._cachedIntDef.id === id) return this._cachedIntDef;
+    this._cachedIntDef = getInteriorById(id);
+    return this._cachedIntDef;
+  }
+
+  _getUiLang() {
+    try {
+      if (this.app && typeof this.app.lang === "function") return this.app.lang();
+      if (this.app && this.app.state && this.app.state.settings && this.app.state.settings.language) return this.app.state.settings.language;
+      if (typeof document !== "undefined" && document.documentElement && document.documentElement.lang) return document.documentElement.lang;
+    } catch (err) {
+      _logShelfCatch("getUiLang", err);
+    }
+    return "ru";
+  }
+
+  _markShadowsDirty() {
+    this._shadowsDirty = true;
+    if (this.renderer && this.renderer.shadowMap) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  _wakePhysics() {
+    this._physicsDirty = true;
+  }
+
+  _refreshCachedRects() {
+    if (this.container) {
+      const r = this.container.getBoundingClientRect();
+      if (r && r.width > 0 && r.height > 0) {
+        this._cachedRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+      }
+    }
+    const dom = this._domRef || (this.renderer && this.renderer.domElement);
+    if (dom) {
+      const dr = dom.getBoundingClientRect();
+      if (dr && dr.width > 0 && dr.height > 0) {
+        this._cachedDomRect = { left: dr.left, top: dr.top, width: dr.width, height: dr.height };
+      }
+    }
+  }
+
+  _bindTexToRenderer(tex) {
+    if (!tex || !this.renderer) return tex;
+    if (!tex.userData) tex.userData = {};
+    if (tex.userData._lastRenderer !== this.renderer) {
+      tex.userData._lastRenderer = this.renderer;
+      if (tex.image) tex.needsUpdate = true;
+    }
+    return tex;
+  }
+
+  _ensureEnvRT(studyEnvTex) {
+    const shared = getSharedSanctuaryCache();
+    const curGl = (this.renderer && typeof this.renderer.getContext === "function") ? this.renderer.getContext() : null;
+    const glAlive = !this._contextLost && (!curGl || !curGl.isContextLost || !curGl.isContextLost());
+    if (shared && shared.envRT && shared.envRenderer === this.renderer && glAlive) {
+      this.envRT = shared.envRT;
+      if (this.scene) this.scene.environment = this.envRT.texture;
+      return this.envRT;
+    }
+    const globalPmrem = typeof window !== "undefined" ? window.__STORM_SANCTUARY_PMREM_ENV : null;
+    if (globalPmrem && globalPmrem.envRT && globalPmrem.gl && globalPmrem.gl === curGl && glAlive) {
+      this.envRT = globalPmrem.envRT;
+      if (this.scene) this.scene.environment = this.envRT.texture;
+      if (shared) {
+        shared.envRT = this.envRT;
+        shared.envRenderer = this.renderer;
+      }
+      return this.envRT;
+    }
+    const tex = studyEnvTex || (this.texCache && this.texCache.get("study_env.jpg"));
+    if (!tex || !this.renderer || !this.scene) return null;
+    try {
+      this._bindTexToRenderer(tex);
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      pmrem.compileEquirectangularShader();
+      const rt = pmrem.fromEquirectangular(tex);
+      pmrem.dispose();
+      this.envRT = rt;
+      this.scene.environment = rt.texture;
+      if (shared) {
+        shared.envRT = rt;
+        shared.envRenderer = this.renderer;
+      }
+      if (typeof window !== "undefined") {
+        window.__STORM_SANCTUARY_PMREM_ENV = { envRT: rt, gl: curGl, texture: rt.texture };
+      }
+      return rt;
+    } catch (err) {
+      _logShelfCatch("ensureEnvRT", err);
+      return null;
+    }
+  }
+
+  getDebugMetrics() {
+    const shared = getSharedSanctuaryCache();
+    const bookCache = getGlobalBookTexCache();
+    return {
+      active: this.active,
+      interior: (this.settings && this.settings.interior) || "walnut_study",
+      roomKey: this._activeRoomKey || "",
+      bookCount: this.bookMeshes.length,
+      mountToFirstSceneMs: Number((this._metrics.mountToFirstSceneMs || 0).toFixed(2)),
+      lastRebuildSceneMs: Number((this._metrics.lastRebuildSceneMs || 0).toFixed(2)),
+      lastInteriorSwitchMs: Number((this._metrics.lastInteriorSwitchMs || 0).toFixed(2)),
+      rebuildSceneCount: this._metrics.rebuildSceneCount,
+      interiorInPlaceCount: this._metrics.interiorInPlaceCount,
+      booksPaintedOnce: this._metrics.booksPaintedOnce,
+      bookCacheHits: this._metrics.bookCacheHits,
+      bookCacheSize: bookCache ? bookCache.size : 0,
+      pendingTexQueue: this._texStreamQueue.length,
+      pendingCoverFetches: this._coverFetchQueue.length + this._inFlightCovers,
+      headbandPoolSize: shared ? shared.headbandPool.size : 0,
+      sharedTexCacheSize: shared ? shared.textures.size : 0,
+      hasSharedEnvRT: Boolean(shared && shared.envRT),
+      physicsDirty: this._physicsDirty,
+      shadowAutoUpdate: this.renderer ? this.renderer.shadowMap.autoUpdate : null,
+      shadowMapSize: (this.keyLight && this.keyLight.shadow) ? this.keyLight.shadow.mapSize.width : null,
+      dprCap: this._dprCap,
+      curDpr: this._curDpr,
+      isMobileTier: this._isMobile,
+      rimColorHex: 0xe5b869,
+      rimOpacityHover: 0.18,
+      rimOpacityDrag: 0.32,
+      pet: this.petRig ? {
+        species: this.petRig.species,
+        breed: this.petRig.breedId,
+        state: this.petRig.state,
+        idleState: this.petRig.idleState,
+        x: Number((this.petRig.x || 0).toFixed(4)),
+        y: Number((this.petRig.y || 0).toFixed(4)),
+        z: Number((this.petRig.z || 0).toFixed(4)),
+        baseY: this.petRig.bounds ? Number((this.petRig.bounds.baseY || 0).toFixed(4)) : null,
+        groundedDelta: this.petRig.bounds ? Number(Math.abs((this.petRig.y || 0) - (this.petRig.bounds.baseY || 0)).toFixed(4)) : null,
+        visible: Boolean(this.petRig.group && this.petRig.group.visible),
+        isSpeaking: Boolean(this.petRig.isSpeaking),
+      } : null,
+    };
   }
 
   t(k) {
@@ -1380,9 +1735,26 @@ class LivingBookshelfEngine {
   mount(container, app) {
     this.unmount();
     const mountSeq = ++this._mountSeq;
+    this._mountStartTs = performance.now();
+    this._metrics.mountToFirstSceneMs = 0;
+    this._metrics.booksPaintedOnce = 0;
+    this._metrics.bookCacheHits = 0;
     this.container = container;
     this.app = app;
     this.active = true;
+    this._isMobile = isMobileTier();
+    this._cachedIntDef = null;
+    this._activeRoomKey = "";
+    this._pointerDirty = false;
+    this._physicsDirty = false;
+    this._shadowsDirty = true;
+    this._micState = "idle";
+    this._micStatusMsg = "";
+    this._micErrorMsg = "";
+    this._lastMiniBarPos.x = -9999;
+    this._lastMiniBarPos.y = -9999;
+    this._lastParrotBubblePos.x = -9999;
+    this._lastParrotBubblePos.y = -9999;
     this.zoom = 1.0;
     this.targetZoom = 1.0;
     this.panX = 0;
@@ -1403,6 +1775,11 @@ class LivingBookshelfEngine {
     this._fireMix = this.settings.light_fire !== false ? 1.0 : 0.0;
     this._candleMix = this._isCandleLit() ? 1.0 : 0.0;
 
+    // Bind global shared sanctuary asset cache (never disposed on unmount!)
+    const shared = getSharedSanctuaryCache();
+    this.texCache = shared ? shared.textures : new Map();
+    if (shared && shared.roomsMeta) this.roomsMeta = shared.roomsMeta;
+
     this.container.innerHTML = "";
     const canvasHost = document.createElement("div");
     canvasHost.className = "sanctuary-canvas-host";
@@ -1419,17 +1796,23 @@ class LivingBookshelfEngine {
 
     this.parrotBubbleEl = document.createElement("div");
     this.parrotBubbleEl.className = "sanc-tooltip hidden";
+    this.parrotBubbleEl.style.left = "0px";
+    this.parrotBubbleEl.style.top = "0px";
+    this.parrotBubbleEl.style.willChange = "transform";
     this.parrotBubbleEl.style.pointerEvents = "none";
     this.parrotBubbleEl.style.zIndex = "52";
     this.parrotBubbleEl.style.maxWidth = "240px";
     this.parrotBubbleEl.style.textAlign = "center";
     this.parrotBubbleEl.style.fontWeight = "700";
-    this.parrotBubbleEl.style.transition = "opacity 0.22s ease, transform 0.22s ease";
+    this.parrotBubbleEl.style.transition = "opacity 0.22s ease";
     this.container.appendChild(this.parrotBubbleEl);
 
     this.miniBarEl = document.createElement("div");
     this.miniBarEl.className = "sanc-pill hidden";
     this.miniBarEl.style.position = "absolute";
+    this.miniBarEl.style.left = "0px";
+    this.miniBarEl.style.top = "0px";
+    this.miniBarEl.style.willChange = "transform";
     this.miniBarEl.style.zIndex = "46";
     this.miniBarEl.style.padding = "4px 6px";
     this.miniBarEl.style.gap = "4px";
@@ -1444,7 +1827,7 @@ class LivingBookshelfEngine {
     this.container.appendChild(this.miniBarEl);
 
     try {
-      this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance", alpha: false });
+      this.renderer = acquireSharedSanctuaryRenderer(!this._isMobile);
     } catch (err) {
       canvasHost.innerHTML = `<div class="sanc-fallback">WebGL unavailable: ${String(err)}</div>`;
       this.renderHud();
@@ -1453,7 +1836,7 @@ class LivingBookshelfEngine {
 
     const w = Math.max(320, canvasHost.clientWidth || container.clientWidth || window.innerWidth);
     const h = Math.max(240, canvasHost.clientHeight || container.clientHeight || window.innerHeight - 40);
-    this._dprCap = Math.min(window.devicePixelRatio || 1, 1.5);
+    this._dprCap = Math.min(window.devicePixelRatio || 1, this._isMobile ? 1.15 : 1.5);
     this._curDpr = this._dprCap;
     this._frameTimeEma = 16.0;
     this._slowFrames = 0;
@@ -1461,16 +1844,70 @@ class LivingBookshelfEngine {
     this._lastFrameTs = 0;
     this.renderer.setPixelRatio(this._curDpr);
     this.renderer.setSize(w, h, false);
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, w, h);
+    this.renderer.domElement.style.width = "100%";
+    this.renderer.domElement.style.height = "100%";
+    this.renderer.domElement.style.display = "block";
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.03;
-    this.maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    this.maxAniso = Math.min(this._isMobile ? 2 : 4, this.renderer.capabilities.getMaxAnisotropy());
     canvasHost.appendChild(this.renderer.domElement);
     this._contextLost = false;
     this._onCtxLost = (ev) => { ev.preventDefault(); this._contextLost = true; };
-    this._onCtxRestored = () => { this._contextLost = false; if (this.active) this.rebuildScene(); };
+    this._onCtxRestored = () => {
+      this._contextLost = false;
+      if (!this.active || mountSeq !== this._mountSeq || !this.renderer || !this.scene) return;
+      const sharedCache = getSharedSanctuaryCache();
+      const disposedRts = new Set();
+      if (this.envRT) {
+        try { this.envRT.dispose(); } catch (err) { _logShelfCatch("ctxRestoreEnvRT", err); }
+        disposedRts.add(this.envRT);
+        this.envRT = null;
+      }
+      this.scene.environment = null;
+      if (sharedCache) {
+        if (sharedCache.envRT && !disposedRts.has(sharedCache.envRT)) {
+          try { sharedCache.envRT.dispose(); } catch (err) { _logShelfCatch("ctxRestoreSharedEnvRT", err); }
+          disposedRts.add(sharedCache.envRT);
+        }
+        sharedCache.envRT = null;
+        sharedCache.envRenderer = null;
+      }
+      if (typeof window !== "undefined") {
+        const pmremEnv = window.__STORM_SANCTUARY_PMREM_ENV;
+        if (pmremEnv && pmremEnv.envRT && !disposedRts.has(pmremEnv.envRT)) {
+          try { pmremEnv.envRT.dispose(); } catch (err) { _logShelfCatch("ctxRestorePmremEnvRT", err); }
+        }
+        window.__STORM_SANCTUARY_PMREM_ENV = null;
+      }
+      const markReupload = (tx) => {
+        if (!tx) return;
+        if (tx.userData) tx.userData._lastRenderer = null;
+        if (tx.image) tx.needsUpdate = true;
+      };
+      if (this.texCache) this.texCache.forEach(markReupload);
+      if (sharedCache) {
+        sharedCache.headbandPool.forEach(markReupload);
+        sharedCache.plaquePool.forEach(markReupload);
+      }
+      [this.edgeTex, this.aoStripTex, this.contactShadowTex, this.candleBloomTex].forEach(markReupload);
+      getGlobalBookTexCache().forEach((e) => {
+        if (!e) return;
+        markReupload(e.spineMap);
+        markReupload(e.spineMetalMap);
+        markReupload(e.spineRoughMap);
+        markReupload(e.coverTex);
+        markReupload(e.backTex);
+        markReupload(e.hdTex);
+      });
+      this.rebuildScene();
+    };
     this.renderer.domElement.addEventListener("webglcontextlost", this._onCtxLost, false);
     this.renderer.domElement.addEventListener("webglcontextrestored", this._onCtxRestored, false);
 
@@ -1479,10 +1916,21 @@ class LivingBookshelfEngine {
     this.computeCameraFit(w, h);
     this.camera.position.set(0, 0, this.baseCamZ);
 
-    this.edgeTex = makePageEdgeTexture();
-    this.aoStripTex = makeUnderShelfAOTexture();
-    this.contactShadowTex = makeContactShadowTexture();
+    if (shared) {
+      if (!shared.edgeTex) shared.edgeTex = makePageEdgeTexture();
+      if (!shared.aoStripTex) shared.aoStripTex = makeUnderShelfAOTexture();
+      if (!shared.contactShadowTex) shared.contactShadowTex = makeContactShadowTexture();
+      this.edgeTex = this._bindTexToRenderer(shared.edgeTex);
+      this.aoStripTex = this._bindTexToRenderer(shared.aoStripTex);
+      this.contactShadowTex = this._bindTexToRenderer(shared.contactShadowTex);
+      if (shared.candleBloomTex) this.candleBloomTex = this._bindTexToRenderer(shared.candleBloomTex);
+    } else {
+      this.edgeTex = makePageEdgeTexture();
+      this.aoStripTex = makeUnderShelfAOTexture();
+      this.contactShadowTex = makeContactShadowTexture();
+    }
     this._initSharedBookGeos();
+    this._initPooledBookMats();
 
     this.scene.add(this.outdoorGroup);
     this.scene.add(this.roomGroup);
@@ -1527,20 +1975,32 @@ class LivingBookshelfEngine {
     }
     this.petActor = this.petRig;
     this.scene.add(this.petRig.group);
-    fetch('/sanctuary/tex/props_pets_meta.json').then((r) => r.ok ? r.json() : null).then((pm) => {
-      if (!this.active || mountSeq !== this._mountSeq || !this.petRig || !pm) return;
-      this.petRig.setMeta(pm);
-      this._syncShelfPetConfig(true);
-    }).catch(() => {});
+    if (shared && shared.propsPetsMeta) {
+      this.petRig.setMeta(shared.propsPetsMeta);
+    }
     this._syncShelfPetConfig(true);
+
+    if (window.STORM_PARROT_MEMORY && typeof window.STORM_PARROT_MEMORY.onChange === "function") {
+      this._unsubParrotMem = window.STORM_PARROT_MEMORY.onChange(() => {
+        if (this.active && this.openPopover === "pet") {
+          this._renderParrotMemoryList();
+        }
+      });
+    }
 
     this.buildLights();
     this.buildDropMarker();
     this.bindEvents(this.renderer.domElement);
+    this._refreshCachedRects();
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        if (this.active && mountSeq === this._mountSeq) this._refreshCachedRects();
+      });
+    }
     this.renderHud();
     this.syncAudio(false);
 
-    // Load rooms_meta.json + core PBR/IBL textures + active room textures + locked per-interior vista
+    // Load rooms_meta.json + props_pets_meta.json + study_env + normal maps + active room + vista in ONE parallel Promise.all!
     this.readyPromise = this.bootstrapAssets(mountSeq).then(() => {
       if (!this.active || mountSeq !== this._mountSeq) return;
       this.rebuildScene();
@@ -1593,6 +2053,14 @@ class LivingBookshelfEngine {
   }
 
   onTrimMemory() {
+    const bookCache = getGlobalBookTexCache();
+    for (const [key, entry] of bookCache.entries()) {
+      const isTaken = this.takenBook && this.takenBook.userData && this.takenBook.userData.bookId === entry.bookId;
+      if (entry && entry.hdTex && !isTaken) {
+        entry.hdTex.dispose();
+        entry.hdTex = null;
+      }
+    }
     for (const [bookId, entry] of this.coverCache.entries()) {
       const isTaken = this.takenBook && this.takenBook.userData && this.takenBook.userData.bookId === bookId;
       if (entry && entry.hdTex && !isTaken) {
@@ -1600,17 +2068,12 @@ class LivingBookshelfEngine {
         entry.hdTex = null;
       }
     }
-    if (!this.active) {
-      for (const entry of this.coverCache.values()) {
-        if (entry.thumbTex) entry.thumbTex.dispose();
-        if (entry.hdTex) entry.hdTex.dispose();
-      }
-      this.coverCache.clear();
-      for (const tex of this.texCache.values()) tex.dispose();
-      this.texCache.clear();
-    }
     if (this.renderer && this.renderer.renderLists) {
       this.renderer.renderLists.dispose();
+    }
+    const bookActive = Boolean(typeof window !== "undefined" && window.STORM_SANCTUARY_BOOK && typeof window.STORM_SANCTUARY_BOOK.isActive === "function" && window.STORM_SANCTUARY_BOOK.isActive());
+    if (!this.active && !bookActive) {
+      disposeSharedSanctuaryRenderer();
     }
   }
 
@@ -1704,42 +2167,51 @@ class LivingBookshelfEngine {
   }
 
   _loadTexUrl(url, cacheKey, isColor = true, seq = this._mountSeq) {
-    if (cacheKey && this.texCache.has(cacheKey)) return Promise.resolve(this.texCache.get(cacheKey));
-    return new Promise((resolve) => {
+    const shared = getSharedSanctuaryCache();
+    if (cacheKey && this.texCache.has(cacheKey)) {
+      const cached = this._bindTexToRenderer(this.texCache.get(cacheKey));
+      if (cacheKey === "study_env.jpg" && this.active && seq === this._mountSeq) {
+        this._ensureEnvRT(cached);
+      }
+      return Promise.resolve(cached);
+    }
+    if (shared && cacheKey && shared.texPromises.has(cacheKey)) {
+      return shared.texPromises.get(cacheKey).then((tex) => {
+        if (!tex || !this.active || seq !== this._mountSeq) return null;
+        this._bindTexToRenderer(tex);
+        if (cacheKey === "study_env.jpg") this._ensureEnvRT(tex);
+        return tex;
+      });
+    }
+    const p = new Promise((resolve) => {
       const loader = new THREE.TextureLoader();
       loader.setCrossOrigin("same-origin");
       loader.load(
         url,
         (tex) => {
           tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-          tex.anisotropy = Math.min(8, Math.max(4, this.maxAniso || 4));
+          tex.anisotropy = Math.min(4, Math.max(1, this.maxAniso || 2));
           if (cacheKey && (cacheKey.startsWith("leather_") || cacheKey.startsWith("linen_"))) {
             tex.wrapS = THREE.RepeatWrapping;
             tex.wrapT = THREE.RepeatWrapping;
           }
-          if (!this.active || seq !== this._mountSeq || !this.renderer || !this.scene) {
-            tex.dispose();
-            resolve(null);
-            return;
-          }
-          if (cacheKey === "study_env.jpg") {
-            tex.mapping = THREE.EquirectangularReflectionMapping;
-            try {
-              const pmrem = new THREE.PMREMGenerator(this.renderer);
-              pmrem.compileEquirectangularShader();
-              if (this.envRT) this.envRT.dispose();
-              this.envRT = pmrem.fromEquirectangular(tex);
-              this.scene.environment = this.envRT.texture;
-              pmrem.dispose();
-            } catch (_e) {}
-          }
           if (cacheKey) this.texCache.set(cacheKey, tex);
+          if (shared && cacheKey) shared.texPromises.delete(cacheKey);
+          if (this.active && seq === this._mountSeq && this.renderer && this.scene) {
+            this._bindTexToRenderer(tex);
+            if (cacheKey === "study_env.jpg") this._ensureEnvRT(tex);
+          }
           resolve(tex);
         },
         undefined,
-        () => resolve(null)
+        () => {
+          if (shared && cacheKey) shared.texPromises.delete(cacheKey);
+          resolve(null);
+        }
       );
     });
+    if (shared && cacheKey) shared.texPromises.set(cacheKey, p);
+    return p;
   }
 
   _loadTex(name, isColor = true, seq = this._mountSeq) {
@@ -1747,19 +2219,63 @@ class LivingBookshelfEngine {
   }
 
   async bootstrapAssets(seq = this._mountSeq) {
-    const metaResp = await fetch("/sanctuary/tex/rooms_meta.json").then((r) => r.json()).catch(() => null);
-    if (!this.active || seq !== this._mountSeq) return;
-    this.roomsMeta = metaResp;
+    const shared = getSharedSanctuaryCache();
     const intDef = this.getInteriorDef();
-    await Promise.all([
+
+    const metaPromise = (shared && shared.roomsMeta)
+      ? Promise.resolve(shared.roomsMeta)
+      : (shared && shared.roomsMetaPromise)
+        ? shared.roomsMetaPromise
+        : (function () {
+            const p = fetch("/sanctuary/tex/rooms_meta.json")
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+              .then((data) => {
+                if (shared) {
+                  shared.roomsMetaPromise = null;
+                  if (data) shared.roomsMeta = data;
+                }
+                return data;
+              });
+            if (shared) shared.roomsMetaPromise = p;
+            return p;
+          })();
+
+    const petMetaPromise = (shared && shared.propsPetsMeta)
+      ? Promise.resolve(shared.propsPetsMeta)
+      : (shared && shared.propsPetsMetaPromise)
+        ? shared.propsPetsMetaPromise
+        : (function () {
+            const p = fetch("/sanctuary/tex/props_pets_meta.json")
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+              .then((data) => {
+                if (shared) {
+                  shared.propsPetsMetaPromise = null;
+                  if (data) shared.propsPetsMeta = data;
+                }
+                return data;
+              });
+            if (shared) shared.propsPetsMetaPromise = p;
+            return p;
+          })();
+
+    // Single parallel Promise.all (zero sequential waterfall!)
+    const [metaResp, petMetaResp] = await Promise.all([
+      metaPromise,
+      petMetaPromise,
       this._loadTex("study_env.jpg", true, seq),
-      this._loadTex("leather_grain.jpg", true, seq),
       this._loadTex("leather_grain_nrm.jpg", false, seq),
-      this._loadTex("linen_cloth.jpg", true, seq),
       this._loadTex("linen_cloth_nrm.jpg", false, seq),
       this._loadRoomAssets(intDef.roomKey, seq),
       this._loadVistaAsset(intDef, seq),
     ]);
+    if (!this.active || seq !== this._mountSeq) return;
+    if (metaResp) this.roomsMeta = metaResp;
+    if (petMetaResp && this.petRig) {
+      this.petRig.setMeta(petMetaResp);
+      this._syncShelfPetConfig(true);
+    }
   }
 
   _loadRoomAssets(roomKey, seq = this._mountSeq) {
@@ -1887,6 +2403,84 @@ class LivingBookshelfEngine {
     }
   }
 
+  _initPooledBookMats() {
+    if (!this._sharedPageMat && this.edgeTex) {
+      this._sharedPageMat = new THREE.MeshStandardMaterial({
+        map: this.edgeTex,
+        roughness: 0.94,
+        envMapIntensity: 0.15,
+      });
+    }
+    if (!this._sharedContactShadowMat && this.contactShadowTex) {
+      this._sharedContactShadowMat = new THREE.MeshBasicMaterial({
+        map: this.contactShadowTex,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+    }
+    if (!this._sharedHitMat) {
+      this._sharedHitMat = new THREE.MeshBasicMaterial({ visible: false });
+    }
+  }
+
+  _disposePooledBookMats() {
+    if (this._sharedPageMat) { this._sharedPageMat.dispose(); this._sharedPageMat = null; }
+    if (this._sharedContactShadowMat) { this._sharedContactShadowMat.dispose(); this._sharedContactShadowMat = null; }
+    if (this._sharedHitMat) { this._sharedHitMat.dispose(); this._sharedHitMat = null; }
+    for (const m of this._headbandMatPool.values()) m.dispose();
+    this._headbandMatPool.clear();
+    for (const m of this._sideMatPool.values()) m.dispose();
+    this._sideMatPool.clear();
+    for (const m of this._ribMatPool.values()) m.dispose();
+    this._ribMatPool.clear();
+  }
+
+  _getPooledHeadbandMat(baseColor) {
+    const key = quantizeHeadbandKey(baseColor);
+    if (this._headbandMatPool.has(key)) return this._headbandMatPool.get(key);
+    const tex = this._bindTexToRenderer(makeHeadbandTexture(baseColor));
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 });
+    this._headbandMatPool.set(key, mat);
+    return mat;
+  }
+
+  _getPooledSideMat(baseColor, isClassic) {
+    const colHex = shadeHex(baseColor || "#4a2c1a", -0.05);
+    const key = `${colHex}|${isClassic ? "c" : "m"}`;
+    if (this._sideMatPool.has(key)) return this._sideMatPool.get(key);
+    const nrm = this.texCache.get(isClassic ? "leather_grain_nrm.jpg" : "linen_cloth_nrm.jpg");
+    const mat = new THREE.MeshStandardMaterial({
+      color: colHex,
+      normalMap: nrm || null,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughness: 0.60,
+      envMapIntensity: 0.38,
+    });
+    this._sideMatPool.set(key, mat);
+    return mat;
+  }
+
+  _getPooledRibMat(baseColor) {
+    const colHex = shadeHex(baseColor || "#4a2c1a", -0.05);
+    if (this._ribMatPool.has(colHex)) return this._ribMatPool.get(colHex);
+    const mat = new THREE.MeshStandardMaterial({ color: colHex, roughness: 0.55, metalness: 0.14 });
+    this._ribMatPool.set(colHex, mat);
+    return mat;
+  }
+
+  _isSharedMat(mat) {
+    if (!mat) return false;
+    if (mat === this._sharedPageMat || mat === this._sharedContactShadowMat || mat === this._sharedHitMat) return true;
+    for (const m of this._headbandMatPool.values()) if (m === mat) return true;
+    for (const m of this._sideMatPool.values()) if (m === mat) return true;
+    for (const m of this._ribMatPool.values()) if (m === mat) return true;
+    return false;
+  }
+
   unmount() {
     this._mountSeq++;
     this.active = false;
@@ -1896,6 +2490,25 @@ class LivingBookshelfEngine {
     if (this._miniBarHideTimer) { clearTimeout(this._miniBarHideTimer); this._miniBarHideTimer = 0; }
     if (this._savePlaceTimer) { clearTimeout(this._savePlaceTimer); this._savePlaceTimer = 0; }
     if (this._parrotBubbleTimer) { clearTimeout(this._parrotBubbleTimer); this._parrotBubbleTimer = 0; }
+    if (this._micUiTimer) { clearInterval(this._micUiTimer); this._micUiTimer = 0; }
+    if (this._unsubParrotMem) {
+      try { this._unsubParrotMem(); } catch (err) { _logShelfCatch("unsubParrotMem", err); }
+      this._unsubParrotMem = null;
+    }
+    try {
+      if (window.STORM_PARROT_MIC && typeof window.STORM_PARROT_MIC.isListening === "function" && window.STORM_PARROT_MIC.isListening()) {
+        window.STORM_PARROT_MIC.stopListening({ discard: true, reason: "unmount" });
+      }
+    } catch (err) {
+      _logShelfCatch("stopMicUnmount", err);
+    }
+    this._micState = "idle";
+    this._texStreamQueue = [];
+    this._coverFetchQueue = [];
+    this._inFlightCovers = 0;
+    this._pointerDirty = false;
+    this._physicsDirty = false;
+
     this.unbindEvents();
     if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.stopAmbient();
     this.clearGroup(this.outdoorGroup);
@@ -1904,6 +2517,7 @@ class LivingBookshelfEngine {
     this.clearGroup(this.plaquesGroup);
     this.clearGroup(this.booksGroup);
     this._disposeSharedBookGeos();
+    this._disposePooledBookMats();
     this.bookMeshes = [];
     this.hitProxies = [];
     this.bookById.clear();
@@ -1925,20 +2539,20 @@ class LivingBookshelfEngine {
     this.candleBlueFlameMesh = null;
     this.candleBloomSprite = null;
     this.outdoorAtmoMat = null;
+    this.roomMat = null;
+    this.outdoorMat = null;
+    this.glassMat = null;
+    this.roomPlane = null;
     this._pendingLoads = [];
 
-    for (const tex of this.texCache.values()) tex.dispose();
-    this.texCache.clear();
-    if (this.envRT) { this.envRT.dispose(); this.envRT = null; }
-    for (const entry of this.coverCache.values()) {
-      if (entry.thumbTex) entry.thumbTex.dispose();
-      if (entry.hdTex) entry.hdTex.dispose();
-    }
+    // Preserve window.__STORM_SANCTUARY_SHARED_CACHE (envRT, room textures, study_env, pools) &
+    // window.__STORM_SHELF_BOOK_TEX_CACHE across unmounts so remount is instant!
+    this.envRT = null;
     this.coverCache.clear();
-    if (this.edgeTex) { this.edgeTex.dispose(); this.edgeTex = null; }
-    if (this.aoStripTex) { this.aoStripTex.dispose(); this.aoStripTex = null; }
-    if (this.contactShadowTex) { this.contactShadowTex.dispose(); this.contactShadowTex = null; }
-    if (this.candleBloomTex) { this.candleBloomTex.dispose(); this.candleBloomTex = null; }
+    this.edgeTex = null;
+    this.aoStripTex = null;
+    this.contactShadowTex = null;
+    this.candleBloomTex = null;
     if (this.floorPerch) {
       if (this.scene) this.scene.remove(this.floorPerch);
       if (this.floorPerch.userData && typeof this.floorPerch.userData.dispose === 'function') this.floorPerch.userData.dispose();
@@ -1959,19 +2573,21 @@ class LivingBookshelfEngine {
     if (this.petRig) { this.petRig.dispose(); this.petRig = null; }
     this.petActor = null;
     if (this.renderer) {
-      if (this._onCtxLost) this.renderer.domElement.removeEventListener("webglcontextlost", this._onCtxLost);
-      if (this._onCtxRestored) this.renderer.domElement.removeEventListener("webglcontextrestored", this._onCtxRestored);
+      const glCanvas = this.renderer.domElement;
+      if (this._onCtxLost && glCanvas) glCanvas.removeEventListener("webglcontextlost", this._onCtxLost);
+      if (this._onCtxRestored && glCanvas) glCanvas.removeEventListener("webglcontextrestored", this._onCtxRestored);
       try {
         if (this.renderer.renderLists) this.renderer.renderLists.dispose();
-      } catch (_e) {}
-      try {
-        this.renderer.dispose();
-      } catch (_e) {}
-      try {
-        if (typeof this.renderer.forceContextLoss === "function") {
-          this.renderer.forceContextLoss();
+      } catch (err) {
+        _logShelfCatch("unmountRenderLists", err);
+      }
+      if (glCanvas && glCanvas.parentNode) {
+        try {
+          glCanvas.parentNode.removeChild(glCanvas);
+        } catch (err) {
+          _logShelfCatch("detachCanvasUnmount", err);
         }
-      } catch (_e) {}
+      }
       this.renderer = null;
     }
     this.scene = null;
@@ -1991,6 +2607,7 @@ class LivingBookshelfEngine {
         if (child.material) {
           const mats = Array.isArray(child.material) ? child.material : [child.material];
           mats.forEach((m) => {
+            if (this._isSharedMat(m)) return;
             if (m.map && !this._isSharedTex(m.map)) m.map.dispose();
             if (m.metalnessMap && !this._isSharedTex(m.metalnessMap)) m.metalnessMap.dispose();
             if (m.roughnessMap && !this._isSharedTex(m.roughnessMap)) m.roughnessMap.dispose();
@@ -2002,9 +2619,23 @@ class LivingBookshelfEngine {
   }
 
   _isSharedTex(tex) {
+    if (!tex) return false;
     if (tex === this.edgeTex || tex === this.aoStripTex || tex === this.contactShadowTex || tex === this.candleBloomTex) return true;
+    const shared = getSharedSanctuaryCache();
+    if (shared) {
+      if (tex === shared.edgeTex || tex === shared.aoStripTex || tex === shared.contactShadowTex || tex === shared.candleBloomTex) return true;
+      for (const v of shared.textures.values()) if (v === tex) return true;
+      for (const v of shared.headbandPool.values()) if (v === tex) return true;
+      for (const v of shared.plaquePool.values()) if (v === tex) return true;
+    }
     for (const v of this.texCache.values()) if (v === tex) return true;
     for (const e of this.coverCache.values()) if (e.thumbTex === tex || e.hdTex === tex) return true;
+    const bookCache = getGlobalBookTexCache();
+    for (const e of bookCache.values()) {
+      if (e.spineMap === tex || e.spineMetalMap === tex || e.spineRoughMap === tex || e.coverTex === tex || e.backTex === tex || e.hdTex === tex) {
+        return true;
+      }
+    }
     return false;
   }
 
@@ -2015,10 +2646,11 @@ class LivingBookshelfEngine {
     this.hemiLight = new THREE.HemisphereLight(0xfff0d8, 0x2a1c14, 0.52);
     this.scene.add(this.hemiLight);
 
+    const shadowRes = this._isMobile ? 512 : 1024;
     this.keyLight = new THREE.DirectionalLight(0xffebc8, 1.30);
     this.keyLight.position.set(-4.5, 4.8, 7.2);
     this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.set(1024, 1024);
+    this.keyLight.shadow.mapSize.set(shadowRes, shadowRes);
     this.keyLight.shadow.camera.left = -9.5;
     this.keyLight.shadow.camera.right = 9.5;
     this.keyLight.shadow.camera.top = 6.5;
@@ -2055,7 +2687,7 @@ class LivingBookshelfEngine {
 
   buildDropMarker() {
     const geo = new THREE.BoxGeometry(0.036, 1.12, 0.56);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.9 });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xe5b869, transparent: true, opacity: 0.45 });
     this.dropMarker = new THREE.Mesh(geo, mat);
     this.dropMarker.visible = false;
     this.scene.add(this.dropMarker);
@@ -2077,6 +2709,7 @@ class LivingBookshelfEngine {
     this.books = (books || []).filter((b) => b.status !== "trash");
     this.collections = collections || [];
     this.settings = Object.assign({}, this.settings, sanctuarySettings || {});
+    this._cachedIntDef = null;
 
     const nextPetEn = this.settings.pet_enabled !== false && this.settings.pet_species !== "none";
     const nextPetSp = this.settings.pet_species || "cat";
@@ -2084,7 +2717,8 @@ class LivingBookshelfEngine {
     const nextPetCol = this.settings.pet_color || "";
     const petChanged = prevPetEn !== nextPetEn || prevPetSp !== nextPetSp || prevPetBr !== nextPetBr || prevPetCol !== nextPetCol;
 
-    const needRebuild = prevInt !== this.settings.interior || prevMode !== this.settings.shelf_mode || prevLen !== this.books.length;
+    const intChanged = prevInt !== this.settings.interior;
+    const needRebuild = prevMode !== this.settings.shelf_mode || prevLen !== this.books.length;
     const seq = this._mountSeq;
     if (needRebuild) {
       const intDef = this.getInteriorDef();
@@ -2093,6 +2727,15 @@ class LivingBookshelfEngine {
         this._loadVistaAsset(intDef, seq),
       ]).then(() => {
         if (this.active && seq === this._mountSeq) this.rebuildScene();
+      });
+    } else if (intChanged) {
+      const nextIntId = this.settings.interior;
+      const intDef = this.getInteriorDef();
+      this.readyPromise = Promise.all([
+        this._loadRoomAssets(intDef.roomKey, seq),
+        this._loadVistaAsset(intDef, seq),
+      ]).then(() => {
+        if (this.active && seq === this._mountSeq) this._applyInteriorInPlace(nextIntId);
       });
     } else if (prevWin !== this.settings.light_window) {
       const intDef = this.getInteriorDef();
@@ -2117,37 +2760,7 @@ class LivingBookshelfEngine {
     this.renderHud();
   }
 
-  rebuildScene() {
-    if (!this.roomsMeta || !this.roomsMeta.rooms) return;
-    const intDef = this.getInteriorDef();
-    const rk = intDef.roomKey;
-    const meta = this.roomsMeta.rooms[rk];
-    if (!meta) return;
-
-    this.clearGroup(this.outdoorGroup);
-    this.clearGroup(this.roomGroup);
-    this.clearGroup(this.shadowGroup);
-    this.clearGroup(this.plaquesGroup);
-    this.clearGroup(this.booksGroup);
-    this.bookMeshes = [];
-    this.hitProxies = [];
-    this.bookById.clear();
-
-    this.scene.background = new THREE.Color(intDef.bg);
-    if (this.envRT) {
-      this.scene.environment = this.envRT.texture;
-      this.scene.environmentIntensity = intDef.envIntensity;
-    }
-    this.renderer.toneMappingExposure = intDef.exposure;
-
-    const roomTex = this.texCache.get(`room_${rk}.jpg`);
-    const nrmTex = this.texCache.get(`room_${rk}_nrm.jpg`);
-    const maskTex = this.texCache.get(`room_${rk}_mask.png`);
-    const fireTex = this.texCache.get(`room_${rk}_fire.png`);
-    this.windowRect = meta.window;
-    this.roomMetaCur = meta;
-
-    // Pixel-calibrated mantel candle anchor from rooms_meta.json (P0-403)
+  _computeCandleUvForMeta(rk, meta) {
     const candlePresets = {
       walnut: { u: 0.788, v: 0.513, zOff: 0.06, scale: 1.0 },
       scandi: { u: 0.822, v: 0.575, zOff: 0.06, scale: 1.0 },
@@ -2160,14 +2773,15 @@ class LivingBookshelfEngine {
       zOff: 0.06,
       scale: 1.0,
     };
-    this.candleUv = {
+    return {
       u: Number(rawCandle.u),
       v: Number(rawCandle.v),
       zOff: Number.isFinite(Number(rawCandle.zOff)) ? Number(rawCandle.zOff) : 0.06,
       scale: Number.isFinite(Number(rawCandle.scale)) ? Number(rawCandle.scale) : 1.0,
     };
+  }
 
-    // Anchor real 3D PointLights directly onto room lamp, fireplace, and mantel candle!
+  _anchorRoomPointLights(meta) {
     if (this.lampPointLight && meta.lamp) {
       this.lampPointLight.position.set(
         (meta.lamp.cx - 0.5) * this.W_room,
@@ -2182,13 +2796,324 @@ class LivingBookshelfEngine {
         PLANE_Z + 1.65
       );
     }
-    if (this.candlePointLight) {
+    if (this.candlePointLight && this.candleUv) {
       this.candlePointLight.position.set(
         (this.candleUv.u - 0.5) * this.W_room,
         (0.5 - this.candleUv.v) * this.H_room + 0.36,
         PLANE_Z + 0.58
       );
     }
+  }
+
+  _rebuildMantelCandleInPlace(intDef) {
+    if (this.candleGroup) {
+      const old = this.candleGroup;
+      if (old.parent) old.parent.remove(old);
+      old.traverse((child) => {
+        if (child.geometry && !this._isSharedGeo(child.geometry)) child.geometry.dispose();
+        if (child.material) {
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          mats.forEach((m) => {
+            if (this._isSharedMat(m)) return;
+            if (m.map && !this._isSharedTex(m.map)) m.map.dispose();
+            m.dispose();
+          });
+        }
+      });
+      this.candleGroup = null;
+      this.candleHitMesh = null;
+      this.candleFlameMesh = null;
+      this.candleInnerFlameMesh = null;
+      this.candleBlueFlameMesh = null;
+      this.candleBloomSprite = null;
+    }
+    this.buildMantelCandle(intDef);
+  }
+
+  _refitExistingBooksToShelves() {
+    if (!this.shelfDefs.length || !this.bookMeshes.length) return;
+    const savedPlacements = (this.settings.shelf_placements && typeof this.settings.shelf_placements === "object")
+      ? this.settings.shelf_placements
+      : {};
+
+    for (const sd of this.shelfDefs) {
+      const groups = sd.items.map((id) => this.bookById.get(id)).filter(Boolean);
+      if (!groups.length) continue;
+
+      const maxH = sd.h * 0.84;
+      const anySavedOnShelf = groups.some((g) => Boolean(savedPlacements[g.userData.bookId]));
+
+      // Compute uniform shelf-height fit scale per book so books fit every bay cleanly without rebuilding meshes!
+      const rawTotal = groups.reduce((acc, g) => {
+        const ud = g.userData;
+        const rH = ud.rawBookH || ud.bookH;
+        const rT = ud.rawBookThick || ud.bookThick;
+        const sc = Math.min(1.06, Math.max(0.68, maxH / Math.max(0.1, rH)));
+        return acc + rT * sc + 0.014;
+      }, 0);
+      const squeeze = rawTotal > (sd.w - 0.06) ? ((sd.w - 0.06) / rawTotal) : 1.0;
+
+      let flatStackStartIdx = -1;
+      if (!anySavedOnShelf && groups.length >= 4 && groups.length <= 7) {
+        const standEst = groups.slice(0, -2).reduce((acc, g) => {
+          const ud = g.userData;
+          const rH = ud.rawBookH || ud.bookH;
+          const rT = ud.rawBookThick || ud.bookThick;
+          const sc = Math.min(1.06, Math.max(0.68, maxH / Math.max(0.1, rH))) * squeeze;
+          return acc + rT * sc + 0.014 * squeeze;
+        }, 0);
+        if (sd.w - standEst >= maxH + 0.14) {
+          flatStackStartIdx = groups.length - 2;
+        }
+      }
+
+      let xCursor = sd.x0 + 0.03;
+      let flatStackY = 0.0;
+
+      groups.forEach((grp, slotIdx) => {
+        const ud = grp.userData;
+        const rH = ud.rawBookH || ud.bookH;
+        const rT = ud.rawBookThick || ud.bookThick;
+        const rD = ud.rawBookDepth || ud.bookDepth;
+        const fitSc = Math.min(1.06, Math.max(0.68, maxH / Math.max(0.1, rH))) * Math.min(1.0, squeeze);
+        ud.baseScale = fitSc;
+        ud.bookH = rH * fitSc;
+        ud.bookThick = rT * fitSc;
+        ud.bookDepth = rD * fitSc;
+        ud.shelfId = sd.id;
+        ud.shelfIdx = sd.idx;
+        ud.slotIdx = slotIdx;
+
+        const dimObj = { bookThick: ud.bookThick, bookH: ud.bookH, bookDepth: ud.bookDepth };
+        const pl = savedPlacements[ud.bookId];
+        const hSeed = hashStr(ud.bookId);
+
+        let pose = "stand";
+        let yaw = 0;
+        let pitch = 0;
+        let roll = 0;
+        let stackY = 0;
+        let homeX = xCursor + ud.bookThick * 0.5;
+        let homeZ = sd.zCenter + ((hSeed % 9) / 9 - 0.5) * 0.03;
+
+        if (pl && typeof pl === "object") {
+          pose = (pl.pose === "flat" || pl.pose === "face") ? pl.pose : "stand";
+          yaw = Number.isFinite(pl.yaw) ? pl.yaw : 0;
+          pitch = Number.isFinite(pl.pitch) ? pl.pitch : 0;
+          roll = Number.isFinite(pl.roll) ? pl.roll : (pose === "flat" ? Math.PI * 0.5 : 0);
+          if (Math.abs(roll) > 0.65) { pose = "flat"; roll = Math.PI * 0.5; }
+          stackY = Number.isFinite(pl.stack_y) ? Math.max(0, pl.stack_y) : 0;
+          const xn = Number.isFinite(pl.x_norm) ? Math.max(0, Math.min(1, pl.x_norm)) : 0.25;
+          homeX = sd.x0 + xn * sd.w;
+          homeZ = sd.zCenter + (Number.isFinite(pl.z_off) ? Math.max(-0.18, Math.min(0.18, pl.z_off)) : 0);
+        } else if (flatStackStartIdx >= 0 && slotIdx >= flatStackStartIdx) {
+          pose = "flat";
+          roll = Math.PI * 0.5;
+          yaw = (slotIdx - flatStackStartIdx) * 0.04;
+          pitch = 0;
+          stackY = flatStackY;
+          flatStackY += ud.bookThick;
+          homeX = sd.x1 - ud.bookH * 0.5 - 0.05;
+          homeZ = sd.zCenter + 0.02;
+        } else {
+          const isLastStand = (flatStackStartIdx === -1 && slotIdx === groups.length - 1 && groups.length >= 2 && groups.length <= 5);
+          if (isLastStand && (xCursor + ud.bookThick + 0.16 < sd.x1)) {
+            roll = -0.075;
+            const fpLean = this._computeBookFootprint(dimObj, 0, roll, "stand");
+            homeX = xCursor + fpLean.wEff * 0.5 + 0.015;
+            xCursor += fpLean.wEff + 0.02;
+          } else {
+            homeX = xCursor + ud.bookThick * 0.5;
+            xCursor += ud.bookThick + 0.014 * squeeze;
+          }
+        }
+
+        const clamped = this._clampBookToShelf(sd, dimObj, homeX, homeZ, yaw, roll, pose);
+        homeX = clamped.x;
+        homeZ = clamped.z;
+        const maxStack = Math.max(0, sd.h - clamped.fp.hEff - 0.02);
+        stackY = Math.min(maxStack, Math.max(0, stackY));
+        const homeY = sd.y + stackY + clamped.fp.hEff * 0.5;
+
+        ud.pose = pose;
+        ud.yaw = yaw;
+        ud.pitch = pitch;
+        ud.roll = roll;
+        ud.stackY = stackY;
+        ud.homePos.set(homeX, homeY, homeZ);
+        ud.targetPos.set(homeX, homeY, homeZ);
+        ud.homeRot.set(pitch, yaw, roll);
+        ud.targetRot.set(pitch, yaw, roll);
+        ud.phys.x = homeX;
+        ud.phys.y = homeY;
+        ud.phys.z = homeZ;
+        ud.phys.vx = 0;
+        ud.phys.vy = 0;
+        ud.phys.settling = false;
+        ud.phys.landedSoundPlayed = true;
+
+        if (grp !== this.takenBook) {
+          grp.position.set(homeX, homeY, homeZ);
+          grp.rotation.copy(ud.homeRot);
+          grp.scale.set(fitSc, fitSc, fitSc);
+        }
+        if (ud.shadowMesh) ud.shadowMesh.visible = (pose !== "flat" && stackY < 0.01);
+      });
+
+      this._resolveShelfCollisions(sd, null);
+    }
+    this._wakePhysics();
+  }
+
+  _applyInteriorInPlace(interiorId) {
+    const t0 = performance.now();
+    if (interiorId) {
+      this.settings.interior = interiorId;
+      this._cachedIntDef = null;
+    }
+    if (!this.roomsMeta || !this.roomsMeta.rooms) return false;
+    // Fallback to initial build ONLY if scene plane hasn't been constructed yet
+    if (!this.roomMat || !this.glassMat || !this.roomPlane) {
+      this.rebuildScene();
+      return true;
+    }
+
+    const intDef = this.getInteriorDef();
+    const rk = intDef.roomKey;
+    const meta = this.roomsMeta.rooms[rk];
+    if (!meta) return false;
+
+    const prevRoomKey = this._activeRoomKey;
+    this._activeRoomKey = rk;
+
+    if (this.scene.background && typeof this.scene.background.set === "function") {
+      this.scene.background.set(intDef.bg);
+    } else {
+      this.scene.background = new THREE.Color(intDef.bg);
+    }
+    if (this.envRT) {
+      this.scene.environment = this.envRT.texture;
+      this.scene.environmentIntensity = intDef.envIntensity;
+    }
+    if (this.renderer) {
+      this.renderer.toneMappingExposure = intDef.exposure;
+    }
+
+    const roomTex = this._bindTexToRenderer(this.texCache.get(`room_${rk}.jpg`));
+    const nrmTex = this._bindTexToRenderer(this.texCache.get(`room_${rk}_nrm.jpg`));
+    const maskTex = this._bindTexToRenderer(this.texCache.get(`room_${rk}_mask.png`));
+    const fireTex = this._bindTexToRenderer(this.texCache.get(`room_${rk}_fire.png`));
+
+    this.windowRect = meta.window;
+    this.roomMetaCur = meta;
+    this.candleUv = this._computeCandleUvForMeta(rk, meta);
+    this._anchorRoomPointLights(meta);
+
+    // Swap ONLY room + glass shader uniforms in-place (ZERO book rebuilds!)
+    const u = this.roomMat.uniforms;
+    if (roomTex) u.tRoom.value = roomTex;
+    if (nrmTex) u.tNormal.value = nrmTex;
+    if (maskTex) u.tMask.value = maskTex;
+    if (fireTex) u.tFire.value = fireTex;
+    u.uLampUv.value.set(meta.lamp.cx, 1.0 - meta.lamp.cy);
+    u.uHearthUv.value.set(meta.hearth.cx, 1.0 - meta.hearth.cy);
+    u.uCandleUv.value.set(this.candleUv.u, Math.min(0.98, 1.0 - this.candleUv.v + 0.032));
+    u.uHearthRect.value.set(meta.hearth.x0, 1.0 - meta.hearth.y1, meta.hearth.x1, 1.0 - meta.hearth.y0);
+    u.uWinUv.value.set((meta.window.x0 + meta.window.x1) * 0.5, 1.0 - (meta.window.y0 + meta.window.y1) * 0.5);
+    u.uGrade.value.set(intDef.grade || "#fff0dc");
+
+    if (maskTex && this.glassMat.uniforms.tMask) {
+      this.glassMat.uniforms.tMask.value = maskTex;
+    }
+
+    // Swap lightweight mantel candle & outdoor vista
+    this._rebuildMantelCandleInPlace(intDef);
+
+    const vistaFile = this._outdoorFileForInterior(intDef);
+    const outTex = this._bindTexToRenderer(
+      this.texCache.get(`vista:${intDef.id}`) || this.texCache.get(vistaFile) || this.texCache.get("out_garden_day.jpg")
+    );
+    if (prevRoomKey === rk && this.outdoorMat) {
+      if (outTex) this.outdoorMat.uniforms.tOut.value = outTex;
+    } else {
+      this.rebuildOutdoorWeather();
+      this.buildHearthSparks(meta);
+    }
+
+    // If base room architecture changed, refit existing 3D books + ledges/plaques in place (100% of book meshes & textures preserved!)
+    if (prevRoomKey !== rk) {
+      this.computeShelfDefs(meta.bays);
+      this.clearGroup(this.shadowGroup);
+      this.clearGroup(this.plaquesGroup);
+      this.buildShadowCatchersAndPlaques(intDef);
+      this._refitExistingBooksToShelves();
+    } else if (this.plaquesGroup && this.plaquesGroup.children.length > 0) {
+      this.clearGroup(this.plaquesGroup);
+      const brassDark = new THREE.MeshStandardMaterial({ color: shadeHex(intDef.brass, -0.22), roughness: 0.55, metalness: 0.5, envMapIntensity: 0.35 });
+      for (const sd of this.shelfDefs) {
+        if (!sd.label) continue;
+        const pw = Math.min(1.12, sd.w * 0.44);
+        const ph = 0.14;
+        const pMat = new THREE.MeshStandardMaterial({
+          map: this._bindTexToRenderer(makePlaqueTexture(sd.label, intDef.brass)),
+          roughness: 0.68,
+          metalness: 0.34,
+          envMapIntensity: 0.22,
+        });
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.04, ph + 0.03, 0.022), brassDark);
+        frame.position.set(sd.cx, sd.y - ph * 0.5 - 0.012, sd.zCenter + 0.26);
+        this.plaquesGroup.add(frame);
+        const plaque = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, 0.022), pMat);
+        plaque.position.set(sd.cx, sd.y - ph * 0.5 - 0.012, sd.zCenter + 0.272);
+        this.plaquesGroup.add(plaque);
+      }
+    }
+
+    this._syncPetFloorGrounding(meta);
+    this.applyRoomUniforms();
+    this._markShadowsDirty();
+
+    this._metrics.interiorInPlaceCount++;
+    this._metrics.lastInteriorSwitchMs = performance.now() - t0;
+    return true;
+  }
+
+  rebuildScene() {
+    if (!this.roomsMeta || !this.roomsMeta.rooms) return;
+    const t0 = performance.now();
+    const intDef = this.getInteriorDef();
+    const rk = intDef.roomKey;
+    const meta = this.roomsMeta.rooms[rk];
+    if (!meta) return;
+
+    this._texStreamQueue = [];
+    this._coverFetchQueue = [];
+    this._activeRoomKey = rk;
+    this.clearGroup(this.outdoorGroup);
+    this.clearGroup(this.roomGroup);
+    this.clearGroup(this.shadowGroup);
+    this.clearGroup(this.plaquesGroup);
+    this.clearGroup(this.booksGroup);
+    this.bookMeshes = [];
+    this.hitProxies = [];
+    this.bookById.clear();
+
+    this.scene.background = new THREE.Color(intDef.bg);
+    this._ensureEnvRT();
+    if (this.envRT) {
+      this.scene.environment = this.envRT.texture;
+      this.scene.environmentIntensity = intDef.envIntensity;
+    }
+    this.renderer.toneMappingExposure = intDef.exposure;
+
+    const roomTex = this._bindTexToRenderer(this.texCache.get(`room_${rk}.jpg`));
+    const nrmTex = this._bindTexToRenderer(this.texCache.get(`room_${rk}_nrm.jpg`));
+    const maskTex = this._bindTexToRenderer(this.texCache.get(`room_${rk}_mask.png`));
+    const fireTex = this._bindTexToRenderer(this.texCache.get(`room_${rk}_fire.png`));
+    this.windowRect = meta.window;
+    this.roomMetaCur = meta;
+    this.candleUv = this._computeCandleUvForMeta(rk, meta);
+    this._anchorRoomPointLights(meta);
 
     // 1. Studio-Photographic Room Plane (alpha-cutout glass panes reveal real outdoor world!)
     this.roomMat = new THREE.ShaderMaterial({
@@ -2258,6 +3183,14 @@ class LivingBookshelfEngine {
     this.buildDustMotes();
     this._syncPetFloorGrounding(meta);
     this.applyRoomUniforms();
+    this._markShadowsDirty();
+
+    const elapsed = performance.now() - t0;
+    this._metrics.rebuildSceneCount++;
+    this._metrics.lastRebuildSceneMs = elapsed;
+    if (!this._metrics.mountToFirstSceneMs && this._mountStartTs > 0) {
+      this._metrics.mountToFirstSceneMs = performance.now() - this._mountStartTs;
+    }
   }
 
   buildMantelCandle(intDef) {
@@ -2415,18 +3348,26 @@ class LivingBookshelfEngine {
     flame.add(blueFlame);
 
     if (!this.candleBloomTex) {
-      const cv = document.createElement("canvas");
-      cv.width = 64; cv.height = 64;
-      const g = cv.getContext("2d");
-      const rg = g.createRadialGradient(32, 32, 2, 32, 32, 30);
-      rg.addColorStop(0.0, "rgba(255,244,205,0.88)");
-      rg.addColorStop(0.28, "rgba(255,176,72,0.44)");
-      rg.addColorStop(0.65, "rgba(255,112,32,0.12)");
-      rg.addColorStop(1.0, "rgba(255,80,10,0.0)");
-      g.fillStyle = rg;
-      g.fillRect(0, 0, 64, 64);
-      this.candleBloomTex = new THREE.CanvasTexture(cv);
-      this.candleBloomTex.colorSpace = THREE.SRGBColorSpace;
+      const shared = getSharedSanctuaryCache();
+      if (shared && shared.candleBloomTex) {
+        this.candleBloomTex = this._bindTexToRenderer(shared.candleBloomTex);
+      } else {
+        const cv = document.createElement("canvas");
+        cv.width = 64; cv.height = 64;
+        const g = cv.getContext("2d");
+        const rg = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+        rg.addColorStop(0.0, "rgba(255,244,205,0.88)");
+        rg.addColorStop(0.28, "rgba(255,176,72,0.44)");
+        rg.addColorStop(0.65, "rgba(255,112,32,0.12)");
+        rg.addColorStop(1.0, "rgba(255,80,10,0.0)");
+        g.fillStyle = rg;
+        g.fillRect(0, 0, 64, 64);
+        this.candleBloomTex = new THREE.CanvasTexture(cv);
+        this.candleBloomTex.colorSpace = THREE.SRGBColorSpace;
+        this.candleBloomTex.generateMipmaps = false;
+        this.candleBloomTex.minFilter = THREE.LinearFilter;
+        if (shared) shared.candleBloomTex = this.candleBloomTex;
+      }
     }
     const bloomMat = new THREE.SpriteMaterial({
       map: this.candleBloomTex,
@@ -3056,6 +3997,7 @@ class LivingBookshelfEngine {
     this.ambientLight.intensity = ambI * bright;
     if (this.hemiLight) this.hemiLight.intensity = hemiI * bright;
     this.keyLight.intensity = this._baseKeyIntensity;
+    this._markShadowsDirty();
   }
 
   _resolveShelfById(shelfId) {
@@ -3270,7 +4212,7 @@ class LivingBookshelfEngine {
         const pw = Math.min(1.12, sd.w * 0.44);
         const ph = 0.14;
         const pMat = new THREE.MeshStandardMaterial({
-          map: makePlaqueTexture(sd.label, intDef.brass),
+          map: this._bindTexToRenderer(makePlaqueTexture(sd.label, intDef.brass)),
           roughness: 0.68,
           metalness: 0.34,
           envMapIntensity: 0.22,
@@ -3319,10 +4261,39 @@ class LivingBookshelfEngine {
     return { x: clampedX, z: clampedZ, fp };
   }
 
+  _bookCacheKey(bk, isClassic, seriesNum) {
+    const rev = bk.cover_rev || bk.updated_at || (bk.has_cover ? "1" : "0");
+    const tier = this._isMobile ? "m" : "d";
+    return `${bk.id}::${rev}::${isClassic ? "c" : "l"}::${seriesNum || ""}::${bk.title || ""}::${tier}`;
+  }
+
+  _putBookTexCache(key, entry) {
+    const cache = getGlobalBookTexCache();
+    cache.delete(key);
+    entry.lastUsed = performance.now();
+    cache.set(key, entry);
+    // Keep up to 96 painted book entries across mounts so returning from 3D Book is instant 0ms!
+    while (cache.size > 96) {
+      const oldKey = cache.keys().next().value;
+      if (!oldKey || oldKey === key) break;
+      const oldEntry = cache.get(oldKey);
+      cache.delete(oldKey);
+      if (oldEntry) {
+        if (oldEntry.spineMap) oldEntry.spineMap.dispose();
+        if (oldEntry.spineMetalMap) oldEntry.spineMetalMap.dispose();
+        if (oldEntry.spineRoughMap) oldEntry.spineRoughMap.dispose();
+        if (oldEntry.coverTex) oldEntry.coverTex.dispose();
+        if (oldEntry.backTex) oldEntry.backTex.dispose();
+        if (oldEntry.hdTex) oldEntry.hdTex.dispose();
+      }
+    }
+  }
+
   createBookGroup(bk, baseColor, bookThick, bookH, bookDepth, isClassic, seriesNum) {
     this._initSharedBookGeos();
+    this._initPooledBookMats();
     const group = new THREE.Group();
-    const nrm = this.texCache.get(isClassic ? "leather_grain_nrm.jpg" : "linen_cloth_nrm.jpg");
+    const nrm = this.texCache.get(isClassic ? "leather_grain_nrm.jpg" : "linen_cloth_nrm.jpg") || null;
     const bt = Math.max(0.012, bookThick * 0.09);
     const ov = Math.max(0.014, bookH * 0.019);
     const arcBulge = Math.min(0.046, bookThick * 0.26);
@@ -3332,18 +4303,39 @@ class LivingBookshelfEngine {
     const spineZ = bookDepth * 0.5 - spineR;
     const boardLen = bookDepth - arcBulge;
 
-    // 1. Curved rounded spine (shared pooled unit-height cylinder + crisp 384x1024 mipmapped foil)
-    const spTex = makeSpineTextureSet(bk, baseColor, isClassic, seriesNum, this.maxAniso);
-    const spineMat = new THREE.MeshStandardMaterial({
-      map: spTex.map,
-      normalMap: nrm,
-      normalScale: new THREE.Vector2(isClassic ? 0.48 : 0.34, isClassic ? 0.48 : 0.34),
-      metalnessMap: spTex.metalnessMap,
-      metalness: 0.58,
-      roughnessMap: spTex.roughnessMap,
-      roughness: 0.34,
-      envMapIntensity: 0.38,
-    });
+    const cacheKey = this._bookCacheKey(bk, isClassic, seriesNum);
+    const bookCache = getGlobalBookTexCache();
+    const cachedEntry = bookCache.get(cacheKey) || null;
+    const effColor = (cachedEntry && cachedEntry.spineColor) || baseColor;
+
+    // 1. Curved rounded spine (instant global cache hit OR lightweight shared palette placeholder for <100ms frame 1!)
+    let spineMat;
+    if (cachedEntry && cachedEntry.spineMap) {
+      this._metrics.bookCacheHits++;
+      this._bindTexToRenderer(cachedEntry.spineMap);
+      if (cachedEntry.spineMetalMap) this._bindTexToRenderer(cachedEntry.spineMetalMap);
+      if (cachedEntry.spineRoughMap) this._bindTexToRenderer(cachedEntry.spineRoughMap);
+      spineMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: cachedEntry.spineMap,
+        normalMap: nrm,
+        normalScale: new THREE.Vector2(isClassic ? 0.48 : 0.34, isClassic ? 0.48 : 0.34),
+        metalnessMap: cachedEntry.spineMetalMap || null,
+        metalness: cachedEntry.spineMetalMap ? 0.58 : 0.08,
+        roughnessMap: cachedEntry.spineRoughMap || null,
+        roughness: cachedEntry.spineRoughMap ? 0.34 : 0.72,
+        envMapIntensity: 0.38,
+      });
+    } else {
+      spineMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(effColor),
+        normalMap: nrm,
+        normalScale: new THREE.Vector2(isClassic ? 0.48 : 0.34, isClassic ? 0.48 : 0.34),
+        metalness: 0.14,
+        roughness: 0.58,
+        envMapIntensity: 0.36,
+      });
+    }
     const spineMesh = new THREE.Mesh(this._getSharedSpineGeo(spineR, halfAng, 10), spineMat);
     spineMesh.scale.set(1, bookH, 1);
     spineMesh.position.set(0, 0, spineZ);
@@ -3351,31 +4343,29 @@ class LivingBookshelfEngine {
     spineMesh.receiveShadow = true;
     group.add(spineMesh);
 
+    const ribs = [];
     if (isClassic) {
-      const ribMat = new THREE.MeshStandardMaterial({ color: shadeHex(baseColor, -0.05), roughness: 0.55, metalness: 0.14 });
+      const ribMat = this._getPooledRibMat(effColor);
       const ribGeo = this._getSharedSpineGeo(spineR + 0.007, halfAng * 0.96, 10);
       for (const frac of [0.39, 0.28, -0.28, -0.39]) {
         const rib = new THREE.Mesh(ribGeo, ribMat);
         rib.scale.set(1, 0.016, 1);
         rib.position.set(0, bookH * frac, spineZ);
         group.add(rib);
+        ribs.push(rib);
       }
     }
 
-    // 2. Front (+X) & Back (-X) Overhanging Hardcover Boards (shared unit BoxGeometry!)
-    const cached = this.coverCache.get(bk.id);
-    const coverTex = (cached && (cached.hdTex || cached.thumbTex)) || makeMinimalLeatherCoverTexture(bk, baseColor, false);
-    const backTex = makeMinimalLeatherCoverTexture(bk, baseColor, true);
+    // 2. Front (+X) & Back (-X) Overhanging Hardcover Boards (pooled sideMat + cached or placeholder front/back!)
+    const sideMat = this._getPooledSideMat(effColor, isClassic);
+    const cachedCover = cachedEntry ? (cachedEntry.hdTex || cachedEntry.coverTex) : null;
+    const cachedBack = cachedEntry ? cachedEntry.backTex : null;
+    if (cachedCover) this._bindTexToRenderer(cachedCover);
+    if (cachedBack) this._bindTexToRenderer(cachedBack);
 
-    const sideMat = new THREE.MeshStandardMaterial({
-      color: shadeHex(baseColor, -0.05),
-      normalMap: nrm,
-      normalScale: new THREE.Vector2(0.42, 0.42),
-      roughness: 0.60,
-      envMapIntensity: 0.38,
-    });
     const coverMat = new THREE.MeshPhysicalMaterial({
-      map: coverTex,
+      color: cachedCover ? 0xffffff : new THREE.Color(effColor),
+      map: cachedCover || null,
       normalMap: nrm,
       normalScale: new THREE.Vector2(0.16, 0.16),
       roughness: 0.46,
@@ -3385,7 +4375,8 @@ class LivingBookshelfEngine {
       envMapIntensity: 0.36,
     });
     const backMat = new THREE.MeshStandardMaterial({
-      map: backTex,
+      color: cachedBack ? 0xffffff : new THREE.Color(effColor),
+      map: cachedBack || null,
       normalMap: nrm,
       normalScale: new THREE.Vector2(0.24, 0.24),
       roughness: 0.56,
@@ -3406,53 +4397,210 @@ class LivingBookshelfEngine {
     backBoard.receiveShadow = true;
     group.add(backBoard);
 
-    // 3. Recessed Cream Striated Paper Block (shared unit BoxGeometry!)
-    const pageMat = new THREE.MeshStandardMaterial({ map: this.edgeTex, roughness: 0.94, envMapIntensity: 0.15 });
-    const pageBlock = new THREE.Mesh(this._unitBoxGeo, pageMat);
+    // 3. Recessed Cream Striated Paper Block (shared pooled pageMat!)
+    const pageBlock = new THREE.Mesh(this._unitBoxGeo, this._sharedPageMat);
     pageBlock.scale.set(Math.max(0.05, bookThick - bt * 2.02), bookH - ov * 2.0, boardLen - ov * 0.92);
     pageBlock.position.set(0, 0, -arcBulge * 0.5 + ov * 0.42);
     group.add(pageBlock);
 
-    // 4. Woven Headband & Tailband
-    const hbMat = new THREE.MeshStandardMaterial({ map: makeHeadbandTexture(baseColor), roughness: 0.85 });
+    // 4. Woven Headband & Tailband (globally pooled by quantized color key <= 12 textures total!)
+    const hbMat = this._getPooledHeadbandMat(effColor);
     const hbGeo = this._getSharedSpineGeo(spineR - 0.009, halfAng * 0.85, 8);
+    const headbands = [];
     for (const sgn of [1, -1]) {
       const hb = new THREE.Mesh(hbGeo, hbMat);
       hb.scale.set(1, 0.018, 1);
       hb.position.set(0, sgn * (bookH * 0.5 - ov + 0.007), spineZ - 0.003);
       group.add(hb);
+      headbands.push(hb);
     }
 
-    // 5. Shelf contact shadow under book (separated >= 0.008 from ledge + polygonOffset -> ZERO flicker!)
-    const sh = new THREE.Mesh(
-      this._unitPlaneGeo,
-      new THREE.MeshBasicMaterial({
-        map: this.contactShadowTex,
-        transparent: true,
-        opacity: 0.48,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      })
-    );
+    // 5. Shelf contact shadow under book (shared pooled contactShadowMat!)
+    const sh = new THREE.Mesh(this._unitPlaneGeo, this._sharedContactShadowMat);
     sh.scale.set(bookThick * 1.65, 1, bookDepth * 1.15);
     sh.position.set(0, -bookH * 0.5 + 0.012, 0);
     group.add(sh);
 
-    // 6. Soft hover glow + raycast hitbox (shared unit BoxGeometry!)
-    const rimMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0, side: THREE.BackSide });
+    // 6. Subtle antique-gold hover rim glow + shared raycast hitbox (P1-514)
+    const rimMat = new THREE.MeshBasicMaterial({ color: 0xe5b869, transparent: true, opacity: 0, side: THREE.BackSide });
     const rimMesh = new THREE.Mesh(this._unitBoxGeo, rimMat);
-    rimMesh.scale.set(bookThick + 0.025, bookH + 0.025, bookDepth + 0.025);
+    rimMesh.scale.set(bookThick + 0.014, bookH + 0.014, bookDepth + 0.014);
     group.add(rimMesh);
 
-    const hit = new THREE.Mesh(this._unitBoxGeo, new THREE.MeshBasicMaterial({ visible: false }));
+    const hit = new THREE.Mesh(this._unitBoxGeo, this._sharedHitMat);
     hit.scale.set(bookThick + 0.02, bookH + 0.02, bookDepth + 0.02);
     hit.userData.ownerBook = group;
     group.add(hit);
     this.hitProxies.push(hit);
 
-    return { group, coverMat, spineMat, backMat, rimMat, spTex, shadowMesh: sh };
+    return {
+      group,
+      coverMat,
+      spineMat,
+      backMat,
+      rimMat,
+      shadowMesh: sh,
+      frontBoard,
+      backBoard,
+      ribs,
+      headbands,
+      cacheKey,
+      hasCachedTex: Boolean(cachedEntry && cachedEntry.spineMap && cachedEntry.coverTex),
+    };
+  }
+
+  _enqueueBookTexJob(job) {
+    if (!job || job.painted) return;
+    if (job.bk.has_cover && !job.fetched) {
+      this._coverFetchQueue.push(job);
+      this._pumpCoverFetches();
+    } else {
+      this._texStreamQueue.push(job);
+    }
+  }
+
+  _pumpCoverFetches() {
+    const MAX_CONCURRENT = this._isMobile ? 4 : 6;
+    while (this._inFlightCovers < MAX_CONCURRENT && this._coverFetchQueue.length > 0) {
+      const job = this._coverFetchQueue.shift();
+      if (!job || job.painted || job.seq !== this._mountSeq || !this.active) continue;
+      this._inFlightCovers++;
+      const url = `/api/cover/${encodeURIComponent(job.bk.id)}`;
+      const p = new Promise((resolve) => {
+        let done = false;
+        const finish = (loadedImg) => {
+          if (done) return;
+          done = true;
+          this._inFlightCovers = Math.max(0, this._inFlightCovers - 1);
+          if (this.active && job.seq === this._mountSeq) {
+            job.img = loadedImg || null;
+            job.fetched = true;
+            if (!job.painted) this._texStreamQueue.push(job);
+            this._pumpCoverFetches();
+          }
+          resolve(Boolean(loadedImg));
+        };
+        const img = new Image();
+        img.crossOrigin = "same-origin";
+        img.onload = () => finish(img);
+        img.onerror = () => finish(null);
+        img.src = url;
+      });
+      this._pendingLoads.push(p);
+    }
+  }
+
+  _paintBookJob(job) {
+    if (!job || job.painted || !this.active || job.seq !== this._mountSeq) return false;
+    job.painted = true;
+    const { bk, group, cacheKey, fallbackColor, isClassic, serNum, img } = job;
+    const ud = group && group.userData;
+    if (!ud) return false;
+
+    const bookCache = getGlobalBookTexCache();
+    let entry = bookCache.get(cacheKey) || null;
+    const needPaint = !entry || !entry.spineMap || !entry.coverTex || (img && !entry.hasRealCover);
+
+    if (needPaint) {
+      const mobile = this._isMobile;
+      const spineColor = img ? extractSpineColorFromImage(img, fallbackColor) : fallbackColor;
+
+      // Paint front cover ONCE (real cover if downloaded, else leather cover)
+      let coverTex;
+      if (img) {
+        const W = mobile ? 192 : 384;
+        const H = mobile ? 384 : 512;
+        const cv = document.createElement("canvas");
+        cv.width = W; cv.height = H;
+        const g = cv.getContext("2d");
+        drawCoverFit(g, img, 0, 0, W, H);
+        decoratePhysicalCover(g, W, H);
+        coverTex = new THREE.CanvasTexture(cv);
+        coverTex.colorSpace = THREE.SRGBColorSpace;
+        coverTex.generateMipmaps = false;
+        coverTex.minFilter = THREE.LinearFilter;
+        coverTex.magFilter = THREE.LinearFilter;
+      } else {
+        coverTex = makeMinimalLeatherCoverTexture(bk, spineColor, false, { mobile });
+      }
+
+      // Paint spine & back cover ONCE using final extracted spineColor!
+      const sp = makeSpineTextureSet(bk, spineColor, isClassic, serNum, { mobile });
+      const backTex = makeMinimalLeatherCoverTexture(bk, spineColor, true, { mobile });
+
+      entry = {
+        key: cacheKey,
+        bookId: bk.id,
+        spineColor,
+        spineMap: sp.map,
+        spineMetalMap: sp.metalnessMap,
+        spineRoughMap: sp.roughnessMap,
+        coverTex,
+        backTex,
+        hdTex: (entry && entry.hdTex) || null,
+        hasRealCover: Boolean(img),
+        lastUsed: performance.now(),
+      };
+      this._putBookTexCache(cacheKey, entry);
+      this._metrics.booksPaintedOnce++;
+    } else {
+      this._metrics.bookCacheHits++;
+    }
+
+    // Apply textures cleanly onto book materials
+    this._bindTexToRenderer(entry.spineMap);
+    if (entry.spineMetalMap) this._bindTexToRenderer(entry.spineMetalMap);
+    if (entry.spineRoughMap) this._bindTexToRenderer(entry.spineRoughMap);
+    const activeCover = entry.hdTex || entry.coverTex;
+    this._bindTexToRenderer(activeCover);
+    this._bindTexToRenderer(entry.backTex);
+
+    if (ud.spineMat) {
+      ud.spineMat.color.setHex(0xffffff);
+      ud.spineMat.map = entry.spineMap;
+      ud.spineMat.metalnessMap = entry.spineMetalMap || null;
+      ud.spineMat.metalness = entry.spineMetalMap ? 0.58 : 0.08;
+      ud.spineMat.roughnessMap = entry.spineRoughMap || null;
+      ud.spineMat.roughness = entry.spineRoughMap ? 0.34 : 0.72;
+      ud.spineMat.needsUpdate = true;
+    }
+    if (ud.coverMat) {
+      ud.coverMat.color.setHex(0xffffff);
+      ud.coverMat.map = activeCover;
+      ud.coverMat.needsUpdate = true;
+    }
+    if (ud.backMat) {
+      ud.backMat.color.setHex(0xffffff);
+      ud.backMat.map = entry.backTex;
+      ud.backMat.needsUpdate = true;
+    }
+    if (entry.spineColor && entry.spineColor !== fallbackColor) {
+      const sideMat = this._getPooledSideMat(entry.spineColor, isClassic);
+      if (ud.frontBoard) ud.frontBoard.material = [ud.coverMat, sideMat, sideMat, sideMat, sideMat, sideMat];
+      if (ud.backBoard) ud.backBoard.material = [sideMat, ud.backMat, sideMat, sideMat, sideMat, sideMat];
+      if (ud.ribs && ud.ribs.length) {
+        const ribMat = this._getPooledRibMat(entry.spineColor);
+        for (let i = 0; i < ud.ribs.length; i++) ud.ribs[i].material = ribMat;
+      }
+      if (ud.headbands && ud.headbands.length) {
+        const hbMat = this._getPooledHeadbandMat(entry.spineColor);
+        for (let i = 0; i < ud.headbands.length; i++) ud.headbands[i].material = hbMat;
+      }
+    }
+    return true;
+  }
+
+  _processBookTexQueue() {
+    if (!this._texStreamQueue.length || !this.active) return;
+    const t0 = performance.now();
+    let count = 0;
+    const MAX_PER_FRAME = 3;
+    const MAX_MS = 4.0;
+    while (this._texStreamQueue.length > 0 && count < MAX_PER_FRAME && (performance.now() - t0) < MAX_MS) {
+      const job = this._texStreamQueue.shift();
+      if (!job || job.painted || job.seq !== this._mountSeq) continue;
+      if (this._paintBookJob(job)) count++;
+    }
   }
 
   buildRealBooks() {
@@ -3470,6 +4618,7 @@ class LivingBookshelfEngine {
       }
     }
 
+    const seq = this._mountSeq;
     for (const sd of this.shelfDefs) {
       const items = sd.items.map((id) => byId.get(id)).filter(Boolean);
       if (!items.length) continue;
@@ -3503,13 +4652,11 @@ class LivingBookshelfEngine {
         const serKey = (bk.series || "").trim().toLowerCase();
         const isSeries = Boolean(serKey);
         const hSeed = hashStr(bk.id);
-        const cached = this.coverCache.get(bk.id);
         const fallbackColor = isSeries
           ? seriesColorMap.get(serKey)
           : (bk.cover_color && /^#[0-9a-f]{6}$/i.test(bk.cover_color)
               ? bk.cover_color
               : SERIES_PALETTE[hSeed % SERIES_PALETTE.length]);
-        const spineColor = (cached && cached.spineColor) || fallbackColor;
 
         const bookH = Math.min(maxH, isSeries ? (sd.h * 0.79) : (minH + ((hSeed % 13) / 13) * (maxH - minH)));
         const pages = Math.max(80, Math.min(900, Number(bk.total_pages) || 280));
@@ -3518,9 +4665,10 @@ class LivingBookshelfEngine {
         const serNum = bk.series_index ? String(bk.series_index) : "";
         const isClassic = isSeries || (hSeed % 3 === 0);
 
-        const { group, coverMat, spineMat, backMat, rimMat, shadowMesh } = this.createBookGroup(
-          bk, spineColor, bookThick, bookH, bookDepth, isClassic, serNum
+        const built = this.createBookGroup(
+          bk, fallbackColor, bookThick, bookH, bookDepth, isClassic, serNum
         );
+        const { group, coverMat, spineMat, backMat, rimMat, shadowMesh, frontBoard, backBoard, ribs, headbands, cacheKey, hasCachedTex } = built;
 
         const dimObj = { bookThick, bookH, bookDepth };
         const pl = savedPlacements[bk.id];
@@ -3577,12 +4725,29 @@ class LivingBookshelfEngine {
         group.rotation.copy(homeRot);
         if (shadowMesh) shadowMesh.visible = (pose !== "flat" && stackY < 0.01);
 
+        const texJob = hasCachedTex ? null : {
+          seq,
+          bk,
+          group,
+          cacheKey,
+          fallbackColor,
+          isClassic,
+          serNum,
+          img: null,
+          fetched: !bk.has_cover,
+          painted: false,
+        };
+
         group.userData = {
           bookId: bk.id,
           book: bk,
           shelfId: sd.id,
           shelfIdx: sd.idx,
           slotIdx,
+          rawBookThick: bookThick,
+          rawBookH: bookH,
+          rawBookDepth: bookDepth,
+          baseScale: 1.0,
           bookThick,
           bookH,
           bookDepth,
@@ -3609,21 +4774,29 @@ class LivingBookshelfEngine {
           spineMat,
           backMat,
           shadowMesh,
+          frontBoard,
+          backBoard,
+          ribs,
+          headbands,
+          cacheKey,
           isClassic,
           serNum,
+          _texJob: texJob,
         };
 
         this.booksGroup.add(group);
         this.bookMeshes.push(group);
         this.bookById.set(bk.id, group);
 
-        if (bk.has_cover && !(cached && cached.thumbTex)) {
-          this.loadRealCover(bk, group, false);
+        if (texJob) {
+          this._enqueueBookTexJob(texJob);
         }
       });
 
       this._resolveShelfCollisions(sd, null);
     }
+    this._wakePhysics();
+    this._markShadowsDirty();
   }
 
   _getBooksOnShelf(shelfId) {
@@ -3723,11 +4896,13 @@ class LivingBookshelfEngine {
         ud.phys.settling = true;
       }
     }
+    this._wakePhysics();
   }
 
   stepBookPhysics(dt) {
-    if (!this.bookMeshes.length || !this.shelfDefs.length) return;
+    if (!this._physicsDirty || !this.bookMeshes.length || !this.shelfDefs.length) return;
     const touchedShelves = new Set();
+    let settlingCount = 0;
 
     for (let i = 0; i < this.bookMeshes.length; i++) {
       const grp = this.bookMeshes[i];
@@ -3767,6 +4942,7 @@ class LivingBookshelfEngine {
             ud.phys.settling = false;
           }
         }
+        if (ud.phys.settling) settlingCount++;
         ud.stackY = Math.max(0, restY - fp.hEff * 0.5 - sd.y);
         ud.homePos.set(ud.phys.x, ud.phys.y, ud.phys.z);
         touchedShelves.add(sd);
@@ -3785,6 +4961,11 @@ class LivingBookshelfEngine {
       for (const sd of touchedShelves) {
         this._resolveShelfCollisions(sd, null);
       }
+      this._markShadowsDirty();
+    }
+
+    if (settlingCount === 0) {
+      this._physicsDirty = false;
     }
   }
 
@@ -3852,6 +5033,8 @@ class LivingBookshelfEngine {
     ud.homePos.set(cl.x, ud.phys.y, cl.z);
     ud.homeRot.set(ud.pitch, ud.yaw, ud.roll);
     this._resolveShelfCollisions(sd, grp);
+    this._wakePhysics();
+    this._markShadowsDirty();
     this._persistBookPlacements(false);
     if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playBookHover();
   }
@@ -3888,6 +5071,8 @@ class LivingBookshelfEngine {
     ud.homePos.set(cl.x, ud.phys.y, cl.z);
     if (prevFlat) this._wakeShelfStackAbove(sd);
     this._resolveShelfCollisions(sd, grp);
+    this._wakePhysics();
+    this._markShadowsDirty();
     this._persistBookPlacements(true);
     this._showMiniBar(grp);
     if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playBookPlace();
@@ -3920,14 +5105,37 @@ class LivingBookshelfEngine {
     ud.homePos.set(cl.x, ud.phys.y, cl.z);
     if (wasFlat) this._wakeShelfStackAbove(sd);
     this._resolveShelfCollisions(sd, grp);
+    this._wakePhysics();
+    this._markShadowsDirty();
     this._persistBookPlacements(true);
     this._showMiniBar(grp);
     if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playBookPlace();
   }
 
-  _speakParrotPhrase(rawText) {
-    const txt = String(rawText || "").trim() || PARROT_PHRASES[Math.floor(Math.random() * PARROT_PHRASES.length)];
+  _getSignatureParrotPhrases() {
+    const audio = window.STORM_SANCTUARY_AUDIO || window.StormSanctuaryAudio;
+    const lang = this._getUiLang();
+    if (audio && typeof audio.getSignatureParrotPhrases === "function") {
+      const list = audio.getSignatureParrotPhrases(lang);
+      if (Array.isArray(list) && list.length) return list;
+    }
+    return [];
+  }
+
+  _getRandomParrotPhrase(breed) {
+    const audio = window.STORM_SANCTUARY_AUDIO || window.StormSanctuaryAudio;
+    const lang = this._getUiLang();
+    const br = breed || this.settings.pet_breed || "macaw";
+    if (audio && typeof audio.getParrotPhrase === "function") {
+      return audio.getParrotPhrase(lang, br);
+    }
+    return this.tf("sanc_parrot_default_phrase", "Привет! Приятного чтения!");
+  }
+
+  _speakParrotPhrase(rawText, extraOpts = null) {
     const breed = this.settings.pet_breed || "macaw";
+    const lang = this._getUiLang();
+    const txt = String(rawText || "").trim() || this._getRandomParrotPhrase(breed);
     const audio = window.STORM_SANCTUARY_AUDIO || window.StormSanctuaryAudio;
     if (audio && typeof audio.unlock === "function") {
       audio.unlock({
@@ -3939,11 +5147,37 @@ class LivingBookshelfEngine {
       });
     }
     const actor = this.petActor || this.petRig;
-    if (actor && typeof actor.speak === "function") {
-      actor.speak(txt, { breed });
+    const hasMemoryClip = Boolean(extraOpts && (extraOpts.memoryId || extraOpts.memoryAudioBuffer));
+    if (hasMemoryClip && audio && typeof audio.speakParrot === "function") {
+      // Exact memory voice clip playback through ParrotSyrinxDSP + synchronized 3D parrot beak/bubble!
+      if (actor && actor.species === "parrot" && actor.state !== "gone" && actor.state !== "leaving") {
+        actor.isSpeaking = true;
+        actor._sawLiveRms = false;
+        actor.currentSpeechText = txt;
+        actor.talkPhase = 0.0;
+        actor.speechBubbleFadeTimer = 0.0;
+        actor.speechBubbleTargetOpacity = 1.0;
+        actor.idleState = "head_bob";
+        actor.idleTimer = Math.max(actor.idleTimer || 0, 2.8);
+        if (typeof actor._showSpeechBubble === "function") actor._showSpeechBubble(txt, false);
+      }
+      audio.speakParrot(txt, {
+        breed,
+        lang,
+        memoryId: extraOpts.memoryId || null,
+        memoryAudioBuffer: extraOpts.memoryAudioBuffer || null,
+        onEnd: () => {
+          if (actor) {
+            actor.isSpeaking = false;
+            actor.speechBubbleFadeTimer = 0.85;
+          }
+        },
+      });
+    } else if (actor && typeof actor.speak === "function") {
+      actor.speak(txt, { breed, lang });
     } else {
       if (audio && typeof audio.speakParrot === "function") {
-        audio.speakParrot(txt, { breed });
+        audio.speakParrot(txt, { breed, lang });
       } else if (audio && typeof audio.playPetVoice === "function") {
         audio.playPetVoice("parrot", breed, 1.0);
       }
@@ -3965,6 +5199,10 @@ class LivingBookshelfEngine {
     if (this._parrotBubbleTimer) { clearTimeout(this._parrotBubbleTimer); this._parrotBubbleTimer = 0; }
     this.parrotBubbleEl.textContent = `"${text}"`;
     this.parrotBubbleEl.classList.remove("hidden");
+    this._parrotBubbleSize.w = Math.max(120, this.parrotBubbleEl.offsetWidth || 180);
+    this._parrotBubbleSize.h = Math.max(30, this.parrotBubbleEl.offsetHeight || 34);
+    this._lastParrotBubblePos.x = -9999;
+    this._lastParrotBubblePos.y = -9999;
     this._positionParrotBubble();
     this._parrotBubbleTimer = setTimeout(() => {
       this._parrotBubbleTimer = 0;
@@ -3978,7 +5216,7 @@ class LivingBookshelfEngine {
       this.parrotBubbleEl.classList.add("hidden");
       return;
     }
-    const rect = this.container.getBoundingClientRect();
+    const rect = this._cachedRect;
     const px = Number.isFinite(this.petRig.x) ? this.petRig.x : this.petRig.group.position.x;
     const py = (Number.isFinite(this.petRig.y) ? this.petRig.y : this.petRig.group.position.y) + (this.petRig.size || 1.4) * 0.92;
     const pz = Number.isFinite(this.petRig.z) ? this.petRig.z : this.petRig.group.position.z;
@@ -3986,12 +5224,15 @@ class LivingBookshelfEngine {
     this._tmpProjVec.project(this.camera);
     const sx = (this._tmpProjVec.x * 0.5 + 0.5) * rect.width;
     const sy = (-this._tmpProjVec.y * 0.5 + 0.5) * rect.height;
-    const bw = Math.max(120, this.parrotBubbleEl.offsetWidth || 180);
-    const bh = Math.max(30, this.parrotBubbleEl.offsetHeight || 34);
-    const left = Math.max(12, Math.min(rect.width - bw - 12, Math.round(sx - bw * 0.5)));
-    const top = Math.max(58, Math.min(rect.height - bh - 56, Math.round(sy - bh - 8)));
-    this.parrotBubbleEl.style.left = `${left}px`;
-    this.parrotBubbleEl.style.top = `${top}px`;
+    const bw = this._parrotBubbleSize.w || 180;
+    const bh = this._parrotBubbleSize.h || 34;
+    const tx = Math.max(12, Math.min(rect.width - bw - 12, sx - bw * 0.5));
+    const ty = Math.max(58, Math.min(rect.height - bh - 56, sy - bh - 8));
+    if (Math.abs(tx - this._lastParrotBubblePos.x) >= 0.5 || Math.abs(ty - this._lastParrotBubblePos.y) >= 0.5) {
+      this._lastParrotBubblePos.x = tx;
+      this._lastParrotBubblePos.y = ty;
+      this.parrotBubbleEl.style.transform = `translate3d(${Math.round(tx)}px, ${Math.round(ty)}px, 0)`;
+    }
   }
 
   _resetShelfArrangement() {
@@ -4047,24 +5288,31 @@ class LivingBookshelfEngine {
       };
     });
     this.miniBarEl.classList.remove("hidden");
+    this._miniBarSize.w = Math.max(240, this.miniBarEl.offsetWidth || 320);
+    this._miniBarSize.h = Math.max(36, this.miniBarEl.offsetHeight || 38);
+    this._lastMiniBarPos.x = -9999;
+    this._lastMiniBarPos.y = -9999;
     this._positionMiniBar();
   }
 
   _positionMiniBar() {
     if (!this.miniBarEl || this.miniBarEl.classList.contains("hidden") || !this._miniBarBook || !this.camera || !this.container) return;
-    const rect = this.container.getBoundingClientRect();
+    const rect = this._cachedRect;
     const ud = this._miniBarBook.userData;
     this._tmpProjVec.copy(this._miniBarBook.position);
     this._tmpProjVec.y += (ud.pose === "flat" ? ud.bookThick : ud.bookH) * 0.5 + 0.14;
     this._tmpProjVec.project(this.camera);
     const sx = (this._tmpProjVec.x * 0.5 + 0.5) * rect.width;
     const sy = (-this._tmpProjVec.y * 0.5 + 0.5) * rect.height;
-    const bw = Math.max(240, this.miniBarEl.offsetWidth || 320);
-    const bh = Math.max(36, this.miniBarEl.offsetHeight || 38);
-    const left = Math.max(12, Math.min(rect.width - bw - 12, Math.round(sx - bw * 0.5)));
-    const top = Math.max(62, Math.min(rect.height - bh - 56, Math.round(sy - bh - 8)));
-    this.miniBarEl.style.left = `${left}px`;
-    this.miniBarEl.style.top = `${top}px`;
+    const bw = this._miniBarSize.w || 320;
+    const bh = this._miniBarSize.h || 38;
+    const tx = Math.max(12, Math.min(rect.width - bw - 12, sx - bw * 0.5));
+    const ty = Math.max(62, Math.min(rect.height - bh - 56, sy - bh - 8));
+    if (Math.abs(tx - this._lastMiniBarPos.x) >= 0.5 || Math.abs(ty - this._lastMiniBarPos.y) >= 0.5) {
+      this._lastMiniBarPos.x = tx;
+      this._lastMiniBarPos.y = ty;
+      this.miniBarEl.style.transform = `translate3d(${Math.round(tx)}px, ${Math.round(ty)}px, 0)`;
+    }
   }
 
   _scheduleMiniBarHide(delay = 260) {
@@ -4084,14 +5332,43 @@ class LivingBookshelfEngine {
   }
 
   loadRealCover(bk, group, useHd = false, seq = this._mountSeq) {
+    const ud = group && group.userData;
+    const cacheKey = (ud && ud.cacheKey) || this._bookCacheKey(bk, Boolean(ud && ud.isClassic), (ud && ud.serNum) || "");
+    const bookCache = getGlobalBookTexCache();
+    const existing = bookCache.get(cacheKey);
+    if (!useHd && existing && existing.hasRealCover && existing.coverTex) {
+      if (ud && ud.coverMat) {
+        ud.coverMat.color.setHex(0xffffff);
+        ud.coverMat.map = this._bindTexToRenderer(existing.hdTex || existing.coverTex);
+        ud.coverMat.needsUpdate = true;
+      }
+      return Promise.resolve(true);
+    }
+    if (useHd && existing && existing.hdTex) {
+      if (ud && ud.coverMat) {
+        ud.coverMat.color.setHex(0xffffff);
+        ud.coverMat.map = this._bindTexToRenderer(existing.hdTex);
+        ud.coverMat.needsUpdate = true;
+      }
+      return Promise.resolve(true);
+    }
+
     const url = useHd ? `/api/cover-hd/${encodeURIComponent(bk.id)}` : `/api/cover/${encodeURIComponent(bk.id)}`;
     const p = new Promise((resolve) => {
       const img = new Image();
       img.crossOrigin = "same-origin";
       img.onload = () => {
         if (!this.active || seq !== this._mountSeq) { resolve(false); return; }
-        const W = useHd ? 1024 : 512;
-        const H = useHd ? 1536 : 768;
+        if (!useHd && ud && ud._texJob && !ud._texJob.painted) {
+          // Coalesce into single-paint job so spine + cover + back are painted ONCE!
+          ud._texJob.img = img;
+          ud._texJob.fetched = true;
+          this._texStreamQueue.push(ud._texJob);
+          resolve(true);
+          return;
+        }
+        const W = useHd ? (this._isMobile ? 512 : 768) : (this._isMobile ? 192 : 384);
+        const H = useHd ? (this._isMobile ? 768 : 1152) : (this._isMobile ? 384 : 512);
         const cv = document.createElement("canvas");
         cv.width = W; cv.height = H;
         const g = cv.getContext("2d");
@@ -4100,53 +5377,26 @@ class LivingBookshelfEngine {
 
         const tex = new THREE.CanvasTexture(cv);
         tex.colorSpace = THREE.SRGBColorSpace;
-        tex.generateMipmaps = true;
-        tex.minFilter = THREE.LinearMipmapLinearFilter;
-        tex.anisotropy = this.maxAniso;
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
 
-        const prev = this.coverCache.get(bk.id) || {};
-        const spineCol = prev.spineColor || extractSpineColorFromImage(img, bk.cover_color || "#3d2618");
-        if (useHd) {
-          if (prev.hdTex) prev.hdTex.dispose();
-          prev.hdTex = tex;
-        } else {
-          if (prev.thumbTex) prev.thumbTex.dispose();
-          prev.thumbTex = tex;
-        }
-        prev.spineColor = spineCol;
-        // Touch LRU order and enforce strict 48-entry GPU texture cap
-        this.coverCache.delete(bk.id);
-        this.coverCache.set(bk.id, prev);
-        while (this.coverCache.size > 48) {
-          const oldKey = this.coverCache.keys().next().value;
-          if (!oldKey || oldKey === bk.id) break;
-          const oldEntry = this.coverCache.get(oldKey);
-          this.coverCache.delete(oldKey);
-          if (oldEntry) {
-            if (oldEntry.thumbTex) oldEntry.thumbTex.dispose();
-            if (oldEntry.hdTex) oldEntry.hdTex.dispose();
+        const prev = bookCache.get(cacheKey);
+        if (prev) {
+          if (useHd) {
+            if (prev.hdTex && prev.hdTex !== tex) prev.hdTex.dispose();
+            prev.hdTex = tex;
+          } else {
+            if (prev.coverTex && prev.coverTex !== tex) prev.coverTex.dispose();
+            prev.coverTex = tex;
+            prev.hasRealCover = true;
           }
+          this._putBookTexCache(cacheKey, prev);
         }
-
-        const ud = group.userData;
         if (ud && ud.coverMat) {
-          ud.coverMat.map = tex;
+          ud.coverMat.color.setHex(0xffffff);
+          ud.coverMat.map = this._bindTexToRenderer(tex);
           ud.coverMat.needsUpdate = true;
-        }
-        if (ud && ud.spineMat && !useHd) {
-          const sp = makeSpineTextureSet(bk, spineCol, ud.isClassic, ud.serNum, this.maxAniso);
-          if (ud.spineMat.map && !this._isSharedTex(ud.spineMat.map)) ud.spineMat.map.dispose();
-          if (ud.spineMat.metalnessMap) ud.spineMat.metalnessMap.dispose();
-          if (ud.spineMat.roughnessMap) ud.spineMat.roughnessMap.dispose();
-          ud.spineMat.map = sp.map;
-          ud.spineMat.metalnessMap = sp.metalnessMap;
-          ud.spineMat.roughnessMap = sp.roughnessMap;
-          ud.spineMat.needsUpdate = true;
-          if (ud.backMat) {
-            if (ud.backMat.map && !this._isSharedTex(ud.backMat.map)) ud.backMat.map.dispose();
-            ud.backMat.map = makeMinimalLeatherCoverTexture(bk, spineCol, true);
-            ud.backMat.needsUpdate = true;
-          }
         }
         resolve(true);
       };
@@ -4162,6 +5412,15 @@ class LivingBookshelfEngine {
     const nowPerf = performance.now();
     if (this._lastFrameTs > 0) this._updateAdaptiveDpr(nowPerf - this._lastFrameTs);
     this._lastFrameTs = nowPerf;
+
+    // Frame-budgeted book texture streaming (<= 3 books/frame, <= 4ms/frame)
+    this._processBookTexQueue();
+
+    // Coalesced hover raycast (at most ONCE per RAF frame instead of per mousemove!)
+    if (this._pointerDirty && !this.dragState && !this.panDrag && !this.inspectDrag) {
+      this._pointerDirty = false;
+      this._runHoverRaycast();
+    }
 
     const dt = Math.min(0.05, this.clock.getDelta());
     const t = this.clock.elapsedTime;
@@ -4358,13 +5617,14 @@ class LivingBookshelfEngine {
     this._camLook.z += (tLookZ - this._camLook.z) * cs;
     this.camera.lookAt(this._camLook);
 
-    // Step real-time shelf gravity, stacking, tipping & collision physics
+    // Step real-time shelf gravity, stacking, tipping & collision physics (sleeps at 0 CPU when settled!)
     this.stepBookPhysics(dt);
 
     // Animate all real 3D books + 360-degree lifted hero inspection (ZERO per-frame Vector3 allocs!)
     const sp = Math.min(1, dt * 11);
     const heroCamDist = Math.min(5.2, Math.max(2.3, (this.camera.position.z - PLANE_Z) * 0.42));
     const heroScaleRatio = heroCamDist / 5.2;
+    let anyBookMoved = false;
     for (let i = 0; i < this.bookMeshes.length; i++) {
       const grp = this.bookMeshes[i];
       const ud = grp.userData;
@@ -4373,7 +5633,8 @@ class LivingBookshelfEngine {
       const isHovered = !this.dragState && !isTaken && (this.hoveredBook === grp || this.selectedBook === grp) && this.viewMode === "room";
 
       if (isTaken) {
-        const targetScale = (1.98 / Math.max(0.5, ud.bookH)) * heroScaleRatio;
+        const rawH = ud.rawBookH || ud.bookH || 1.0;
+        const targetScale = (1.98 / Math.max(0.5, rawH)) * heroScaleRatio;
         this._tmpScaleVec.set(targetScale, targetScale, targetScale);
         grp.scale.lerp(this._tmpScaleVec, sp);
         ud.targetPos.set(
@@ -4384,15 +5645,22 @@ class LivingBookshelfEngine {
         ud.targetRot.set(this.takenRotX, this.takenRotY, 0);
         ud.rimMat.opacity += (0.0 - ud.rimMat.opacity) * sp;
         if (ud.shadowMesh) ud.shadowMesh.visible = false;
+        anyBookMoved = true;
       } else {
-        grp.scale.lerp(this._tmpUnitVec, sp);
+        const bs = ud.baseScale || 1.0;
+        this._tmpUnitVec.set(bs, bs, bs);
+        if (Math.abs(grp.scale.x - bs) > 0.001) {
+          grp.scale.lerp(this._tmpUnitVec, sp);
+          anyBookMoved = true;
+        }
         if (isDragged) {
-          ud.rimMat.opacity += (0.85 - ud.rimMat.opacity) * sp;
+          ud.rimMat.opacity += (0.32 - ud.rimMat.opacity) * sp;
           if (ud.shadowMesh) ud.shadowMesh.visible = false;
+          anyBookMoved = true;
         } else if (isHovered && !ud.phys.settling) {
           ud.targetPos.set(ud.homePos.x, ud.homePos.y + (ud.pose === "flat" ? 0.025 : 0.04), Math.min(-0.14, ud.homePos.z + 0.16));
           ud.targetRot.set(ud.homeRot.x + 0.015, ud.homeRot.y + (ud.pose === "stand" ? 0.08 : 0.0), ud.homeRot.z);
-          ud.rimMat.opacity += (0.52 - ud.rimMat.opacity) * sp;
+          ud.rimMat.opacity += (0.18 - ud.rimMat.opacity) * sp;
         } else {
           ud.targetPos.copy(ud.homePos);
           ud.targetRot.copy(ud.homeRot);
@@ -4400,10 +5668,25 @@ class LivingBookshelfEngine {
         }
       }
 
-      grp.position.lerp(ud.targetPos, isDragged ? 0.36 : (ud.phys.settling ? 0.45 : sp));
-      grp.rotation.x += (ud.targetRot.x - grp.rotation.x) * sp;
-      grp.rotation.y += (ud.targetRot.y - grp.rotation.y) * sp;
-      grp.rotation.z += (ud.targetRot.z - grp.rotation.z) * sp;
+      const posDelta =
+        Math.abs(ud.targetPos.x - grp.position.x) +
+        Math.abs(ud.targetPos.y - grp.position.y) +
+        Math.abs(ud.targetPos.z - grp.position.z);
+      const rotDelta =
+        Math.abs(ud.targetRot.x - grp.rotation.x) +
+        Math.abs(ud.targetRot.y - grp.rotation.y) +
+        Math.abs(ud.targetRot.z - grp.rotation.z);
+      if (posDelta > 0.0008 || rotDelta > 0.0008) {
+        grp.position.lerp(ud.targetPos, isDragged ? 0.36 : (ud.phys.settling ? 0.45 : sp));
+        grp.rotation.x += (ud.targetRot.x - grp.rotation.x) * sp;
+        grp.rotation.y += (ud.targetRot.y - grp.rotation.y) * sp;
+        grp.rotation.z += (ud.targetRot.z - grp.rotation.z) * sp;
+        if (posDelta > 0.003 || rotDelta > 0.003) anyBookMoved = true;
+      }
+    }
+
+    if (anyBookMoved || this._physicsDirty || this.dragState) {
+      this.renderer.shadowMap.needsUpdate = true;
     }
 
     if (this._miniBarBook) this._positionMiniBar();
@@ -4427,20 +5710,21 @@ class LivingBookshelfEngine {
         : (winMode === "snow" ? "#dce8ff" : (winMode === "night" ? "#6c86b8" : "#ffe6bc"));
       const groundTint = intDef.roomKey === "scandi" ? "#c2ad92"
         : (intDef.roomKey === "gothic" ? "#56524b" : "#2c1b10");
-      this.petRig.setLighting({
-        ambientGain: (isDark ? 0.50 : 0.80) * bright,
-        ambientTint: ambTint,
-        fireColor: "#ff923a",
-        fireAmt: 0.05 + 0.89 * this._fireMix * fireFlicker,
-        fireDirX: 1.0,
-        winColor: winCol,
-        winAmt: (winMode === "sun" ? 0.44 : 0.30) + pulse * 0.48,
-        groundTint,
-        contactAO: 0.44,
-        shadowColor: intDef.roomKey === "scandi" ? "#3a3228" : "#0e0804",
-        shadowOpacity: isDark ? 0.96 : 0.72,
-        reflOpacity: (intDef.roomKey === "scandi" || intDef.roomKey === "gothic") ? 0.0 : 0.14,
-      });
+      // Preallocated _petLightArg (zero per-frame GC allocation!)
+      const pl = this._petLightArg;
+      pl.ambientGain = (isDark ? 0.50 : 0.80) * bright;
+      pl.ambientTint = ambTint;
+      pl.fireColor = "#ff923a";
+      pl.fireAmt = 0.05 + 0.89 * this._fireMix * fireFlicker;
+      pl.fireDirX = 1.0;
+      pl.winColor = winCol;
+      pl.winAmt = (winMode === "sun" ? 0.44 : 0.30) + pulse * 0.48;
+      pl.groundTint = groundTint;
+      pl.contactAO = 0.44;
+      pl.shadowColor = intDef.roomKey === "scandi" ? "#3a3228" : "#0e0804";
+      pl.shadowOpacity = isDark ? 0.96 : 0.72;
+      pl.reflOpacity = (intDef.roomKey === "scandi" || intDef.roomKey === "gothic") ? 0.0 : 0.14;
+      this.petRig.setLighting(pl);
       this.petRig.group.visible = this.viewMode !== 'window' && this.petRig.state !== 'gone';
       if (this.floorPerch) {
         const showParrotPerch = this.petRig.species === 'parrot' && (this.settings.pet_enabled !== false || this.petRig.state === 'leaving');
@@ -4449,6 +5733,71 @@ class LivingBookshelfEngine {
       this.petRig.update(dt, t);
     }
     this.renderer.render(this.scene, this.camera);
+  }
+
+  _runHoverRaycast() {
+    const dom = this._domRef || (this.renderer && this.renderer.domElement);
+    if (!this.camera || !dom) return;
+    const cx = this._lastPointerClientX;
+    const cy = this._lastPointerClientY;
+    this.raycaster.setFromCamera(this.mouseNdc, this.camera);
+
+    if (this.takenBook) {
+      this._hoverHotspot = null;
+      dom.style.cursor = this._pickBook(this.raycaster) === this.takenBook ? "grab" : "default";
+      this.hideTooltip();
+      return;
+    }
+
+    if (this.viewMode === "window") {
+      this._hoverHotspot = null;
+      dom.style.cursor = this.targetZoom > 1.03 ? "grab" : "zoom-out";
+      this.showHotspotTooltip("window", cx, cy);
+      return;
+    }
+
+    if (this.petRig && typeof this.petRig.setCursorLook === "function") {
+      this.raycaster.ray.intersectPlane(this.dragPlane, this._tmpHitPt);
+      const distPet = Math.hypot(this._tmpHitPt.x - this.petRig.x, this._tmpHitPt.y - (this.petRig.y + 0.65));
+      const near = Math.max(0, Math.min(1, 1.0 - (distPet - 0.55) / 2.2));
+      this.petRig.setCursorLook(this.mouseNdc.x, this.mouseNdc.y, near);
+    }
+    if (this.petRig && this.petRig.hitTest(this.raycaster)) {
+      this._hoverHotspot = null;
+      dom.style.cursor = "pointer";
+      this.showHotspotTooltip("pet", cx, cy);
+      return;
+    }
+
+    const nextHover = this._pickBook(this.raycaster);
+    if (nextHover !== this.hoveredBook) {
+      this.hoveredBook = nextHover;
+      if (nextHover) {
+        if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playBookHover();
+        this._showMiniBar(nextHover);
+      } else if (!this.selectedBook) {
+        this._scheduleMiniBarHide(280);
+      }
+    }
+    if (nextHover) {
+      this._hoverHotspot = null;
+      dom.style.cursor = "grab";
+      this.showTooltip(nextHover.userData.book, cx, cy);
+      return;
+    }
+
+    const hs = this._hitRoomHotspot(this.raycaster);
+    if (hs) {
+      this._hoverHotspot = hs.id === "window" ? null : hs.id;
+      this._hoverUv.set(hs.u, hs.vGL);
+      dom.style.cursor = hs.id === "window" ? "zoom-in" : "pointer";
+      this.showHotspotTooltip(hs.id, cx, cy);
+    } else {
+      this._hoverHotspot = null;
+      const bounds = this._clampPan(this.targetPanX, this.targetPanY, this.targetZoom);
+      dom.style.cursor = (this.targetZoom > 1.03 || bounds.maxPanX > 0.05) ? "grab" : "default";
+      this.hideTooltip();
+    }
   }
 
   _pickBook(rc) {
@@ -4527,11 +5876,24 @@ class LivingBookshelfEngine {
     if (this.app) this.app.updateSanctuarySettings({ prop_states: Object.assign({}, this.settings.prop_states) }, true);
   }
 
+  _getTooltipMinTop(rectTop) {
+    let minTop = 58;
+    const hudTopEl = this.hudLayer && this.hudLayer.querySelector(".sanc-hud-top");
+    if (hudTopEl) {
+      const hudRect = hudTopEl.getBoundingClientRect();
+      if (hudRect && Number.isFinite(hudRect.bottom) && hudRect.height > 0) {
+        minTop = Math.max(58, Math.ceil(hudRect.bottom - rectTop + 8));
+      }
+    }
+    return minTop;
+  }
+
   showHotspotTooltip(id, cx, cy) {
     if (!this.tooltipEl || !this.container) return;
-    const rect = this.container.getBoundingClientRect();
+    const rect = (this._cachedRect && this._cachedRect.width > 0) ? this._cachedRect : this.container.getBoundingClientRect();
+    const minTop = this._getTooltipMinTop(rect.top || 0);
     const x = Math.min(rect.width - 250, Math.max(12, cx - rect.left + 16));
-    const y = Math.min(rect.height - 92, Math.max(58, cy - rect.top + 14));
+    const y = Math.min(rect.height - 92, Math.max(minTop, cy - rect.top + 14));
     let title = "";
     let hint = "";
     if (id === "lamp") {
@@ -4567,13 +5929,15 @@ class LivingBookshelfEngine {
       if (!host) return;
       const w = Math.max(320, host.clientWidth || window.innerWidth);
       const h = Math.max(240, host.clientHeight || window.innerHeight - 40);
-      this._dprCap = Math.min(window.devicePixelRatio || 1, 1.5);
+      this._isMobile = isMobileTier();
+      this._dprCap = Math.min(window.devicePixelRatio || 1, this._isMobile ? 1.15 : 1.5);
       this._curDpr = Math.min(this._curDpr, this._dprCap);
       this.renderer.setPixelRatio(this._curDpr);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.computeCameraFit(w, h);
       this.renderer.setSize(w, h, false);
+      this._refreshCachedRects();
       const cl = this._clampPan(this.targetPanX, this.targetPanY, this.targetZoom);
       this.targetPanX = cl.x;
       this.targetPanY = cl.y;
@@ -4583,7 +5947,10 @@ class LivingBookshelfEngine {
         this.camera.position.z = PLANE_Z + (this.baseCamZ - PLANE_Z) / Math.max(1.0, this.zoom);
       }
       this._syncPointPixelRatio(this._curDpr);
+      this._markShadowsDirty();
       this._positionPopovers();
+      this._lastMiniBarPos.x = -9999;
+      this._lastParrotBubblePos.x = -9999;
       this._positionMiniBar();
       this._positionParrotBubble();
     };
@@ -4595,13 +5962,13 @@ class LivingBookshelfEngine {
     }
 
     const updateNdc = (ev) => {
-      const rect = dom.getBoundingClientRect();
+      const rect = this._cachedDomRect;
       this.mouseNdc.x = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
       this.mouseNdc.y = -((ev.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
     };
 
     const getWorldPerPx = () => {
-      const rect = dom.getBoundingClientRect();
+      const rect = this._cachedDomRect;
       const tanHalf = Math.tan(THREE.MathUtils.degToRad(CAM_FOV * 0.5));
       const dist = Math.max(1.0, this.camera ? (this.camera.position.z - PLANE_Z) : (this.baseCamZ - PLANE_Z));
       return (2 * dist * tanHalf) / Math.max(1, rect.height);
@@ -4610,6 +5977,8 @@ class LivingBookshelfEngine {
     this._onPointerMove = (ev) => {
       if (!this.camera) return;
       updateNdc(ev);
+      this._lastPointerClientX = ev.clientX;
+      this._lastPointerClientY = ev.clientY;
 
       // 2-finger touch pinch-zoom + pan for Android / touchscreens (P0-404)
       if (ev.pointerType === "touch" && this._touchPointers.has(ev.pointerId)) {
@@ -4624,7 +5993,7 @@ class LivingBookshelfEngine {
           if (!this._pinchState) {
             this._pinchState = { dist, midX, midY };
           } else {
-            const rect = dom.getBoundingClientRect();
+            const rect = this._cachedDomRect;
             const ancNdcX = ((midX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
             const ancNdcY = -((midY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
             const ratio = dist / Math.max(12, this._pinchState.dist);
@@ -4684,8 +6053,8 @@ class LivingBookshelfEngine {
         return;
       }
 
-      this.raycaster.setFromCamera(this.mouseNdc, this.camera);
       if (this.dragState) {
+        this.raycaster.setFromCamera(this.mouseNdc, this.camera);
         if (!this.dragState.moved && Math.hypot(ev.clientX - this.dragState.startX, ev.clientY - this.dragState.startY) > 6) {
           this.dragState.moved = true;
           this.hideTooltip();
@@ -4702,62 +6071,18 @@ class LivingBookshelfEngine {
         return;
       }
 
-      if (this.takenBook) {
-        this._hoverHotspot = null;
-        dom.style.cursor = this._pickBook(this.raycaster) === this.takenBook ? "grab" : "default";
-        this.hideTooltip();
-        return;
-      }
+      // Coalesce hover raycasting to at most ONCE per RAF frame (zero mousemove storm stalls!)
+      this._pointerDirty = true;
+    };
 
-      if (this.viewMode === "window") {
-        this._hoverHotspot = null;
-        dom.style.cursor = this.targetZoom > 1.03 ? "grab" : "zoom-out";
-        this.showHotspotTooltip("window", ev.clientX, ev.clientY);
-        return;
+    this._onPointerLeave = () => {
+      this._pointerDirty = false;
+      this._hoverHotspot = null;
+      if (this.hoveredBook) {
+        this.hoveredBook = null;
+        if (!this.selectedBook) this._scheduleMiniBarHide(240);
       }
-
-      if (this.petRig && typeof this.petRig.setCursorLook === "function") {
-        this.raycaster.ray.intersectPlane(this.dragPlane, this._tmpHitPt);
-        const distPet = Math.hypot(this._tmpHitPt.x - this.petRig.x, this._tmpHitPt.y - (this.petRig.y + 0.65));
-        const near = Math.max(0, Math.min(1, 1.0 - (distPet - 0.55) / 2.2));
-        this.petRig.setCursorLook(this.mouseNdc.x, this.mouseNdc.y, near);
-      }
-      if (this.petRig && this.petRig.hitTest(this.raycaster)) {
-        this._hoverHotspot = null;
-        dom.style.cursor = "pointer";
-        this.showHotspotTooltip("pet", ev.clientX, ev.clientY);
-        return;
-      }
-
-      const nextHover = this._pickBook(this.raycaster);
-      if (nextHover !== this.hoveredBook) {
-        this.hoveredBook = nextHover;
-        if (nextHover) {
-          if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playBookHover();
-          this._showMiniBar(nextHover);
-        } else if (!this.selectedBook) {
-          this._scheduleMiniBarHide(280);
-        }
-      }
-      if (nextHover) {
-        this._hoverHotspot = null;
-        dom.style.cursor = "grab";
-        this.showTooltip(nextHover.userData.book, ev.clientX, ev.clientY);
-        return;
-      }
-
-      const hs = this._hitRoomHotspot(this.raycaster);
-      if (hs) {
-        this._hoverHotspot = hs.id === "window" ? null : hs.id;
-        this._hoverUv.set(hs.u, hs.vGL);
-        dom.style.cursor = hs.id === "window" ? "zoom-in" : "pointer";
-        this.showHotspotTooltip(hs.id, ev.clientX, ev.clientY);
-      } else {
-        this._hoverHotspot = null;
-        const bounds = this._clampPan(this.targetPanX, this.targetPanY, this.targetZoom);
-        dom.style.cursor = (this.targetZoom > 1.03 || bounds.maxPanX > 0.05) ? "grab" : "default";
-        this.hideTooltip();
-      }
+      this.hideTooltip();
     };
 
     this._onPointerDown = (ev) => {
@@ -5027,6 +6352,7 @@ class LivingBookshelfEngine {
     window.addEventListener("keydown", this._onFirstInteract, { once: true, passive: true });
     window.addEventListener("keydown", this._onKeyDown);
     dom.addEventListener("pointermove", this._onPointerMove);
+    dom.addEventListener("pointerleave", this._onPointerLeave);
     dom.addEventListener("pointerdown", this._onPointerDown);
     dom.addEventListener("dblclick", this._onDblClick);
     dom.addEventListener("contextmenu", this._onContextMenu);
@@ -5056,6 +6382,7 @@ class LivingBookshelfEngine {
     }
     if (this._domRef) {
       if (this._onPointerMove) this._domRef.removeEventListener("pointermove", this._onPointerMove);
+      if (this._onPointerLeave) this._domRef.removeEventListener("pointerleave", this._onPointerLeave);
       if (this._onPointerDown) this._domRef.removeEventListener("pointerdown", this._onPointerDown);
       if (this._onDblClick) this._domRef.removeEventListener("dblclick", this._onDblClick);
       if (this._onContextMenu) this._domRef.removeEventListener("contextmenu", this._onContextMenu);
@@ -5132,6 +6459,8 @@ class LivingBookshelfEngine {
       this._wakeShelfStackAbove(prevShelf);
     }
     this._resolveShelfCollisions(targetShelf, grp);
+    this._wakePhysics();
+    this._markShadowsDirty();
     this._persistBookPlacements(true);
     this.renderHud();
   }
@@ -5144,10 +6473,17 @@ class LivingBookshelfEngine {
     this.takenRotX = 0.04;
     this.hideTooltip();
     this._hideMiniBar();
+    this._markShadowsDirty();
     if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playBookPick();
-    const bk = grp.userData.book;
+    const ud = grp.userData;
+    const bk = ud.book;
+    // Immediately paint lifted book if still waiting in the idle streaming queue
+    if (ud && ud._texJob && !ud._texJob.painted) {
+      this._paintBookJob(ud._texJob);
+    }
     if (bk.has_cover) {
-      const c = this.coverCache.get(bk.id);
+      const bookCache = getGlobalBookTexCache();
+      const c = ud && ud.cacheKey ? bookCache.get(ud.cacheKey) : null;
       if (!c || !c.hdTex) {
         this.loadRealCover(bk, grp, true);
       }
@@ -5158,6 +6494,8 @@ class LivingBookshelfEngine {
   putBackBook() {
     if (!this.takenBook) return;
     this.takenBook = null;
+    this._wakePhysics();
+    this._markShadowsDirty();
     if (window.STORM_SANCTUARY_AUDIO) window.STORM_SANCTUARY_AUDIO.playBookPlace();
     this.renderHud();
   }
@@ -5169,9 +6507,10 @@ class LivingBookshelfEngine {
 
   showTooltip(bk, cx, cy) {
     if (!this.tooltipEl || !this.container) return;
-    const rect = this.container.getBoundingClientRect();
+    const rect = (this._cachedRect && this._cachedRect.width > 0) ? this._cachedRect : this.container.getBoundingClientRect();
+    const minTop = this._getTooltipMinTop(rect.top || 0);
     const x = Math.min(rect.width - 260, Math.max(12, cx - rect.left + 16));
-    const y = Math.min(rect.height - 110, Math.max(58, cy - rect.top + 14));
+    const y = Math.min(rect.height - 110, Math.max(minTop, cy - rect.top + 14));
     const auth = (bk.authors || []).join(", ");
     const pct = Math.round((Number(bk.progress) || 0) * 100);
     this.tooltipEl.innerHTML = `<strong>${this.esc(bk.title)}</strong>
@@ -5329,6 +6668,9 @@ class LivingBookshelfEngine {
         const petOn = this.settings.pet_enabled !== false && this.settings.pet_species !== "none";
         const petSp = this.settings.pet_species === "dog" ? "dog" : (this.settings.pet_species === "parrot" ? "parrot" : "cat");
         const breeds = PET_BREEDS[petSp] || PET_BREEDS.cat;
+        const activeBreed = breeds.some((b) => b.id === this.settings.pet_breed)
+          ? this.settings.pet_breed
+          : (breeds[0] ? breeds[0].id : "");
         return `<div class="sanc-popover sanc-pop-right">
           <div class="sanc-pop-head">
             <div class="sanc-pop-title">
@@ -5348,23 +6690,57 @@ class LivingBookshelfEngine {
           ${petOn ? `<div class="sanc-section">
             <div class="sanc-pop-sub"><span>${this.esc(this.t("sanc_pet_breed"))}</span><span class="tabular">${breeds.length}</span></div>
             <div class="sanc-plant-grid">
-              ${breeds.map((b) => `<button type="button" class="sanc-chip ${this.settings.pet_breed === b.id ? "active" : ""}" data-sanc-breed="${b.id}">${this.esc(this.t(b.nameKey))}</button>`).join("")}
+              ${breeds.map((b) => `<button type="button" class="sanc-chip ${activeBreed === b.id ? "active" : ""}" data-sanc-breed="${b.id}">${this.esc(this.t(b.nameKey))}</button>`).join("")}
             </div>
           </div>
           ${petSp === "parrot" ? (() => {
-            const curBreed = this.settings.pet_breed || "macaw";
-            const isTalker = SPEAKING_PARROT_BREEDS.has(curBreed);
-            return `<div class="sanc-section" id="sancParrotTalkBox">
-            <div class="sanc-pop-sub"><span>${this.esc(this.tf("sanc_parrot_talk_title", "Говорящий попугай"))}</span><span>${this.esc(isTalker ? this.tf("sanc_parrot_speech_badge", "Речь") : this.tf("sanc_parrot_mimic_badge", "Подражатель"))}</span></div>
-            <div style="display:flex;gap:5px;align-items:center;">
-              <input type="text" id="sancParrotPhraseInp" maxlength="80" placeholder="${this.esc(this.tf("sanc_parrot_phrase_ph", "Что сказать попугаю..."))}" style="flex:1;min-width:0;height:28px;padding:0 8px;border-radius:6px;border:1px solid var(--border);background:var(--surface-solid);color:var(--text);font-family:inherit;font-size:12px;"/>
-              <button type="button" class="sanc-chip active" id="sancBtnParrotSpeak" style="flex:0 0 auto;height:28px;padding:0 10px;">${this.esc(this.tf("sanc_parrot_say_btn", "Сказать"))}</button>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:5px;margin-top:5px;">
-              <button type="button" class="sanc-chip" id="sancBtnParrotRandom" style="width:100%;">${this.esc(this.tf("sanc_parrot_random_btn", "Случайная фраза"))}</button>
-              <button type="button" class="sanc-chip active" id="sancBtnParrotFly" style="width:100%;">${this.esc(this.t("sanc_act_parrot_fly"))}</button>
-            </div>
-          </div>`;
+            const curBreed = activeBreed || "macaw";
+            const isTalker = canParrotBreedTalk(curBreed);
+            if (!isTalker) {
+              return `<div class="sanc-section" id="sancParrotTalkBox">
+                <div class="sanc-pop-sub"><span>${this.esc(this.tf("sanc_parrot_talk_title", "Говорящий попугай"))}</span><span>${this.esc(this.tf("sanc_parrot_mimic_badge", "Подражатель"))}</span></div>
+                <button type="button" class="sanc-chip active" id="sancBtnParrotFly" style="width:100%">${this.esc(this.t("sanc_act_parrot_fly"))}</button>
+                <button type="button" class="sanc-chip" id="sancBtnParrotRandom" style="width:100%">${this.esc(this.tf("sanc_parrot_random_btn", "Случайная фраза"))}</button>
+              </div>`;
+            }
+            return `<div class="sanc-section sanc-parrot-talk" id="sancParrotTalkBox">
+              <button type="button" class="sanc-chip active" id="sancBtnParrotFly" style="width:100%">${this.esc(this.t("sanc_act_parrot_fly"))}</button>
+              <div class="sanc-pop-sub">
+                <span>${this.esc(this.tf("sanc_parrot_quick", "Быстрые фразы"))}</span>
+                <span>${this.esc(this.tf("sanc_parrot_speech_badge", "Речь"))}</span>
+              </div>
+              <div class="sanc-parrot-quick-grid" id="sancParrotQuickChips"></div>
+              <div class="sanc-parrot-row">
+                <input type="text" id="sancParrotPhraseInp" maxlength="120" placeholder="${this.esc(this.tf("sanc_parrot_phrase_ph", "Что сказать попугаю..."))}"/>
+                <button type="button" class="sanc-chip active" id="sancBtnParrotSpeak" style="flex:0 0 auto;height:27px;padding:0 9px;">${this.esc(this.tf("sanc_parrot_say_btn", "Сказать"))}</button>
+                <button type="button" class="sanc-chip" id="sancBtnParrotRemember" style="flex:0 0 auto;height:27px;padding:0 9px;">${this.esc(this.tf("sanc_parrot_remember", "Запомнить"))}</button>
+              </div>
+              <div id="sancParrotMicBox" style="display:flex;flex-direction:column;gap:4px;">
+                <div class="sanc-parrot-mic-row">
+                  <button type="button" class="sanc-parrot-mic-btn" id="sancBtnParrotListen">
+                    <svg class="storm-ico sanc-ico-inline" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" fill="var(--ico-violet, var(--ico-accent, #a78bfa))" fill-opacity="0.26" stroke="var(--ico-violet, var(--ico-accent, #a78bfa))"/><path d="M5 10a7 7 0 0 0 14 0" stroke="var(--ico-rose, #f43f5e)"/><line x1="12" y1="17" x2="12" y2="22" stroke="var(--ico-amber, var(--ico-gold, #fbbf24))"/><line x1="8" y1="22" x2="16" y2="22" stroke="var(--ico-amber, var(--ico-gold, #fbbf24))"/></svg>
+                    <span id="sancParrotListenLbl">${this.esc(this.tf("sanc_parrot_listen", "Слушать меня"))}</span>
+                    <span id="sancParrotMicTimer" class="tabular hidden" style="flex:0 0 auto;font-size:11px;">7.0s</span>
+                  </button>
+                  <button type="button" class="sanc-parrot-clear-btn hidden" id="sancBtnParrotStopListen" style="flex:0 0 auto;height:30px;">${this.esc(this.tf("sanc_parrot_stop_listen", "Стоп"))}</button>
+                </div>
+                <div id="sancParrotMicMeter" class="hidden" style="height:4px;border-radius:3px;background:var(--border);overflow:hidden;">
+                  <div id="sancParrotMicBar" style="height:100%;width:8%;background:var(--ico-rose, #e11d48);transition:width 0.08s linear;"></div>
+                </div>
+                <div id="sancParrotMicFeedback" class="sanc-tt-hint hidden" style="font-weight:600;margin-top:0;"></div>
+                <p class="sanc-parrot-privacy">${this.esc(this.tf("sanc_parrot_privacy", "Микрофон работает только локально на устройстве"))}</p>
+              </div>
+              <div class="sanc-grid-2">
+                <button type="button" class="sanc-chip" id="sancBtnParrotRandom">${this.esc(this.tf("sanc_parrot_random_btn", "Случайная фраза"))}</button>
+                <button type="button" class="sanc-chip" id="sancBtnParrotRecall">${this.esc(this.tf("sanc_parrot_recall", "Повторить из памяти"))}</button>
+              </div>
+              <div class="sanc-pop-sub">
+                <span>${this.esc(this.tf("sanc_parrot_memory", "Память попугая"))}</span>
+                <span class="tabular" id="sancParrotMemCount">0</span>
+              </div>
+              <div class="sanc-parrot-mem-list" id="sancParrotMemoryList"></div>
+              <button type="button" class="sanc-parrot-clear-btn" id="sancBtnParrotClearMem" style="width:100%">${this.esc(this.tf("sanc_parrot_clear_mem", "Очистить память"))}</button>
+            </div>`;
           })() : ""}
           <div class="sanc-section">
             <div class="sanc-color-row">
@@ -5425,6 +6801,14 @@ class LivingBookshelfEngine {
 
   handleEscape() {
     if (!this.active) return false;
+    try {
+      if (window.STORM_PARROT_MIC && typeof window.STORM_PARROT_MIC.isListening === "function" && window.STORM_PARROT_MIC.isListening()) {
+        this._stopParrotMic(true, "escape");
+        return true;
+      }
+    } catch (err) {
+      _logShelfCatch("escapeStopMic", err);
+    }
     const hasDrop = Boolean(
       (this.searchQuery && this.searchQuery.trim().length > 0)
       || (this.hudLayer && this.hudLayer.querySelector(".sanc-search-drop"))
@@ -5462,6 +6846,237 @@ class LivingBookshelfEngine {
       this.unmount();
     }
     return true;
+  }
+
+  _renderParrotQuickChips() {
+    if (!this.hudLayer) return;
+    const wrap = this.hudLayer.querySelector("#sancParrotQuickChips");
+    if (!wrap) return;
+    wrap.textContent = "";
+    const allClips = this._getSignatureParrotPhrases();
+    const preferredIds = ["parrot_say_kesha_durak", "parrot_say_krasavchik", "parrot_say_privet", "parrot_say_oreshek"];
+    const picked = [];
+    for (let k = 0; k < preferredIds.length; k++) {
+      const hit = allClips.find((c) => c && c.id === preferredIds[k]);
+      if (hit) picked.push(hit);
+    }
+    const clips = picked.length === 4 ? picked : allClips.slice(0, 4);
+    for (let i = 0; i < clips.length; i++) {
+      const clip = clips[i];
+      const txt = String((clip && clip.text) || clip || "").trim();
+      if (!txt) continue;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sanc-chip";
+      btn.title = txt;
+      btn.textContent = txt;
+      btn.onclick = () => {
+        const inp = this.hudLayer && this.hudLayer.querySelector("#sancParrotPhraseInp");
+        if (inp) inp.value = txt;
+        this._speakParrotPhrase(txt);
+      };
+      wrap.appendChild(btn);
+    }
+  }
+
+  _renderParrotMemoryList() {
+    if (!this.hudLayer) return;
+    const listEl = this.hudLayer.querySelector("#sancParrotMemoryList");
+    const countEl = this.hudLayer.querySelector("#sancParrotMemCount");
+    const clearBtn = this.hudLayer.querySelector("#sancBtnParrotClearMem");
+    if (!listEl) return;
+    const mem = window.STORM_PARROT_MEMORY;
+    const entries = mem && typeof mem.getEntries === "function" ? mem.getEntries() : [];
+    if (countEl) countEl.textContent = String(entries.length);
+    if (clearBtn) clearBtn.disabled = entries.length === 0;
+    listEl.textContent = "";
+
+    if (!entries.length) {
+      const empty = document.createElement("div");
+      empty.className = "sanc-parrot-mem-empty";
+      empty.textContent = this.tf("sanc_parrot_mem_empty", "Пока нет запомненных фраз");
+      listEl.appendChild(empty);
+      return;
+    }
+
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (!entry || !entry.id) continue;
+      const row = document.createElement("div");
+      row.className = "sanc-parrot-mem-item";
+
+      const playBtn = document.createElement("button");
+      playBtn.type = "button";
+      playBtn.className = "sanc-parrot-mem-play";
+      playBtn.title = String(entry.text || "");
+
+      const tag = document.createElement("small");
+      tag.style.flex = "0 0 auto";
+      tag.style.fontSize = "9.5px";
+      tag.style.fontWeight = "800";
+      tag.style.padding = "1px 4px";
+      tag.style.borderRadius = "4px";
+      tag.style.border = "1px solid var(--border)";
+      tag.style.color = entry.has_audio ? "var(--ico-rose, #e11d48)" : "var(--ico-sky, #0284c7)";
+      tag.textContent = entry.has_audio
+        ? (entry.duration_sec > 0 ? `${Number(entry.duration_sec).toFixed(1)}s` : "MIC")
+        : "TXT";
+
+      const labelSpan = document.createElement("span");
+      labelSpan.className = "sanc-parrot-mem-text";
+      // STRICT XSS safety: ALWAYS use textContent for parrot_memory entries!
+      labelSpan.textContent = String(entry.text || "");
+
+      playBtn.appendChild(tag);
+      playBtn.appendChild(labelSpan);
+      playBtn.onclick = () => {
+        this._speakParrotPhrase(entry.text, entry.has_audio ? { memoryId: entry.id } : null);
+      };
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "sanc-parrot-mem-del";
+      delBtn.title = this.tf("delete", "Удалить");
+      delBtn.textContent = "x";
+      delBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        if (mem && typeof mem.deleteEntry === "function") {
+          mem.deleteEntry(entry.id).then(() => {
+            if (this.active) this._renderParrotMemoryList();
+          });
+        }
+      };
+
+      row.appendChild(playBtn);
+      row.appendChild(delBtn);
+      listEl.appendChild(row);
+    }
+  }
+
+  _renderParrotMicStatus() {
+    if (!this.hudLayer) return;
+    const listenBtn = this.hudLayer.querySelector("#sancBtnParrotListen");
+    const listenLbl = this.hudLayer.querySelector("#sancParrotListenLbl");
+    const stopBtn = this.hudLayer.querySelector("#sancBtnParrotStopListen");
+    const timerEl = this.hudLayer.querySelector("#sancParrotMicTimer");
+    const meterEl = this.hudLayer.querySelector("#sancParrotMicMeter");
+    const barEl = this.hudLayer.querySelector("#sancParrotMicBar");
+    const fbEl = this.hudLayer.querySelector("#sancParrotMicFeedback");
+    if (!listenBtn) return;
+
+    const mic = window.STORM_PARROT_MIC;
+    const isActive = this._micState !== "idle" && Boolean(mic && typeof mic.isListening === "function" && mic.isListening());
+    const maxSec = (mic && mic.MAX_MIC_DURATION_MS ? mic.MAX_MIC_DURATION_MS : 7000) / 1000;
+
+    listenBtn.disabled = isActive;
+    listenBtn.classList.toggle("recording", isActive);
+    if (stopBtn) stopBtn.classList.toggle("hidden", !isActive);
+    if (timerEl) timerEl.classList.toggle("hidden", !isActive);
+    if (meterEl) meterEl.classList.toggle("hidden", !isActive);
+
+    if (isActive) {
+      const elapsedSec = Math.max(0, (performance.now() - this._micCountdownStart) / 1000);
+      const remSec = Math.max(0, maxSec - elapsedSec);
+      if (listenLbl) {
+        listenLbl.textContent = this.tf("sanc_parrot_listening", "Слушаю...");
+      }
+      if (timerEl) {
+        timerEl.textContent = `${remSec.toFixed(1)}s`;
+      }
+      if (barEl) {
+        const pct = Math.max(8, Math.min(100, Math.round(this._micLevel * 100)));
+        barEl.style.width = `${pct}%`;
+      }
+    } else if (listenLbl) {
+      listenLbl.textContent = this.tf("sanc_parrot_listen", "Слушать меня");
+    }
+
+    if (fbEl) {
+      const msg = this._micErrorMsg || this._micStatusMsg || "";
+      fbEl.textContent = msg;
+      fbEl.classList.toggle("hidden", !msg);
+      fbEl.style.color = this._micErrorMsg ? "var(--ico-rose, #e11d48)" : "var(--ico-emerald, #10b981)";
+    }
+  }
+
+  _startParrotMic() {
+    const mic = window.STORM_PARROT_MIC;
+    if (!mic || typeof mic.startListening !== "function") {
+      this._micErrorMsg = this.tf("sanc_parrot_mic_denied", "Нет доступа к микрофону");
+      this._micStatusMsg = "";
+      this._renderParrotMicStatus();
+      return;
+    }
+    const breed = this.settings.pet_breed || "macaw";
+    const lang = this._getUiLang();
+    this._micErrorMsg = "";
+    this._micStatusMsg = "";
+    this._micCountdownStart = performance.now();
+    this._micLevel = 0.08;
+    this._micState = "arming";
+
+    if (this._micUiTimer) { clearInterval(this._micUiTimer); this._micUiTimer = 0; }
+    this._micUiTimer = setInterval(() => {
+      if (!this.active || this._micState === "idle") {
+        clearInterval(this._micUiTimer);
+        this._micUiTimer = 0;
+        return;
+      }
+      this._renderParrotMicStatus();
+    }, 100);
+
+    mic.startListening({
+      breed,
+      lang,
+      speakViaCallback: true,
+      onState: (st, info) => {
+        this._micState = st || "idle";
+        if (info && typeof info.level === "number") this._micLevel = info.level;
+        if (st === "calibrating") this._micCountdownStart = performance.now();
+        if (st === "idle") {
+          if (this._micUiTimer) { clearInterval(this._micUiTimer); this._micUiTimer = 0; }
+        }
+        if (this.active) this._renderParrotMicStatus();
+      },
+      onHeard: (res) => {
+        if (!this.active || !res || !res.entry) return { handledSpeech: false };
+        this._micErrorMsg = "";
+        this._micStatusMsg = this.tf("sanc_parrot_mic_heard", "Попугай запомнил и повторяет!");
+        this._renderParrotMemoryList();
+        this._renderParrotMicStatus();
+        this._speakParrotPhrase(res.text || res.entry.text, {
+          memoryId: res.entry.id,
+          memoryAudioBuffer: res.audioBuffer || null,
+        });
+        return { handledSpeech: true };
+      },
+      onError: (code) => {
+        this._micState = "idle";
+        if (this._micUiTimer) { clearInterval(this._micUiTimer); this._micUiTimer = 0; }
+        this._micStatusMsg = "";
+        this._micErrorMsg = code === "mic_denied"
+          ? this.tf("sanc_parrot_mic_denied", "Доступ к микрофону отклонён")
+          : this.tf("sanc_parrot_mic_denied", "Нет доступа к микрофону");
+        if (this.active) this._renderParrotMicStatus();
+      },
+    });
+    this._renderParrotMicStatus();
+  }
+
+  _stopParrotMic(discard = false, reason = "user_stop") {
+    if (this._micUiTimer) { clearInterval(this._micUiTimer); this._micUiTimer = 0; }
+    this._micState = "idle";
+    const mic = window.STORM_PARROT_MIC;
+    if (mic && typeof mic.stopListening === "function" && mic.isListening()) {
+      mic.stopListening({ discard: Boolean(discard), reason });
+    }
+    this._renderParrotMicStatus();
+  }
+
+  _renderParrotTalkContent() {
+    this._renderParrotQuickChips();
+    this._renderParrotMemoryList();
+    this._renderParrotMicStatus();
   }
 
   bindHudEvents() {
@@ -5547,10 +7162,28 @@ class LivingBookshelfEngine {
     };
     const parrotInp = q("#sancParrotPhraseInp");
     const parrotSpeakBtn = q("#sancBtnParrotSpeak");
+    const parrotRemBtn = q("#sancBtnParrotRemember");
     const parrotRandBtn = q("#sancBtnParrotRandom");
+    const parrotRecallBtn = q("#sancBtnParrotRecall");
+    const parrotClearBtn = q("#sancBtnParrotClearMem");
+    const parrotListenBtn = q("#sancBtnParrotListen");
+    const parrotStopBtn = q("#sancBtnParrotStopListen");
+
     if (parrotSpeakBtn) {
       parrotSpeakBtn.onclick = () => {
         const phrase = parrotInp ? parrotInp.value : "";
+        this._speakParrotPhrase(phrase);
+      };
+    }
+    if (parrotRemBtn) {
+      parrotRemBtn.onclick = () => {
+        const phrase = (parrotInp ? parrotInp.value : "").trim();
+        if (!phrase) return;
+        const mem = window.STORM_PARROT_MEMORY;
+        if (mem && typeof mem.addTextPhrase === "function") {
+          mem.addTextPhrase(phrase, { breed: this.settings.pet_breed || "macaw", lang: this._getUiLang() });
+          this._renderParrotMemoryList();
+        }
         this._speakParrotPhrase(phrase);
       };
     }
@@ -5565,10 +7198,50 @@ class LivingBookshelfEngine {
     }
     if (parrotRandBtn) {
       parrotRandBtn.onclick = () => {
-        const pick = PARROT_PHRASES[Math.floor(Math.random() * PARROT_PHRASES.length)];
+        const pick = this._getRandomParrotPhrase(this.settings.pet_breed || "macaw");
         if (parrotInp) parrotInp.value = pick;
         this._speakParrotPhrase(pick);
       };
+    }
+    if (parrotRecallBtn) {
+      parrotRecallBtn.onclick = () => {
+        const mem = window.STORM_PARROT_MEMORY;
+        const entry = mem && typeof mem.pickRecallEntry === "function"
+          ? mem.pickRecallEntry(this.settings.pet_breed || "macaw")
+          : null;
+        if (entry) {
+          if (parrotInp) parrotInp.value = entry.text;
+          this._speakParrotPhrase(entry.text, entry.has_audio ? { memoryId: entry.id } : null);
+        } else {
+          const fallback = this._getRandomParrotPhrase(this.settings.pet_breed || "macaw");
+          if (parrotInp) parrotInp.value = fallback;
+          this._speakParrotPhrase(fallback);
+        }
+      };
+    }
+    if (parrotClearBtn) {
+      parrotClearBtn.onclick = () => {
+        const mem = window.STORM_PARROT_MEMORY;
+        if (mem && typeof mem.clearAll === "function") {
+          mem.clearAll().then(() => {
+            this._micStatusMsg = "";
+            this._micErrorMsg = "";
+            if (this.active) {
+              this._renderParrotMemoryList();
+              this._renderParrotMicStatus();
+            }
+          });
+        }
+      };
+    }
+    if (parrotListenBtn) {
+      parrotListenBtn.onclick = () => this._startParrotMic();
+    }
+    if (parrotStopBtn) {
+      parrotStopBtn.onclick = () => this._stopParrotMic(false, "user_stop");
+    }
+    if (q("#sancParrotTalkBox")) {
+      this._renderParrotTalkContent();
     }
     const pcInp = q("#sancPetColor");
     if (pcInp) pcInp.oninput = (e) => {
@@ -5598,16 +7271,21 @@ class LivingBookshelfEngine {
 
     this.hudLayer.querySelectorAll("[data-sanc-int]").forEach((btn) => {
       btn.onclick = () => {
-        this.settings.interior = btn.dataset.sancInt;
+        const nextInt = btn.dataset.sancInt;
+        this.settings.interior = nextInt;
         this.settings.wall_color = "";
         this.settings.wood_color = "";
+        this._cachedIntDef = null;
         const intDef = this.getInteriorDef();
         const seq = this._mountSeq;
+        this.renderHud();
         this.readyPromise = Promise.all([
           this._loadRoomAssets(intDef.roomKey, seq),
           this._loadVistaAsset(intDef, seq),
         ]).then(() => {
-          if (this.active && seq === this._mountSeq) { this.rebuildScene(); this.renderHud(); }
+          if (this.active && seq === this._mountSeq) {
+            this._applyInteriorInPlace(nextInt);
+          }
         });
         this.app && this.app.updateSanctuarySettings({ interior: this.settings.interior, wall_color: "", wood_color: "" }, true);
       };
@@ -5701,6 +7379,17 @@ class LivingBookshelfEngine {
 }
 
 window.STORM_SANCTUARY = new LivingBookshelfEngine();
+window.__STORM_SHELF_DEBUG = {
+  get shelf() {
+    return window.STORM_SANCTUARY;
+  },
+  get petRig() {
+    return window.STORM_SANCTUARY ? window.STORM_SANCTUARY.petRig : null;
+  },
+  getMetrics() {
+    return window.STORM_SANCTUARY ? window.STORM_SANCTUARY.getDebugMetrics() : null;
+  },
+};
 (function registerShelfLifecycle() {
   const prevPause = window.__stormOnAppPause;
   window.__stormOnAppPause = function () {
@@ -5723,4 +7412,10 @@ window.STORM_SANCTUARY = new LivingBookshelfEngine();
       window.STORM_SANCTUARY.onTrimMemory();
     }
   };
+  if (!window.__STORM_SANCTUARY_UNLOAD_WIRED) {
+    window.__STORM_SANCTUARY_UNLOAD_WIRED = true;
+    window.addEventListener("beforeunload", () => {
+      disposeSharedSanctuaryRenderer();
+    });
+  }
 })();

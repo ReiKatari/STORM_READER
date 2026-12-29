@@ -58,7 +58,7 @@
           const data = await res.json();
           this.onFontsUpdated(data);
         }
-      } catch {}
+      } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
     },
 
     onFontsUpdated(data, pickFamily) {
@@ -185,7 +185,7 @@
         this.cancelPdfRenderTasks(tab);
         this.releaseCanvasesIn(document.getElementById("readerCanvasRoot"));
         if (tab.pdfDoc) {
-          try { if (typeof tab.pdfDoc.destroy === "function") tab.pdfDoc.destroy(); else if (typeof tab.pdfDoc.cleanup === "function") tab.pdfDoc.cleanup(); } catch {}
+          try { if (typeof tab.pdfDoc.destroy === "function") tab.pdfDoc.destroy(); else if (typeof tab.pdfDoc.cleanup === "function") tab.pdfDoc.cleanup(); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
           tab.pdfDoc = null;
         }
         tab.djvuDoc = null;
@@ -789,14 +789,14 @@
     releaseCanvasesIn(el) {
       if (!el || !el.querySelectorAll) return;
       el.querySelectorAll("canvas").forEach((c) => {
-        try { c.width = 0; c.height = 0; } catch {}
+        try { c.width = 0; c.height = 0; } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       });
     },
 
     cancelPdfRenderTasks(tab) {
       if (!tab || !Array.isArray(tab.pdfRenderTasks)) return;
       for (const task of tab.pdfRenderTasks) {
-        try { if (task && typeof task.cancel === "function") task.cancel(); } catch {}
+        try { if (task && typeof task.cancel === "function") task.cancel(); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       }
       tab.pdfRenderTasks = [];
     },
@@ -825,12 +825,12 @@
               try {
                 const dest = typeof item.dest === "string" ? await tab.pdfDoc.getDestination(item.dest) : item.dest;
                 if (dest && dest[0]) pnum = (await tab.pdfDoc.getPageIndex(dest[0])) + 1;
-              } catch {}
+              } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
               toc.push({ title: item.title || this.t("reader_toc"), chapter_index: pnum - 1, level: 0, is_page: true, page: pnum });
             }
             tab.content.toc = toc;
           }
-        } catch {}
+        } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       }
       if (tab.renderSeq !== seq) return;
 
@@ -862,14 +862,14 @@
         try {
           await rTask.promise;
         } catch (err) {
-          try { canvas.width = 0; canvas.height = 0; } catch {}
+          try { canvas.width = 0; canvas.height = 0; } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
           if (err && err.name === "RenderingCancelledException") return;
           throw err;
         } finally {
-          try { if (typeof page.cleanup === "function") page.cleanup(); } catch {}
+          try { if (typeof page.cleanup === "function") page.cleanup(); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
         }
         if (tab.renderSeq !== seq) {
-          try { canvas.width = 0; canvas.height = 0; } catch {}
+          try { canvas.width = 0; canvas.height = 0; } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
           return;
         }
 
@@ -877,7 +877,7 @@
         if (rs.pdf_auto_crop) {
           displayCanvas = this.autoCropCanvas(canvas);
           if (displayCanvas !== canvas) {
-            try { canvas.width = 0; canvas.height = 0; } catch {}
+            try { canvas.width = 0; canvas.height = 0; } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
           }
         }
         displayCanvas.style.width = Math.floor(displayCanvas.width / dpr) + "px";
@@ -928,7 +928,7 @@
         if (rs.pdf_auto_crop) {
           const cropped = this.autoCropCanvas(canvas);
           if (cropped !== canvas) {
-            try { canvas.width = 0; canvas.height = 0; } catch {}
+            try { canvas.width = 0; canvas.height = 0; } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
             canvas = cropped;
           }
         }
@@ -2396,7 +2396,7 @@
         if (window.StormAndroid && window.StormAndroid.setVolumeKeysEnabled) {
           window.StormAndroid.setVolumeKeysEnabled(rs.volume_keys_turn !== false);
         }
-      } catch {}
+      } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
     },
 
     toggleMobileChrome() {

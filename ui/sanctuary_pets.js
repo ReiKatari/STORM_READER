@@ -9,6 +9,12 @@
  */
 import * as THREE from "/vendor/three.module.min.js";
 
+function _logPetCatch(tag, err) {
+  if (typeof window !== "undefined" && window.__STORM_DEBUG_LOG && typeof console !== "undefined") {
+    console.debug("[SanctuaryPets:" + tag + "]", err);
+  }
+}
+
 // Verified built-in .webp pet sprites present on disk before props_pets_meta.json arrives
 const BUILTIN_WEBP_KEYS = new Set([
   "pet_cat_mainecoon_rest",
@@ -211,6 +217,32 @@ function glUv(arr, fallbackX, fallbackY) {
 function getSanctuaryAudio() {
   if (typeof window === "undefined") return null;
   return window.StormSanctuaryAudio || window.STORM_SANCTUARY_AUDIO || null;
+}
+
+function getGlobalPetCache() {
+  if (typeof window === "undefined") return null;
+  if (!window.__STORM_SANCTUARY_PET_CACHE) {
+    window.__STORM_SANCTUARY_PET_CACHE = {
+      textures: new Map(),
+      alphaBitmaps: new WeakMap(),
+    };
+  }
+  return window.__STORM_SANCTUARY_PET_CACHE;
+}
+
+function getLiveSpeechAmplitude(audio) {
+  if (typeof window !== "undefined") {
+    const a1 = window.STORM_SANCTUARY_AUDIO;
+    if (a1 && typeof a1.getSpeechAmplitude === "function") {
+      const v = Number(a1.getSpeechAmplitude());
+      if (Number.isFinite(v)) return Math.max(0, Math.min(1, v));
+    }
+  }
+  if (audio && typeof audio.getSpeechAmplitude === "function") {
+    const v = Number(audio.getSpeechAmplitude());
+    if (Number.isFinite(v)) return Math.max(0, Math.min(1, v));
+  }
+  return -1;
 }
 
 // ZERO-WARP ANATOMICAL SKELETAL SKINNING VERTEX SHADER
@@ -646,63 +678,90 @@ vec4 sampleInBounds(sampler2D tex, vec2 p) {
   return texture2D(tex, p);
 }
 
-// Tier 1: Real ECC-aligned photographic closed-eye plate sweep with thin corneal lid shadow
+// Tier 1: Real ECC-aligned photographic closed-eye plate sweep with full overlap at blink >= 0.92
 vec3 applyRealBlinkCurtain(vec3 openCol, sampler2D blinkTex, vec2 uv, vec2 eyeC, vec2 eyeR, float blink) {
-  if (eyeC.x < 0.01 || blink < 0.015) return openCol;
-  vec2 rad = max(eyeR, vec2(0.012));
+  if (eyeC.x < 0.01 || blink < 0.01) return openCol;
+  vec2 rad = max(eyeR * 1.18, vec2(0.020, 0.020));
   vec2 e = (uv - eyeC) / rad;
-  float ed = length(vec2(e.x * 0.80, e.y * 0.90));
-  if (ed > 1.38) return openCol;
+  float ed = length(vec2(e.x * 0.78, e.y * 0.86));
+  if (ed > 1.62) return openCol;
 
-  float seamY = -0.22 + 0.16 * e.x * e.x;
-  float upperY = mix(1.12, seamY, blink);
-  float lowerY = mix(-1.12, seamY, blink * 0.28);
+  float b = smoothstep(0.0, 0.95, blink);
+  float seamY = -0.18 + 0.16 * e.x * e.x;
+  float upperY = mix(1.22, seamY - 0.24, b);
+  float lowerY = mix(-1.22, seamY + 0.24, b * 0.72);
 
-  float upperClosed = smoothstep(upperY - 0.18, upperY + 0.16, e.y);
-  float lowerClosed = 1.0 - smoothstep(lowerY - 0.16, lowerY + 0.18, e.y);
-  float lidAmt = clamp(max(upperClosed, lowerClosed), 0.0, 1.0);
-  float orbitMask = 1.0 - smoothstep(0.76, 1.32, ed);
+  float upperClosed = smoothstep(upperY - 0.16, upperY + 0.14, e.y);
+  float lowerClosed = 1.0 - smoothstep(lowerY - 0.14, lowerY + 0.16, e.y);
+  float fullShut = smoothstep(0.90, 0.97, blink);
+  float lidAmt = clamp(max(max(upperClosed, lowerClosed), fullShut), 0.0, 1.0);
+  float orbitMask = 1.0 - smoothstep(0.95, 1.58, ed);
 
-  float openZone = (1.0 - upperClosed) * (1.0 - lowerClosed);
+  float openZone = (1.0 - upperClosed) * (1.0 - lowerClosed) * (1.0 - fullShut);
   float shadowDist = clamp((upperY - e.y) / 0.34, 0.0, 1.0);
-  float midFade = smoothstep(0.06, 0.28, blink) * (1.0 - smoothstep(0.84, 0.99, blink));
+  float midFade = smoothstep(0.06, 0.28, blink) * (1.0 - smoothstep(0.84, 0.96, blink));
   float cornealShade = mix(1.0, 0.72 + 0.28 * shadowDist, openZone * orbitMask * midFade);
 
-  vec3 shutCol = sampleInBounds(blinkTex, uv).rgb;
+  vec4 shutSample = sampleInBounds(blinkTex, uv);
+  vec3 shutCol = shutSample.a > 0.20 ? shutSample.rgb : openCol;
   vec3 shadedOpen = openCol * cornealShade;
   return mix(shadedOpen, shutCol, lidAmt * orbitMask);
 }
 
-// Tier 2 (universal anatomical upper-eyelid sweep - ZERO UV stretching or texture tearing)
+// Tier 2: Universal anatomical overlapping eyelid closure (all 31 procedural cat, dog & parrot breeds)
 vec3 applyAnatomicalEyelidBlink(vec3 col, sampler2D tex, vec2 uv, vec2 eyeC, vec2 eyeR, float blink) {
-  if (eyeC.x < 0.01 || blink < 0.015) return col;
-  vec2 rad = max(eyeR, vec2(0.014));
+  if (eyeC.x < 0.01 || blink < 0.01) return col;
+  vec2 rad = max(eyeR * 1.48, vec2(0.026, 0.026));
   vec2 e = (uv - eyeC) / rad;
-  float ed = length(vec2(e.x * 0.88, e.y * 0.98));
-  if (ed > 1.28) return col;
+  float ed = length(vec2(e.x * 0.86, e.y * 0.94));
+  if (ed > 1.42) return col;
 
-  float archCurve = 0.18 * e.x * e.x;
-  float lidEdgeY = mix(1.05, -0.85, blink) + archCurve;
-  float eyeOrbit = 1.0 - smoothstep(0.78, 1.18, ed);
-  float lidMask = smoothstep(lidEdgeY - 0.18, lidEdgeY + 0.14, e.y) * eyeOrbit;
+  float b = smoothstep(0.0, 0.94, blink);
+  float seamY = -0.18 + 0.16 * e.x * e.x;
+  float upperY = mix(1.18, seamY - 0.22, b);
+  float lowerY = mix(-1.18, seamY + 0.22, b * 0.65);
 
-  vec2 browBase = vec2(eyeC.x + (uv.x - eyeC.x) * 0.35, clamp(eyeC.y + rad.y * 1.35, 0.0, 1.0));
-  vec3 furC = sampleInBounds(tex, browBase).rgb;
-  vec3 furL = sampleInBounds(tex, browBase - vec2(rad.x * 0.35, 0.0)).rgb;
-  vec3 furR = sampleInBounds(tex, browBase + vec2(rad.x * 0.35, 0.0)).rgb;
-  vec3 furColor = furC * 0.50 + (furL + furR) * 0.25;
-  float lidShade = mix(0.87, 0.93, smoothstep(-0.75, 0.95, e.y));
+  float eyeOrbit = 1.0 - smoothstep(0.90, 1.38, ed);
+  float upperClosed = smoothstep(upperY - 0.16, upperY + 0.12, e.y);
+  float lowerClosed = 1.0 - smoothstep(lowerY - 0.12, lowerY + 0.16, e.y);
+  float fullShut = smoothstep(0.90, 0.97, blink);
+  float lidMask = clamp(max(max(upperClosed, lowerClosed), fullShut), 0.0, 1.0) * eyeOrbit;
+
+  // Sample natural eyelid fur/skin from orbital ring beside inner/outer corners & lower lid (NEVER forehead stripe)
+  vec4 sOuter = sampleInBounds(tex, clamp(eyeC + vec2(-rad.x * 1.16, -rad.y * 0.12), vec2(0.004), vec2(0.996)));
+  vec4 sInner = sampleInBounds(tex, clamp(eyeC + vec2( rad.x * 1.16, -rad.y * 0.12), vec2(0.004), vec2(0.996)));
+  vec4 sLower = sampleInBounds(tex, clamp(eyeC + vec2((uv.x - eyeC.x) * 0.30, -rad.y * 1.16), vec2(0.004), vec2(0.996)));
+  vec4 sUpper = sampleInBounds(tex, clamp(eyeC + vec2((uv.x - eyeC.x) * 0.25,  rad.y * 1.02), vec2(0.004), vec2(0.996)));
+
+  float wO = step(0.35, sOuter.a);
+  float wI = step(0.35, sInner.a);
+  vec3 outerCorner = (wO + wI > 0.5)
+    ? (sOuter.rgb * wO + sInner.rgb * wI) / (wO + wI)
+    : (sLower.a > 0.35 ? sLower.rgb : col);
+  vec3 lowerLid = sLower.a > 0.35 ? sLower.rgb : outerCorner;
+  vec3 furColor = 0.5 * (outerCorner + lowerLid);
+  if (sUpper.a > 0.35) {
+    furColor = mix(furColor, sUpper.rgb, 0.20);
+  }
+  float lidShade = mix(0.84, 0.96, smoothstep(-0.75, 0.55, e.y))
+                 * mix(1.0, 0.88, smoothstep(0.55, 1.05, e.y));
   vec3 lidColor = furColor * lidShade;
 
-  float belowLid = (1.0 - smoothstep(lidEdgeY - 0.14, lidEdgeY + 0.08, e.y))
-                 * smoothstep(lidEdgeY - 0.52, lidEdgeY - 0.04, e.y)
-                 * eyeOrbit * smoothstep(0.08, 0.35, blink) * (1.0 - smoothstep(0.88, 1.0, blink));
-  vec3 outCol = mix(col, col * 0.78, belowLid * 0.62);
+  float openZone = (1.0 - upperClosed) * (1.0 - lowerClosed) * (1.0 - fullShut);
+  float belowLid = smoothstep(upperY - 0.48, upperY - 0.04, e.y)
+                 * openZone * eyeOrbit * smoothstep(0.08, 0.32, blink) * (1.0 - smoothstep(0.82, 0.95, blink));
+  vec3 outCol = mix(col, col * 0.76, belowLid * 0.65);
   outCol = mix(outCol, lidColor, lidMask);
 
-  float hFade = 1.0 - smoothstep(0.58, 1.06, abs(e.x));
-  float lashBand = (1.0 - smoothstep(0.0, 0.22, abs(e.y - lidEdgeY))) * hFade * eyeOrbit * smoothstep(0.10, 0.36, blink);
-  return mix(outCol, furColor * 0.38, lashBand * 0.85);
+  // Leading lash crease while blinking + crisp curved dark lash line along e.y == seamY when closed (blink > 0.72)
+  float hFade = 1.0 - smoothstep(0.58, 1.02, abs(e.x));
+  float activeLash = (1.0 - smoothstep(0.0, 0.20, abs(e.y - upperY))) * hFade * eyeOrbit
+                   * smoothstep(0.10, 0.35, blink) * (1.0 - smoothstep(0.74, 0.92, blink));
+  float seamFade = smoothstep(0.72, 0.92, blink);
+  float seamLine = (1.0 - smoothstep(0.0, 0.16, abs(e.y - seamY))) * hFade * eyeOrbit * seamFade;
+  float lashMask = clamp(max(activeLash * 0.72, seamLine * 0.92), 0.0, 1.0);
+  vec3 seamDark = min(furColor * 0.26, vec3(0.14, 0.11, 0.10));
+  return mix(outCol, seamDark, lashMask);
 }
 
 void main() {
@@ -712,11 +771,12 @@ void main() {
   vec4 texA = sampleInBounds(uMap, restUv);
   vec4 texB = uAltBlend > 0.005 ? sampleInBounds(uAltMap, altUv) : texA;
   vec4 tex = mix(texA, texB, clamp(uAltBlend, 0.0, 1.0));
-  if (tex.a < 0.04) discard;
+  if (tex.a < 0.08) discard;
+  float softAlpha = smoothstep(0.08, 0.45, tex.a);
 
   vec3 colA = texA.rgb;
   float blinkAmt = clamp(max(uBlink, uPetHappy * 0.22), 0.0, 1.0);
-  if (uCanBlink > 0.5 && blinkAmt > 0.015 && uAltBlend < 0.85) {
+  if (uCanBlink > 0.5 && blinkAmt > 0.01 && (uAltBlend < 0.5 || blinkAmt > 0.92)) {
     if (uHasBlinkMap > 0.5) {
       colA = applyRealBlinkCurtain(colA, uBlinkMap, restUv, uEyeL, uEyeSize, blinkAmt);
       colA = applyRealBlinkCurtain(colA, uBlinkMap, restUv, uEyeR, uEyeSize, blinkAmt);
@@ -725,7 +785,17 @@ void main() {
       colA = applyAnatomicalEyelidBlink(colA, uMap, restUv, uEyeR, uEyeSize, blinkAmt);
     }
   }
-  vec3 col = mix(colA, texB.rgb, clamp(uAltBlend, 0.0, 1.0));
+  float altMix = clamp(uAltBlend, 0.0, 1.0) * (1.0 - smoothstep(0.92, 0.98, blinkAmt));
+  vec3 col = mix(colA, texB.rgb, altMix);
+
+  // Chroma edge despill (kills green-screen rim spill) & dark-room white halo suppression
+  float edgeM = 1.0 - smoothstep(0.35, 0.92, tex.a);
+  col.g = mix(col.g, min(col.g, max(col.r, col.b) * 1.04), edgeM);
+  float edgeLum = dot(col, vec3(0.299, 0.587, 0.114));
+  float ambLum = dot(uAmbientTint * uAmbientGain, vec3(0.299, 0.587, 0.114));
+  float darkBgFactor = 1.0 - smoothstep(0.32, 0.72, ambLum);
+  float whiteFringe = edgeM * smoothstep(0.55, 0.92, edgeLum) * darkBgFactor;
+  col = mix(col, col * 0.62 + uGroundTint * 0.14, whiteFringe * 0.78);
 
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
 
@@ -740,17 +810,17 @@ void main() {
   }
 
   // 8-tap inward-feathered fur contour normal for directional room rim lighting
-  vec2 rimUv = uAltBlend > 0.80 ? altUv : restUv;
+  vec2 rimUv = altMix > 0.80 ? altUv : restUv;
   float r1 = 0.016;
   float r2 = 0.032;
-  float aR1 = uAltBlend > 0.80 ? sampleInBounds(uAltMap, rimUv + vec2(r1, 0.0)).a : sampleInBounds(uMap, rimUv + vec2(r1, 0.0)).a;
-  float aL1 = uAltBlend > 0.80 ? sampleInBounds(uAltMap, rimUv - vec2(r1, 0.0)).a : sampleInBounds(uMap, rimUv - vec2(r1, 0.0)).a;
-  float aU1 = uAltBlend > 0.80 ? sampleInBounds(uAltMap, rimUv + vec2(0.0, r1)).a : sampleInBounds(uMap, rimUv + vec2(0.0, r1)).a;
-  float aD1 = uAltBlend > 0.80 ? sampleInBounds(uAltMap, rimUv - vec2(0.0, r1)).a : sampleInBounds(uMap, rimUv - vec2(0.0, r1)).a;
-  float aR2 = uAltBlend > 0.80 ? sampleInBounds(uAltMap, rimUv + vec2(r2, 0.0)).a : sampleInBounds(uMap, rimUv + vec2(r2, 0.0)).a;
-  float aL2 = uAltBlend > 0.80 ? sampleInBounds(uAltMap, rimUv - vec2(r2, 0.0)).a : sampleInBounds(uMap, rimUv - vec2(r2, 0.0)).a;
-  float aU2 = uAltBlend > 0.80 ? sampleInBounds(uAltMap, rimUv + vec2(0.0, r2)).a : sampleInBounds(uMap, rimUv + vec2(0.0, r2)).a;
-  float aD2 = uAltBlend > 0.80 ? sampleInBounds(uAltMap, rimUv - vec2(0.0, r2)).a : sampleInBounds(uMap, rimUv - vec2(0.0, r2)).a;
+  float aR1 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv + vec2(r1, 0.0)).a : sampleInBounds(uMap, rimUv + vec2(r1, 0.0)).a;
+  float aL1 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv - vec2(r1, 0.0)).a : sampleInBounds(uMap, rimUv - vec2(r1, 0.0)).a;
+  float aU1 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv + vec2(0.0, r1)).a : sampleInBounds(uMap, rimUv + vec2(0.0, r1)).a;
+  float aD1 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv - vec2(0.0, r1)).a : sampleInBounds(uMap, rimUv - vec2(0.0, r1)).a;
+  float aR2 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv + vec2(r2, 0.0)).a : sampleInBounds(uMap, rimUv + vec2(r2, 0.0)).a;
+  float aL2 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv - vec2(r2, 0.0)).a : sampleInBounds(uMap, rimUv - vec2(r2, 0.0)).a;
+  float aU2 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv + vec2(0.0, r2)).a : sampleInBounds(uMap, rimUv + vec2(0.0, r2)).a;
+  float aD2 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv - vec2(0.0, r2)).a : sampleInBounds(uMap, rimUv - vec2(0.0, r2)).a;
   vec2 grad = vec2((aL1 - aR1) * 0.6 + (aL2 - aR2) * 0.4, (aD1 - aU1) * 0.6 + (aD2 - aU2) * 0.4);
   float gLen = length(grad);
   vec2 edgeN = gLen > 0.001 ? grad / gLen : vec2(0.0, 1.0);
@@ -778,9 +848,9 @@ void main() {
   float shadowSide = mix(1.04, 0.78, awayFromKey * clamp(max(uFireAmt, uWinAmt), 0.15, 1.0));
   float underWrap = mix(0.86, 1.0, smoothstep(0.0, 0.28, vUv.y));
 
-  // 4) Combine warm ambient room atmosphere + subtle floor-depth atmospheric grading
+  // 4) Combine warm ambient room atmosphere + natural shaded ceiling (prevents bright sticker glow)
   vec3 roomEnv = ((uAmbientGain * uAmbientTint) + windowKey + fireBounce) * shadowSide * underWrap * uDepthTint;
-  col *= clamp(roomEnv, vec3(0.20), vec3(1.30));
+  col *= clamp(roomEnv, vec3(0.20), vec3(1.02));
 
   // Subtle colored ambient fill in deep shadows matching room/hearth tone (kills sterile black studio shadows)
   float darkShadowMask = 1.0 - smoothstep(0.06, 0.34, lum);
@@ -793,16 +863,20 @@ void main() {
   col += mix(col * 0.78 + vec3(0.16), vec3(1.0), 0.38) * uFireColor * (fireRim * uFireAmt * 0.44);
   col += mix(col * 0.78 + vec3(0.14), vec3(1.0), 0.30) * uWinColor * (winRim * uWinAmt * 0.30);
 
-  // Ground-contact floor bounce & tight bottom paw occlusion for BOTH resting & walking floor pets!
+  // Deepened & broadened underside belly/haunch contact AO + surface bounce tint (mattress/rug/wood)
   bool isGroundedPose = (uPoseMode < 2.5);
   if (isGroundedPose) {
-    float gBounce = 1.0 - smoothstep(0.0, 0.18, vUv.y);
-    col = mix(col, col * 0.82 + uGroundTint * 0.18, gBounce * 0.72);
-    float footAO = mix(uContactAO, 1.0, smoothstep(0.0, 0.14, vUv.y));
-    col *= footAO;
+    bool isDeskRest = (uPoseMode > 1.5 && uPoseMode < 2.5);
+    float aoBand = isDeskRest ? 0.30 : 0.24;
+    float gBounce = 1.0 - smoothstep(0.0, 0.25, vUv.y);
+    col = mix(col, col * 0.78 + uGroundTint * 0.22, gBounce * (isDeskRest ? 0.76 : 0.68));
+    float minAO = clamp(uContactAO * (isDeskRest ? 0.84 : 0.90), 0.22, 0.72);
+    float footAO = mix(minAO, 1.0, smoothstep(0.0, aoBand, vUv.y));
+    float bellyTuck = mix(0.84, 1.0, smoothstep(0.0, 0.12, vUv.y));
+    col *= footAO * bellyTuck;
   }
 
-  gl_FragColor = vec4(clamp(col, 0.0, 1.32), tex.a * uOpacity);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.08), softAlpha * uOpacity);
 }
 `;
 
@@ -867,52 +941,63 @@ void main() {
     float r2 = dot(dp, dp);
     alpha = exp(-r2 * 3.6) * smoothstep(1.0, 0.40, sqrt(r2)) * 0.72;
   } else if (uMode > 0.5) {
-    // 1.0 = desk3d horizontal shadow plane hugging exact pet paws & body
-    vec2 sp = vec2((vUv.x - 0.5) * 1.40 + 0.5, (vUv.y - 0.5) * 1.24 + 0.5);
+    // 1.0 = desk3d horizontal shadow plane centered directly under torso, paws & hindquarters
+    vec2 sp = vec2((vUv.x - 0.5) * 1.44 + 0.5, (vUv.y - 0.5) * 1.18 + 0.5);
 
-    vec2 contactUv = vec2(sp.x, sp.y * 0.55 + uBottomGap + 0.01);
-    float rawContact = sampleBlurAlpha(contactUv, 0.026);
-    float bandFade = smoothstep(0.0, 0.22, sp.y) * (1.0 - smoothstep(0.38, 0.90, sp.y));
-    float contact = rawContact * bandFade * 0.88;
+    // Densest ambient occlusion pool directly under resting body (paws -> belly -> haunches)
+    vec2 contactUv = vec2(sp.x, clamp(sp.y * 0.66 + uBottomGap + 0.01, 0.0, 0.99));
+    float rawContact = sampleBlurAlpha(contactUv, 0.028);
+    float bandFade = smoothstep(0.06, 0.26, sp.y) * (1.0 - smoothstep(0.68, 0.98, sp.y));
+    float contact = rawContact * bandFade * 0.92;
 
-    vec2 castUv = vec2(sp.x - uLightSkew.x * (sp.y - 0.18), (sp.y - 0.04) * 0.88 + uBottomGap);
-    float castSil = sampleBlurAlpha(castUv - vec2(uLightSkew.x * 0.12, uLightSkew.y * 0.12), 0.046);
-    float castMask = castSil * smoothstep(0.0, 0.14, sp.y) * (1.0 - smoothstep(0.75, 1.05, sp.y)) * 0.42;
+    // Directional cast shadow skewed along real 3D room keyLight/window/hearth direction (+X, +Z)
+    vec2 castUv = vec2(
+      sp.x - uLightSkew.x * (0.55 - sp.y) * 0.72 - uLightSkew.x * 0.14,
+      clamp((sp.y + uLightSkew.y * 0.24) * 0.86 + uBottomGap, 0.0, 0.99)
+    );
+    float castSil = sampleBlurAlpha(castUv, 0.048);
+    float castMask = castSil * smoothstep(0.0, 0.18, sp.y) * (1.0 - smoothstep(0.76, 1.04, sp.y)) * 0.44;
 
-    vec2 d = (vUv - vec2(0.5, 0.48)) * vec2(2.05, 2.35);
-    float pool = exp(-dot(d, d) * 2.2) * 0.24;
+    // Soft cushion-indentation depression oval directly beneath body mass
+    vec2 d = (vUv - vec2(0.50, 0.52)) * vec2(2.05, 2.25);
+    float r2 = dot(d, d);
+    float indentOval = exp(-r2 * 2.1) * (1.0 - smoothstep(0.25, 1.15, sqrt(r2))) * 0.36;
 
+    float edgeFade = smoothstep(0.0, 0.10, vUv.x) * (1.0 - smoothstep(0.90, 1.0, vUv.x))
+                   * smoothstep(0.0, 0.10, vUv.y) * (1.0 - smoothstep(0.90, 1.0, vUv.y));
     alpha = max(contact, castMask);
-    alpha = clamp(alpha + pool * (1.0 - alpha), 0.0, 0.92);
+    alpha = clamp(alpha + indentOval * (1.0 - alpha * 0.72), 0.0, 0.94) * edgeFade;
   } else {
     // 0.0 = floor2d: Two-layer silhouette-projected paw contact AO + directional cast shadow!
     // Map wider shadow quad (1.46x) cleanly back into sprite U coordinates
     float spU = (vUv.x - 0.5) * 1.46 + 0.5;
-    float pawLineV = 0.34;
+    float pawLineV = 0.32;
     float relY = vUv.y - pawLineV;
 
-    // Layer 1: Tight dark paw & belly contact ambient occlusion hugging bottom pixels (v < 0.22 above base)
+    // Layer 1: Broadened paw & belly contact ambient occlusion pool spanning relY in [-0.14, +0.26]
     float baseV = clamp(uBottomGap, 0.0, 0.14);
     float s0 = sampleBlurAlpha(vec2(spU, baseV + 0.015), 0.010);
     float s1 = sampleBlurAlpha(vec2(spU, baseV + 0.055), 0.014);
     float s2 = sampleBlurAlpha(vec2(spU, baseV + 0.115), 0.020);
     float s3 = sampleBlurAlpha(vec2(spU, baseV + 0.190), 0.026);
     float baseContactSil = s0 * 0.44 + s1 * 0.30 + s2 * 0.17 + s3 * 0.09;
-    float contactBand = exp(-pow((relY + 0.020) / 0.115, 2.0));
-    float contactAO = clamp(baseContactSil * 1.55, 0.0, 1.0) * contactBand * 0.90;
+    float coreBand = exp(-pow((relY - 0.01) / 0.10, 2.0));
+    float bodyPoolBand = smoothstep(-0.14, -0.02, relY) * (1.0 - smoothstep(0.10, 0.26, relY));
+    float contactBand = clamp(max(coreBand * 0.95, bodyPoolBand * 0.82), 0.0, 1.0);
+    float contactAO = clamp(baseContactSil * 1.62, 0.0, 1.0) * contactBand * 0.92;
 
     // Layer 2: Soft directional silhouette cast shadow sheared away from active window/fireplace light
-    float dFloor = clamp((relY + 0.06) / 0.62, 0.0, 1.0);
+    float dFloor = clamp((relY + 0.08) / 0.64, 0.0, 1.0);
     float castV = clamp(baseV + dFloor * (0.92 - baseV), 0.0, 0.99);
     float castU = spU - uLightSkew.x * dFloor * 0.58;
     float castBlur = 0.016 + dFloor * 0.044;
     float castSil = sampleBlurAlpha(vec2(castU, castV), castBlur);
-    float heightFade = smoothstep(-0.08, 0.05, relY) * (1.0 - smoothstep(0.32, 0.94, dFloor));
+    float heightFade = smoothstep(-0.10, 0.04, relY) * (1.0 - smoothstep(0.32, 0.94, dFloor));
     float castShadow = castSil * heightFade * 0.44;
 
     // Smooth quad-edge fade guarantees zero rectangular clipping artifacts
-    float edgeFade = smoothstep(0.0, 0.11, vUv.x) * smoothstep(1.0, 0.89, vUv.x)
-                   * smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.82, vUv.y);
+    float edgeFade = smoothstep(0.0, 0.11, vUv.x) * (1.0 - smoothstep(0.89, 1.0, vUv.x))
+                   * smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y));
     alpha = clamp(max(contactAO, castShadow) + contactAO * castShadow * 0.18, 0.0, 0.92) * edgeFade;
   }
   alpha *= uOpacity;
@@ -1022,7 +1107,9 @@ function detectHyperionBubbleTheme() {
         if (acc) accent = acc;
       }
     }
-  } catch {}
+  } catch (err) {
+    _logPetCatch("theme", err);
+  }
   return { isDark, accent };
 }
 
@@ -1170,7 +1257,9 @@ export class SanctuaryPetRig {
     this.floorDepthRange = { zFront: -0.06, zBack: -0.34, bandY: 0.34 };
     this.floorZ = -0.18;
 
-    this.texCache = new Map();
+    const globalCache = getGlobalPetCache();
+    this._usesGlobalCache = Boolean(globalCache);
+    this.texCache = globalCache ? globalCache.textures : new Map();
     this.meta = null;
     this.loader = new THREE.TextureLoader();
 
@@ -1328,6 +1417,18 @@ export class SanctuaryPetRig {
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.renderOrder = isFloor2d ? 32 : 3;
     this.mesh.userData.isPet = true;
+    if (this.mode === "desk3d") {
+      this.depthMat = new THREE.MeshDepthMaterial({
+        depthPacking: THREE.RGBADepthPacking,
+        map: null,
+        alphaTest: 0.42,
+        side: THREE.DoubleSide,
+      });
+      this.mesh.customDepthMaterial = this.depthMat;
+      this.mesh.castShadow = false;
+    } else {
+      this.depthMat = null;
+    }
     this.group.add(this.mesh);
 
     // Floating heart & zzz particles
@@ -1355,10 +1456,37 @@ export class SanctuaryPetRig {
       this.setRenderOrder(32);
     }
 
-    // Offscreen 64x64 alpha bitmap cache for pixel-accurate hitTest
-    this.alphaBitmapCache = new WeakMap();
+    // Offscreen 64x64 alpha bitmap cache for pixel-accurate hitTest (shared in global cache)
+    this.alphaBitmapCache = globalCache ? globalCache.alphaBitmaps : new WeakMap();
     this._hitCanvas = null;
     this._hitCtx = null;
+
+    // 3D surface grounding context (duvet/cushion sink, camera pitch, exact surface bounds)
+    this.surfaceCtx = {
+      surface: null,
+      seatY: null,
+      sinkY: 0.0,
+      pitchRad: -0.50,
+      bounds: null,
+    };
+
+    // Preallocated dirty-check state for zero-GC setLighting()
+    this._lastLightState = {
+      ambientGain: NaN,
+      ambientTint: "",
+      fireColor: "",
+      fireAmt: NaN,
+      fireDirX: NaN,
+      winColor: "",
+      winAmt: NaN,
+      groundTint: "",
+      contactAO: NaN,
+      shadowColor: "",
+      shadowOpacity: NaN,
+      reflOpacity: NaN,
+    };
+    this._sawLiveRms = false;
+    this.recallTimer = 55.0 + Math.random() * 40.0;
 
     // Core state
     this.enabled = false;
@@ -1491,6 +1619,9 @@ export class SanctuaryPetRig {
 
     if (opts.bounds && opts.bounds.floorWalk) {
       this._applyFloorWalkConfig(opts.bounds.floorWalk, opts.bounds);
+    }
+    if (opts.surfaceContext && typeof opts.surfaceContext === "object") {
+      this.setSurfaceContext(opts.surfaceContext);
     }
     this._layoutShadows();
   }
@@ -1637,7 +1768,9 @@ export class SanctuaryPetRig {
     if (audio && typeof audio.unlock === "function") {
       try {
         audio.unlock();
-      } catch (_e) {}
+      } catch (err) {
+        _logPetCatch("audioUnlock", err);
+      }
     }
   }
 
@@ -1766,12 +1899,152 @@ export class SanctuaryPetRig {
     }
   }
 
-  _getEffectiveSize() {
+  _getRawEffectiveSize() {
     const activeKey = this._currentTexKey();
     const headroomComp = this._computeHeadroomComp(activeKey);
     const massComp = (this.species !== "parrot" && this._isWalkPoseActive()) ? this.walkScaleFactor : 1.0;
     const perspComp = this._getFloorPerspectiveScale();
     return this.size * (this.breedSizeScale || 1.0) * headroomComp * massComp * perspComp;
+  }
+
+  _computeSurfaceScaleClamp() {
+    if (this.mode !== "desk3d" || this.species === "parrot") return 1.0;
+    const b = this.surfaceCtx && this.surfaceCtx.bounds;
+    if (!b || !Number.isFinite(b.minX) || !Number.isFinite(b.maxX) || b.maxX <= b.minX + 0.2) {
+      return 1.0;
+    }
+    const availW = Math.max(0.24, (b.maxX - 0.08) - (b.minX + 0.08));
+    const activeKey = this._currentTexKey();
+    const m = this._getSpriteMetric(activeKey);
+    const tx = this._isWalkPoseActive() ? this.walkTex : this.restTex;
+    const img = tx && tx.image;
+    const aspect = (img && img.width && img.height)
+      ? Math.max(0.28, Math.min(2.10, img.width / img.height))
+      : ((m && m.aspect) || Number(this.uniforms.uRestAspect.value) || 1.35);
+    const visWFrac = (m && typeof m.vis_w === "number") ? Math.max(0.25, Math.min(1.0, m.vis_w)) : 0.88;
+    const rawEff = this._getRawEffectiveSize();
+    const rawVisW = aspect * rawEff * visWFrac;
+    if (rawVisW <= availW || rawVisW <= 0.001) return 1.0;
+    return Math.max(0.35, Math.min(1.0, availW / rawVisW));
+  }
+
+  _getEffectiveSize() {
+    return this._getRawEffectiveSize() * this._computeSurfaceScaleClamp();
+  }
+
+  _applySurfaceBoundsClamp() {
+    if (this.mode !== "desk3d" || this.species === "parrot") return;
+    if (this.state === "entering" || this.state === "leaving" || this.state === "gone") return;
+    const b = this.surfaceCtx && this.surfaceCtx.bounds;
+    if (!b) return;
+    const activeKey = this._currentTexKey();
+    const m = this._getSpriteMetric(activeKey);
+    const effSize = this._getEffectiveSize();
+    const tx = this._isWalkPoseActive() ? this.walkTex : this.restTex;
+    const img = tx && tx.image;
+    const aspect = (img && img.width && img.height)
+      ? Math.max(0.28, Math.min(2.10, img.width / img.height))
+      : ((m && m.aspect) || Number(this.uniforms.uRestAspect.value) || 1.35);
+    const visWFrac = (m && typeof m.vis_w === "number") ? Math.max(0.25, Math.min(1.0, m.vis_w)) : 0.88;
+    const visHFrac = (m && typeof m.vis_h === "number") ? Math.max(0.25, Math.min(1.0, m.vis_h)) : 0.85;
+    const visW = aspect * effSize * visWFrac;
+    const visH = effSize * visHFrac;
+    const margin = 0.08;
+
+    if (Number.isFinite(b.minX) && Number.isFinite(b.maxX) && b.maxX > b.minX + 0.16) {
+      const halfW = visW * 0.5;
+      const loX = b.minX + margin + halfW;
+      const hiX = b.maxX - margin - halfW;
+      if (loX <= hiX) {
+        this.x = Math.max(loX, Math.min(hiX, this.x));
+      } else {
+        this.x = (b.minX + b.maxX) * 0.5;
+      }
+      if (typeof this.bounds.restX === "number") {
+        this.bounds.restX = loX <= hiX
+          ? Math.max(loX, Math.min(hiX, this.bounds.restX))
+          : (b.minX + b.maxX) * 0.5;
+      }
+    }
+
+    if (Number.isFinite(b.minZ) && Number.isFinite(b.maxZ) && b.maxZ > b.minZ + 0.16) {
+      const restPitch = (this.surfaceCtx && typeof this.surfaceCtx.pitchRad === "number")
+        ? Math.max(-0.58, Math.min(-0.18, this.surfaceCtx.pitchRad))
+        : -0.50;
+      const depthBack = Math.abs(Math.sin(restPitch)) * visH;
+      const loZ = b.minZ + margin + depthBack;
+      const hiZ = b.maxZ - margin;
+      if (loZ <= hiZ) {
+        this.z = Math.max(loZ, Math.min(hiZ, this.z));
+      } else {
+        this.z = Math.max(b.minZ + margin, Math.min(b.maxZ - margin, (b.minZ + b.maxZ) * 0.5));
+      }
+      if (typeof this.bounds.restZ === "number") {
+        this.bounds.restZ = this.z;
+      }
+    }
+  }
+
+  setSurfaceContext(ctx = {}) {
+    if (!ctx || typeof ctx !== "object") return;
+    if (typeof ctx.surface === "string") {
+      this.surfaceCtx.surface = ctx.surface;
+    }
+    if (typeof ctx.seatY === "number" && Number.isFinite(ctx.seatY)) {
+      this.surfaceCtx.seatY = ctx.seatY;
+      this.bounds.baseY = ctx.seatY;
+      if (this.mode === "desk3d" && this.species !== "parrot" && this.state !== "entering" && this.state !== "leaving") {
+        this.y = ctx.seatY;
+      }
+    }
+    if (typeof ctx.sinkY === "number" && Number.isFinite(ctx.sinkY)) {
+      this.surfaceCtx.sinkY = Math.max(-0.08, Math.min(0.02, ctx.sinkY));
+    } else if (typeof ctx.surface === "string") {
+      this.surfaceCtx.sinkY = (ctx.surface === "on_bed" || ctx.surface === "in_hands") ? -0.026 : 0.0;
+    }
+    if (typeof ctx.pitchRad === "number" && Number.isFinite(ctx.pitchRad)) {
+      this.surfaceCtx.pitchRad = Math.max(-0.58, Math.min(-0.18, ctx.pitchRad));
+    } else if (typeof ctx.surface === "string") {
+      this.surfaceCtx.pitchRad = ctx.surface === "on_bed" ? -0.54 : -0.50;
+    }
+    const rawBounds = (ctx.bounds && typeof ctx.bounds === "object") ? ctx.bounds : (
+      (ctx.minX !== undefined || ctx.maxX !== undefined || ctx.minZ !== undefined || ctx.maxZ !== undefined)
+        ? { minX: ctx.minX, maxX: ctx.maxX, minZ: ctx.minZ, maxZ: ctx.maxZ }
+        : null
+    );
+    if (rawBounds) {
+      const nextB = Object.assign({}, this.surfaceCtx.bounds || {});
+      if (Number.isFinite(rawBounds.minX)) nextB.minX = rawBounds.minX;
+      if (Number.isFinite(rawBounds.maxX)) nextB.maxX = rawBounds.maxX;
+      if (Number.isFinite(rawBounds.minZ)) nextB.minZ = rawBounds.minZ;
+      if (Number.isFinite(rawBounds.maxZ)) nextB.maxZ = rawBounds.maxZ;
+      this.surfaceCtx.bounds = nextB;
+    } else if (ctx.bounds === null) {
+      this.surfaceCtx.bounds = null;
+    }
+    if (typeof ctx.size === "number" && ctx.size > 0.1) {
+      this.size = ctx.size;
+    }
+    if (typeof ctx.x === "number" && Number.isFinite(ctx.x)) {
+      this.bounds.restX = ctx.x;
+      if (this.species !== "parrot" && this.state !== "entering" && this.state !== "leaving") {
+        this.x = ctx.x;
+      }
+    }
+    if (typeof ctx.z === "number" && Number.isFinite(ctx.z)) {
+      this.bounds.restZ = ctx.z;
+      this.bounds.z = ctx.z;
+      if (this.species !== "parrot" && this.state !== "entering" && this.state !== "leaving") {
+        this.z = ctx.z;
+      }
+    }
+    this._applySurfaceBoundsClamp();
+    this._applyPoseTexture();
+    this._syncPosition();
+  }
+
+  setDeskAnchor(ctx = {}) {
+    this.setSurfaceContext(ctx);
   }
 
   _getExitFrustumBounds() {
@@ -1967,6 +2240,7 @@ export class SanctuaryPetRig {
 
     // Show 3D STORM HYPERION 2026 glass speech bubble synchronously so callers detect speechSprite.visible
     this.isSpeaking = true;
+    this._sawLiveRms = false;
     this.currentSpeechText = displayText;
     this.talkPhase = 0.0;
     this.speechBubbleFadeTimer = 0.0;
@@ -2037,7 +2311,9 @@ export class SanctuaryPetRig {
       }
       this.speechBubbleSprite.visible = true;
       this._layoutSpeechBubble();
-    } catch {}
+    } catch (err) {
+      _logPetCatch("speechBubble", err);
+    }
   }
 
   _layoutSpeechBubble() {
@@ -2310,13 +2586,13 @@ export class SanctuaryPetRig {
     const s = effSize / this._baseSize;
     if (this.mode === "desk3d") {
       this.contactShadowMesh.rotation.set(-Math.PI * 0.5, 0, 0);
-      this.contactShadowMesh.position.set(0.02 * s, 0.0025, 0.02 * s);
+      this.contactShadowMesh.position.set(0.02 * s, 0.003, -0.24 * s);
       this.floorReflMesh.visible = false;
       this.shadowUniforms.uMode.value = 1.0;
-      this.shadowUniforms.uLightSkew.value.set(0.14, 0.44);
+      this._updateDirectionalShadowSkew();
     } else {
       this.contactShadowMesh.rotation.set(0, 0, 0);
-      this.contactShadowMesh.position.set(0.0, 0.06 * s, -0.004);
+      this.contactShadowMesh.position.set(0.0, 0.097 * effSize, -0.004);
       this.floorReflMesh.position.set(0.0, -0.18 * s, -0.003);
       this.floorReflMesh.visible = Boolean(this.bounds.darkWoodFloor) && this.species !== "parrot";
       this.shadowUniforms.uMode.value = 0.0;
@@ -2325,11 +2601,19 @@ export class SanctuaryPetRig {
   }
 
   _updateDirectionalShadowSkew() {
-    if (this.mode !== "floor2d") return;
-    // Shear floor cast shadow gently away from dominant active light source (window vs fireplace)
     const fireW = Math.max(0, Number(this.uniforms.uFireAmt.value) || 0);
     const winW = Math.max(0, Number(this.uniforms.uWinAmt.value) || 0);
     const dirX = this.uniforms.uFireDirX.value >= 0 ? 1.0 : -1.0;
+    if (this.mode === "desk3d") {
+      // Skew desk3d cast shadow cleanly along real 3D room keyLight/window/hearth direction (+X, +Z)
+      const keySkewX = 0.22 + winW * 0.18;
+      const fireSkewX = -dirX * fireW * 0.20;
+      const skewX = Math.max(-0.42, Math.min(0.46, keySkewX * 0.65 + fireSkewX * 0.35));
+      const skewZ = Math.max(0.14, Math.min(0.48, 0.24 + winW * 0.16 + fireW * 0.08));
+      this.shadowUniforms.uLightSkew.value.set(skewX, skewZ);
+      return;
+    }
+    // Shear floor2d cast shadow gently away from dominant active light source (window vs fireplace)
     const netLightX = dirX * (fireW * 0.95 - winW * 0.85);
     const skewX = Math.max(-0.42, Math.min(0.42, -netLightX * 0.42));
     this.shadowUniforms.uLightSkew.value.set(skewX, 0.0);
@@ -2362,7 +2646,12 @@ export class SanctuaryPetRig {
           resolve(tx);
         },
         undefined,
-        () => resolve(null)
+        () => {
+          if (this.texCache.get(url) === p) {
+            this.texCache.delete(url);
+          }
+          resolve(null);
+        }
       );
     });
     this.texCache.set(url, p);
@@ -2568,6 +2857,9 @@ export class SanctuaryPetRig {
 
   configure(cfg = {}) {
     this.lastCfg = Object.assign({}, cfg);
+    if (cfg.surfaceContext && typeof cfg.surfaceContext === "object") {
+      this.setSurfaceContext(cfg.surfaceContext);
+    }
     const wantEnabled = cfg.enabled !== false && cfg.species !== "none";
     const species = normalizeSpecies(cfg.species);
     const breedDef = findBreedDef(species, cfg.breed);
@@ -2850,6 +3142,16 @@ export class SanctuaryPetRig {
     this.shadowUniforms.uQuadAspect.value = quadAspect;
     this.shadowUniforms.uBottomGap.value = bottomGap;
 
+    // Keep real 3D PCFSoftShadowMap depth material synced in desk3d
+    if (this.depthMat) {
+      const depthTx = (showAlt && this.altBlend > 0.5 && altTex) ? altTex : tx;
+      if (this.depthMat.map !== (depthTx || null)) {
+        this.depthMat.map = depthTx || null;
+        this.depthMat.needsUpdate = true;
+      }
+      this.mesh.castShadow = Boolean(depthTx) && this.curOpacity > 0.25 && this.state !== "gone";
+    }
+
     // Grounding & shadow/reflection sizing
     if (this.species === "parrot") {
       this.shadowUniforms.uIsPerch.value = 1.0;
@@ -2876,25 +3178,34 @@ export class SanctuaryPetRig {
       return;
     }
 
-    // Quadrupeds: anchor bottom paws flush with floorboard using bottom_gap compensation
+    // Quadrupeds: anchor bottom paws flush with surface (+ optional plush cushion sinkY in desk3d)
+    const activeSinkY = (this.mode === "desk3d" && !isMoving && this.surfaceCtx)
+      ? (Number(this.surfaceCtx.sinkY) || 0.0)
+      : 0.0;
     this.shadowUniforms.uIsPerch.value = 0.0;
     this.mesh.position.x = 0.0;
-    this.mesh.position.y = -bottomGap * effSize;
+    this.mesh.position.y = -bottomGap * effSize + activeSinkY;
     this.contactShadowMesh.visible = Boolean(tx);
     this.shadowUniforms.uOpacity.value = this.baseShadowOpacity * this.curOpacity;
     if (this.mode === "desk3d") {
-      this.mesh.rotation.set(isMoving ? -0.12 : -0.34, 0, 0);
+      const restPitch = (this.surfaceCtx && typeof this.surfaceCtx.pitchRad === "number")
+        ? Math.max(-0.58, Math.min(-0.18, this.surfaceCtx.pitchRad))
+        : -0.50;
+      this.mesh.rotation.set(isMoving ? -0.14 : restPitch, 0, 0);
       this.contactShadowMesh.rotation.set(-Math.PI * 0.5, 0, 0);
-      this.contactShadowMesh.position.set(0.02 * sizeScale, 0.0025, 0.04 * sizeScale);
-      this.contactShadowMesh.scale.set(aspectScale * sizeScale * 1.42, sizeScale * (isMoving ? 0.96 : 1.18), 1.0);
+      // Center contact shadow pool directly beneath tilted torso, paws & hindquarters
+      const shadowZ = isMoving ? (-0.08 * sizeScale) : (-0.24 * sizeScale);
+      this.contactShadowMesh.position.set(0.02 * sizeScale, 0.003, shadowZ);
+      this.contactShadowMesh.scale.set(aspectScale * sizeScale * 1.48, sizeScale * (isMoving ? 0.98 : 1.24), 1.0);
       this.floorReflMesh.visible = false;
+      this._applySurfaceBoundsClamp();
     } else {
       // Two-layer silhouette-projected paw contact AO + directional cast shadow on floorboards
       this.mesh.rotation.set(0, 0, 0);
       this.contactShadowMesh.rotation.set(0, 0, 0);
-      // pawLineV = 0.34 on shadow quad (height = 0.48 * effSize) -> center at y = +0.077 * effSize puts pawLineV right at y = 0.000!
-      const shadowH = 0.48 * sizeScale;
-      this.contactShadowMesh.position.set(0.0, 0.077 * effSize, -0.004);
+      // pawLineV = 0.32 on shadow quad (height = 0.54 * effSize) -> center at y = +0.0972 * effSize puts pawLineV at y = 0.000!
+      const shadowH = 0.54 * sizeScale;
+      this.contactShadowMesh.position.set(0.0, 0.0972 * effSize, -0.004);
       this.contactShadowMesh.scale.set(aspectScale * sizeScale * 1.46, shadowH, 1.0);
       this.floorReflMesh.visible = Boolean(this.bounds.darkWoodFloor) && Boolean(tx) && !isMoving;
       this.floorReflMesh.position.set(0, -0.16 * sizeScale, -0.003);
@@ -2911,30 +3222,102 @@ export class SanctuaryPetRig {
   }
 
   _syncPosition() {
+    if (this.mode === "desk3d" && this.species !== "parrot") {
+      this._applySurfaceBoundsClamp();
+    }
     this.group.position.set(this.x, this.y, this.z);
   }
 
-  setLighting(opts = {}) {
-    if (typeof opts.ambientGain === "number") this.uniforms.uAmbientGain.value = opts.ambientGain;
-    else if (typeof opts.lightGain === "number") this.uniforms.uAmbientGain.value = opts.lightGain * (this.mode === "desk3d" ? 0.78 : 0.56);
-    if (opts.ambientTint) this.uniforms.uAmbientTint.value.set(opts.ambientTint);
-    if (opts.fireColor) this.uniforms.uFireColor.value.set(opts.fireColor);
-    if (typeof opts.fireAmt === "number") this.uniforms.uFireAmt.value = opts.fireAmt;
-    if (typeof opts.fireDirX === "number") this.uniforms.uFireDirX.value = opts.fireDirX;
-    if (opts.winColor) this.uniforms.uWinColor.value.set(opts.winColor);
-    if (typeof opts.winAmt === "number") this.uniforms.uWinAmt.value = opts.winAmt;
-    if (opts.groundTint) {
-      this.uniforms.uGroundTint.value.set(opts.groundTint);
-      this.reflUniforms.uFloorTint.value.set(opts.groundTint);
+  setLighting(opts) {
+    if (!opts) return;
+    const prev = this._lastLightState;
+    let skewDirty = false;
+
+    const ambGain = typeof opts.ambientGain === "number"
+      ? opts.ambientGain
+      : (typeof opts.lightGain === "number" ? opts.lightGain * (this.mode === "desk3d" ? 0.78 : 0.56) : NaN);
+    if (!Number.isNaN(ambGain) && (Number.isNaN(prev.ambientGain) || Math.abs(ambGain - prev.ambientGain) > 1e-3)) {
+      prev.ambientGain = ambGain;
+      this.uniforms.uAmbientGain.value = ambGain;
     }
-    if (typeof opts.contactAO === "number") this.uniforms.uContactAO.value = opts.contactAO;
-    if (opts.shadowColor) this.shadowUniforms.uShadowColor.value.set(opts.shadowColor);
-    if (typeof opts.shadowOpacity === "number") {
+
+    if (opts.ambientTint !== undefined) {
+      const k = typeof opts.ambientTint === "string"
+        ? opts.ambientTint
+        : (opts.ambientTint && typeof opts.ambientTint.getHex === "function" ? opts.ambientTint.getHex() : opts.ambientTint);
+      if (k !== prev.ambientTint) {
+        prev.ambientTint = k;
+        this.uniforms.uAmbientTint.value.set(opts.ambientTint);
+      }
+    }
+    if (opts.fireColor !== undefined) {
+      const k = typeof opts.fireColor === "string"
+        ? opts.fireColor
+        : (opts.fireColor && typeof opts.fireColor.getHex === "function" ? opts.fireColor.getHex() : opts.fireColor);
+      if (k !== prev.fireColor) {
+        prev.fireColor = k;
+        this.uniforms.uFireColor.value.set(opts.fireColor);
+      }
+    }
+    if (typeof opts.fireAmt === "number" && (Number.isNaN(prev.fireAmt) || Math.abs(opts.fireAmt - prev.fireAmt) > 1e-3)) {
+      prev.fireAmt = opts.fireAmt;
+      this.uniforms.uFireAmt.value = opts.fireAmt;
+      skewDirty = true;
+    }
+    if (typeof opts.fireDirX === "number" && (Number.isNaN(prev.fireDirX) || Math.abs(opts.fireDirX - prev.fireDirX) > 1e-3)) {
+      prev.fireDirX = opts.fireDirX;
+      this.uniforms.uFireDirX.value = opts.fireDirX;
+      skewDirty = true;
+    }
+    if (opts.winColor !== undefined) {
+      const k = typeof opts.winColor === "string"
+        ? opts.winColor
+        : (opts.winColor && typeof opts.winColor.getHex === "function" ? opts.winColor.getHex() : opts.winColor);
+      if (k !== prev.winColor) {
+        prev.winColor = k;
+        this.uniforms.uWinColor.value.set(opts.winColor);
+      }
+    }
+    if (typeof opts.winAmt === "number" && (Number.isNaN(prev.winAmt) || Math.abs(opts.winAmt - prev.winAmt) > 1e-3)) {
+      prev.winAmt = opts.winAmt;
+      this.uniforms.uWinAmt.value = opts.winAmt;
+      skewDirty = true;
+    }
+    if (opts.groundTint !== undefined) {
+      const k = typeof opts.groundTint === "string"
+        ? opts.groundTint
+        : (opts.groundTint && typeof opts.groundTint.getHex === "function" ? opts.groundTint.getHex() : opts.groundTint);
+      if (k !== prev.groundTint) {
+        prev.groundTint = k;
+        this.uniforms.uGroundTint.value.set(opts.groundTint);
+        this.reflUniforms.uFloorTint.value.set(opts.groundTint);
+      }
+    }
+    if (typeof opts.contactAO === "number" && (Number.isNaN(prev.contactAO) || Math.abs(opts.contactAO - prev.contactAO) > 1e-3)) {
+      prev.contactAO = opts.contactAO;
+      this.uniforms.uContactAO.value = opts.contactAO;
+    }
+    if (opts.shadowColor !== undefined) {
+      const k = typeof opts.shadowColor === "string"
+        ? opts.shadowColor
+        : (opts.shadowColor && typeof opts.shadowColor.getHex === "function" ? opts.shadowColor.getHex() : opts.shadowColor);
+      if (k !== prev.shadowColor) {
+        prev.shadowColor = k;
+        this.shadowUniforms.uShadowColor.value.set(opts.shadowColor);
+      }
+    }
+    if (typeof opts.shadowOpacity === "number" && (Number.isNaN(prev.shadowOpacity) || Math.abs(opts.shadowOpacity - prev.shadowOpacity) > 1e-3)) {
+      prev.shadowOpacity = opts.shadowOpacity;
       this.baseShadowOpacity = opts.shadowOpacity;
       this.shadowUniforms.uOpacity.value = opts.shadowOpacity * this.curOpacity;
     }
-    if (typeof opts.reflOpacity === "number") this.reflUniforms.uOpacity.value = opts.reflOpacity;
-    this._updateDirectionalShadowSkew();
+    if (typeof opts.reflOpacity === "number" && (Number.isNaN(prev.reflOpacity) || Math.abs(opts.reflOpacity - prev.reflOpacity) > 1e-3)) {
+      prev.reflOpacity = opts.reflOpacity;
+      this.reflUniforms.uOpacity.value = opts.reflOpacity;
+    }
+    if (skewDirty) {
+      this._updateDirectionalShadowSkew();
+    }
   }
 
   hitTest(raycaster) {
@@ -3117,11 +3500,31 @@ export class SanctuaryPetRig {
       if (this.alertTimer <= 0) this.alertStrength = 0;
     }
 
-    // Update live talking beak/crest animation & speech bubble smooth spring fade
-    const talkEase = 1.0 - Math.exp(-stepDt * 10.0);
-    this.talkAmt += ((this.isSpeaking ? 1.0 : 0.0) - this.talkAmt) * talkEase;
+    const audio = getSanctuaryAudio();
+
+    // Update live talking beak/crest animation driven by real speech RMS (with smooth decay fallback)
+    const liveRms = getLiveSpeechAmplitude(audio);
+    let talkTarget = 0.0;
+    if (liveRms >= 0) {
+      if (liveRms > 0.015) this._sawLiveRms = true;
+      if (this.isSpeaking) {
+        if (liveRms > 0.015) {
+          talkTarget = Math.min(1.0, liveRms * 1.25);
+        } else {
+          talkTarget = this._sawLiveRms ? 0.08 : 0.78;
+        }
+      } else {
+        talkTarget = liveRms > 0.04 ? Math.min(1.0, liveRms * 1.15) : 0.0;
+      }
+    } else {
+      talkTarget = this.isSpeaking ? 1.0 : 0.0;
+    }
+    const talkRate = talkTarget > this.talkAmt ? 16.0 : 8.5;
+    const talkEase = 1.0 - Math.exp(-stepDt * talkRate);
+    this.talkAmt += (talkTarget - this.talkAmt) * talkEase;
+    if (this.talkAmt < 0.004 && talkTarget === 0.0) this.talkAmt = 0.0;
     if (this.talkAmt > 0.01) {
-      this.talkPhase += stepDt * 3.8;
+      this.talkPhase += stepDt * (3.4 + this.talkAmt * 1.6);
     }
     if (!this.isSpeaking && this.speechBubbleFadeTimer > 0) {
       this.speechBubbleFadeTimer = Math.max(0, this.speechBubbleFadeTimer - stepDt);
@@ -3164,12 +3567,13 @@ export class SanctuaryPetRig {
       return;
     }
 
-    // Natural almond eyelid blink scheduler (with occasional double-blinks)
+    // Natural almond eyelid blink scheduler (100% closed during sleep, drowsy 0.82, occasional double-blinks)
     if (this.state === "sleeping" || this.idleState === "sleeping") {
-      this.blinkAmt += (0.94 - this.blinkAmt) * Math.min(1, stepDt * 3.2);
+      this.blinkAmt += (1.0 - this.blinkAmt) * Math.min(1, stepDt * 3.8);
+      if (1.0 - this.blinkAmt < 0.002) this.blinkAmt = 1.0;
       this.blinkPhase = -1;
     } else if (this.idleState === "drowsy") {
-      this.blinkAmt += (0.58 - this.blinkAmt) * Math.min(1, stepDt * 2.5);
+      this.blinkAmt += (0.82 - this.blinkAmt) * Math.min(1, stepDt * 2.8);
     } else if (this.canBlink) {
       if (this.blinkPhase >= 0) {
         this.blinkPhase += stepDt;
@@ -3232,9 +3636,12 @@ export class SanctuaryPetRig {
       }
     }
 
-    // Rich species-specific autonomous idle animation engine
-    const audio = getSanctuaryAudio();
-    const isRestingPose = (this.state === "lying" || this.state === "perched" || this.state === "sleeping") &&
+    // Rich species-specific autonomous idle animation engine (strictly locked out while sleeping!)
+    if (this.state === "sleeping") {
+      this.idleState = "sleeping";
+      this.altTargetBlend = 0.0;
+    }
+    const isRestingPose = (this.state === "lying" || this.state === "perched") &&
       this.transitionStage === "none";
     if (isRestingPose && !this.petCooldown) {
       this.idleTimer -= stepDt;
@@ -3278,12 +3685,13 @@ export class SanctuaryPetRig {
       }
     }
 
-    // Smooth crossfade for dog tongue-out panting & cat paw-licking/grooming
+    // Smooth crossfade for dog tongue-out panting & cat paw-licking/grooming (NEVER while sleeping!)
     const isMovingNow = this._isWalkPoseActive();
-    const wantTongue = !isMovingNow && this.species === "dog" && Boolean(this.tongueTex) &&
+    const isSleepingNow = this.state === "sleeping" || this.idleState === "sleeping";
+    const wantTongue = !isMovingNow && !isSleepingNow && this.species === "dog" && Boolean(this.tongueTex) &&
       (this.idleState === "tongue_pant" || (this.state === "petted" && this.happyLevel > 0.35));
-    const wantGroom = !isMovingNow && this.species === "cat" && Boolean(this.groomTex) &&
-      this.idleState === "grooming" && this.state !== "sleeping";
+    const wantGroom = !isMovingNow && !isSleepingNow && this.species === "cat" && Boolean(this.groomTex) &&
+      this.idleState === "grooming";
     if (wantTongue) {
       if (this.altMode !== "tongue") { this.altMode = "tongue"; this._applyPoseTexture(); }
       this.altTargetBlend = 1.0;
@@ -3652,13 +4060,41 @@ export class SanctuaryPetRig {
             this.zzzTimer = 2.0 + Math.random() * 1.1;
             this._spawnParticle("zzz");
           }
+        } else if (this.state === "perched" && !this.petCooldown && !this.isSpeaking && this.idleState !== "drowsy") {
+          // Gentle spontaneous parrot memory recall (55-95s) when perched & idle
+          this.recallTimer -= stepDt;
+          if (this.recallTimer <= 0) {
+            this.recallTimer = 55.0 + Math.random() * 40.0;
+            if (this._isSpontaneousRecallEnabled()) {
+              try {
+                const mem = typeof window !== "undefined" ? window.STORM_PARROT_MEMORY : null;
+                const entry = mem && typeof mem.pickRecallEntry === "function"
+                  ? mem.pickRecallEntry(this.breed)
+                  : null;
+                const phrase = typeof entry === "string"
+                  ? entry
+                  : (entry && typeof entry.text === "string"
+                    ? entry.text
+                    : (entry && typeof entry.phrase === "string" ? entry.phrase : ""));
+                if (phrase && phrase.trim().length > 0) {
+                  this.speak(phrase.trim(), { spontaneous: true, entry });
+                }
+              } catch (err) {
+                _logPetCatch("spontaneousRecall", err);
+              }
+            }
+          }
         }
         if (this.stateTimer <= 0 && !this.petCooldown && !this.isSpeaking) {
           if (this.perchPoints && this.perchPoints.length > 1 && Math.random() < 0.72) {
             this.flyToNextPerch();
+          } else if (this.state === "perched" && Math.random() < 0.22) {
+            this._enterSleepingState(6.5 + Math.random() * 6.0);
           } else {
-            this.state = (this.state === "perched" && Math.random() < 0.22) ? "sleeping" : "perched";
-            this.animState = this.state === "sleeping" ? "sleep_deep" : "idle";
+            this.state = "perched";
+            this.idleState = "relaxed";
+            this.animState = "idle";
+            this.idleTimer = 2.8 + Math.random() * 2.4;
             this.stateTimer = 6.5 + Math.random() * 6.0;
           }
         }
@@ -3753,13 +4189,16 @@ export class SanctuaryPetRig {
             this.idleState = "play_bow";
             this.animState = "play_bow";
             this.idleTimer = 2.6;
-          } else {
-            this.state = Math.random() < 0.78 ? "lying" : "sleeping";
-            this.idleState = this.state === "sleeping" ? "sleeping" : "relaxed";
-            this.animState = this.state === "sleeping" ? "sleep_deep" : "idle";
+            this.stateTimer = 5.5 + Math.random() * 6.0;
+          } else if (Math.random() < 0.78) {
+            this.state = "lying";
+            this.idleState = "relaxed";
+            this.animState = "idle";
             this.idleTimer = 2.8 + Math.random() * 2.4;
+            this.stateTimer = 5.5 + Math.random() * 6.0;
+          } else {
+            this._enterSleepingState(5.5 + Math.random() * 6.0);
           }
-          this.stateTimer = 5.5 + Math.random() * 6.0;
           this._syncMetaMetrics(this._currentTexKey());
           this._applyPoseTexture();
         }
@@ -3818,14 +4257,17 @@ export class SanctuaryPetRig {
         }
         if (this.stateTimer <= 0 && !this.petCooldown) {
           if (this.mode === "desk3d") {
-            this.state = Math.random() < 0.35 ? "sleeping" : "lying";
-            this.animState = this.state === "sleeping" ? "sleep_deep" : "idle";
-            this.stateTimer = 9.0 + Math.random() * 8.0;
+            if (Math.random() < 0.35) {
+              this._enterSleepingState(9.0 + Math.random() * 8.0);
+            } else {
+              this.state = "lying";
+              this.idleState = "relaxed";
+              this.animState = "idle";
+              this.idleTimer = 2.8 + Math.random() * 2.4;
+              this.stateTimer = 9.0 + Math.random() * 8.0;
+            }
           } else if (this.state === "lying" && Math.random() < 0.28) {
-            this.state = "sleeping";
-            this.idleState = "sleeping";
-            this.animState = "sleep_deep";
-            this.stateTimer = 8.5 + Math.random() * 7.0;
+            this._enterSleepingState(8.5 + Math.random() * 7.0);
           } else {
             const safeMin = this._clampFloorX(this.bounds.minX);
             const safeMax = this._clampFloorX(this.bounds.maxX);
@@ -3871,6 +4313,117 @@ export class SanctuaryPetRig {
     this._pushUniforms();
   }
 
+  _enterSleepingState(duration = 9.0) {
+    this.state = "sleeping";
+    this.idleState = "sleeping";
+    this.animState = "sleep_deep";
+    this.altTargetBlend = 0.0;
+    this.stateTimer = duration;
+  }
+
+  _isSpontaneousRecallEnabled() {
+    if (typeof window === "undefined") return false;
+    const mem = window.STORM_PARROT_MEMORY;
+    if (!mem || typeof mem.pickRecallEntry !== "function") return false;
+    if (this.lastCfg && this.lastCfg.spontaneous_recall === false) return false;
+    if (typeof mem.isSpontaneousRecallEnabled === "function") {
+      return Boolean(mem.isSpontaneousRecallEnabled());
+    }
+    if (typeof mem.spontaneous_recall === "boolean") {
+      return mem.spontaneous_recall;
+    }
+    if (mem.settings && typeof mem.settings.spontaneous_recall === "boolean") {
+      return mem.settings.spontaneous_recall;
+    }
+    return true;
+  }
+
+  forceSleepForTest(on = true) {
+    if (on) {
+      this.forcedBehavior = null;
+      this.transitionStage = "none";
+      this.dismissStage = "none";
+      this.flightArc = null;
+      this.petCooldown = 0;
+      this.happyLevel = 0;
+      this.state = "sleeping";
+      this.idleState = "sleeping";
+      this.animState = "sleep_deep";
+      this.altMode = "none";
+      this.altBlend = 0.0;
+      this.altTargetBlend = 0.0;
+      this.pantAmt = 0.0;
+      this.groomAmt = 0.0;
+      this.blinkPhase = -1;
+      this.doubleBlinkQueued = false;
+      this.blinkAmt = 1.0;
+      this.curHeadLift = this.tgtHeadLift = -0.026;
+      this.curHeadTilt = this.tgtHeadTilt = 0.032;
+      this.curHeadLookX = this.tgtHeadLookX = 0.0;
+      this.curTailAmp = this.tgtTailAmp = 0.006;
+      this.stateTimer = 9999.0;
+      this.idleTimer = 9999.0;
+      this.zzzTimer = 1.2;
+      this._syncMetaMetrics(this._currentTexKey());
+      this._applyPoseTexture();
+      this._pushUniforms();
+    } else {
+      this.state = this.species === "parrot" ? "perched" : "lying";
+      this.idleState = "relaxed";
+      this.animState = "idle";
+      this.blinkAmt = 0.0;
+      this.blinkPhase = -1;
+      this.stateTimer = 8.0;
+      this.idleTimer = 3.2;
+      this._syncMetaMetrics(this._currentTexKey());
+      this._applyPoseTexture();
+      this._pushUniforms();
+    }
+    return this.getDebugState();
+  }
+
+  getVisualBoundsWorld() {
+    const activeKey = this._currentTexKey();
+    const m = this._getSpriteMetric(activeKey);
+    const effSize = this._getEffectiveSize();
+    const restAspect = Number(this.uniforms.uRestAspect.value) || (m && m.aspect) || 1.35;
+    const visWFrac = (m && typeof m.vis_w === "number") ? Math.max(0.25, Math.min(1.0, m.vis_w)) : 0.88;
+    const visHFrac = (m && typeof m.vis_h === "number") ? Math.max(0.25, Math.min(1.0, m.vis_h)) : 0.85;
+    const bottomGap = this._computeBottomGap(activeKey);
+
+    const visW = restAspect * effSize * visWFrac;
+    const visH = effSize * visHFrac;
+    const rotX = this.mesh ? this.mesh.rotation.x : 0.0;
+    const centerX = this.group.position.x + (this.mesh ? this.mesh.position.x : 0.0);
+    const baseWorldY = this.group.position.y + (this.mesh ? this.mesh.position.y : 0.0) + bottomGap * effSize;
+    const topWorldY = baseWorldY + visH * Math.cos(rotX);
+    const baseZ = this.group.position.z + (this.mesh ? this.mesh.position.z : 0.0);
+    const topZ = baseZ + visH * Math.sin(rotX);
+
+    const minX = centerX - visW * 0.5;
+    const maxX = centerX + visW * 0.5;
+    const minY = Math.min(baseWorldY, topWorldY);
+    const maxY = Math.max(baseWorldY, topWorldY);
+    const minZ = Math.min(baseZ, topZ);
+    const maxZ = Math.max(baseZ, topZ);
+
+    return {
+      minX: Number(minX.toFixed(4)),
+      maxX: Number(maxX.toFixed(4)),
+      minY: Number(minY.toFixed(4)),
+      maxY: Number(maxY.toFixed(4)),
+      minZ: Number(minZ.toFixed(4)),
+      maxZ: Number(maxZ.toFixed(4)),
+      visW: Number(visW.toFixed(4)),
+      visH: Number(visH.toFixed(4)),
+      blinkAmt: Number(this.blinkAmt.toFixed(4)),
+      state: this.state,
+      idleState: this.idleState,
+      species: this.species,
+      breed: this.breedId,
+    };
+  }
+
   _clearParticles() {
     for (const p of this.particles) {
       this.particleGroup.remove(p.sprite);
@@ -3880,13 +4433,19 @@ export class SanctuaryPetRig {
   }
 
   getGroundingInfo() {
+    const activeSinkY = (this.mode === "desk3d" && !this._isWalkPoseActive() && this.species !== "parrot" && this.surfaceCtx)
+      ? (Number(this.surfaceCtx.sinkY) || 0.0)
+      : 0.0;
+    const rawBottom = this.group.position.y + this.mesh.position.y;
     return {
       species: this.species,
       breed: this.breedId,
       state: this.state,
       animState: this.animState,
       mode: this.mode,
-      bottomWorldY: Number((this.group.position.y + this.mesh.position.y).toFixed(4)),
+      bottomWorldY: Number((rawBottom - activeSinkY).toFixed(4)),
+      visualBottomWorldY: Number(rawBottom.toFixed(4)),
+      sinkY: Number(activeSinkY.toFixed(4)),
       groupY: Number(this.group.position.y.toFixed(4)),
       meshLocalY: Number(this.mesh.position.y.toFixed(4)),
       floorDepthT: Number(this.floorDepthT.toFixed(3)),
@@ -3961,8 +4520,22 @@ export class SanctuaryPetRig {
       this.speechBubbleTex.dispose();
       this.speechBubbleTex = null;
     }
-    this.texCache.forEach((p) => p.then((tx) => tx && tx.dispose()));
-    this.texCache.clear();
+    // Preserve globally cached pet textures across Shelf <-> Book switches (0ms reload!)
+    if (!this._usesGlobalCache) {
+      this.texCache.forEach((p) => p.then((tx) => tx && tx.dispose()));
+      this.texCache.clear();
+    }
+    this.uniforms.uMap.value = null;
+    this.uniforms.uBlinkMap.value = null;
+    this.uniforms.uAltMap.value = null;
+    this.shadowUniforms.uMap.value = null;
+    this.shadowUniforms.uAltMap.value = null;
+    this.reflUniforms.uMap.value = null;
+    if (this.depthMat) {
+      this.depthMat.map = null;
+      this.depthMat.dispose();
+      this.depthMat = null;
+    }
     if (this.heartTex) this.heartTex.dispose();
     if (this.zzzTex) this.zzzTex.dispose();
     this.contactShadowMesh.geometry.dispose();

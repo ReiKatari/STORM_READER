@@ -22,6 +22,31 @@ static COLS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
 static ANNS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
 static STATS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
 pub static UI_READY_RECEIVED: AtomicBool = AtomicBool::new(false);
+static MIC_PERM_ARMED_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
+const MIC_PERM_TTL_MS: u64 = 15_000;
+
+fn now_epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+pub fn arm_mic_permission() {
+    MIC_PERM_ARMED_UNTIL_MS.store(
+        now_epoch_ms().saturating_add(MIC_PERM_TTL_MS),
+        Ordering::Release,
+    );
+}
+
+pub fn disarm_mic_permission() {
+    MIC_PERM_ARMED_UNTIL_MS.store(0, Ordering::Release);
+}
+
+pub fn is_mic_permission_armed() -> bool {
+    let until = MIC_PERM_ARMED_UNTIL_MS.load(Ordering::Acquire);
+    until > 0 && now_epoch_ms() <= until
+}
 
 fn sanitize_shelf_placements(
     placements: &mut std::collections::BTreeMap<String, crate::models::ShelfBookPlacement>,
@@ -547,6 +572,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 new_s.font = storage::normalize_font_name(&new_s.font);
                 new_s.font_default_v2_migrated = true;
                 sanitize_shelf_placements(&mut new_s.sanctuary.shelf_placements);
+                crate::models::sanitize_parrot_memory(&mut new_s.sanctuary.parrot_memory);
                 let compact = new_s.compact_mode;
                 let always_on_top = new_s.always_on_top;
                 let (appearance_changed, window_mode_changed) = ctrl.library.write(|s| {
@@ -590,6 +616,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .unwrap_or(true);
             if let Ok(mut new_sc) = serde_json::from_value::<crate::models::SanctuarySettings>(msg.payload) {
                 sanitize_shelf_placements(&mut new_sc.shelf_placements);
+                crate::models::sanitize_parrot_memory(&mut new_sc.parrot_memory);
                 let s_snap = ctrl.library.write(|s| {
                     s.settings.sanctuary = new_sc;
                     s.settings.clone()
@@ -599,6 +626,17 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     ctrl.push_state();
                 }
             }
+        }
+        "clear_parrot_memory" => {
+            let s_snap = ctrl.library.write(|s| {
+                s.settings.sanctuary.parrot_memory.entries.clear();
+                s.settings.clone()
+            });
+            ctrl.save_settings_async(s_snap);
+            ctrl.push_state();
+        }
+        "arm_mic_permission" => {
+            arm_mic_permission();
         }
         "associate_book_formats" => ctrl.host.associate_book_formats(ctrl.clone()),
         "pick_books" => ctrl.host.pick_books(ctrl.clone()),
@@ -1780,4 +1818,25 @@ pub fn default_http_client() -> reqwest::Client {
         .timeout(Duration::from_secs(120))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mic_permission_arm_ttl_works() {
+        disarm_mic_permission();
+        assert!(!is_mic_permission_armed());
+        arm_mic_permission();
+        assert!(is_mic_permission_armed());
+        disarm_mic_permission();
+        assert!(!is_mic_permission_armed());
+        arm_mic_permission();
+        assert!(is_mic_permission_armed());
+        // Simulate expired timestamp
+        MIC_PERM_ARMED_UNTIL_MS.store(now_epoch_ms().saturating_sub(1), Ordering::SeqCst);
+        assert!(!is_mic_permission_armed());
+        disarm_mic_permission();
+    }
 }

@@ -64,7 +64,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_SETCURSOR, WM_SIZE, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS,
     WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME, WS_VISIBLE,
 };
-use wry::{DragDropEvent, WebContext, WebViewBuilder};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2PermissionRequestedEventArgs2, COREWEBVIEW2_PERMISSION_KIND,
+    COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+    COREWEBVIEW2_PERMISSION_STATE_DENY,
+};
+use webview2_com::PermissionRequestedEventHandler;
+use wry::{DragDropEvent, WebContext, WebViewBuilder, WebViewExtWindows};
 
 const ICON_PNG_BYTES: &[u8] = include_bytes!("../assets/icon_128.png");
 const WM_COPYGLOBALDATA_MSG: u32 = 0x0049;
@@ -1906,6 +1912,9 @@ fn run_self_test_inner() -> Result<(), String> {
             "/sanctuary/tex/props_pets_meta.json",
             "/sanctuary/tex/surf_desk.jpg",
             "/sanctuary/tex/study_env.jpg",
+            "/sanctuary/tex/pbr_duvet_alb.webp",
+            "/sanctuary/audio/voice_packs_manifest.json",
+            "/parrot_mic_worklet.js",
         ] {
             let r = client
                 .get(format!("http://127.0.0.1:{}{route}", srv.port))
@@ -1929,6 +1938,63 @@ fn run_self_test_inner() -> Result<(), String> {
     }
     println!("STORM READER {} self-test OK", env!("CARGO_PKG_VERSION"));
     Ok(())
+}
+
+fn evaluate_webview2_permission(
+    uri: &str,
+    allowed_origin: &str,
+    is_microphone: bool,
+    mic_armed: bool,
+) -> bool {
+    if !is_microphone || !mic_armed {
+        return false;
+    }
+    let origin_no_slash = allowed_origin.trim_end_matches('/');
+    uri.starts_with(allowed_origin) || uri == origin_no_slash
+}
+
+fn install_webview2_permission_gate(webview: &wry::WebView, allowed_origin: String) {
+    let core_wv2 = unsafe { webview.controller().CoreWebView2() }
+        .unwrap_or_else(|_| webview.webview());
+    let mut token: i64 = 0;
+    let handler = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        let mut uri_pwstr = windows_core::PWSTR::null();
+        let uri_str = if unsafe { args.Uri(&mut uri_pwstr) }.is_ok() {
+            webview2_com::take_pwstr(uri_pwstr)
+        } else {
+            String::new()
+        };
+        let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+        let kind_ok = unsafe { args.PermissionKind(&mut kind) }.is_ok();
+        let is_mic = kind_ok && kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE;
+        let allow = evaluate_webview2_permission(
+            &uri_str,
+            &allowed_origin,
+            is_mic,
+            storm_reader_core::ipc::is_mic_permission_armed(),
+        );
+        let state = if allow {
+            storm_reader_core::ipc::disarm_mic_permission();
+            COREWEBVIEW2_PERMISSION_STATE_ALLOW
+        } else {
+            COREWEBVIEW2_PERMISSION_STATE_DENY
+        };
+        unsafe {
+            let _ = args.SetState(state);
+            if let Ok(args2) =
+                windows_core::Interface::cast::<ICoreWebView2PermissionRequestedEventArgs2>(&args)
+            {
+                let _ = args2.SetHandled(true);
+            }
+        }
+        Ok(())
+    }));
+    unsafe {
+        let _ = core_wv2.add_PermissionRequested(&handler, &mut token);
+    }
 }
 
 fn enter_fullscreen_window(
@@ -2222,6 +2288,7 @@ fn main() {
     #[cfg(not(debug_assertions))]
     let wv_builder = wv_builder.with_devtools(false);
     let webview = wv_builder.build(&window).expect("Failed to initialize WebView2");
+    install_webview2_permission_gate(&webview, allowed_origin.clone());
 
     let init_proxy = proxy.clone();
     let init_ctrl = ctrl.clone();
@@ -3239,5 +3306,57 @@ mod tests {
         );
         assert!(!fs.is_fullscreen());
         assert!(fs.can_persist_bounds());
+    }
+
+    #[test]
+    fn webview2_permission_gate_origin_kind_and_arm_checks() {
+        let origin = "http://127.0.0.1:54321/";
+        assert!(evaluate_webview2_permission(
+            "http://127.0.0.1:54321/?token=abc",
+            origin,
+            true,
+            true
+        ));
+        assert!(evaluate_webview2_permission(
+            "http://127.0.0.1:54321/",
+            origin,
+            true,
+            true
+        ));
+        assert!(evaluate_webview2_permission(
+            "http://127.0.0.1:54321",
+            origin,
+            true,
+            true
+        ));
+        // Unarmed microphone must be denied
+        assert!(!evaluate_webview2_permission(
+            "http://127.0.0.1:54321/",
+            origin,
+            true,
+            false
+        ));
+        // Non-microphone permissions (camera, geolocation, notifications) must always be denied
+        assert!(!evaluate_webview2_permission(
+            "http://127.0.0.1:54321/",
+            origin,
+            false,
+            true
+        ));
+        // Foreign origins / port-prefix spoofs / scheme mismatches must be denied
+        for bad_uri in [
+            "http://127.0.0.1:543210/",
+            "http://127.0.0.1:54321.evil.test/",
+            "http://127.0.0.1:54321@evil.test/",
+            "https://127.0.0.1:54321/",
+            "http://localhost:54321/",
+            "https://evil.example/",
+            "",
+        ] {
+            assert!(
+                !evaluate_webview2_permission(bad_uri, origin, true, true),
+                "must deny bad origin: {bad_uri}"
+            );
+        }
     }
 }

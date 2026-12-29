@@ -67,7 +67,7 @@ async function ensureVoice(voiceId) {
       const oldEntry = sessions.get(oldestKey);
       sessions.delete(oldestKey);
       if (oldEntry && oldEntry.session && typeof oldEntry.session.release === "function") {
-        try { await oldEntry.session.release(); } catch {}
+        try { await oldEntry.session.release(); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       }
     }
   }
@@ -192,7 +192,7 @@ self.onmessage = async (ev) => {
       try {
         Object.values(feeds).forEach((t) => t && typeof t.dispose === "function" && t.dispose());
         Object.values(out).forEach((t) => t && typeof t.dispose === "function" && t.dispose());
-      } catch {}
+      } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       const sampleRate = (config.audio && config.audio.sample_rate) || 22050;
       self.postMessage({ id, ok: true, pcm, sampleRate }, [pcm.buffer]);
     } catch (e) {

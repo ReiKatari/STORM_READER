@@ -816,6 +816,11 @@ pub fn normalize_loaded_settings(parsed: &mut AppSettings) -> bool {
             changed = true;
         }
     }
+    let prev_pm = parsed.sanctuary.parrot_memory.clone();
+    crate::models::sanitize_parrot_memory(&mut parsed.sanctuary.parrot_memory);
+    if parsed.sanctuary.parrot_memory != prev_pm {
+        changed = true;
+    }
     changed
 }
 
@@ -1603,6 +1608,7 @@ pub fn import_backup_zip(zip_path: &Path, root_dir: &Path) -> Result<usize, Stri
                     imported.watch_folders = local_folders;
                 }
                 imported.device_watch_folders = merged_map;
+                crate::models::sanitize_parrot_memory(&mut imported.sanctuary.parrot_memory);
                 if let Ok(serialized) = serde_json::to_vec_pretty(&imported) {
                     data = serialized;
                 }
@@ -1851,6 +1857,8 @@ mod tests {
         assert_eq!(raw1["change_source"], "user_appearance");
         assert_eq!(raw1["appearance_rev"], 1);
         assert_eq!(raw1["updated_by"], "STORM READER");
+        assert!(raw1.get("sanctuary").is_none(), "DEF-013: ecosystem_profile must not contain sanctuary");
+        assert!(raw1.get("parrot_memory").is_none(), "DEF-013: ecosystem_profile must not contain parrot_memory");
 
         save_ecosystem_profile_from_user_action(&s).unwrap();
         let raw2: serde_json::Value = serde_json::from_str(&fs::read_to_string(&ep).unwrap()).unwrap();

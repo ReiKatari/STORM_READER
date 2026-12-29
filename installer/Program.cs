@@ -1485,7 +1485,7 @@ namespace StormReader.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
         }
 
         public static FontFamily? TryGet(string name)
@@ -1529,7 +1529,7 @@ namespace StormReader.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM READER";
-        private const string AppVersion = "1.0.26";
+        private const string AppVersion = "1.0.27";
         private const string AppFolderName = "STORM READER";
         private const string ExeName = "STORM READER.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1737,7 +1737,7 @@ namespace StormReader.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
             finally
             {
                 if (hPrimaryToken != IntPtr.Zero) CloseHandle(hPrimaryToken);
@@ -1756,7 +1756,7 @@ namespace StormReader.Installer
                 });
                 return;
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
             // Security (Law 71): Never fall back to launching the GUI app elevated.
         }
 
@@ -2192,7 +2192,7 @@ namespace StormReader.Installer
 
         public InstallerForm(string? initialInstallDir = null)
         {
-            try { SetCurrentProcessExplicitAppUserModelID("STORM.READER.INSTALLER"); } catch { }
+            try { SetCurrentProcessExplicitAppUserModelID("STORM.READER.INSTALLER"); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
             detectedInstallLocation = DetectExistingInstall();
             LoadEmbeddedAssets();
             InitializeComponent();
@@ -2345,7 +2345,7 @@ namespace StormReader.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
         }
 
         /// <summary>
@@ -2390,7 +2390,7 @@ namespace StormReader.Installer
                 File.WriteAllText(tmp, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
                 File.Move(tmp, path, overwrite: true);
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
         }
 
         private static readonly Color[] AccentPalette =
@@ -2458,7 +2458,7 @@ namespace StormReader.Installer
                 using var col = new System.Drawing.Text.InstalledFontCollection();
                 foreach (var fam in col.Families) set.Add(fam.Name);
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
             return set;
         }
 
@@ -2577,7 +2577,7 @@ namespace StormReader.Installer
                     var loc = k?.GetValue("InstallLocation") as string;
                     if (!string.IsNullOrWhiteSpace(loc)) return loc;
                 }
-                catch { }
+                catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
             }
             return null;
         }
@@ -2618,7 +2618,7 @@ namespace StormReader.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
         }
 
         private static int ToColorRef(Color c) => c.R | (c.G << 8) | (c.B << 16);
@@ -2638,7 +2638,7 @@ namespace StormReader.Installer
                 DwmSetWindowAttribute(this.Handle, 36, ref txtCol, sizeof(int));
                 DwmSetWindowAttribute(this.Handle, 34, ref brdCol, sizeof(int));
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -2647,13 +2647,13 @@ namespace StormReader.Installer
             try
             {
                 ApplyDwmWindowChrome(currentHeaderBg, currentForeColor, currentAccent, isDayTheme);
-                try { RevokeDragDrop(this.Handle); } catch { }
+                try { RevokeDragDrop(this.Handle); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                 DragAcceptFiles(this.Handle, true);
                 ChangeWindowMessageFilterEx(this.Handle, WM_DROPFILES, MSGFLT_ALLOW, IntPtr.Zero);
                 ChangeWindowMessageFilterEx(this.Handle, WM_COPYDATA, MSGFLT_ALLOW, IntPtr.Zero);
                 ChangeWindowMessageFilterEx(this.Handle, WM_COPYGLOBALDATA, MSGFLT_ALLOW, IntPtr.Zero);
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
         }
 
         private static bool HasReparsePointInHierarchy(string rawPath)
@@ -2716,7 +2716,7 @@ namespace StormReader.Installer
                                     txtInstallPath.Text = Path.Combine(droppedPath, AppFolderName);
                                 }
                             }
-                            catch { }
+                            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                         }
                     }
                 }
@@ -3502,7 +3502,7 @@ namespace StormReader.Installer
             {
                 foreach (var p in Process.GetProcessesByName(pName))
                 {
-                    try { p.Kill(); p.WaitForExit(1500); } catch { }
+                    try { p.Kill(); p.WaitForExit(1500); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                 }
             }
 
@@ -3511,10 +3511,10 @@ namespace StormReader.Installer
             {
                 foreach (var oldFile in Directory.GetFiles(opts.TargetDir, "*.old_storm", SearchOption.AllDirectories))
                 {
-                    try { File.Delete(oldFile); } catch { }
+                    try { File.Delete(oldFile); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                 }
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
 
             string targetExe = Path.Combine(opts.TargetDir, ExeName);
             string targetCer = Path.Combine(opts.TargetDir, "STORM_SERTIFICATE.cer");
@@ -3532,7 +3532,7 @@ namespace StormReader.Installer
                         store.Open(OpenFlags.ReadWrite);
                         store.Add(cert);
                     }
-                    catch { }
+                    catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                 }
             }
 
@@ -3560,7 +3560,7 @@ namespace StormReader.Installer
                     catch (IOException)
                     {
                         string backupOld = outPath + ".old_storm";
-                        try { if (File.Exists(backupOld)) File.Delete(backupOld); } catch { }
+                        try { if (File.Exists(backupOld)) File.Delete(backupOld); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                         try
                         {
                             File.Move(outPath, backupOld, overwrite: true);
@@ -3575,7 +3575,7 @@ namespace StormReader.Installer
                     if (outPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
                         outPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                     {
-                        try { DeleteFileW(outPath + ":Zone.Identifier"); } catch { }
+                        try { DeleteFileW(outPath + ":Zone.Identifier"); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                     }
                     done++;
                     onProgress?.Invoke(40 + (int)((float)done / total * 45), "extract");
@@ -3597,7 +3597,7 @@ namespace StormReader.Installer
                 File.WriteAllText(Path.Combine(opts.TargetDir, ".portable"), AppDisplayName + "\n");
                 Directory.CreateDirectory(Path.Combine(opts.TargetDir, "data"));
             }
-            try { DeleteFileW(targetExe + ":Zone.Identifier"); } catch { }
+            try { DeleteFileW(targetExe + ":Zone.Identifier"); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
 
             onProgress?.Invoke(90, "integrate");
             if (opts.DesktopShortcut)
@@ -3624,21 +3624,21 @@ namespace StormReader.Installer
                         File.Copy(selfExe, uninstExe, overwrite: true);
                     }
                 }
-                catch { }
+                catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
 
-                try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_READER", throwOnMissingSubKey: false); } catch { }
+                try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_READER", throwOnMissingSubKey: false); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                 try
                 {
                     string legacyExe = Path.Combine(opts.TargetDir, "storm_reader.exe");
                     if (File.Exists(legacyExe)) File.Delete(legacyExe);
                 }
-                catch { }
+                catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                 try
                 {
                     string legacyStartLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), $"{AppDisplayName}.lnk");
                     if (File.Exists(legacyStartLnk)) File.Delete(legacyStartLnk);
                 }
-                catch { }
+                catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                 using var key = Registry.CurrentUser.CreateSubKey(UninstallSubKey);
                 key?.SetValue("DisplayName", AppDisplayName);
                 key?.SetValue("DisplayVersion", AppVersion);
@@ -3664,7 +3664,7 @@ namespace StormReader.Installer
             {
                 foreach (var p in Process.GetProcessesByName(pName))
                 {
-                    try { p.Kill(); p.WaitForExit(1500); } catch { }
+                    try { p.Kill(); p.WaitForExit(1500); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                 }
             }
 
@@ -3674,19 +3674,19 @@ namespace StormReader.Installer
                 string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppDisplayName}.lnk");
                 if (File.Exists(desktopLnk)) File.Delete(desktopLnk);
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
             try
             {
                 string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppFolderName);
                 if (Directory.Exists(startDir)) Directory.Delete(startDir, recursive: true);
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
             try
             {
                 Registry.CurrentUser.DeleteSubKeyTree(UninstallSubKey, throwOnMissingSubKey: false);
                 Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_READER", throwOnMissingSubKey: false);
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
             try
             {
                 Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\STORM.READER.Book", throwOnMissingSubKey: false);
@@ -3703,10 +3703,10 @@ namespace StormReader.Installer
                             openWith?.DeleteValue("STORM.READER.Book", throwOnMissingValue: false);
                         }
                     }
-                    catch { }
+                    catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                 }
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
 
             if (!string.IsNullOrWhiteSpace(installDir) && Directory.Exists(installDir))
             {
@@ -3717,10 +3717,10 @@ namespace StormReader.Installer
                     {
                         foreach (var oldFile in Directory.GetFiles(full, "*.old_storm", SearchOption.AllDirectories))
                         {
-                            try { File.Delete(oldFile); } catch { }
+                            try { File.Delete(oldFile); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                         }
                     }
-                    catch { }
+                    catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
 
                     // Safe self-cleanup via environment variable and absolute System32 PowerShell path (CWE-427)
                     string sysDir = Environment.GetFolderPath(Environment.SpecialFolder.System);
@@ -3738,7 +3738,7 @@ namespace StormReader.Installer
                     psi.ArgumentList.Add("Hidden");
                     psi.ArgumentList.Add("-Command");
                     psi.ArgumentList.Add("Start-Sleep -Milliseconds 900; if ($env:STORM_UNINSTALL_DIR) { Remove-Item -LiteralPath $env:STORM_UNINSTALL_DIR -Recurse -Force -ErrorAction SilentlyContinue }");
-                    try { Process.Start(psi); } catch { }
+                    try { Process.Start(psi); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                 }
             }
 
@@ -3817,7 +3817,7 @@ namespace StormReader.Installer
                     using var p = Process.Start(psi);
                     p?.WaitForExit(4000);
                 }
-                catch { }
+                catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
             }
         }
 
@@ -3842,7 +3842,7 @@ namespace StormReader.Installer
                     using var p = Process.Start(psi);
                     p?.WaitForExit(4000);
                 }
-                catch { }
+                catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
             }
         }
 
@@ -3865,7 +3865,7 @@ namespace StormReader.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
         }
 
         private static void CreateShortcut(string lnkPath, string targetExe, string iconPath, string desc)
@@ -3882,7 +3882,7 @@ namespace StormReader.Installer
                 sc.Description = desc;
                 sc.Save();
             }
-            catch { }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
         }
     }
 
@@ -3909,7 +3909,7 @@ namespace StormReader.Installer
                     using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM READER");
                     dir = k?.GetValue("InstallLocation") as string ?? "";
                 }
-                catch { }
+                catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
                 if (string.IsNullOrWhiteSpace(dir)) dir = AppDomain.CurrentDomain.BaseDirectory;
                 InstallerForm.PerformUninstall(dir, silent);
                 return;

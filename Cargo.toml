@@ -1,6 +1,6 @@
 [package]
 name = "storm_reader"
-version = "1.0.26"
+version = "1.0.27"
 edition = "2021"
 description = "STORM READER - Modern e-book reader and library manager with collections"
 
@@ -44,6 +44,8 @@ futures-util = "0.3"
 [target.'cfg(target_os = "windows")'.dependencies]
 tao = "0.38"
 wry = "0.58"
+webview2-com = "0.39"
+windows-core = "0.62"
 rfd = "0.15"
 open = "5.3"
 

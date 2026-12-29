@@ -138,7 +138,7 @@
       ],
       "tail_width": 0.15,
       "tail_style": "swish",
-      "can_blink": true,
+      "can_blink": false,
       "_padded_headroom_v3": true
     },
     "pet_cat_fluffy_rest": {
@@ -246,7 +246,7 @@
       ],
       "tail_width": 0.15,
       "tail_style": "swish",
-      "can_blink": true,
+      "can_blink": false,
       "_padded_headroom_v3": true
     },
     "pet_cat_sleek_rest": {
@@ -354,7 +354,7 @@
       ],
       "tail_width": 0.15,
       "tail_style": "swish",
-      "can_blink": true,
+      "can_blink": false,
       "_padded_headroom_v3": true
     },
     "pet_dog_corgi_rest": {
@@ -462,7 +462,7 @@
       ],
       "tail_width": 0.15,
       "tail_style": "wag",
-      "can_blink": true,
+      "can_blink": false,
       "_padded_headroom_v3": true
     },
     "pet_dog_retriever_rest": {
@@ -483,8 +483,8 @@
         0.2755
       ],
       "eye_size": [
-        0.0207,
-        0.0256
+        0.026,
+        0.028
       ],
       "head_center": [
         0.3534,
@@ -570,7 +570,7 @@
       ],
       "tail_width": 0.15,
       "tail_style": "wag",
-      "can_blink": true,
+      "can_blink": false,
       "_padded_headroom_v3": true
     },
     "pet_dog_husky_rest": {
@@ -591,7 +591,7 @@
         0.3818
       ],
       "eye_size": [
-        0.0224,
+        0.025,
         0.0256
       ],
       "head_center": [
@@ -678,7 +678,7 @@
       ],
       "tail_width": 0.15,
       "tail_style": "wag",
-      "can_blink": true,
+      "can_blink": false,
       "_padded_headroom_v3": true
     },
     "pet_dog_dachshund_rest": {
@@ -786,7 +786,7 @@
       ],
       "tail_width": 0.15,
       "tail_style": "wag",
-      "can_blink": true,
+      "can_blink": false,
       "_padded_headroom_v3": true
     },
     "pet_dog_frenchie_rest": {
@@ -894,7 +894,7 @@
       ],
       "tail_width": 0.15,
       "tail_style": "wag",
-      "can_blink": true,
+      "can_blink": false,
       "_padded_headroom_v3": true
     },
     "pet_cat_tabby_desk": {
@@ -969,8 +969,8 @@
         0.3516
       ],
       "eye_size": [
-        0.0241,
-        0.0272
+        0.026,
+        0.028
       ],
       "head_center": [
         0.3666,
@@ -1056,7 +1056,7 @@
       ],
       "tail_width": 0.15,
       "tail_style": "wag",
-      "can_blink": true,
+      "can_blink": false,
       "_padded_headroom_v3": true
     },
     "pet_cat_siberian_rest": {
@@ -1131,8 +1131,8 @@
         0.3615
       ],
       "eye_size": [
-        0.0241,
-        0.0306
+        0.026,
+        0.031
       ],
       "head_center": [
         0.3193,
@@ -2205,7 +2205,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_cat_british_rest": {
       "w": 464,
@@ -2258,7 +2259,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_cat_scottish_rest": {
       "w": 464,
@@ -2311,7 +2313,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_cat_ragdoll_rest": {
       "w": 464,
@@ -2364,7 +2367,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_cat_persian_rest": {
       "w": 464,
@@ -2417,7 +2421,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_cat_russianblue_rest": {
       "w": 464,
@@ -2470,7 +2475,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_cat_sphynx_rest": {
       "w": 464,
@@ -2523,7 +2529,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_cat_black_rest": {
       "w": 464,
@@ -2576,7 +2583,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_cat_bengal_rest": {
       "w": 464,
@@ -2629,7 +2637,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_cat_calico_rest": {
       "w": 464,
@@ -2682,7 +2691,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_dog_shiba_rest": {
       "w": 464,
@@ -2702,8 +2712,8 @@
         0.385
       ],
       "eye_size": [
-        0.023,
-        0.022
+        0.025,
+        0.025
       ],
       "head_center": [
         0.392,
@@ -2735,7 +2745,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_dog_pomeranian_rest": {
       "w": 464,
@@ -2755,8 +2766,8 @@
         0.392
       ],
       "eye_size": [
-        0.024,
-        0.024
+        0.025,
+        0.025
       ],
       "head_center": [
         0.386,
@@ -2788,7 +2799,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_dog_yorkie_rest": {
       "w": 464,
@@ -2808,8 +2820,8 @@
         0.422
       ],
       "eye_size": [
-        0.024,
-        0.024
+        0.025,
+        0.025
       ],
       "head_center": [
         0.628,
@@ -2841,7 +2853,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_dog_labrador_rest": {
       "w": 464,
@@ -2861,8 +2874,8 @@
         0.28
       ],
       "eye_size": [
-        0.023,
-        0.024
+        0.025,
+        0.025
       ],
       "head_center": [
         0.398,
@@ -2894,7 +2907,8 @@
       ],
       "tail_width": 0.08,
       "_padded_headroom_v3": true,
-      "tail_style": "wag"
+      "tail_style": "wag",
+      "can_blink": true
     },
     "pet_dog_dalmatian_rest": {
       "w": 464,
@@ -2914,7 +2928,7 @@
         0.27
       ],
       "eye_size": [
-        0.023,
+        0.025,
         0.025
       ],
       "head_center": [
@@ -2947,7 +2961,8 @@
       ],
       "tail_width": 0.08,
       "_padded_headroom_v3": true,
-      "tail_style": "wag"
+      "tail_style": "wag",
+      "can_blink": true
     },
     "pet_dog_shepherd_rest": {
       "w": 464,
@@ -2967,8 +2982,8 @@
         0.38
       ],
       "eye_size": [
-        0.023,
-        0.023
+        0.025,
+        0.025
       ],
       "head_center": [
         0.422,
@@ -3000,7 +3015,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_dog_samoyed_rest": {
       "w": 464,
@@ -3020,8 +3036,8 @@
         0.376
       ],
       "eye_size": [
-        0.023,
-        0.023
+        0.025,
+        0.025
       ],
       "head_center": [
         0.412,
@@ -3053,7 +3069,8 @@
       ],
       "tail_width": 0.0,
       "_padded_headroom_v3": true,
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_dog_beagle_rest": {
       "w": 464,
@@ -3073,8 +3090,8 @@
         0.31
       ],
       "eye_size": [
-        0.023,
-        0.026
+        0.026,
+        0.028
       ],
       "head_center": [
         0.335,
@@ -3106,7 +3123,8 @@
       ],
       "tail_width": 0.08,
       "_padded_headroom_v3": true,
-      "tail_style": "wag"
+      "tail_style": "wag",
+      "can_blink": true
     },
     "pet_parrot_cockatoo_perch": {
       "w": 185,
@@ -3152,7 +3170,8 @@
       "tail_width": 0.14,
       "claws_v": 0.228,
       "_padded_headroom_v3": true,
-      "claws_v_space": "gl_bottom_up"
+      "claws_v_space": "gl_bottom_up",
+      "can_blink": true
     },
     "pet_parrot_lovebird_perch": {
       "w": 376,
@@ -3199,7 +3218,8 @@
       "claws_v": 0.072,
       "_padded_headroom_v3": true,
       "claws_v_space": "gl_bottom_up",
-      "tail_style": "none"
+      "tail_style": "none",
+      "can_blink": true
     },
     "pet_parrot_amazon_perch": {
       "w": 308,
@@ -3245,7 +3265,8 @@
       "tail_width": 0.14,
       "claws_v": 0.185,
       "_padded_headroom_v3": true,
-      "claws_v_space": "gl_bottom_up"
+      "claws_v_space": "gl_bottom_up",
+      "can_blink": true
     },
     "pet_parrot_lorikeet_perch": {
       "w": 320,
@@ -3292,7 +3313,8 @@
       "claws_v": 0.195,
       "_padded_headroom_v3": true,
       "claws_v_space": "gl_bottom_up",
-      "tail_style": "bob"
+      "tail_style": "bob",
+      "can_blink": true
     },
     "pet_parrot_cockatoo_fly": {
       "w": 768,

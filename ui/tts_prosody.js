@@ -419,7 +419,7 @@
       try {
         const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${escaped})(?=$|[^\\p{L}\\p{N}])`, "giu");
         out = out.replace(re, (_, pre, match) => pre + preserveCase(match, to));
-      } catch {}
+      } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
     }
     return out;
   }

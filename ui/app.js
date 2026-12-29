@@ -16,7 +16,7 @@
   function detectInitialLang() {
     try {
       if (window.detectBrowserLang) return window.detectBrowserLang();
-    } catch {}
+    } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
     return "en";
   }
 
@@ -162,7 +162,7 @@
 
   const APP = {
     state: {
-      version: "1.0.26",
+      version: "1.0.27",
       platform: "windows",
       os_language: "",
       settings: {
@@ -345,7 +345,7 @@
     haptic() {
       try {
         if (window.StormAndroid && window.StormAndroid.haptic) window.StormAndroid.haptic();
-      } catch {}
+      } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
     },
 
     getSessionToken() {
@@ -356,7 +356,7 @@
           this._sessionToken = q;
           return q;
         }
-      } catch {}
+      } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       return "";
     },
 
@@ -414,15 +414,15 @@
                 fn(...(Array.isArray(msg.args) ? msg.args : []));
               }
             }
-          } catch {}
+          } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
         };
         es.onerror = () => {
-          try { es.close(); } catch {}
+          try { es.close(); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
           this._sse = null;
           this._sseReady = false;
           setTimeout(() => this.connectEventsSse(), 2000);
         };
-      } catch {}
+      } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
     },
 
     toggleMobileSidebar(forceOpen) {
@@ -622,12 +622,12 @@
         return;
       }
       if (window.AndroidBridge && typeof window.AndroidBridge.setImmersive === "function") {
-        try { window.AndroidBridge.setImmersive(target); } catch {}
+        try { window.AndroidBridge.setImmersive(target); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
         window.__stormOnFullscreenState && window.__stormOnFullscreenState(target);
         return;
       }
       if (window.StormAndroid && typeof window.StormAndroid.setImmersive === "function") {
-        try { window.StormAndroid.setImmersive(target); } catch {}
+        try { window.StormAndroid.setImmersive(target); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
         window.__stormOnFullscreenState && window.__stormOnFullscreenState(target);
         return;
       }
@@ -650,12 +650,12 @@
       }
       const next = !this.isFullscreen;
       if (window.AndroidBridge && typeof window.AndroidBridge.setImmersive === "function") {
-        try { window.AndroidBridge.setImmersive(next); } catch {}
+        try { window.AndroidBridge.setImmersive(next); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
         window.__stormOnFullscreenState && window.__stormOnFullscreenState(next);
         return;
       }
       if (window.StormAndroid && typeof window.StormAndroid.setImmersive === "function") {
-        try { window.StormAndroid.setImmersive(next); } catch {}
+        try { window.StormAndroid.setImmersive(next); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
         window.__stormOnFullscreenState && window.__stormOnFullscreenState(next);
         return;
       }
@@ -812,7 +812,7 @@
       if (window.StormAndroid && window.StormAndroid.setSystemBarTheme && activeThemeObj) {
         try {
           window.StormAndroid.setSystemBarTheme(activeThemeObj.bg || "#f8fafd", Boolean(activeThemeObj.isLight));
-        } catch {}
+        } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       }
       const accList = window.STORM_ACCENTS || [];
       const acc = accList.find((a) => a.hex.toLowerCase() === (s.accent || "").toLowerCase()) || accList[0] || { hex: "#8b5cf6", rgb: "139, 92, 246" };
@@ -987,7 +987,7 @@
         stTh.textContent = thObj ? thObj.label : "STORM DAY";
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.26").replace(/^[vV]/, "");
+      if (stVer) stVer.textContent = String(this.state.version || "1.0.27").replace(/^[vV]/, "");
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -1031,7 +1031,7 @@
       const skipped = (() => {
         let v = String((this.state.settings && this.state.settings.skipped_update_version) || "").replace(/^[vV]/, "");
         if (!v) {
-          try { v = String(localStorage.getItem("storm_skipped_ver") || "").replace(/^[vV]/, ""); } catch {}
+          try { v = String(localStorage.getItem("storm_skipped_ver") || "").replace(/^[vV]/, ""); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
         }
         return v;
       })();
@@ -2319,7 +2319,7 @@
       window.__stormToast && window.__stormToast("info", this.t("toast_sync_folders_started"));
       if (wf.length) this.ipc("rescan_watch_folders");
       if (saf.length && window.StormAndroid && window.StormAndroid.syncAllSafFolders) {
-        try { window.StormAndroid.syncAllSafFolders(); } catch {}
+        try { window.StormAndroid.syncAllSafFolders(); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       }
     },
 
@@ -2873,7 +2873,7 @@
             this.pub.genreCatalog = await r.json();
             if (this.nav === "publish") this.renderAutoMetaPanel();
           }
-        } catch {}
+        } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       }
       if (!this.pub.tagPool || !this.pub.tagPool.length) {
         this.fetchSelfPubTags("");
@@ -2889,7 +2889,7 @@
           const listEl = document.getElementById("spTagDropdown");
           if (listEl) listEl.innerHTML = this.buildTagDropdownRows();
         }
-      } catch {}
+      } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
     },
 
     buildGenreDropdownRows() {
@@ -3759,22 +3759,148 @@
       this.ipc("selfpub_preview", { book_id: this.pub.bookId, options: this.pub.opts });
     },
 
-    async ensureSanctuaryLoaded(withBook = false) {
-      if (!window.STORM_SANCTUARY_AUDIO) {
-        await new Promise((resolve) => {
+    _sanctuaryAudioPromise: null,
+    _sanctuaryPrewarmScheduled: false,
+    _parrotMemoryAdapterBound: false,
+    _parrotMemoryBoundRef: null,
+
+    _bindParrotMemoryAdapter() {
+      const pm = window.STORM_PARROT_MEMORY;
+      if (!pm || typeof pm.setSettingsAdapter !== "function") return false;
+      if (this._parrotMemoryAdapterBound && this._parrotMemoryBoundRef === pm) return true;
+      pm.setSettingsAdapter(
+        () => (this.state && this.state.settings && this.state.settings.sanctuary
+          ? this.state.settings.sanctuary.parrot_memory
+          : undefined),
+        async (nextMem) => {
+          if (!this.state.settings) this.state.settings = {};
+          if (!this.state.settings.sanctuary) this.state.settings.sanctuary = {};
+          this.state.settings.sanctuary.parrot_memory = nextMem;
+          this.updateSanctuarySettings({ parrot_memory: nextMem }, true);
+        }
+      );
+      this._parrotMemoryAdapterBound = true;
+      this._parrotMemoryBoundRef = pm;
+      return true;
+    },
+
+    _stopParrotAudioAndMic(reason = "navigate") {
+      try {
+        if (window.STORM_PARROT_MIC && typeof window.STORM_PARROT_MIC.stopListening === "function") {
+          const res = window.STORM_PARROT_MIC.stopListening({ discard: true, reason });
+          if (res && typeof res.catch === "function") res.catch(() => {});
+        }
+      } catch (err) {
+        console.error("[Sanctuary] Parrot mic stop error:", err);
+      }
+      try {
+        if (window.STORM_SANCTUARY_AUDIO && typeof window.STORM_SANCTUARY_AUDIO.stopParrotSpeech === "function") {
+          window.STORM_SANCTUARY_AUDIO.stopParrotSpeech();
+        }
+      } catch (err) {
+        console.error("[Sanctuary] Parrot speech stop error:", err);
+      }
+    },
+
+    _loadSanctuaryAudioScript() {
+      if (window.STORM_SANCTUARY_AUDIO) {
+        this._bindParrotMemoryAdapter();
+        return Promise.resolve(true);
+      }
+      if (!this._sanctuaryAudioPromise) {
+        this._sanctuaryAudioPromise = new Promise((resolve) => {
+          const existing = document.querySelector('script[data-sanctuary-audio="1"], script[src="/sanctuary_audio.js"]');
+          if (existing) {
+            if (window.STORM_SANCTUARY_AUDIO) {
+              this._bindParrotMemoryAdapter();
+              resolve(true);
+              return;
+            }
+            existing.addEventListener("load", () => {
+              this._bindParrotMemoryAdapter();
+              resolve(Boolean(window.STORM_SANCTUARY_AUDIO));
+            }, { once: true });
+            existing.addEventListener("error", () => {
+              this._sanctuaryAudioPromise = null;
+              resolve(false);
+            }, { once: true });
+            return;
+          }
           const sc = document.createElement("script");
           sc.src = "/sanctuary_audio.js";
-          sc.onload = resolve;
-          sc.onerror = resolve;
+          sc.async = true;
+          sc.dataset.sanctuaryAudio = "1";
+          sc.onload = () => {
+            this._bindParrotMemoryAdapter();
+            resolve(Boolean(window.STORM_SANCTUARY_AUDIO));
+          };
+          sc.onerror = () => {
+            this._sanctuaryAudioPromise = null;
+            resolve(false);
+          };
           document.head.appendChild(sc);
         });
       }
-      if (!window.STORM_SANCTUARY && !withBook) {
-        await import("/sanctuary_shelf.js");
+      return this._sanctuaryAudioPromise;
+    },
+
+    _scheduleSanctuaryPrewarm() {
+      if (this._sanctuaryPrewarmScheduled) return;
+      if (window.__STORM_QA_SILENT_BG) return;
+      const proto = window.location && window.location.protocol;
+      if (proto === "file:") return;
+      this._sanctuaryPrewarmScheduled = true;
+      const runPrewarm = () => {
+        if (window.__STORM_QA_SILENT_BG) return;
+        try {
+          const head = document.head || document.documentElement;
+          if (!head) return;
+          const ensureLink = (rel, href, asAttr) => {
+            if (head.querySelector(`link[rel="${rel}"][href="${href}"]`)) return;
+            const ln = document.createElement("link");
+            ln.rel = rel;
+            ln.href = href;
+            if (asAttr) ln.as = asAttr;
+            head.appendChild(ln);
+          };
+          if (!window.STORM_SANCTUARY_AUDIO) {
+            ensureLink("prefetch", "/sanctuary_audio.js", "script");
+          }
+          if (!window.STORM_SANCTUARY) {
+            ensureLink("modulepreload", "/sanctuary_shelf.js", "");
+          }
+          if (!window.STORM_SANCTUARY_BOOK) {
+            ensureLink("modulepreload", "/sanctuary_book.js", "");
+          }
+        } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
+      };
+      const kick = () => {
+        if (window.__STORM_QA_SILENT_BG) return;
+        if (typeof window.requestIdleCallback === "function") {
+          window.requestIdleCallback(runPrewarm, { timeout: 2500 });
+        } else {
+          runPrewarm();
+        }
+      };
+      setTimeout(kick, 1500);
+    },
+
+    async ensureSanctuaryLoaded(withBook = false) {
+      const tasks = [];
+      if (!window.STORM_SANCTUARY_AUDIO) {
+        tasks.push(this._loadSanctuaryAudioScript());
       }
-      if (withBook && !window.STORM_SANCTUARY_BOOK) {
-        await import("/sanctuary_book.js");
+      if (withBook) {
+        if (!window.STORM_SANCTUARY_BOOK) {
+          tasks.push(import("/sanctuary_book.js"));
+        }
+      } else if (!window.STORM_SANCTUARY) {
+        tasks.push(import("/sanctuary_shelf.js"));
       }
+      if (tasks.length) {
+        await Promise.all(tasks);
+      }
+      this._bindParrotMemoryAdapter();
       return Boolean(withBook ? window.STORM_SANCTUARY_BOOK : window.STORM_SANCTUARY);
     },
 
@@ -3782,7 +3908,8 @@
     _sanctuaryTransitionLock: false,
     _sanctuaryTransitionQueue: null,
 
-    _unmountActiveSanctuary() {
+    _unmountActiveSanctuary(reason = "navigate") {
+      this._stopParrotAudioAndMic(reason);
       try {
         if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) {
           window.STORM_SANCTUARY_BOOK.unmount();
@@ -3823,7 +3950,7 @@
       const bk = typeof bookOrId === "string" ? (this.state.books || []).find((x) => x.id === bookOrId) : bookOrId;
       if (!bk) return;
       this._sanctuaryTransitionSeq = (this._sanctuaryTransitionSeq || 0) + 1;
-      this._unmountActiveSanctuary();
+      this._unmountActiveSanctuary("navigate");
       const bShell = document.getElementById("sanctuaryBookShell");
       if (bShell) bShell.classList.add("hidden");
       const sShell = document.getElementById("sanctuaryShell");
@@ -3844,9 +3971,10 @@
         this.openClassicBook(bk);
         return Promise.resolve();
       }
+      this._stopParrotAudioAndMic("navigate");
       return this._runSanctuaryTransition(async (isCurrent) => {
         if (window.STORM_READER) window.STORM_READER.closeShell();
-        this._unmountActiveSanctuary();
+        this._unmountActiveSanctuary("navigate");
         const sShell = document.getElementById("sanctuaryShell");
         if (sShell) sShell.classList.add("hidden");
         const bShell = document.getElementById("sanctuaryBookShell");
@@ -3866,13 +3994,13 @@
           bShell.classList.add("hidden");
           throw new Error("Sanctuary 3D book module unavailable");
         }
-        this._unmountActiveSanctuary();
+        this._unmountActiveSanctuary("navigate");
         try {
           window.STORM_SANCTUARY_BOOK.mount(bShell, this, bk, {
             onBack: () => this.openSanctuaryShelf(),
           });
         } catch (err) {
-          this._unmountActiveSanctuary();
+          this._unmountActiveSanctuary("navigate");
           bShell.classList.add("hidden");
           throw err;
         }
@@ -3880,9 +4008,10 @@
     },
 
     openSanctuaryShelf() {
+      this._stopParrotAudioAndMic("navigate");
       return this._runSanctuaryTransition(async (isCurrent) => {
         const bShell = document.getElementById("sanctuaryBookShell");
-        this._unmountActiveSanctuary();
+        this._unmountActiveSanctuary("navigate");
         if (bShell) bShell.classList.add("hidden");
         const shell = document.getElementById("sanctuaryShell");
         if (!shell) return;
@@ -3902,11 +4031,11 @@
           shell.classList.add("hidden");
           throw new Error("Sanctuary 3D shelf module unavailable");
         }
-        this._unmountActiveSanctuary();
+        this._unmountActiveSanctuary("navigate");
         try {
           window.STORM_SANCTUARY.mount(shell, this);
         } catch (err) {
-          this._unmountActiveSanctuary();
+          this._unmountActiveSanctuary("navigate");
           shell.classList.add("hidden");
           throw err;
         }
@@ -3920,7 +4049,7 @@
 
     closeSanctuary() {
       this._sanctuaryTransitionSeq = (this._sanctuaryTransitionSeq || 0) + 1;
-      this._unmountActiveSanctuary();
+      this._unmountActiveSanctuary("navigate");
       const bShell = document.getElementById("sanctuaryBookShell");
       if (bShell) bShell.classList.add("hidden");
       const shell = document.getElementById("sanctuaryShell");
@@ -4157,7 +4286,7 @@
         bd.classList.add("hidden");
         this.syncSnapMaxRect();
         if (prevFocus && prevFocus.isConnected && !this.isAndroid()) {
-          try { prevFocus.focus({ preventScroll: true }); } catch {}
+          try { prevFocus.focus({ preventScroll: true }); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
         }
       };
       if (immediate) {
@@ -4939,7 +5068,7 @@
         try {
           const d = new Date(info.published_at);
           if (!isNaN(d.getTime())) dateStr = d.toLocaleDateString(lang === "pt-BR" ? "pt-BR" : lang, { day: "2-digit", month: "short", year: "numeric" });
-        } catch {}
+        } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       }
 
       const activeMeta = () => {
@@ -5026,7 +5155,7 @@
         document.getElementById("mLater").onclick = () => this.closeModal();
         document.getElementById("mSkipVer").onclick = () => {
           this.state.settings.skipped_update_version = newVer;
-          try { localStorage.setItem("storm_skipped_ver", newVer); } catch {}
+          try { localStorage.setItem("storm_skipped_ver", newVer); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
           this.ipc("update_settings", this.state.settings);
           this.updateSidebar();
           this.closeModal();
@@ -5123,7 +5252,7 @@
         const clamped = clampW(w);
         sb.style.setProperty("--sidebar-width", clamped + "px");
         if (persist) {
-          try { localStorage.setItem(STORAGE_KEY, String(clamped)); } catch {}
+          try { localStorage.setItem(STORAGE_KEY, String(clamped)); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
           if (this.state && this.state.settings) {
             this.state.settings.sidebar_width = clamped;
             this.ipc("update_settings", Object.assign({}, this.state.settings, { explicit_appearance: false }));
@@ -5161,7 +5290,7 @@
         resizer.classList.add("dragging");
         sb.style.transition = "none";
         document.body.style.cursor = "col-resize";
-        try { resizer.setPointerCapture(e.pointerId); } catch {}
+        try { resizer.setPointerCapture(e.pointerId); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       });
       resizer.addEventListener("pointermove", (e) => {
         if (!dragState) return;
@@ -5298,6 +5427,9 @@
 
         // 2. Strict LIFO Escape stack (popovers -> modals -> 3D -> reader -> selection -> fullscreen)
         if (code === "Escape" || e.key === "Escape") {
+          if (window.STORM_PARROT_MIC && typeof window.STORM_PARROT_MIC.isListening === "function" && window.STORM_PARROT_MIC.isListening()) {
+            this._stopParrotAudioAndMic("navigate");
+          }
           const sp = document.getElementById("stormSelectPortal");
           if (sp) { window.stormCloseSelectMenu && window.stormCloseSelectMenu(); return; }
           if (modalOpen) {
@@ -5324,15 +5456,16 @@
             return;
           }
           if (sancBookOpen) {
+            this._stopParrotAudioAndMic("navigate");
             if (typeof window.STORM_SANCTUARY_BOOK.handleEscape === "function") {
               window.STORM_SANCTUARY_BOOK.handleEscape();
             } else {
-              window.STORM_SANCTUARY_BOOK.unmount();
-              this.openSanctuary();
+              this.openSanctuaryShelf();
             }
             return;
           }
           if (sancOpen && !readerOpen) {
+            this._stopParrotAudioAndMic("navigate");
             if (typeof window.STORM_SANCTUARY.handleEscape === "function") {
               window.STORM_SANCTUARY.handleEscape();
             } else {
@@ -5514,8 +5647,7 @@
             return;
           }
           const navMap = { 1: "reading", 2: "all", 3: "favorites", 4: "folders", 5: "publish" };
-          if (sancBookOpen && window.STORM_SANCTUARY_BOOK) window.STORM_SANCTUARY_BOOK.unmount();
-          if (sancOpen) this.closeSanctuary();
+          if (sancBookOpen || sancOpen) this.closeSanctuary();
           if (readerOpen && window.STORM_READER) window.STORM_READER.closeShell();
           this.clearSeriesSortOverride();
           this.nav = navMap[n];
@@ -5631,13 +5763,14 @@
       this.render();
       setTimeout(() => this.syncSnapMaxRect(), 120);
       if (window.StormAndroid && window.StormAndroid.markUiReady) {
-        try { window.StormAndroid.markUiReady(); } catch {}
+        try { window.StormAndroid.markUiReady(); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       }
       if (window.ipc) {
         this.ipc("ui_ready");
       } else {
         setTimeout(() => { if (!this._stateReceived) this.ipc("ui_ready"); }, 600);
       }
+      this._scheduleSanctuaryPrewarm();
     },
   };
 
@@ -5673,7 +5806,7 @@
       t.setAttribute("aria-expanded", "false");
     });
     if (restoreFocus && openTrig && openTrig.isConnected) {
-      try { openTrig.focus({ preventScroll: true }); } catch {}
+      try { openTrig.focus({ preventScroll: true }); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
     }
   };
   function stormCloneSelectIcon(sel) {
@@ -5805,7 +5938,7 @@
       target.classList.add("ss-kbd-focus");
       target.scrollIntoView({ block: "nearest" });
       if (focusBtn && !APP.isAndroid()) {
-        try { target.focus({ preventScroll: true }); } catch {}
+        try { target.focus({ preventScroll: true }); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       }
     };
 
@@ -5981,10 +6114,12 @@
       window.STORM_READER.renderDrawer();
     }
     if (payload && payload.settings && payload.settings.sanctuary) {
+      APP._bindParrotMemoryAdapter();
       if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
         window.STORM_SANCTUARY.syncData(payload.books, payload.collections, payload.settings.sanctuary);
       }
     }
+    APP._scheduleSanctuaryPrewarm();
   };
   window.__stormOnDuplicatesFound = function (groups) {
     APP.selectedIds.clear();
@@ -6088,7 +6223,7 @@
       const newVer = String(info.latest_version || "").replace(/^[vV]/, "");
       let skipped = String((APP.state.settings && APP.state.settings.skipped_update_version) || "").replace(/^[vV]/, "");
       if (!skipped) {
-        try { skipped = String(localStorage.getItem("storm_skipped_ver") || "").replace(/^[vV]/, ""); } catch {}
+        try { skipped = String(localStorage.getItem("storm_skipped_ver") || "").replace(/^[vV]/, ""); } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       }
       if (manual || !skipped || skipped !== newVer) {
         APP.openUpdateModal(info);
@@ -6252,11 +6387,13 @@
     const fp = document.getElementById("footnotePopover");
     if (fp && !fp.classList.contains("hidden")) { fp.classList.add("hidden"); return true; }
     if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) {
+      APP._stopParrotAudioAndMic("navigate");
       if (typeof window.STORM_SANCTUARY_BOOK.handleEscape === "function") window.STORM_SANCTUARY_BOOK.handleEscape();
-      else { window.STORM_SANCTUARY_BOOK.unmount(); APP.openSanctuary(); }
+      else APP.openSanctuaryShelf();
       return true;
     }
     if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) {
+      APP._stopParrotAudioAndMic("navigate");
       if (typeof window.STORM_SANCTUARY.handleEscape === "function") window.STORM_SANCTUARY.handleEscape();
       else APP.closeSanctuary();
       return true;

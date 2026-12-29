@@ -5,6 +5,12 @@
 
 import * as THREE from "/vendor/three.module.min.js";
 
+function _logPropsCatch(tag, err) {
+  if (typeof window !== "undefined" && window.__STORM_DEBUG_LOG && typeof console !== "undefined") {
+    console.debug("[SanctuaryProps3D:" + tag + "]", err);
+  }
+}
+
 export const PROP_DEFS = [
   {
     id: "coffee",
@@ -17,7 +23,7 @@ export const PROP_DEFS = [
     z: -1.58,
     defaults: {
       desk: [1.06, -1.58],
-      side_table: [0.78, -1.72],
+      side_table: [0.78, -1.52],
       flank: [2.78, -1.42],
     },
   },
@@ -46,7 +52,7 @@ export const PROP_DEFS = [
     z: -0.26,
     defaults: {
       desk: [-2.34, -0.26],
-      side_table: [-2.20, -0.05],
+      side_table: [-1.24, -1.16],
       flank: [-2.78, 0.18],
     },
   },
@@ -74,7 +80,7 @@ export const PROP_DEFS = [
     z: -1.50,
     defaults: {
       desk: [-3.08, -1.50],
-      side_table: [-0.82, -1.76],
+      side_table: [-0.36, -1.52],
       flank: [-3.46, -1.38],
     },
   },
@@ -144,7 +150,7 @@ export const PROP_DEFS = [
     z: -0.84,
     defaults: {
       desk: [-2.78, -0.84],
-      side_table: [-2.18, 0.78],
+      side_table: [-2.02, 0.42],
       flank: [-2.88, -0.52],
     },
   },
@@ -158,18 +164,65 @@ const DEFAULT_FALLBACK_LAYOUT = {
   obstacles: [{ x: 2.86, z: -0.78, r: 0.72, surfaceY: 0 }],
 };
 
+const _GLOBAL_ROOT = typeof window !== "undefined" ? window : globalThis;
 const _physicsStateMap = new WeakMap();
-const _PBR_CACHE = new Map();
-const _plantAssetCache = {
-  geos: new Map(),
-  mats: new Map(),
-  prototypes: new Map(),
-};
-const _propAssetCache = {
-  geos: new Map(),
-  mats: new Map(),
-};
+const _PBR_CACHE =
+  _GLOBAL_ROOT.__STORM_PROPS_PBR_CACHE instanceof Map
+    ? _GLOBAL_ROOT.__STORM_PROPS_PBR_CACHE
+    : (_GLOBAL_ROOT.__STORM_PROPS_PBR_CACHE = new Map());
+const _PLANT_PBR_CACHE =
+  _GLOBAL_ROOT.__STORM_PLANT_PBR_CACHE instanceof Map
+    ? _GLOBAL_ROOT.__STORM_PLANT_PBR_CACHE
+    : (_GLOBAL_ROOT.__STORM_PLANT_PBR_CACHE = new Map());
+const _plantAssetCache =
+  _GLOBAL_ROOT.__STORM_PLANT_ASSET_CACHE &&
+  _GLOBAL_ROOT.__STORM_PLANT_ASSET_CACHE.geos instanceof Map &&
+  _GLOBAL_ROOT.__STORM_PLANT_ASSET_CACHE.mats instanceof Map &&
+  _GLOBAL_ROOT.__STORM_PLANT_ASSET_CACHE.prototypes instanceof Map
+    ? _GLOBAL_ROOT.__STORM_PLANT_ASSET_CACHE
+    : (_GLOBAL_ROOT.__STORM_PLANT_ASSET_CACHE = {
+        geos: new Map(),
+        mats: new Map(),
+        prototypes: new Map(),
+      });
+const _propAssetCache =
+  _GLOBAL_ROOT.__STORM_PROP_ASSET_CACHE &&
+  _GLOBAL_ROOT.__STORM_PROP_ASSET_CACHE.geos instanceof Map &&
+  _GLOBAL_ROOT.__STORM_PROP_ASSET_CACHE.mats instanceof Map
+    ? _GLOBAL_ROOT.__STORM_PROP_ASSET_CACHE
+    : (_GLOBAL_ROOT.__STORM_PROP_ASSET_CACHE = {
+        geos: new Map(),
+        mats: new Map(),
+      });
 let _botanicalWarmupScheduled = false;
+
+function isMobileSanctuaryPBR() {
+  if (typeof window === "undefined") return false;
+  if (window.STORM_SANCTUARY_MOBILE) return true;
+  const nav = typeof navigator !== "undefined" ? navigator : null;
+  return Boolean(nav && nav.maxTouchPoints > 0 && window.innerWidth <= 960);
+}
+
+function getPBRTextureSize(desktopSize = 512) {
+  return isMobileSanctuaryPBR() ? Math.min(desktopSize, 256) : desktopSize;
+}
+
+function markPackCached(pack) {
+  if (!pack) return pack;
+  if (pack.isTexture) {
+    pack.userData = Object.assign(pack.userData || {}, { _stormCached: true });
+    return pack;
+  }
+  if (typeof pack === "object") {
+    for (const k of Object.keys(pack)) {
+      const v = pack[k];
+      if (v && v.isTexture) {
+        v.userData = Object.assign(v.userData || {}, { _stormCached: true });
+      }
+    }
+  }
+  return pack;
+}
 const _TZ_OFFSET_MS = new Date().getTimezoneOffset() * 60000;
 const _scratchInvRoot = new THREE.Matrix4();
 const _scratchRelMat = new THREE.Matrix4();
@@ -343,7 +396,8 @@ function buildCanvasTex(canvas, opts = {}) {
   tex.colorSpace = opts.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.wrapS = opts.wrapS ?? THREE.RepeatWrapping;
   tex.wrapT = opts.wrapT ?? THREE.RepeatWrapping;
-  tex.anisotropy = opts.anisotropy ?? 4;
+  const baseAniso = opts.anisotropy ?? 4;
+  tex.anisotropy = isMobileSanctuaryPBR() ? Math.min(baseAniso, 2) : baseAniso;
   if (opts.repeat) tex.repeat.set(opts.repeat[0], opts.repeat[1]);
   tex.needsUpdate = true;
   return tex;
@@ -354,10 +408,32 @@ function finishTexture(canvas, tr, opts = {}) {
   return tr ? tr.tex(tex) : tex;
 }
 
-function getCachedPack(key, builderFn) {
-  if (_PBR_CACHE.has(key)) return _PBR_CACHE.get(key);
-  const pack = builderFn();
-  _PBR_CACHE.set(key, pack);
+const _PLANT_PBR_KEYS = new Set([
+  "terracotta",
+  "ceramicGlaze",
+  "soil",
+  "leafBroad",
+  "leafMonstera",
+  "leafFern",
+  "leafSnake",
+  "leafSpider",
+  "leafDracaena",
+  "leafAloe",
+  "leafCalathea",
+  "leafNeedle",
+  "leafIvy",
+  "leafBamboo",
+  "flowerOrchid",
+  "flowerLavender",
+  "flowerBloom",
+  "flowerPeaceLily",
+]);
+
+function getCachedPack(key, builderFn, targetCache = _PBR_CACHE) {
+  const fullKey = isMobileSanctuaryPBR() ? `${key}_256` : key;
+  if (targetCache.has(fullKey)) return targetCache.get(fullKey);
+  const pack = markPackCached(builderFn());
+  targetCache.set(fullKey, pack);
   return pack;
 }
 
@@ -370,10 +446,11 @@ function getCachedPlantGeo(key, factory) {
 }
 
 function getCachedPlantMat(key, factory) {
-  if (_plantAssetCache.mats.has(key)) return _plantAssetCache.mats.get(key);
+  const fullKey = isMobileSanctuaryPBR() ? `${key}_256` : key;
+  if (_plantAssetCache.mats.has(fullKey)) return _plantAssetCache.mats.get(fullKey);
   const m = factory();
   if (m) m.userData = Object.assign(m.userData || {}, { _stormCached: true });
-  _plantAssetCache.mats.set(key, m);
+  _plantAssetCache.mats.set(fullKey, m);
   return m;
 }
 
@@ -386,53 +463,68 @@ function getCachedPropGeo(key, factory) {
 }
 
 const _PBR_BUILDERS = {
-  contactAO: ["contactAO", () => buildContactAOTexture()],
-  brass: ["brushed_brass", () => buildBrushedBrassPack()],
-  cork: ["cork", () => buildCorkPack()],
-  stoneware: ["stoneware_espresso", () => buildStonewarePack()],
-  ceramicGlaze: ["ceramic_glaze", () => buildCeramicGlazePack()],
-  coffeeCrema: ["coffee_crema", () => buildCoffeeCremaTexture()],
-  porcelain: ["porcelain", () => buildPorcelainPack()],
-  beeswax: ["melted_wax", () => buildBeeswaxPack()],
-  walnut: ["carved_wood", () => buildWalnutPack()],
-  bark: ["bark", () => buildBarkPack()],
-  watchDial: ["watch_dial", () => buildWatchDialTexture()],
-  clockDial: ["clock_dial", () => buildClockDialTexture()],
-  terracotta: ["terracotta", () => buildTerracottaPack()],
-  soil: ["soil_granules", () => buildSoilPack()],
-  sand: ["sand_granules", () => buildSandPack()],
-  feather: ["feather", () => buildFeatherTexture()],
-  tortoise: ["tortoise", () => buildTortoiseTexture()],
-  felt: ["felt_baize", () => buildFeltPack()],
-  leather: ["leather", () => buildLeatherPack()],
-  leafBroad: ["leaf_broad", () => buildBroadLeafPack()],
-  leafMonstera: ["leaf_monstera", () => buildMonsteraLeafPack()],
-  leafFern: ["leaf_fern", () => buildFernFrondPack()],
-  leafSnake: ["leaf_strap_snake", () => buildStrapLeafPack("snake")],
-  leafSpider: ["leaf_strap_spider", () => buildStrapLeafPack("spider")],
-  leafDracaena: ["leaf_strap_dracaena", () => buildStrapLeafPack("dracaena")],
-  leafAloe: ["leaf_strap_aloe", () => buildStrapLeafPack("aloe")],
-  leafCalathea: ["leaf_calathea", () => buildStrapLeafPack("calathea")],
-  leafNeedle: ["leaf_needle", () => buildNeedleLeafPack()],
-  leafIvy: ["leaf_ivy", () => buildIvyLeafPack()],
-  leafBamboo: ["leaf_bamboo", () => buildBambooLeafPack()],
-  flowerOrchid: ["flower_orchid", () => buildOrchidFlowerPack()],
-  flowerLavender: ["flower_lavender", () => buildLavenderFlowerPack()],
-  flowerBloom: ["flower_bloom", () => buildBloomFlowerPack()],
-  flowerPeaceLily: ["flower_peace_lily", () => buildPeaceLilyFlowerPack()],
+  contactAO: () => buildContactAOTexture(),
+  brass: () => buildBrushedBrassPack(),
+  cork: () => buildCorkPack(),
+  stoneware: () => buildStonewarePack(),
+  ceramicGlaze: () => buildCeramicGlazePack(),
+  coffeeCrema: () => buildCoffeeCremaTexture(),
+  porcelain: () => buildPorcelainPack(),
+  beeswax: () => buildBeeswaxPack(),
+  walnut: () => buildWalnutPack(),
+  bark: () => buildBarkPack(),
+  watchDial: () => buildWatchDialTexture(),
+  clockDial: () => buildClockDialTexture(),
+  terracotta: () => buildTerracottaPack(),
+  soil: () => buildSoilPack(),
+  sand: () => buildSandPack(),
+  feather: () => buildFeatherTexture(),
+  tortoise: () => buildTortoiseTexture(),
+  felt: () => buildFeltPack(),
+  leather: () => buildLeatherPack(),
+  leafBroad: () => buildBroadLeafPack(),
+  leafMonstera: () => buildMonsteraLeafPack(),
+  leafFern: () => buildFernFrondPack(),
+  leafSnake: () => buildStrapLeafPack("snake"),
+  leafSpider: () => buildStrapLeafPack("spider"),
+  leafDracaena: () => buildStrapLeafPack("dracaena"),
+  leafAloe: () => buildStrapLeafPack("aloe"),
+  leafCalathea: () => buildStrapLeafPack("calathea"),
+  leafNeedle: () => buildNeedleLeafPack(),
+  leafIvy: () => buildIvyLeafPack(),
+  leafBamboo: () => buildBambooLeafPack(),
+  flowerOrchid: () => buildOrchidFlowerPack(),
+  flowerLavender: () => buildLavenderFlowerPack(),
+  flowerBloom: () => buildBloomFlowerPack(),
+  flowerPeaceLily: () => buildPeaceLilyFlowerPack(),
 };
+
+export function getPack(name) {
+  const fn = _PBR_BUILDERS[name];
+  if (!fn) return null;
+  const cache = _PLANT_PBR_KEYS.has(name) ? _PLANT_PBR_CACHE : _PBR_CACHE;
+  return getCachedPack(name, fn, cache);
+}
+
+function hasCachedPack(name) {
+  const cache = _PLANT_PBR_KEYS.has(name) ? _PLANT_PBR_CACHE : _PBR_CACHE;
+  const fullKey = isMobileSanctuaryPBR() ? `${name}_256` : name;
+  return cache.has(fullKey);
+}
 
 let _lazyPbrAccessor = null;
 
 export function getCachedPBRTextures() {
   if (_lazyPbrAccessor) return _lazyPbrAccessor;
-  const obj = {};
+  const obj = {
+    getPack,
+    hasPack: hasCachedPack,
+  };
   for (const prop of Object.keys(_PBR_BUILDERS)) {
-    const [cacheKey, fn] = _PBR_BUILDERS[prop];
     Object.defineProperty(obj, prop, {
       enumerable: true,
       get() {
-        return getCachedPack(cacheKey, fn);
+        return getPack(prop);
       },
     });
   }
@@ -462,8 +554,12 @@ const _BOTANICAL_WARMUP_KEYS = [
   "flowerPeaceLily",
 ];
 
-export function warmUpBotanicalAssets() {
-  if (_botanicalWarmupScheduled || typeof window === "undefined") return;
+// Strictly on-demand: never eagerly burn CPU/VRAM generating unused botanical packs at boot
+export function warmUpBotanicalAssets(packKeys = null) {
+  if (!Array.isArray(packKeys) || packKeys.length === 0) return;
+  if (_botanicalWarmupScheduled || typeof window === "undefined" || isMobileSanctuaryPBR()) return;
+  const filtered = packKeys.filter((k) => _BOTANICAL_WARMUP_KEYS.includes(k) && !hasCachedPack(k));
+  if (filtered.length === 0) return;
   _botanicalWarmupScheduled = true;
   let idx = 0;
   const scheduleNext = (cb) => {
@@ -474,17 +570,20 @@ export function warmUpBotanicalAssets() {
     }
   };
   const step = () => {
-    while (idx < _BOTANICAL_WARMUP_KEYS.length) {
-      const prop = _BOTANICAL_WARMUP_KEYS[idx++];
-      const spec = _PBR_BUILDERS[prop];
-      if (!spec || _PBR_CACHE.has(spec[0])) continue;
+    while (idx < filtered.length) {
+      const prop = filtered[idx++];
+      if (hasCachedPack(prop)) continue;
       try {
-        getCachedPack(spec[0], spec[1]);
-      } catch (_e) {}
+        getPack(prop);
+      } catch (err) {
+        _logPropsCatch("warmup", err);
+      }
       break;
     }
-    if (idx < _BOTANICAL_WARMUP_KEYS.length) {
+    if (idx < filtered.length) {
       scheduleNext(step);
+    } else {
+      _botanicalWarmupScheduled = false;
     }
   };
   scheduleNext(step);
@@ -492,7 +591,7 @@ export function warmUpBotanicalAssets() {
 
 // Exported helper for Wave 4B tabletop & furniture seamless tiled wood PBR
 export function getTiledWalnutTextures(repeatX = 3, repeatY = 2, tr = null) {
-  const base = getCachedPack("carved_wood", () => buildWalnutPack());
+  const base = getPack("walnut");
   const cloneWithRepeat = (src) => {
     const t = src.clone();
     t.wrapS = THREE.RepeatWrapping;
@@ -564,8 +663,9 @@ function makeContactAODisc(tr, aoTex, rx, rz = rx, opacity = 0.85, x = 0, z = 0)
 }
 
 function buildBrushedBrassPack() {
-  const w = 512;
-  const h = 512;
+  const w = getPBRTextureSize(512);
+  const h = w;
+  const sc = 512 / w;
   const cc = makeCanvas(w, h);
   const rc = makeCanvas(w, h);
   const bc = makeCanvas(w, h);
@@ -578,12 +678,14 @@ function buildBrushedBrassPack() {
   const rng = makeRng(1041);
 
   for (let y = 0; y < h; y++) {
-    const band = (fbm2(0.5, y * 0.08, 11, 3) - 0.5) * 0.25;
+    const sy = y * sc;
+    const band = (fbm2(0.5, sy * 0.08, 11, 3) - 0.5) * 0.25;
     const fineStreak = (rng() - 0.5) * 0.14;
     for (let x = 0; x < w; x++) {
+      const sx = x * sc;
       const idx = (y * w + x) * 4;
-      const micro = fbm2(x * 0.014, y * 0.28, 29, 3);
-      const patina = fbm2(x * 0.02, y * 0.02, 71, 4);
+      const micro = fbm2(sx * 0.014, sy * 0.28, 29, 3);
+      const patina = fbm2(sx * 0.02, sy * 0.02, 71, 4);
       const brush = 0.5 + (micro - 0.5) * 0.55 + band + fineStreak * (0.4 + 0.6 * micro);
       const tarnish = clamp((patina - 0.55) * 2.3, 0, 0.45);
       cImg.data[idx] = clamp((198 + (brush - 0.5) * 44) * (1 - tarnish * 0.44), 56, 244);
@@ -689,7 +791,8 @@ function buildCorkPack() {
 }
 
 function buildStonewarePack() {
-  const s = 512;
+  const s = getPBRTextureSize(512);
+  const sc = 512 / s;
   const cc = makeCanvas(s, s);
   const rc = makeCanvas(s, s);
   const bc = makeCanvas(s, s);
@@ -701,13 +804,15 @@ function buildStonewarePack() {
   const bImg = bCtx.createImageData(s, s);
 
   for (let y = 0; y < s; y++) {
+    const sy = y * sc;
     const v = y / (s - 1);
     const wheel = Math.sin(v * Math.PI * 34) * 0.5 + 0.5;
     const rimShade = v < 0.08 ? 1.15 : 1.0;
     const baseBand = clamp((v - 0.88) / 0.12, 0, 1);
     for (let x = 0; x < s; x++) {
+      const sx = x * sc;
       const idx = (y * s + x) * 4;
-      const glaze = fbm2(x * 0.018, y * 0.032, 509, 4);
+      const glaze = fbm2(sx * 0.018, sy * 0.032, 509, 4);
       const speck = hash2(x, y, 613);
       const isFleck = speck > 0.992 ? 1 : 0;
       let r = 46 + (glaze - 0.5) * 20 + wheel * 4;
@@ -746,7 +851,8 @@ function buildStonewarePack() {
 
 // Neutral speckled glaze so species.potColor tints it into celadon, cobalt, porcelain, charcoal, etc.
 function buildCeramicGlazePack() {
-  const s = 512;
+  const s = getPBRTextureSize(512);
+  const sc = 512 / s;
   const cc = makeCanvas(s, s);
   const rc = makeCanvas(s, s);
   const bc = makeCanvas(s, s);
@@ -758,14 +864,16 @@ function buildCeramicGlazePack() {
   const bImg = bCtx.createImageData(s, s);
 
   for (let y = 0; y < s; y++) {
+    const sy = y * sc;
     const v = y / (s - 1);
     const wheel = Math.sin(v * Math.PI * 44) * 0.5 + 0.5;
     const kilnRim = Math.exp(-Math.pow((v - 0.08) / 0.14, 2));
     const footUnglazed = clamp((v - 0.89) / 0.11, 0, 1);
     for (let x = 0; x < s; x++) {
+      const sx = x * sc;
       const idx = (y * s + x) * 4;
-      const drip = fbm2(x * 0.032, y * 0.012, 701, 4);
-      const glaze = fbm2(x * 0.02, y * 0.028, 733, 3);
+      const drip = fbm2(sx * 0.032, sy * 0.012, 701, 4);
+      const glaze = fbm2(sx * 0.02, sy * 0.028, 733, 3);
       const fleck = hash2(x, y, 797) > 0.991 ? 1 : 0;
 
       const base = 204 + (glaze - 0.5) * 24 + (wheel - 0.5) * 8 - kilnRim * 16 + kilnRim * (drip - 0.45) * 20;
@@ -907,7 +1015,8 @@ function buildBeeswaxPack() {
 }
 
 function buildWalnutPack() {
-  const s = 512;
+  const s = getPBRTextureSize(512);
+  const sc = 512 / s;
   const cc = makeCanvas(s, s);
   const rc = makeCanvas(s, s);
   const bc = makeCanvas(s, s);
@@ -919,11 +1028,13 @@ function buildWalnutPack() {
   const bImg = bCtx.createImageData(s, s);
 
   for (let y = 0; y < s; y++) {
+    const sy = y * sc;
     for (let x = 0; x < s; x++) {
+      const sx = x * sc;
       const idx = (y * s + x) * 4;
-      const warp = fbm2(x * 0.012, y * 0.032, 1409, 4) * 9.5;
-      const rings = Math.sin((x * 0.088 + warp) * 1.45) * 0.5 + 0.5;
-      const grain = fbm2(x * 0.075, y * 0.015, 1511, 3);
+      const warp = fbm2(sx * 0.012, sy * 0.032, 1409, 4) * 9.5;
+      const rings = Math.sin((sx * 0.088 + warp) * 1.45) * 0.5 + 0.5;
+      const grain = fbm2(sx * 0.075, sy * 0.015, 1511, 3);
       const pore = hash2(x, y >> 2, 1607) > 0.94 ? 0.18 : 0.0;
       const tone = 0.55 * rings + 0.45 * grain - pore;
       cImg.data[idx] = clamp(58 + tone * 54, 28, 132);
@@ -998,11 +1109,15 @@ function buildBarkPack() {
 }
 
 function buildDialCanvas(isClock = false) {
+  const physSize = getPBRTextureSize(512);
   const s = 512;
   const cx = s * 0.5;
   const cy = s * 0.5;
-  const c = makeCanvas(s, s);
+  const c = makeCanvas(physSize, physSize);
   const ctx = c.getContext("2d");
+  if (physSize !== s) {
+    ctx.scale(physSize / s, physSize / s);
+  }
 
   const bg = ctx.createRadialGradient(cx, cy, 40, cx, cy, s * 0.5);
   bg.addColorStop(0.0, "#fbf6ea");
@@ -1293,10 +1408,15 @@ function buildSandPack() {
 }
 
 function buildFeatherTexture() {
+  const physW = getPBRTextureSize(512);
+  const physH = Math.max(64, Math.round((physW / 512) * 128));
   const w = 512;
   const h = 128;
-  const c = makeCanvas(w, h);
+  const c = makeCanvas(physW, physH);
   const ctx = c.getContext("2d");
+  if (physW !== w || physH !== h) {
+    ctx.scale(physW / w, physH / h);
+  }
   ctx.clearRect(0, 0, w, h);
 
   const midY = h * 0.52;
@@ -1455,12 +1575,21 @@ function buildLeatherPack() {
 // ---------------------------------------------------------------------------
 
 function makeBotanicalMaps(w, h) {
-  const cc = makeCanvas(w, h);
-  const bc = makeCanvas(w, h);
-  const rc = makeCanvas(w, h);
+  const aw = isMobileSanctuaryPBR() ? Math.min(w, 256) : w;
+  const ah = isMobileSanctuaryPBR() ? Math.min(h, 256) : h;
+  const cc = makeCanvas(aw, ah);
+  const bc = makeCanvas(aw, ah);
+  const rc = makeCanvas(aw, ah);
   const cCtx = cc.getContext("2d");
   const bCtx = bc.getContext("2d");
   const rCtx = rc.getContext("2d");
+  if (aw !== w || ah !== h) {
+    const sx = aw / w;
+    const sy = ah / h;
+    cCtx.scale(sx, sy);
+    bCtx.scale(sx, sy);
+    rCtx.scale(sx, sy);
+  }
   cCtx.clearRect(0, 0, w, h);
   bCtx.fillStyle = "#808080";
   bCtx.fillRect(0, 0, w, h);
@@ -2894,11 +3023,10 @@ function buildTeaProp(tr, mats, aoTex) {
   ]);
   grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.TubeGeometry(hCurve, 24, 0.0115, 10, false)), mats.porcelain)));
 
-  // Delicate brass teaspoon resting cleanly along the saucer rim
+  // Delicate brass teaspoon resting cleanly on top of the curved porcelain saucer rim
   const spoon = buildTeaspoonMesh(tr, mats.polishedGold, 0.92);
-  spoon.position.set(-0.02, 0.042, 0.145);
-  spoon.rotation.y = 1.48;
-  spoon.rotation.z = -0.14;
+  spoon.position.set(-0.015, 0.052, 0.168);
+  spoon.rotation.set(0.0, 1.42, -0.18);
   grp.add(spoon);
 
   const teaGeo = tr.geo(new THREE.CircleGeometry(0.133, 36));
@@ -3089,8 +3217,8 @@ function buildLampProp(tr, mats, aoTex) {
   shadeGrp.add(innerMesh);
 
   const capShape = new THREE.Shape();
-  capShape.absarc(0, 0, shadeR + 0.006, 0, Math.PI, false);
-  capShape.lineTo(-(shadeR + 0.006), 0);
+  capShape.absarc(0, 0, shadeR + 0.010, 0, Math.PI, false);
+  capShape.lineTo(-(shadeR + 0.010), 0);
   const capGeo = tr.geo(new THREE.ShapeGeometry(capShape, 24));
   for (const sx of [-1, 1]) {
     const cap = setShadowFlags(new THREE.Mesh(capGeo, mats.brass));
@@ -3107,7 +3235,8 @@ function buildLampProp(tr, mats, aoTex) {
   railGeo.rotateZ(Math.PI / 2);
   for (const sz of [-1, 1]) {
     const rail = setShadowFlags(new THREE.Mesh(railGeo, mats.brass));
-    rail.position.set(0, 0.002, sz * shadeR);
+    // Clear of outerGlass (r = 0.148) so guard rails never Z-fight or intersect emerald shade
+    rail.position.set(0, 0.002, sz * 0.158);
     shadeGrp.add(rail);
   }
 
@@ -3122,7 +3251,7 @@ function buildLampProp(tr, mats, aoTex) {
     new THREE.MeshStandardMaterial({
       color: 0xffe49c,
       emissive: 0xffb848,
-      emissiveIntensity: 3.2,
+      emissiveIntensity: 2.2,
       roughness: 0.2,
     })
   );
@@ -3403,8 +3532,8 @@ function buildPocketWatchProp(tr, mats, aoTex) {
     new THREE.Vector2(0.198, 0.044),
     new THREE.Vector2(0.190, 0.056),
     new THREE.Vector2(0.168, 0.056),
-    new THREE.Vector2(0.166, 0.040),
-    new THREE.Vector2(0.0, 0.040),
+    new THREE.Vector2(0.166, 0.036),
+    new THREE.Vector2(0.0, 0.036),
   ];
   rig.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.LatheGeometry(casePts, 48)), mats.brass)));
 
@@ -3462,49 +3591,50 @@ function buildPocketWatchProp(tr, mats, aoTex) {
 
   rig.add(lidPivot);
 
+  // Widened vertical Y stack (>= 0.0035 step each) to eliminate grazing-angle Z-fighting
   const dialGeo = tr.geo(new THREE.CircleGeometry(0.167, 48));
   dialGeo.rotateX(-Math.PI / 2);
   const dial = setShadowFlags(new THREE.Mesh(dialGeo, mats.watchDial), false, true);
-  dial.position.y = 0.0415;
+  dial.position.y = 0.040;
   rig.add(dial);
 
   const hourGroup = new THREE.Group();
-  hourGroup.position.y = 0.045;
-  const hShaft = tr.geo(new THREE.BoxGeometry(0.012, 0.003, 0.088));
+  hourGroup.position.y = 0.044;
+  const hShaft = tr.geo(new THREE.BoxGeometry(0.012, 0.0022, 0.088));
   hShaft.translate(0, 0, -0.036);
   hourGroup.add(setShadowFlags(new THREE.Mesh(hShaft, mats.bluedSteel), false, false));
   const hSpade = tr.geo(new THREE.CircleGeometry(0.012, 10));
   hSpade.rotateX(-Math.PI / 2);
-  hSpade.translate(0, 0.001, -0.068);
+  hSpade.translate(0, 0.0014, -0.068);
   hourGroup.add(new THREE.Mesh(hSpade, mats.bluedSteel));
   rig.add(hourGroup);
 
   const minGroup = new THREE.Group();
   minGroup.position.y = 0.048;
-  const mShaft = tr.geo(new THREE.BoxGeometry(0.0085, 0.0028, 0.132));
+  const mShaft = tr.geo(new THREE.BoxGeometry(0.0085, 0.0020, 0.132));
   mShaft.translate(0, 0, -0.058);
   minGroup.add(setShadowFlags(new THREE.Mesh(mShaft, mats.bluedSteel), false, false));
   rig.add(minGroup);
 
   const secGroup = new THREE.Group();
-  secGroup.position.y = 0.051;
-  const sShaft = tr.geo(new THREE.BoxGeometry(0.0038, 0.0022, 0.168));
+  secGroup.position.y = 0.052;
+  const sShaft = tr.geo(new THREE.BoxGeometry(0.0038, 0.0016, 0.168));
   sShaft.translate(0, 0, -0.062);
   secGroup.add(new THREE.Mesh(sShaft, mats.crimsonHand));
   const sCounter = tr.geo(new THREE.CircleGeometry(0.008, 12));
   sCounter.rotateX(-Math.PI / 2);
-  sCounter.translate(0, 0.0005, 0.022);
+  sCounter.translate(0, 0.0035, 0.022);
   secGroup.add(new THREE.Mesh(sCounter, mats.crimsonHand));
   rig.add(secGroup);
 
-  const pinCap = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.CylinderGeometry(0.011, 0.013, 0.011, 14)), mats.polishedGold), false, false);
+  const pinCap = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.CylinderGeometry(0.011, 0.013, 0.018, 14)), mats.polishedGold), false, false);
   pinCap.position.y = 0.049;
   rig.add(pinCap);
 
   const glassDomeGeo = tr.geo(new THREE.SphereGeometry(0.285, 32, 12, 0, Math.PI * 2, 0, 0.64));
   glassDomeGeo.scale(1.0, 0.18, 1.0);
   const glassDome = new THREE.Mesh(glassDomeGeo, mats.watchCrystal);
-  glassDome.position.y = 0.016;
+  glassDome.position.y = 0.021;
   glassDome.castShadow = false;
   glassDome.receiveShadow = false;
   glassDome.renderOrder = 4;
@@ -3524,18 +3654,21 @@ function buildInkwellProp(tr, mats, aoTex) {
   const grp = new THREE.Group();
   grp.name = "prop_inkwell";
 
-  const inkGeo = tr.geo(new THREE.CylinderGeometry(0.106, 0.112, 0.115, 8));
+  const inkGeo = tr.geo(new THREE.CylinderGeometry(0.106, 0.112, 0.115, 48));
   const ink = setShadowFlags(new THREE.Mesh(inkGeo, mats.indigoInk));
-  ink.position.y = 0.072;
+  ink.position.y = 0.076;
   grp.add(ink);
 
   const bPts = [
     new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.128, 0.0),
-    new THREE.Vector2(0.142, 0.018),
-    new THREE.Vector2(0.142, 0.142),
+    new THREE.Vector2(0.126, 0.0),
+    new THREE.Vector2(0.138, 0.009),
+    new THREE.Vector2(0.142, 0.022),
+    new THREE.Vector2(0.142, 0.136),
+    new THREE.Vector2(0.134, 0.156),
     new THREE.Vector2(0.102, 0.194),
-    new THREE.Vector2(0.056, 0.214),
+    new THREE.Vector2(0.064, 0.210),
+    new THREE.Vector2(0.056, 0.220),
     new THREE.Vector2(0.054, 0.252),
     new THREE.Vector2(0.036, 0.252),
     new THREE.Vector2(0.038, 0.205),
@@ -3543,7 +3676,7 @@ function buildInkwellProp(tr, mats, aoTex) {
     new THREE.Vector2(0.116, 0.018),
     new THREE.Vector2(0.0, 0.018),
   ];
-  const bottle = new THREE.Mesh(tr.geo(new THREE.LatheGeometry(bPts, 8)), mats.clearGlass);
+  const bottle = new THREE.Mesh(tr.geo(new THREE.LatheGeometry(bPts, 48)), mats.clearGlass);
   bottle.castShadow = false;
   bottle.receiveShadow = true;
   bottle.renderOrder = 4;
@@ -3561,7 +3694,7 @@ function buildInkwellProp(tr, mats, aoTex) {
     new THREE.Vector2(0.042, 0.264),
     new THREE.Vector2(0.042, 0.208),
   ];
-  grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.LatheGeometry(neckPts, 24)), mats.brass)));
+  grp.add(setShadowFlags(new THREE.Mesh(tr.geo(new THREE.LatheGeometry(neckPts, 48)), mats.brass)));
 
   const capX = 0.178;
   const capZ = 0.118;
@@ -3573,7 +3706,7 @@ function buildInkwellProp(tr, mats, aoTex) {
     new THREE.Vector2(0.046, 0.056),
     new THREE.Vector2(0.0, 0.056),
   ];
-  const cap = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.LatheGeometry(capPts, 20)), mats.brass));
+  const cap = setShadowFlags(new THREE.Mesh(tr.geo(new THREE.LatheGeometry(capPts, 48)), mats.brass));
   cap.position.set(capX, 0, capZ);
   grp.add(cap);
 
@@ -4058,7 +4191,7 @@ export function resolvePlantSpecies(speciesId) {
 
 export const MULTI_PLANT_SLOTS = {
   desk: [[-3.52, 0.78], [3.52, 0.78], [-3.48, -0.34], [3.48, -0.18], [-3.45, -1.32], [3.45, 1.56]],
-  side_table: [[-2.04, 0.96], [2.04, 1.02], [-1.92, -0.90], [0.02, -1.94], [-0.94, 1.98], [0.96, 1.96]],
+  side_table: [[-2.02, 0.42], [2.02, 0.38], [-1.86, -0.86], [0.02, -1.90], [-0.94, 1.96], [0.96, 1.94]],
   flank: [[-3.22, 0.94], [3.22, 0.94], [-3.22, -0.26], [3.22, -0.14], [-3.22, -1.32], [2.72, 0.48]],
 };
 
@@ -4591,20 +4724,20 @@ function buildSpeciesPlantPrototype(pbr, aoTex, sp) {
     for (let i = 0; i < innerCnt; i++) {
       specs.push({
         ang: (i / innerCnt) * Math.PI * 2 + (rng() - 0.5) * 0.28,
-        len: (isPalm ? 0.46 : 0.38) + rng() * 0.10,
-        w: (isPalm ? 0.22 : 0.20) + rng() * 0.04,
-        pitch: (isPalm ? 1.04 : 0.92) + rng() * 0.18,
-        droop: isPalm ? 0.52 : 0.48,
+        len: (isPalm ? 0.46 : 0.323) + rng() * (isPalm ? 0.10 : 0.085),
+        w: (isPalm ? 0.22 : 0.18) + rng() * 0.036,
+        pitch: (isPalm ? 1.04 : 0.96) + rng() * 0.18,
+        droop: isPalm ? 0.52 : 0.45,
         light: true,
       });
     }
     for (let i = 0; i < outerCnt; i++) {
       specs.push({
         ang: (i / outerCnt) * Math.PI * 2 + 0.30 + (rng() - 0.5) * 0.22,
-        len: (isPalm ? 0.56 : 0.52) + rng() * 0.13,
-        w: (isPalm ? 0.25 : 0.24) + rng() * 0.04,
-        pitch: 0.42 + rng() * 0.24,
-        droop: 0.80,
+        len: (isPalm ? 0.56 : 0.442) + rng() * (isPalm ? 0.13 : 0.11),
+        w: (isPalm ? 0.25 : 0.21) + rng() * 0.036,
+        pitch: (isPalm ? 0.42 : 0.48) + rng() * 0.24,
+        droop: isPalm ? 0.80 : 0.72,
         light: i % 3 === 0,
       });
     }
@@ -5254,11 +5387,11 @@ function buildSpeciesPlantPrototype(pbr, aoTex, sp) {
 
 export function buildSpeciesPlantProp(tr, mats, aoTex, speciesId) {
   const sp = resolvePlantSpecies(speciesId);
-  const cacheKey = sp.id;
+  const cacheKey = isMobileSanctuaryPBR() ? `${sp.id}_256` : sp.id;
   let proto = _plantAssetCache.prototypes.get(cacheKey);
   if (!proto) {
     const pbr = getCachedPBRTextures();
-    proto = buildSpeciesPlantPrototype(pbr, aoTex || pbr.contactAO, sp);
+    proto = buildSpeciesPlantPrototype(pbr, aoTex || getPack("contactAO"), sp);
     _plantAssetCache.prototypes.set(cacheKey, proto);
   }
   return clonePlantPrototype(proto);
@@ -5274,20 +5407,35 @@ export function syncMultiPlants(props3d, plantIds, surfaceId = "desk", customPos
     ? [...new Set(plantIds.map((id) => resolvePlantSpecies(id).id).filter((id) => PLANT_SPECIES.some((s) => s.id === id) || ["pothos", "palm", "pilea"].includes(id)))].slice(0, 6)
     : [];
 
+  let changed = false;
+
   const legacyPlant = props3d.nodes.get("plant");
-  if (legacyPlant && legacyPlant.grp) legacyPlant.grp.visible = false;
+  if (legacyPlant && legacyPlant.grp && legacyPlant.grp.visible) {
+    legacyPlant.grp.visible = false;
+    changed = true;
+  }
 
   for (const [key, node] of props3d.nodes) {
     if (!key.startsWith("plant_")) continue;
     const spId = key.slice(6);
-    if (!want.includes(spId) && node.grp) {
+    if (!want.includes(spId) && node.grp && node.grp.visible) {
       node.grp.visible = false;
+      changed = true;
     }
   }
 
-  const slotBank = surfaceId === "side_table"
+  const isSideTable = surfaceId === "side_table";
+  const plantSurfaceScale = isSideTable ? 0.78 : 1.0;
+  const plantRadius = isSideTable ? 0.24 : 0.34;
+  const slotBank = isSideTable
     ? MULTI_PLANT_SLOTS.side_table
     : ((surfaceId === "on_bed" || surfaceId === "in_hands") ? MULTI_PLANT_SLOTS.flank : MULTI_PLANT_SLOTS.desk);
+
+  const surfaceChanged = props3d._lastPlantSurfaceId !== surfaceId;
+  if (surfaceChanged) {
+    props3d._lastPlantSurfaceId = surfaceId;
+    if (want.length > 0) changed = true;
+  }
 
   want.forEach((spId, idx) => {
     const key = `plant_${spId}`;
@@ -5296,7 +5444,7 @@ export function syncMultiPlants(props3d, plantIds, surfaceId = "desk", customPos
     const def = {
       id: key,
       nameKey: `sanc_plant_${spId}`,
-      r: 0.34,
+      r: plantRadius,
       mass: 1.3,
       mat: "ceramic",
       x: slot[0],
@@ -5310,337 +5458,418 @@ export function syncMultiPlants(props3d, plantIds, surfaceId = "desk", customPos
     if (!node) {
       const built = buildSpeciesPlantProp(props3d._tr, props3d._mats, props3d._aoTex, spId);
       built.grp.position.set(slot[0], 0, slot[1]);
+      built.grp.scale.setScalar(plantSurfaceScale);
       built.grp.traverse((obj) => {
         if (!obj.userData) obj.userData = {};
         obj.userData.propId = key;
       });
       props3d.group.add(built.grp);
       const phys = makeInitialPhys(slot[0], slot[1], 0, 0);
-      node = { ...built, def, phys };
+      node = { ...built, def, phys, _built: true, _plantSlotIdx: idx, _surfaceScale: plantSurfaceScale };
       props3d.nodes.set(key, node);
+      changed = true;
     } else {
-      node.def = def;
+      if (node._plantSlotIdx !== idx || surfaceChanged || node._surfaceScale !== plantSurfaceScale) {
+        node.def = def;
+        node._plantSlotIdx = idx;
+        node._surfaceScale = plantSurfaceScale;
+        node.grp.scale.setScalar(plantSurfaceScale);
+        changed = true;
+      }
+      if (!node.grp.visible) {
+        node.grp.visible = true;
+        changed = true;
+      }
     }
-    node.grp.visible = true;
   });
 
-  if (want.length) {
-    resetPropLayout(props3d.nodes, surfaceId, customPositions, layout);
+  if (changed) {
+    wakePropPhysics(props3d.nodes, 4);
+    if (want.length) {
+      resetPropLayout(props3d.nodes, surfaceId, customPositions, layout);
+    }
   }
 }
 
 // ---------------------------------------------------------------------------
-// Public API: buildAllDeskProps3D
+// Lazy On-Demand Material Registry (constructs PBR packs ONLY when a prop needs them)
 // ---------------------------------------------------------------------------
 
-export function buildAllDeskProps3D() {
+function createLazyPropMaterials(tr, pbr) {
+  const created = Object.create(null);
+  const factories = {
+    brass: () => {
+      const pk = pbr.getPack("brass");
+      return tr.mat(
+        new THREE.MeshStandardMaterial({
+          map: pk.map,
+          roughnessMap: pk.roughnessMap,
+          bumpMap: pk.bumpMap,
+          bumpScale: 0.0038,
+          metalness: 0.88,
+          roughness: 0.34,
+        })
+      );
+    },
+    polishedGold: () => {
+      const pk = pbr.getPack("brass");
+      return tr.mat(
+        new THREE.MeshStandardMaterial({
+          color: 0xe8be62,
+          roughnessMap: pk.roughnessMap,
+          metalness: 0.94,
+          roughness: 0.18,
+        })
+      );
+    },
+    felt: () => {
+      const pk = pbr.getPack("felt");
+      return tr.mat(
+        new THREE.MeshStandardMaterial({
+          map: pk.map,
+          bumpMap: pk.bumpMap,
+          bumpScale: 0.006,
+          roughness: 0.96,
+          metalness: 0.0,
+        })
+      );
+    },
+    cork: () => {
+      const pk = pbr.getPack("cork");
+      return tr.mat(
+        new THREE.MeshStandardMaterial({
+          map: pk.map,
+          roughnessMap: pk.roughnessMap,
+          bumpMap: pk.bumpMap,
+          bumpScale: 0.008,
+          metalness: 0.0,
+          roughness: 0.90,
+        })
+      );
+    },
+    stoneware: () => {
+      const pk = pbr.getPack("stoneware");
+      return tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xc2b0a0,
+          map: pk.map,
+          roughnessMap: pk.roughnessMap,
+          bumpMap: pk.bumpMap,
+          bumpScale: 0.004,
+          metalness: 0.04,
+          roughness: 0.38,
+          clearcoat: 0.45,
+          clearcoatRoughness: 0.22,
+          emissive: new THREE.Color(0x1e1814),
+          emissiveIntensity: 0.22,
+        })
+      );
+    },
+    coffeeLiquid: () =>
+      tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          map: pbr.getPack("coffeeCrema"),
+          roughness: 0.05,
+          metalness: 0.02,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.03,
+          reflectivity: 0.92,
+        })
+      ),
+    porcelain: () => {
+      const pk = pbr.getPack("porcelain");
+      return tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          map: pk.map,
+          roughnessMap: pk.roughnessMap,
+          roughness: 0.16,
+          metalness: 0.02,
+          clearcoat: 0.78,
+          clearcoatRoughness: 0.08,
+        })
+      );
+    },
+    teaLiquid: () =>
+      tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0x8a3a08,
+          emissive: 0x2c1002,
+          emissiveIntensity: 0.20,
+          transparent: true,
+          opacity: 0.84,
+          roughness: 0.04,
+          metalness: 0.08,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.03,
+          reflectivity: 1.0,
+          envMapIntensity: 1.8,
+        })
+      ),
+    beeswax: () => {
+      const pk = pbr.getPack("beeswax");
+      return tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          map: pk.map,
+          roughnessMap: pk.roughnessMap,
+          bumpMap: pk.bumpMap,
+          bumpScale: 0.005,
+          emissive: 0x663d12,
+          emissiveIntensity: 0.18,
+          metalness: 0.0,
+          roughness: 0.42,
+          clearcoat: 0.22,
+          clearcoatRoughness: 0.35,
+          sheen: 0.25,
+          sheenColor: new THREE.Color(0xffd28c),
+        })
+      );
+    },
+    wick: () =>
+      tr.mat(
+        new THREE.MeshStandardMaterial({
+          color: 0x161210,
+          emissive: 0x551c06,
+          emissiveIntensity: 0.40,
+          roughness: 0.92,
+        })
+      ),
+    rubyGlass: () =>
+      tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xc2121e,
+          emissive: 0x9e1018,
+          emissiveIntensity: 0.48,
+          transparent: true,
+          opacity: 0.72,
+          roughness: 0.06,
+          metalness: 0.10,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.03,
+          reflectivity: 1.0,
+          envMapIntensity: 2.0,
+        })
+      ),
+    lampadaOil: () =>
+      tr.mat(
+        new THREE.MeshStandardMaterial({
+          color: 0x5c140a,
+          emissive: 0xd93818,
+          emissiveIntensity: 0.48,
+          roughness: 0.08,
+        })
+      ),
+    emeraldOuter: () =>
+      tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0x0b7338,
+          emissive: 0x085426,
+          emissiveIntensity: 0.45,
+          transparent: true,
+          opacity: 0.86,
+          roughness: 0.06,
+          metalness: 0.10,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.03,
+          reflectivity: 1.0,
+          envMapIntensity: 2.0,
+          side: THREE.FrontSide,
+        })
+      ),
+    emeraldInner: () =>
+      tr.mat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfff3d0,
+          emissive: 0xffd57c,
+          emissiveIntensity: 0.95,
+          roughness: 0.28,
+          side: THREE.BackSide,
+        })
+      ),
+    lampBulb: () =>
+      tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xfff6dc,
+          emissive: 0xffd888,
+          emissiveIntensity: 1.2,
+          roughness: 0.16,
+          metalness: 0.05,
+          clearcoat: 0.8,
+          envMapIntensity: 1.6,
+        })
+      ),
+    tortoise: () =>
+      tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          map: pbr.getPack("tortoise"),
+          roughness: 0.18,
+          metalness: 0.04,
+          clearcoat: 0.85,
+          clearcoatRoughness: 0.10,
+        })
+      ),
+    spectacleLens: () =>
+      tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xe6f2fa,
+          transparent: true,
+          opacity: 0.26,
+          roughness: 0.05,
+          metalness: 0.12,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.03,
+          reflectivity: 1.0,
+          envMapIntensity: 2.2,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      ),
+    walnut: () => {
+      const pk = pbr.getPack("walnut");
+      return tr.mat(
+        new THREE.MeshStandardMaterial({
+          map: pk.map,
+          roughnessMap: pk.roughnessMap,
+          bumpMap: pk.bumpMap,
+          bumpScale: 0.005,
+          metalness: 0.04,
+          roughness: 0.42,
+        })
+      );
+    },
+    clearGlass: () =>
+      tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xeaf4fb,
+          transparent: true,
+          opacity: 0.28,
+          roughness: 0.05,
+          metalness: 0.12,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.03,
+          reflectivity: 1.0,
+          envMapIntensity: 2.2,
+          depthWrite: false,
+        })
+      ),
+    watchCrystal: () =>
+      tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xeff7fc,
+          transparent: true,
+          opacity: 0.24,
+          roughness: 0.05,
+          metalness: 0.12,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.03,
+          reflectivity: 1.0,
+          envMapIntensity: 2.2,
+          depthWrite: false,
+        })
+      ),
+    sand: () => {
+      const pk = pbr.getPack("sand");
+      return tr.mat(
+        new THREE.MeshStandardMaterial({
+          map: pk.map,
+          bumpMap: pk.bumpMap,
+          bumpScale: 0.005,
+          emissive: 0x3b2708,
+          emissiveIntensity: 0.08,
+          roughness: 0.88,
+          metalness: 0.02,
+        })
+      );
+    },
+    watchDial: () =>
+      tr.mat(
+        new THREE.MeshStandardMaterial({
+          map: pbr.getPack("watchDial"),
+          roughness: 0.22,
+          metalness: 0.02,
+        })
+      ),
+    bluedSteel: () =>
+      tr.mat(
+        new THREE.MeshStandardMaterial({
+          color: 0x162238,
+          metalness: 0.85,
+          roughness: 0.24,
+        })
+      ),
+    crimsonHand: () =>
+      tr.mat(
+        new THREE.MeshStandardMaterial({
+          color: 0xb01e1c,
+          metalness: 0.45,
+          roughness: 0.28,
+        })
+      ),
+    indigoInk: () =>
+      tr.mat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0x0a0d22,
+          roughness: 0.06,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.04,
+        })
+      ),
+    quillShaft: () =>
+      tr.mat(
+        new THREE.MeshStandardMaterial({
+          color: 0xeee4cf,
+          roughness: 0.42,
+          metalness: 0.02,
+        })
+      ),
+    feather: () =>
+      tr.mat(
+        new THREE.MeshStandardMaterial({
+          map: pbr.getPack("feather"),
+          alphaTest: 0.28,
+          side: THREE.DoubleSide,
+          roughness: 0.68,
+          metalness: 0.0,
+        })
+      ),
+  };
+
+  const mats = {};
+  for (const key of Object.keys(factories)) {
+    Object.defineProperty(mats, key, {
+      enumerable: true,
+      get() {
+        if (!created[key]) {
+          created[key] = factories[key]();
+        }
+        return created[key];
+      },
+    });
+  }
+  return mats;
+}
+
+// ---------------------------------------------------------------------------
+// Public API: buildAllDeskProps3D (lazy on-demand prop construction)
+// ---------------------------------------------------------------------------
+
+export function buildAllDeskProps3D(enabledIds = null) {
   const tr = createTracker();
   const pbr = getCachedPBRTextures();
-  const aoTex = pbr.contactAO;
-
-  const mats = {
-    brass: tr.mat(
-      new THREE.MeshStandardMaterial({
-        map: pbr.brass.map,
-        roughnessMap: pbr.brass.roughnessMap,
-        bumpMap: pbr.brass.bumpMap,
-        bumpScale: 0.0038,
-        metalness: 0.88,
-        roughness: 0.34,
-      })
-    ),
-    polishedGold: tr.mat(
-      new THREE.MeshStandardMaterial({
-        color: 0xe8be62,
-        roughnessMap: pbr.brass.roughnessMap,
-        metalness: 0.94,
-        roughness: 0.18,
-      })
-    ),
-    felt: tr.mat(
-      new THREE.MeshStandardMaterial({
-        map: pbr.felt.map,
-        bumpMap: pbr.felt.bumpMap,
-        bumpScale: 0.006,
-        roughness: 0.96,
-        metalness: 0.0,
-      })
-    ),
-    cork: tr.mat(
-      new THREE.MeshStandardMaterial({
-        map: pbr.cork.map,
-        roughnessMap: pbr.cork.roughnessMap,
-        bumpMap: pbr.cork.bumpMap,
-        bumpScale: 0.008,
-        metalness: 0.0,
-        roughness: 0.90,
-      })
-    ),
-    stoneware: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xc2b0a0,
-        map: pbr.stoneware.map,
-        roughnessMap: pbr.stoneware.roughnessMap,
-        bumpMap: pbr.stoneware.bumpMap,
-        bumpScale: 0.004,
-        metalness: 0.04,
-        roughness: 0.38,
-        clearcoat: 0.45,
-        clearcoatRoughness: 0.22,
-        emissive: new THREE.Color(0x1e1814),
-        emissiveIntensity: 0.22,
-      })
-    ),
-    coffeeLiquid: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        map: pbr.coffeeCrema,
-        roughness: 0.05,
-        metalness: 0.02,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        reflectivity: 0.92,
-      })
-    ),
-    porcelain: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        map: pbr.porcelain.map,
-        roughnessMap: pbr.porcelain.roughnessMap,
-        roughness: 0.16,
-        metalness: 0.02,
-        clearcoat: 0.78,
-        clearcoatRoughness: 0.08,
-      })
-    ),
-    teaLiquid: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0x8a3a08,
-        emissive: 0x2c1002,
-        emissiveIntensity: 0.20,
-        transparent: true,
-        opacity: 0.84,
-        roughness: 0.04,
-        metalness: 0.08,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        reflectivity: 1.0,
-        envMapIntensity: 1.8,
-      })
-    ),
-    beeswax: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        map: pbr.beeswax.map,
-        roughnessMap: pbr.beeswax.roughnessMap,
-        bumpMap: pbr.beeswax.bumpMap,
-        bumpScale: 0.005,
-        emissive: 0x663d12,
-        emissiveIntensity: 0.18,
-        metalness: 0.0,
-        roughness: 0.42,
-        clearcoat: 0.22,
-        clearcoatRoughness: 0.35,
-        sheen: 0.25,
-        sheenColor: new THREE.Color(0xffd28c),
-      })
-    ),
-    wick: tr.mat(
-      new THREE.MeshStandardMaterial({
-        color: 0x161210,
-        emissive: 0x551c06,
-        emissiveIntensity: 0.40,
-        roughness: 0.92,
-      })
-    ),
-    rubyGlass: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xc2121e,
-        emissive: 0x9e1018,
-        emissiveIntensity: 0.56,
-        transparent: true,
-        opacity: 0.72,
-        roughness: 0.06,
-        metalness: 0.10,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        reflectivity: 1.0,
-        envMapIntensity: 2.0,
-      })
-    ),
-    lampadaOil: tr.mat(
-      new THREE.MeshStandardMaterial({
-        color: 0x5c140a,
-        emissive: 0xd93818,
-        emissiveIntensity: 0.55,
-        roughness: 0.08,
-      })
-    ),
-    emeraldOuter: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0x0b7338,
-        emissive: 0x085426,
-        emissiveIntensity: 0.52,
-        transparent: true,
-        opacity: 0.86,
-        roughness: 0.06,
-        metalness: 0.10,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        reflectivity: 1.0,
-        envMapIntensity: 2.0,
-        side: THREE.FrontSide,
-      })
-    ),
-    emeraldInner: tr.mat(
-      new THREE.MeshStandardMaterial({
-        color: 0xfff3d0,
-        emissive: 0xffd57c,
-        emissiveIntensity: 1.05,
-        roughness: 0.28,
-        side: THREE.BackSide,
-      })
-    ),
-    lampBulb: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xfff6dc,
-        emissive: 0xffd888,
-        emissiveIntensity: 1.65,
-        roughness: 0.16,
-        metalness: 0.05,
-        clearcoat: 0.8,
-        envMapIntensity: 1.6,
-      })
-    ),
-    tortoise: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        map: pbr.tortoise,
-        roughness: 0.18,
-        metalness: 0.04,
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.10,
-      })
-    ),
-    spectacleLens: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xe6f2fa,
-        transparent: true,
-        opacity: 0.26,
-        roughness: 0.05,
-        metalness: 0.12,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        reflectivity: 1.0,
-        envMapIntensity: 2.2,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
-    ),
-    walnut: tr.mat(
-      new THREE.MeshStandardMaterial({
-        map: pbr.walnut.map,
-        roughnessMap: pbr.walnut.roughnessMap,
-        bumpMap: pbr.walnut.bumpMap,
-        bumpScale: 0.005,
-        metalness: 0.04,
-        roughness: 0.42,
-      })
-    ),
-    clearGlass: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xeaf4fb,
-        transparent: true,
-        opacity: 0.28,
-        roughness: 0.05,
-        metalness: 0.12,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        reflectivity: 1.0,
-        envMapIntensity: 2.2,
-        depthWrite: false,
-      })
-    ),
-    watchCrystal: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xeff7fc,
-        transparent: true,
-        opacity: 0.24,
-        roughness: 0.05,
-        metalness: 0.12,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        reflectivity: 1.0,
-        envMapIntensity: 2.2,
-        depthWrite: false,
-      })
-    ),
-    sand: tr.mat(
-      new THREE.MeshStandardMaterial({
-        map: pbr.sand.map,
-        bumpMap: pbr.sand.bumpMap,
-        bumpScale: 0.005,
-        emissive: 0x3b2708,
-        emissiveIntensity: 0.08,
-        roughness: 0.88,
-        metalness: 0.02,
-      })
-    ),
-    watchDial: tr.mat(
-      new THREE.MeshStandardMaterial({
-        map: pbr.watchDial,
-        roughness: 0.22,
-        metalness: 0.02,
-      })
-    ),
-    bluedSteel: tr.mat(
-      new THREE.MeshStandardMaterial({
-        color: 0x162238,
-        metalness: 0.85,
-        roughness: 0.24,
-      })
-    ),
-    crimsonHand: tr.mat(
-      new THREE.MeshStandardMaterial({
-        color: 0xb01e1c,
-        metalness: 0.45,
-        roughness: 0.28,
-      })
-    ),
-    indigoInk: tr.mat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0x0a0d22,
-        roughness: 0.06,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
-      })
-    ),
-    quillShaft: tr.mat(
-      new THREE.MeshStandardMaterial({
-        color: 0xeee4cf,
-        roughness: 0.42,
-        metalness: 0.02,
-      })
-    ),
-    feather: tr.mat(
-      new THREE.MeshStandardMaterial({
-        map: pbr.feather,
-        alphaTest: 0.28,
-        side: THREE.DoubleSide,
-        roughness: 0.68,
-        metalness: 0.0,
-      })
-    ),
-  };
-  warmUpBotanicalAssets();
+  let _cachedAoTex = null;
+  const getAoTex = () => _cachedAoTex || (_cachedAoTex = getPack("contactAO"));
+  const mats = createLazyPropMaterials(tr, pbr);
 
   const builders = {
-    coffee: () => buildCoffeeProp(tr, mats, aoTex),
-    tea: () => buildTeaProp(tr, mats, aoTex),
-    candle: () => buildCandleProp(tr, mats, aoTex),
-    lampada: () => buildLampadaProp(tr, mats, aoTex),
-    lamp: () => buildLampProp(tr, mats, aoTex),
-    spectacles: () => buildSpectaclesProp(tr, mats, aoTex),
-    hourglass: () => buildHourglassProp(tr, mats, aoTex),
-    pocket_watch: () => buildPocketWatchProp(tr, mats, aoTex),
-    inkwell: () => buildInkwellProp(tr, mats, aoTex),
-    plant: () => buildPlantProp(tr, mats, aoTex),
+    coffee: () => buildCoffeeProp(tr, mats, getAoTex()),
+    tea: () => buildTeaProp(tr, mats, getAoTex()),
+    candle: () => buildCandleProp(tr, mats, getAoTex()),
+    lampada: () => buildLampadaProp(tr, mats, getAoTex()),
+    lamp: () => buildLampProp(tr, mats, getAoTex()),
+    spectacles: () => buildSpectaclesProp(tr, mats, getAoTex()),
+    hourglass: () => buildHourglassProp(tr, mats, getAoTex()),
+    pocket_watch: () => buildPocketWatchProp(tr, mats, getAoTex()),
+    inkwell: () => buildInkwellProp(tr, mats, getAoTex()),
+    plant: () => buildPlantProp(tr, mats, getAoTex()),
   };
 
   const group = new THREE.Group();
@@ -5648,34 +5877,146 @@ export function buildAllDeskProps3D() {
   const nodes = new Map();
   const lights = { candle: null, lampada: null, lamp: null };
 
-  for (const def of PROP_DEFS) {
-    const built = builders[def.id]();
-    const startX = def.defaults && def.defaults.desk ? def.defaults.desk[0] : def.x;
-    const startZ = def.defaults && def.defaults.desk ? def.defaults.desk[1] : def.z;
-    built.grp.position.set(startX, 0, startZ);
-    built.grp.traverse((obj) => {
+  function ensurePropBuilt(id) {
+    const node = nodes.get(id);
+    if (!node || node._built) return node || null;
+    const builder = builders[id];
+    if (!builder) return node;
+    const built = builder();
+    const shellGrp = node.grp;
+    while (built.grp.children.length > 0) {
+      shellGrp.add(built.grp.children[0]);
+    }
+    shellGrp.traverse((obj) => {
       if (!obj.userData) obj.userData = {};
-      obj.userData.propId = def.id;
+      obj.userData.propId = id;
     });
-    group.add(built.grp);
-    const phys = makeInitialPhys(startX, startZ, 0, 0);
-    nodes.set(def.id, { ...built, def, phys });
-    if (def.id === "candle") lights.candle = built.light;
-    if (def.id === "lampada") lights.lampada = built.light;
-    if (def.id === "lamp") lights.lamp = built.light;
+    for (const k of Object.keys(built)) {
+      if (k === "grp") continue;
+      node[k] = built[k];
+    }
+    if (id === "candle") lights.candle = built.light || null;
+    if (id === "lampada") lights.lampada = built.light || null;
+    if (id === "lamp") lights.lamp = built.light || null;
+    node._built = true;
+    if (shellGrp.parent !== group) {
+      group.add(shellGrp);
+    }
+    wakePropPhysics(nodes, 4);
+    return node;
   }
 
-  return {
+  for (const def of PROP_DEFS) {
+    const startX = def.defaults && def.defaults.desk ? def.defaults.desk[0] : def.x;
+    const startZ = def.defaults && def.defaults.desk ? def.defaults.desk[1] : def.z;
+    const shellGrp = new THREE.Group();
+    shellGrp.name = `prop_${def.id}`;
+    shellGrp.userData.propId = def.id;
+    shellGrp.position.set(startX, 0, startZ);
+    const phys = makeInitialPhys(startX, startZ, 0, 0);
+    const node = {
+      grp: shellGrp,
+      def,
+      phys,
+      light: null,
+      _built: false,
+      _litMix: 0,
+    };
+
+    let _visible = false;
+    Object.defineProperty(shellGrp, "visible", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return _visible;
+      },
+      set(val) {
+        const next = Boolean(val);
+        if (next && !node._built) {
+          ensurePropBuilt(def.id);
+        }
+        if (next !== _visible) {
+          _visible = next;
+          if (!next && node.light) {
+            node.light.visible = false;
+          }
+          wakePropPhysics(nodes, 4);
+        }
+      },
+    });
+
+    nodes.set(def.id, node);
+  }
+
+  function syncEnabledProps(enabledSet) {
+    const want = enabledSet instanceof Set
+      ? enabledSet
+      : new Set(Array.isArray(enabledSet) ? enabledSet : []);
+    let changed = false;
+    for (const [id, node] of nodes) {
+      if (id === "plant" || id.startsWith("plant_")) continue;
+      const on = want.has(id);
+      if (on && !node._built) {
+        ensurePropBuilt(id);
+        changed = true;
+      }
+      if (node.grp && node.grp.visible !== on) {
+        node.grp.visible = on;
+        changed = true;
+      }
+    }
+    if (changed) wakePropPhysics(nodes, 4);
+    return changed;
+  }
+
+  const controller = {
     group,
     nodes,
+    items: nodes,
     lights,
     _tr: tr,
     _mats: mats,
-    _aoTex: aoTex,
+    get _aoTex() {
+      return getAoTex();
+    },
+    ensurePropBuilt,
+    syncEnabledProps,
+    syncVisibleProps: syncEnabledProps,
+    wakePhysics(frames = 4) {
+      wakePropPhysics(nodes, frames);
+    },
+    startDrag() {
+      wakePropPhysics(nodes, 4);
+    },
+    moveDrag() {
+      wakePropPhysics(nodes, 4);
+    },
+    isPhysicsSettled() {
+      const st = _physicsStateMap.get(nodes);
+      return Boolean(st && st.settled);
+    },
+    syncMultiPlants(plantIds, surfaceId = "desk", customPositions = null, layout = null) {
+      return syncMultiPlants(controller, plantIds, surfaceId, customPositions, layout);
+    },
+    resetPropLayout(surfaceId = "desk", customPositions = null, layout = null) {
+      return resetPropLayout(nodes, surfaceId, customPositions, layout);
+    },
+    stepPropPhysics(dt = 0.016, layout = null, dragState = null, onBump = null, envDraft = null) {
+      return stepPropPhysics(nodes, dt, layout, dragState, onBump, envDraft);
+    },
+    updateDeskProps3D(t = 0, dt = 0.016, state = null) {
+      return updateDeskProps3D(nodes, t, dt, state);
+    },
     dispose() {
       tr.dispose();
     },
   };
+
+  if (enabledIds !== null && enabledIds !== undefined) {
+    syncEnabledProps(enabledIds);
+  }
+
+  return controller;
 }
 
 // ---------------------------------------------------------------------------
@@ -5951,6 +6292,27 @@ function measureSolidMinYWorld(group) {
   return _scratchCheckBox.isEmpty() ? 0 : _scratchCheckBox.min.y;
 }
 
+function getEffectiveBookBoxForProp(propId, r, baseBox, extraPad = 0) {
+  if (!baseBox) return null;
+  let padX = extraPad;
+  let padMinZ = extraPad;
+  let padMaxZ = extraPad;
+  const isPlant = propId === "plant" || (typeof propId === "string" && propId.startsWith("plant_"));
+  if (isPlant && Number.isFinite(baseBox.plantClearX)) {
+    padX = Math.max(padX, Math.max(0, baseBox.plantClearX - r));
+  }
+  if (propId === "lamp" && Number.isFinite(baseBox.lampClearZ)) {
+    padMinZ = Math.max(padMinZ, Math.max(0, baseBox.lampClearZ - r));
+  }
+  return {
+    minX: baseBox.minX - padX,
+    maxX: baseBox.maxX + padX,
+    minZ: baseBox.minZ - padMinZ,
+    maxZ: baseBox.maxZ + padMaxZ,
+    surfaceY: baseBox.surfaceY,
+  };
+}
+
 export function resetPropLayout(nodes, surfaceId = "desk", customPositions = null, layout = null) {
   if (!nodes) return;
   const zones = getZoneList(layout);
@@ -5980,16 +6342,6 @@ export function resetPropLayout(nodes, surfaceId = "desk", customPositions = nul
     }
     entries.push({ id, node, p: node.phys, r: node.def.r || 0.25, mass: node.def.mass || 1.0, visible: Boolean(node.grp.visible) });
   }
-
-  const paddedBookBox = bookBox
-    ? {
-        minX: bookBox.minX - 0.12,
-        maxX: bookBox.maxX + 0.12,
-        minZ: bookBox.minZ - 0.12,
-        maxZ: bookBox.maxZ + 0.12,
-        surfaceY: bookBox.surfaceY,
-      }
-    : null;
 
   for (let pass = 0; pass < 18; pass++) {
     for (let i = 0; i < entries.length; i++) {
@@ -6024,8 +6376,9 @@ export function resetPropLayout(nodes, surfaceId = "desk", customPositions = nul
       const E = entries[i];
       if (!E.visible) continue;
       const zone = zones[clamp(E.p.zoneIdx, 0, zones.length - 1)];
-      if (paddedBookBox && Math.abs(E.p.surfaceY - (Number.isFinite(paddedBookBox.surfaceY) ? paddedBookBox.surfaceY : 0)) < 0.12) {
-        resolveCircleBox(E.p, E.r, paddedBookBox, false);
+      if (bookBox && Math.abs(E.p.surfaceY - (Number.isFinite(bookBox.surfaceY) ? bookBox.surfaceY : 0)) < 0.12) {
+        const effBox = getEffectiveBookBoxForProp(E.id, E.r, bookBox, 0.12);
+        resolveCircleBox(E.p, E.r, effBox, false);
       }
       for (let k = 0; k < obstacles.length; k++) {
         const obs = obstacles[k];
@@ -6044,6 +6397,27 @@ export function resetPropLayout(nodes, surfaceId = "desk", customPositions = nul
     E.node.grp.position.set(E.p.x, E.p.surfaceY, E.p.z);
     applyNodeMotionFX(E.node, E.p);
   }
+  wakePropPhysics(nodes, 2);
+}
+
+export function wakePropPhysics(nodes, frames = 2) {
+  if (!nodes) return;
+  let st = _physicsStateMap.get(nodes);
+  if (!st) {
+    st = {
+      clock: 0,
+      bumpTimes: new Map(),
+      settled: false,
+      wakeFrames: frames,
+      lastVisibleSig: "",
+      lastLayoutSig: "",
+    };
+    _physicsStateMap.set(nodes, st);
+  } else {
+    st.settled = false;
+    if (frames > st.wakeFrames) st.wakeFrames = frames;
+  }
+  nodes._physicsSettled = false;
 }
 
 export function stepPropPhysics(nodes, dt = 0.016, layout = null, dragState = null, onBump = null, envDraft = null) {
@@ -6053,7 +6427,14 @@ export function stepPropPhysics(nodes, dt = 0.016, layout = null, dragState = nu
 
   let st = _physicsStateMap.get(nodes);
   if (!st) {
-    st = { clock: 0, bumpTimes: new Map() };
+    st = {
+      clock: 0,
+      bumpTimes: new Map(),
+      settled: false,
+      wakeFrames: 2,
+      lastVisibleSig: "",
+      lastLayoutSig: "",
+    };
     _physicsStateMap.set(nodes, st);
   }
   st.clock += safeDt;
@@ -6066,48 +6447,52 @@ export function stepPropPhysics(nodes, dt = 0.016, layout = null, dragState = nu
   const rawTz = dragState && Number.isFinite(dragState.targetZ) ? dragState.targetZ : (dragState && Number.isFinite(dragState.z) ? dragState.z : null);
   const hasDragTarget = dragId !== null && rawTx !== null && rawTz !== null;
 
+  const obs0 = obstacles.length > 0 ? obstacles[0] : null;
+  const layoutSig = `${zones.length}:${zones[0] ? (zones[0].id || zones[0].surfaceY || 0) : 0}:${bookBox ? bookBox.minX : 0}:${obstacles.length}:${obs0 ? `${Math.round((obs0.x || 0) * 100)},${Math.round((obs0.z || 0) * 100)}` : ""}`;
+  if (layoutSig !== st.lastLayoutSig) {
+    st.lastLayoutSig = layoutSig;
+    st.settled = false;
+    if (st.wakeFrames < 2) st.wakeFrames = 2;
+  }
+
+  if (dragId !== null) {
+    st.settled = false;
+    if (st.wakeFrames < 4) st.wakeFrames = 4;
+  }
+
   const entries = _scratchPhysEntries;
   entries.length = 0;
+  let maxSpeedSq = 0;
+  let maxLiftY = 0;
+  let anySpringActive = false;
+  let visibleSig = "";
+
   for (const [id, node] of nodes) {
     if (!node || !node.def || !node.grp || !node.grp.visible) continue;
+    visibleSig += `${id}|`;
     if (!node.phys) {
       const zi = findSupportZoneIndex(node.grp.position.x, node.grp.position.z, zones);
       const sy = Number.isFinite(zones[zi].surfaceY) ? zones[zi].surfaceY : 0;
       node.phys = makeInitialPhys(node.grp.position.x, node.grp.position.z, zi, sy);
+      st.settled = false;
     }
     const p = node.phys;
-    p.prevVx = p.vx;
-    p.prevVz = p.vz;
-
-    if (id === dragId && hasDragTarget) {
-      const zi = findSupportZoneIndex(rawTx, rawTz, zones);
-      p.zoneIdx = zi;
-      p.surfaceY = Number.isFinite(zones[zi].surfaceY) ? zones[zi].surfaceY : 0;
-      const dx = rawTx - p.x;
-      const dz = rawTz - p.z;
-      const springK = 165.0;
-      const springC = 21.0;
-      p.vx += (dx * springK - p.vx * springC) * safeDt;
-      p.vz += (dz * springK - p.vz * springC) * safeDt;
-      const spd = Math.hypot(p.vx, p.vz);
-      if (spd > 14.0) {
-        p.vx = (p.vx / spd) * 14.0;
-        p.vz = (p.vz / spd) * 14.0;
+    const spdSq = p.vx * p.vx + p.vz * p.vz;
+    if (spdSq > maxSpeedSq) maxSpeedSq = spdSq;
+    const ly = typeof p.liftY === "number" ? p.liftY : 0;
+    if (ly > maxLiftY) maxLiftY = ly;
+    if (!anySpringActive) {
+      if (
+        Math.abs(p.tiltX) > 1e-4 || Math.abs(p.tiltZ) > 1e-4 ||
+        Math.abs(p.tiltVx) > 1e-4 || Math.abs(p.tiltVz) > 1e-4 ||
+        Math.abs(p.sloshX) > 1e-4 || Math.abs(p.sloshZ) > 1e-4 ||
+        Math.abs(p.sloshVx) > 1e-4 || Math.abs(p.sloshVz) > 1e-4 ||
+        Math.abs(p.chainX) > 1e-4 || Math.abs(p.chainZ) > 1e-4 ||
+        Math.abs(p.chainVx) > 1e-4 || Math.abs(p.chainVz) > 1e-4
+      ) {
+        anySpringActive = true;
       }
-      p.x += p.vx * safeDt;
-      p.z += p.vz * safeDt;
-    } else {
-      const damp = Math.exp(-9.5 * safeDt);
-      p.vx *= damp;
-      p.vz *= damp;
-      if (Math.hypot(p.vx, p.vz) < 0.002) {
-        p.vx = 0;
-        p.vz = 0;
-      }
-      p.x += p.vx * safeDt;
-      p.z += p.vz * safeDt;
     }
-
     entries.push({
       id,
       node,
@@ -6118,90 +6503,170 @@ export function stepPropPhysics(nodes, dt = 0.016, layout = null, dragState = nu
     });
   }
 
-  const pairImpacts = _scratchPairImpacts;
-  pairImpacts.clear();
+  if (visibleSig !== st.lastVisibleSig) {
+    st.lastVisibleSig = visibleSig;
+    st.settled = false;
+    if (st.wakeFrames < 2) st.wakeFrames = 2;
+  }
 
-  for (let pass = 0; pass < 6; pass++) {
+  if (entries.length === 0) {
+    st.settled = true;
+    nodes._physicsSettled = true;
+    return;
+  }
+
+  const needRigidBody = !st.settled || st.wakeFrames > 0 || hasDragTarget || maxSpeedSq >= 1e-6 || maxLiftY > 0.0005;
+
+  const hasEnvDraft = Boolean(
+    envDraft && (
+      (Number.isFinite(envDraft.gustX) && Math.abs(envDraft.gustX) > 1e-4) ||
+      (Number.isFinite(envDraft.gustZ) && Math.abs(envDraft.gustZ) > 1e-4) ||
+      (Number.isFinite(envDraft.mouseVx) && Math.abs(envDraft.mouseVx) > 0.05) ||
+      (Number.isFinite(envDraft.mouseVz) && Math.abs(envDraft.mouseVz) > 0.05) ||
+      (Number.isFinite(envDraft.stormDraft) && Math.abs(envDraft.stormDraft) > 1e-4)
+    )
+  );
+
+  // Sleep completely (0.00ms) while reading when all props & reactive springs are settled
+  if (!needRigidBody && !anySpringActive && !hasEnvDraft) {
+    nodes._physicsSettled = true;
+    return;
+  }
+
+  let hadCollision = false;
+
+  if (needRigidBody) {
     for (let i = 0; i < entries.length; i++) {
-      const A = entries[i];
-      for (let j = i + 1; j < entries.length; j++) {
-        const B = entries[j];
-        if (Math.abs(A.p.surfaceY - B.p.surfaceY) >= 0.12) continue;
-        const minDist = A.r + B.r;
-        const dx = B.p.x - A.p.x;
-        const dz = B.p.z - A.p.z;
-        const d = Math.hypot(dx, dz);
-        if (d < minDist) {
-          const ang = d > 1e-6 ? Math.atan2(dz, dx) : ((i * 1.7 + j * 2.3) % (Math.PI * 2));
-          const nx = d > 1e-6 ? dx / d : Math.cos(ang);
-          const nz = d > 1e-6 ? dz / d : Math.sin(ang);
-          const overlap = minDist - d;
-          const invA = (A.isDragged ? 0.15 : 1.0) / A.mass;
-          const invB = (B.isDragged ? 0.15 : 1.0) / B.mass;
-          const invSum = invA + invB;
+      const E = entries[i];
+      const p = E.p;
+      p.prevVx = p.vx;
+      p.prevVz = p.vz;
 
-          A.p.x -= nx * overlap * (invA / invSum);
-          A.p.z -= nz * overlap * (invA / invSum);
-          B.p.x += nx * overlap * (invB / invSum);
-          B.p.z += nz * overlap * (invB / invSum);
+      if (E.isDragged) {
+        const zi = findSupportZoneIndex(rawTx, rawTz, zones);
+        p.zoneIdx = zi;
+        p.surfaceY = Number.isFinite(zones[zi].surfaceY) ? zones[zi].surfaceY : 0;
+        const dx = rawTx - p.x;
+        const dz = rawTz - p.z;
+        const springK = 165.0;
+        const springC = 21.0;
+        p.vx += (dx * springK - p.vx * springC) * safeDt;
+        p.vz += (dz * springK - p.vz * springC) * safeDt;
+        const spd = Math.hypot(p.vx, p.vz);
+        if (spd > 14.0) {
+          p.vx = (p.vx / spd) * 14.0;
+          p.vz = (p.vz / spd) * 14.0;
+        }
+        p.x += p.vx * safeDt;
+        p.z += p.vz * safeDt;
+      } else {
+        const damp = Math.exp(-9.5 * safeDt);
+        p.vx *= damp;
+        p.vz *= damp;
+        if (p.vx * p.vx + p.vz * p.vz < 1e-6) {
+          p.vx = 0;
+          p.vz = 0;
+        }
+        p.x += p.vx * safeDt;
+        p.z += p.vz * safeDt;
+      }
+    }
 
-          const rvx = B.p.vx - A.p.vx;
-          const rvz = B.p.vz - A.p.vz;
-          const velAlongN = rvx * nx + rvz * nz;
-          if (velAlongN < 0) {
-            const impactSpeed = -velAlongN;
-            const restitution = impactSpeed < 0.08 ? 0.0 : 0.20;
-            const impulse = (-(1 + restitution) * velAlongN) / invSum;
-            A.p.vx -= impulse * invA * nx;
-            A.p.vz -= impulse * invA * nz;
-            B.p.vx += impulse * invB * nx;
-            B.p.vz += impulse * invB * nz;
-            if (typeof onBump === "function" && impactSpeed > 0.18) {
-              const key = A.id < B.id ? `${A.id}|${B.id}` : `${B.id}|${A.id}`;
-              const prev = pairImpacts.get(key);
-              if (!prev || impactSpeed > prev.speed) {
-                pairImpacts.set(key, { a: A.id, b: B.id, speed: impactSpeed });
+    const pairImpacts = _scratchPairImpacts;
+    pairImpacts.clear();
+
+    for (let pass = 0; pass < 6; pass++) {
+      for (let i = 0; i < entries.length; i++) {
+        const A = entries[i];
+        for (let j = i + 1; j < entries.length; j++) {
+          const B = entries[j];
+          if (Math.abs(A.p.surfaceY - B.p.surfaceY) >= 0.12) continue;
+          const minDist = A.r + B.r;
+          const dx = B.p.x - A.p.x;
+          const dz = B.p.z - A.p.z;
+          const d = Math.hypot(dx, dz);
+          if (d < minDist) {
+            hadCollision = true;
+            const ang = d > 1e-6 ? Math.atan2(dz, dx) : ((i * 1.7 + j * 2.3) % (Math.PI * 2));
+            const nx = d > 1e-6 ? dx / d : Math.cos(ang);
+            const nz = d > 1e-6 ? dz / d : Math.sin(ang);
+            const overlap = minDist - d;
+            const invA = (A.isDragged ? 0.15 : 1.0) / A.mass;
+            const invB = (B.isDragged ? 0.15 : 1.0) / B.mass;
+            const invSum = invA + invB;
+
+            A.p.x -= nx * overlap * (invA / invSum);
+            A.p.z -= nz * overlap * (invA / invSum);
+            B.p.x += nx * overlap * (invB / invSum);
+            B.p.z += nz * overlap * (invB / invSum);
+
+            const rvx = B.p.vx - A.p.vx;
+            const rvz = B.p.vz - A.p.vz;
+            const velAlongN = rvx * nx + rvz * nz;
+            if (velAlongN < 0) {
+              const impactSpeed = -velAlongN;
+              const restitution = impactSpeed < 0.08 ? 0.0 : 0.20;
+              const impulse = (-(1 + restitution) * velAlongN) / invSum;
+              A.p.vx -= impulse * invA * nx;
+              A.p.vz -= impulse * invA * nz;
+              B.p.vx += impulse * invB * nx;
+              B.p.vz += impulse * invB * nz;
+              if (typeof onBump === "function" && impactSpeed > 0.18) {
+                const key = A.id < B.id ? `${A.id}|${B.id}` : `${B.id}|${A.id}`;
+                const prev = pairImpacts.get(key);
+                if (!prev || impactSpeed > prev.speed) {
+                  pairImpacts.set(key, { a: A.id, b: B.id, speed: impactSpeed });
+                }
               }
             }
           }
         }
       }
-    }
 
-    for (let i = 0; i < entries.length; i++) {
-      const E = entries[i];
-      const zone = zones[clamp(E.p.zoneIdx, 0, zones.length - 1)];
-      if (!E.isDragged && bookBox && Math.abs(E.p.surfaceY - (Number.isFinite(bookBox.surfaceY) ? bookBox.surfaceY : 0)) < 0.12) {
-        resolveCircleBox(E.p, E.r, bookBox, true);
-      }
-      for (let k = 0; k < obstacles.length; k++) {
-        const obs = obstacles[k];
-        if (!obs || !Number.isFinite(obs.x) || !Number.isFinite(obs.z)) continue;
-        if (obs.ownerId && obs.ownerId === E.id) continue;
-        if (Math.abs(E.p.surfaceY - (Number.isFinite(obs.surfaceY) ? obs.surfaceY : 0)) < 0.12) {
-          resolveCircleObstacle(E.p, E.r, obs, true);
+      for (let i = 0; i < entries.length; i++) {
+        const E = entries[i];
+        const zone = zones[clamp(E.p.zoneIdx, 0, zones.length - 1)];
+        const ox = E.p.x;
+        const oz = E.p.z;
+        if (!E.isDragged && bookBox && Math.abs(E.p.surfaceY - (Number.isFinite(bookBox.surfaceY) ? bookBox.surfaceY : 0)) < 0.12) {
+          const effBox = getEffectiveBookBoxForProp(E.id, E.r, bookBox, 0);
+          if (resolveCircleBox(E.p, E.r, effBox, true)) hadCollision = true;
+        }
+        for (let k = 0; k < obstacles.length; k++) {
+          const obs = obstacles[k];
+          if (!obs || !Number.isFinite(obs.x) || !Number.isFinite(obs.z)) continue;
+          if (obs.ownerId && obs.ownerId === E.id) continue;
+          if (Math.abs(E.p.surfaceY - (Number.isFinite(obs.surfaceY) ? obs.surfaceY : 0)) < 0.12) {
+            if (resolveCircleObstacle(E.p, E.r, obs, true)) hadCollision = true;
+          }
+        }
+        clampToZone(E.p, E.r, zone, true);
+        if (Math.abs(E.p.x - ox) > 1e-6 || Math.abs(E.p.z - oz) > 1e-6) {
+          hadCollision = true;
         }
       }
-      clampToZone(E.p, E.r, zone, true);
     }
-  }
 
-  if (typeof onBump === "function" && pairImpacts.size > 0) {
-    for (const [key, info] of pairImpacts) {
-      const last = st.bumpTimes.get(key) ?? -Infinity;
-      if (st.clock - last >= 0.14) {
-        st.bumpTimes.set(key, st.clock);
-        onBump(info.a, info.b, info.speed);
+    if (typeof onBump === "function" && pairImpacts.size > 0) {
+      for (const [key, info] of pairImpacts) {
+        const last = st.bumpTimes.get(key) ?? -Infinity;
+        if (st.clock - last >= 0.14) {
+          st.bumpTimes.set(key, st.clock);
+          onBump(info.a, info.b, info.speed);
+        }
       }
     }
   }
 
   const invDt = 1 / Math.max(0.004, safeDt);
+  let postMaxSpeedSq = 0;
+  let postMaxLiftY = 0;
+
   for (let i = 0; i < entries.length; i++) {
     const E = entries[i];
     const p = E.p;
-    const ax = clamp((p.vx - p.prevVx) * invDt, -45, 45);
-    const az = clamp((p.vz - p.prevVz) * invDt, -45, 45);
+    const ax = needRigidBody ? clamp((p.vx - p.prevVx) * invDt, -45, 45) : 0;
+    const az = needRigidBody ? clamp((p.vz - p.prevVz) * invDt, -45, 45) : 0;
 
     const targetTiltXBase = -p.vx * 0.24 - ax * 0.018;
     const targetTiltZBase = -p.vz * 0.24 - az * 0.018;
@@ -6229,6 +6694,14 @@ export function stepPropPhysics(nodes, dt = 0.016, layout = null, dragState = nu
     p.tiltVz += ((targetTiltZ - p.tiltZ) * 62.0 - p.tiltVz * 7.2) * safeDt;
     p.tiltX = clamp(p.tiltX + p.tiltVx * safeDt, -1.0, 1.0);
     p.tiltZ = clamp(p.tiltZ + p.tiltVz * safeDt, -1.0, 1.0);
+    if (Math.abs(targetTiltX) < 1e-5 && Math.abs(p.tiltX) < 1e-4 && Math.abs(p.tiltVx) < 1e-4) {
+      p.tiltX = 0;
+      p.tiltVx = 0;
+    }
+    if (Math.abs(targetTiltZ) < 1e-5 && Math.abs(p.tiltZ) < 1e-4 && Math.abs(p.tiltVz) < 1e-4) {
+      p.tiltZ = 0;
+      p.tiltVz = 0;
+    }
     p.airSpeed = Math.hypot(p.tiltX, p.tiltZ);
 
     const sloshTargetZ = clamp(-ax * 0.0065 - p.vx * 0.018, -0.14, 0.14);
@@ -6237,6 +6710,14 @@ export function stepPropPhysics(nodes, dt = 0.016, layout = null, dragState = nu
     p.sloshVx += ((sloshTargetX - p.sloshX) * 48.0 - p.sloshVx * 4.6) * safeDt;
     p.sloshZ = clamp(p.sloshZ + p.sloshVz * safeDt, -0.14, 0.14);
     p.sloshX = clamp(p.sloshX + p.sloshVx * safeDt, -0.14, 0.14);
+    if (Math.abs(sloshTargetZ) < 1e-5 && Math.abs(p.sloshZ) < 1e-4 && Math.abs(p.sloshVz) < 1e-4) {
+      p.sloshZ = 0;
+      p.sloshVz = 0;
+    }
+    if (Math.abs(sloshTargetX) < 1e-5 && Math.abs(p.sloshX) < 1e-4 && Math.abs(p.sloshVx) < 1e-4) {
+      p.sloshX = 0;
+      p.sloshVx = 0;
+    }
 
     const chainTargetZ = clamp(-ax * 0.022 - p.vx * 0.06, -0.55, 0.55);
     const chainTargetX = clamp(az * 0.022 + p.vz * 0.06, -0.55, 0.55);
@@ -6244,13 +6725,32 @@ export function stepPropPhysics(nodes, dt = 0.016, layout = null, dragState = nu
     p.chainVx += ((chainTargetX - p.chainX) * 36.0 - p.chainVx * 3.2) * safeDt;
     p.chainZ = clamp(p.chainZ + p.chainVz * safeDt, -0.55, 0.55);
     p.chainX = clamp(p.chainX + p.chainVx * safeDt, -0.55, 0.55);
+    if (Math.abs(chainTargetZ) < 1e-5 && Math.abs(p.chainZ) < 1e-4 && Math.abs(p.chainVz) < 1e-4) {
+      p.chainZ = 0;
+      p.chainVz = 0;
+    }
+    if (Math.abs(chainTargetX) < 1e-5 && Math.abs(p.chainX) < 1e-4 && Math.abs(p.chainVx) < 1e-4) {
+      p.chainX = 0;
+      p.chainVx = 0;
+    }
 
-    const targetLift = E.isDragged ? 0.78 : 0.0;
-    p.liftY = typeof p.liftY === "number" ? p.liftY : 0.0;
-    p.liftY += (targetLift - p.liftY) * (1.0 - Math.exp(-safeDt * 14.0));
-    if (!E.isDragged && p.liftY < 0.003) p.liftY = 0.0;
-    E.node.grp.position.set(p.x, p.surfaceY + p.liftY, p.z);
+    if (needRigidBody) {
+      const targetLift = E.isDragged ? 0.78 : 0.0;
+      p.liftY = typeof p.liftY === "number" ? p.liftY : 0.0;
+      p.liftY += (targetLift - p.liftY) * (1.0 - Math.exp(-safeDt * 14.0));
+      if (!E.isDragged && p.liftY < 0.003) p.liftY = 0.0;
+      E.node.grp.position.set(p.x, p.surfaceY + p.liftY, p.z);
+      const sSq = p.vx * p.vx + p.vz * p.vz;
+      if (sSq > postMaxSpeedSq) postMaxSpeedSq = sSq;
+      if (p.liftY > postMaxLiftY) postMaxLiftY = p.liftY;
+    }
     applyNodeMotionFX(E.node, p);
+  }
+
+  if (needRigidBody) {
+    if (st.wakeFrames > 0) st.wakeFrames -= 1;
+    st.settled = !hasDragTarget && !hadCollision && st.wakeFrames <= 0 && postMaxSpeedSq < 1e-6 && postMaxLiftY <= 0.0005;
+    nodes._physicsSettled = st.settled;
   }
 }
 
@@ -6456,12 +6956,13 @@ export function updateDeskProps3D(nodes, t = 0, dt = 0.016, state = null) {
         const hum = mix * Math.sin(time * 1.4) * 0.03;
         node.light.intensity = mix * (2.15 + hum) * lScale;
         if (node.lampMats) {
+          // Hard-capped emissives under ACES Filmic tonemapping to prevent white blowout
           const emScale = mix * Math.min(1.3, lScale);
-          node.lampMats.emeraldOuter.emissiveIntensity = 0.52 * emScale;
-          node.lampMats.emeraldInner.emissiveIntensity = 1.05 * emScale;
-          node.lampMats.lampBulb.emissiveIntensity = 1.65 * emScale;
+          node.lampMats.emeraldOuter.emissiveIntensity = Math.min(0.45, 0.42 * emScale);
+          node.lampMats.emeraldInner.emissiveIntensity = Math.min(0.95, 0.88 * emScale);
+          node.lampMats.lampBulb.emissiveIntensity = Math.min(1.2, 1.12 * emScale);
           if (node.lampMats.lampFilament) {
-            node.lampMats.lampFilament.emissiveIntensity = 3.2 * emScale;
+            node.lampMats.lampFilament.emissiveIntensity = Math.min(2.2, 2.05 * emScale);
           }
         }
       }
@@ -6567,8 +7068,9 @@ export function updateDeskProps3D(nodes, t = 0, dt = 0.016, state = null) {
       const tz = node.phys ? node.phys.tiltZ : 0;
       const windGain = state && typeof state.windStrength === "number" ? clamp(state.windStrength, 0.4, 2.6) : 1.0;
       const waterBoost = (state && typeof state.waterPulse === "number" && state.waterPulse > 0) ? state.waterPulse : 0;
-      const wScale = 1.0 + waterBoost * 0.06 * Math.sin(time * 9.0);
-      node.grp.scale.set(wScale, 1.0 + waterBoost * 0.08, wScale);
+      const baseScale = (typeof node._surfaceScale === "number" && node._surfaceScale > 0) ? node._surfaceScale : 1.0;
+      const wScale = baseScale * (1.0 + waterBoost * 0.06 * Math.sin(time * 9.0));
+      node.grp.scale.set(wScale, baseScale * (1.0 + waterBoost * 0.08), wScale);
       const globalGust = 0.78 + 0.22 * Math.sin(time * 0.42 + (node.phys ? node.phys.x * 0.5 : 0));
       for (let i = 0; i < node.fernFronds.length; i++) {
         const f = node.fernFronds[i];

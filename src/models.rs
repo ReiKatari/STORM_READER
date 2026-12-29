@@ -292,6 +292,194 @@ impl Default for ShelfBookPlacement {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct ParrotMemoryEntry {
+    pub id: String,
+    pub text: String,
+    pub lang: String,
+    pub has_audio: bool,
+    pub breed: String,
+    pub created_at: u64,
+    pub heard_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ParrotMemorySettings {
+    pub listen_enabled: bool,
+    #[serde(default = "default_true_bool")]
+    pub auto_repeat_on_hear: bool,
+    #[serde(default = "default_true_bool")]
+    pub spontaneous_recall: bool,
+    pub entries: Vec<ParrotMemoryEntry>,
+}
+
+impl Default for ParrotMemorySettings {
+    fn default() -> Self {
+        Self {
+            listen_enabled: false,
+            auto_repeat_on_hear: true,
+            spontaneous_recall: true,
+            entries: Vec::new(),
+        }
+    }
+}
+
+fn is_bidi_override(c: char) -> bool {
+    matches!(
+        c,
+        '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{061C}'
+    )
+}
+
+fn strip_html_and_xss(raw: &str) -> String {
+    let mut s = raw.to_string();
+    for tag in ["script", "style"] {
+        let open_pat = format!("<{tag}");
+        let close_pat = format!("</{tag}");
+        loop {
+            let lower = s.to_ascii_lowercase();
+            let Some(start) = lower.find(&open_pat) else {
+                break;
+            };
+            if let Some(rel_close) = lower[start..].find(&close_pat) {
+                let close_pos = start + rel_close;
+                if let Some(rel_gt) = lower[close_pos..].find('>') {
+                    s.replace_range(start..(close_pos + rel_gt + 1), " ");
+                } else {
+                    s.truncate(start);
+                    break;
+                }
+            } else {
+                s.truncate(start);
+                break;
+            }
+        }
+    }
+    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '<' {
+            let next_starts_tag = chars.get(i + 1).is_some_and(|n| {
+                n.is_ascii_alphabetic() || matches!(*n, '/' | '!' | '?')
+            });
+            out.push(' ');
+            if next_starts_tag {
+                i += 1;
+                while i < chars.len() && chars[i] != '>' {
+                    i += 1;
+                }
+                if i < chars.len() && chars[i] == '>' {
+                    i += 1;
+                }
+            } else {
+                i += 1;
+            }
+        } else if ch == '>' {
+            out.push(' ');
+            i += 1;
+        } else {
+            out.push(ch);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn sanitize_parrot_text(raw: &str) -> String {
+    let stripped = strip_html_and_xss(raw);
+    let mut cleaned = String::with_capacity(stripped.len());
+    for ch in stripped.chars() {
+        if is_bidi_override(ch) {
+            continue;
+        }
+        if ch.is_control() {
+            if matches!(ch, '\n' | '\r' | '\t') {
+                cleaned.push(' ');
+            }
+            continue;
+        }
+        cleaned.push(ch);
+    }
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let capped: String = collapsed.chars().take(120).collect();
+    capped.trim().to_string()
+}
+
+fn sanitize_parrot_lang(raw: &str) -> String {
+    let lower = raw.trim().to_ascii_lowercase();
+    let valid_bcp47 = (2..=5).contains(&lower.len())
+        && lower.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
+        && lower.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && lower.chars().last().is_some_and(|c| c.is_ascii_alphabetic())
+        && !lower.contains("--");
+    if valid_bcp47 {
+        lower
+    } else {
+        "ru".to_string()
+    }
+}
+
+pub fn sanitize_parrot_memory(mem: &mut ParrotMemorySettings) {
+    let mut seen_ids = std::collections::HashSet::<String>::new();
+    let mut seen_texts = std::collections::HashSet::<String>::new();
+    let mut out = Vec::with_capacity(mem.entries.len().min(32));
+    let mut auto_idx: usize = 1;
+
+    for mut entry in mem.entries.drain(..) {
+        if out.len() >= 32 {
+            break;
+        }
+        entry.text = sanitize_parrot_text(&entry.text);
+        if entry.text.is_empty() && !entry.has_audio {
+            continue;
+        }
+        entry.id = entry
+            .id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .take(48)
+            .collect();
+        entry.lang = sanitize_parrot_lang(&entry.lang);
+        entry.breed = entry
+            .breed
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .take(40)
+            .collect();
+
+        if !entry.id.is_empty() && seen_ids.contains(&entry.id) {
+            continue;
+        }
+        if !entry.has_audio {
+            let norm_text = entry.text.to_lowercase();
+            if !norm_text.is_empty() && !seen_texts.insert(norm_text) {
+                continue;
+            }
+        }
+        if entry.id.is_empty() {
+            loop {
+                let candidate = format!("pm_{auto_idx}");
+                auto_idx += 1;
+                if !seen_ids.contains(&candidate) {
+                    entry.id = candidate;
+                    break;
+                }
+            }
+        }
+        seen_ids.insert(entry.id.clone());
+        out.push(entry);
+    }
+    mem.entries = out;
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SanctuarySettings {
@@ -339,6 +527,8 @@ pub struct SanctuarySettings {
     pub plants: Vec<String>,
     #[serde(default = "default_camera_view")]
     pub camera_view: String,
+    #[serde(default)]
+    pub parrot_memory: ParrotMemorySettings,
 }
 
 fn default_plants() -> Vec<String> {
@@ -403,6 +593,7 @@ impl Default for SanctuarySettings {
             prop_states: std::collections::BTreeMap::new(),
             plants: vec!["fern".to_string()],
             camera_view: "standard".to_string(),
+            parrot_memory: ParrotMemorySettings::default(),
         }
     }
 }
@@ -1363,5 +1554,121 @@ mod tests {
         let serialized = serde_json::to_string(&sc).expect("serialize");
         let roundtrip: SanctuarySettings = serde_json::from_str(&serialized).expect("roundtrip");
         assert_eq!(roundtrip.shelf_placements.get("book_42"), sc.shelf_placements.get("book_42"));
+    }
+
+    #[test]
+    fn parrot_memory_defaults_and_sanitize_enforcement() {
+        // 1. Serde defaults and legacy backcompat
+        let def = ParrotMemorySettings::default();
+        assert!(!def.listen_enabled);
+        assert!(def.auto_repeat_on_hear);
+        assert!(def.spontaneous_recall);
+        assert!(def.entries.is_empty());
+
+        let parsed_empty: ParrotMemorySettings = serde_json::from_str("{}").expect("empty obj");
+        assert!(!parsed_empty.listen_enabled);
+        assert!(parsed_empty.auto_repeat_on_hear);
+        assert!(parsed_empty.spontaneous_recall);
+
+        let legacy_sc: SanctuarySettings =
+            serde_json::from_str(r#"{"interior":"walnut_study"}"#).expect("legacy sanctuary");
+        assert!(!legacy_sc.parrot_memory.listen_enabled);
+        assert!(legacy_sc.parrot_memory.auto_repeat_on_hear);
+        assert!(legacy_sc.parrot_memory.spontaneous_recall);
+
+        // 2. Control, BiDi, XSS stripping, whitespace collapse, length 120 cap
+        let mut mem = ParrotMemorySettings::default();
+        mem.entries.push(ParrotMemoryEntry {
+            id: "id_!@#_good-1_".to_string() + &"a".repeat(60),
+            text: "  <script>alert(1)</script><b>Кеша</b>\t\nхороший\u{202E}\u{2066}\u{0007}!  "
+                .to_string(),
+            lang: "RU".to_string(),
+            has_audio: false,
+            breed: "african_grey!@#".to_string() + &"x".repeat(50),
+            created_at: 100,
+            heard_count: 2,
+        });
+        // Duplicate text (case-insensitive) without audio must be dropped
+        mem.entries.push(ParrotMemoryEntry {
+            id: "dup_text_entry".to_string(),
+            text: "кеша хороший!".to_string(),
+            lang: "ru".to_string(),
+            has_audio: false,
+            breed: "budgie".to_string(),
+            created_at: 101,
+            heard_count: 1,
+        });
+        // Duplicate id must be dropped
+        mem.entries.push(ParrotMemoryEntry {
+            id: "id__good-1_".to_string() + &"a".repeat(37),
+            text: "Другая фраза".to_string(),
+            lang: "ru".to_string(),
+            has_audio: false,
+            breed: "macaw".to_string(),
+            created_at: 102,
+            heard_count: 1,
+        });
+        // Pure XSS / empty text without audio must be dropped
+        mem.entries.push(ParrotMemoryEntry {
+            id: "xss_only".to_string(),
+            text: "<img src=x onerror=alert(1)>\u{202E}\x00".to_string(),
+            lang: "en".to_string(),
+            has_audio: false,
+            breed: "macaw".to_string(),
+            created_at: 103,
+            heard_count: 1,
+        });
+        // Empty text WITH has_audio=true must be kept
+        mem.entries.push(ParrotMemoryEntry {
+            id: "audio_clip_1".to_string(),
+            text: "   ".to_string(),
+            lang: "en-US".to_string(),
+            has_audio: true,
+            breed: "cockatoo".to_string(),
+            created_at: 104,
+            heard_count: 3,
+        });
+        // Over-120-char Cyrillic phrase must cap cleanly at 120 chars
+        mem.entries.push(ParrotMemoryEntry {
+            id: "long_phrase".to_string(),
+            text: "П".repeat(200),
+            lang: "bad!123".to_string(),
+            has_audio: false,
+            breed: "amazon".to_string(),
+            created_at: 105,
+            heard_count: 1,
+        });
+
+        sanitize_parrot_memory(&mut mem);
+        assert_eq!(mem.entries.len(), 3);
+        assert_eq!(mem.entries[0].text, "Кеша хороший!");
+        assert_eq!(mem.entries[0].id.len(), 48);
+        assert_eq!(mem.entries[0].lang, "ru");
+        assert_eq!(mem.entries[0].breed.len(), 40);
+        assert!(mem.entries[0].breed.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+
+        assert_eq!(mem.entries[1].id, "audio_clip_1");
+        assert!(mem.entries[1].has_audio);
+        assert_eq!(mem.entries[1].lang, "en-us");
+
+        assert_eq!(mem.entries[2].id, "long_phrase");
+        assert_eq!(mem.entries[2].text.chars().count(), 120);
+        assert_eq!(mem.entries[2].lang, "ru");
+
+        // 3. Cap at 32 entries
+        let mut big = ParrotMemorySettings::default();
+        for i in 0..50 {
+            big.entries.push(ParrotMemoryEntry {
+                id: format!("p_{i}"),
+                text: format!("Phrase number {i}"),
+                lang: "en".to_string(),
+                has_audio: false,
+                breed: "budgie".to_string(),
+                created_at: i as u64,
+                heard_count: 1,
+            });
+        }
+        sanitize_parrot_memory(&mut big);
+        assert_eq!(big.entries.len(), 32);
     }
 }
