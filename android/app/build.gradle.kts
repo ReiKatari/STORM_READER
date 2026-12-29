@@ -8,11 +8,13 @@ plugins {
 
 val stormSigningProps = Properties().apply {
     val propsPath = System.getenv("STORM_SIGNING_PROPS")
+        ?: (project.findProperty("STORM_SIGNING_PROPS") as? String)
         ?: (project.findProperty("stormSigningProps") as? String)
-        ?: "F:/STORM ALL PROJECTS/.storm-secrets/storm_signing.properties"
-    val secretsFile = file(propsPath)
-    if (secretsFile.exists()) {
-        FileInputStream(secretsFile).use { load(it) }
+    if (!propsPath.isNullOrBlank()) {
+        val secretsFile = file(propsPath)
+        if (secretsFile.exists()) {
+            FileInputStream(secretsFile).use { load(it) }
+        }
     }
 }
 
@@ -28,8 +30,8 @@ android {
         applicationId = "com.storm.reader"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10023
-        versionName = "1.0.23"
+        versionCode = 10024
+        versionName = "1.0.24"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

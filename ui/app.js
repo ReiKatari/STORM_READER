@@ -162,7 +162,7 @@
 
   const APP = {
     state: {
-      version: "1.0.23",
+      version: "1.0.24",
       platform: "windows",
       os_language: "",
       settings: {
@@ -960,7 +960,7 @@
         stTh.textContent = thObj ? thObj.label : "STORM DAY";
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.23").replace(/^[vV]/, "");
+      if (stVer) stVer.textContent = String(this.state.version || "1.0.24").replace(/^[vV]/, "");
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -2741,7 +2741,8 @@
         </div>
         <div class="pub-verify-list">${report.items.map((it) => {
           const isEd = it.field === "editor_content" || it.field === "editor_images";
-          const sub = isEd ? `<span class="pub-verify-sub tabular">${this.esc(this.t("pub_verify_expected"))}: ${this.esc(fmtVal(it.expected))} | ${this.esc(this.t("pub_verify_actual"))}: ${this.esc(fmtVal(it.actual))}</span>` : "";
+          const showSub = isEd || !it.ok;
+          const sub = showSub ? `<span class="pub-verify-sub tabular">${this.esc(this.t("pub_verify_expected"))}: ${this.esc(fmtVal(it.expected))} | ${this.esc(this.t("pub_verify_actual"))}: ${this.esc(fmtVal(it.actual))}</span>` : "";
           return `<div class="pub-verify-item ${it.ok ? "ok" : "fail"}" title="${this.esc(fmtVal(it.expected))} -> ${this.esc(fmtVal(it.actual))}">
             <span style="min-width:0"><span>${this.esc(labelFor(it.field))}</span>${sub}</span>
             <span class="pub-verify-badge">${this.esc(it.ok ? this.t("pub_verify_ok") : this.t("pub_verify_fail"))}</span>
@@ -6045,9 +6046,15 @@
     APP.pub.progressPct = total > 0 ? Math.min(96, Math.round((done / total) * 90) + 5) : 50;
     const stageKey = "pub_stage_" + String(stage || "prepare");
     const stageLabel = APP.t(stageKey) !== stageKey ? APP.t(stageKey) : APP.localizeBackendText(msg || stage);
-    APP.pub.progressMsg = (msg && /^\d+\/\d+$/.test(String(msg).trim()))
-      ? `${stageLabel} (${msg})`
-      : (msg && stage === "upload_images" ? `${stageLabel} (${APP.localizeBackendText(msg)})` : stageLabel);
+    const rawMsg = String(msg || "").trim();
+    const locMsg = rawMsg ? APP.localizeBackendText(rawMsg) : "";
+    const showDetail = Boolean(rawMsg && locMsg && locMsg !== stageLabel && (
+      /^\d+\/\d+$/.test(rawMsg) ||
+      stage === "upload_images" ||
+      stage === "patch" ||
+      stage === "verify"
+    ));
+    APP.pub.progressMsg = showDetail ? `${stageLabel} (${locMsg})` : stageLabel;
     const fill = document.getElementById("pubProgFill");
     const txt = document.getElementById("pubProgTxt");
     if (fill && txt) {

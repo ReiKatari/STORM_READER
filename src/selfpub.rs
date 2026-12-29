@@ -616,33 +616,67 @@ impl SelfPubClient {
     }
 
     async fn get_editor_blocks(&self, target: &SelfPubTarget) -> Result<Vec<Value>, String> {
+        const BACKOFF_MS: [u64; 2] = [500, 1200];
         let url = match target.chapter_id {
             Some(cid) => format!("{SELFPUB_ORIGIN}/api/editor/{}/?chapterId={cid}", target.book_id),
             None => format!("{SELFPUB_ORIGIN}/api/editor/{}/", target.book_id),
         };
-        let resp = self
-            .http
-            .get(&url)
-            .headers(self.build_headers(&target.editor_url, false, false))
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await
-            .map_err(|e| format!("GET editor blocks failed: {}", format_error_chain(&e)))?;
-        self.absorb_cookies(resp.headers());
-        let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(extract_api_errors(&text).unwrap_or_else(|| format!("GET editor HTTP {status}")));
+        let mut last_err = String::new();
+
+        for attempt in 0..3usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+            }
+            let mut h = self.build_headers(&target.editor_url, false, false);
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .get(&url)
+                .headers(h)
+                .timeout(Duration::from_secs(30))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let text = resp.text().await.unwrap_or_default();
+                    if is_transient_http_status(status) && attempt < 2 {
+                        last_err = extract_api_errors(&text)
+                            .unwrap_or_else(|| format!("GET editor HTTP {status}"));
+                        continue;
+                    }
+                    if !status.is_success() {
+                        return Err(extract_api_errors(&text)
+                            .unwrap_or_else(|| format!("GET editor HTTP {status}")));
+                    }
+                    if let Some(err) = extract_api_errors(&text) {
+                        if is_retryable_selfpub_error(&err) && attempt < 2 {
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                    let json: Value = serde_json::from_str(&text)
+                        .map_err(|e| format!("Editor JSON error: {e}"))?;
+                    return Ok(json
+                        .get("result")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default());
+                }
+                Err(e) => {
+                    last_err = format!("GET editor blocks failed: {}", format_error_chain(&e));
+                    eprintln!(
+                        "[SelfPub] get_editor_blocks attempt {}/3 failed: {last_err}",
+                        attempt + 1
+                    );
+                }
+            }
         }
-        if let Some(err) = extract_api_errors(&text) {
-            return Err(err);
-        }
-        let json: Value = serde_json::from_str(&text).map_err(|e| format!("Editor JSON error: {e}"))?;
-        Ok(json
-            .get("result")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default())
+        Err(last_err)
     }
 
     pub async fn list_draft_chapters(&self, book_id: u64) -> Result<Vec<DraftChapterInfo>, String> {
@@ -706,7 +740,9 @@ impl SelfPubClient {
         for attempt in 0..3usize {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
-                let _ = self.ensure_csrf().await;
+                if self.csrf_token().is_empty() {
+                    let _ = self.refresh_csrf().await;
+                }
             }
             let boundary = format!("----StormChap{}", gen_block_id());
             let mut body = Vec::with_capacity(EMPTY_FB2_XML.len() + 256);
@@ -874,7 +910,9 @@ impl SelfPubClient {
         for attempt in 0..4usize {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
-                let _ = self.ensure_csrf().await;
+                if self.csrf_token().is_empty() {
+                    let _ = self.refresh_csrf().await;
+                }
             }
             let boundary = format!("----StormImg{}", gen_block_id());
             let body = build_multipart_image(&boundary, filename, mime, bytes);
@@ -920,11 +958,11 @@ impl SelfPubClient {
                     }
                     let json: Value = serde_json::from_str(&text)
                         .map_err(|e| format!("Image response JSON error: {e}"))?;
-                    return json
-                        .pointer("/file/url")
-                        .or_else(|| json.pointer("/result/file/url"))
-                        .or_else(|| json.get("url"))
-                        .and_then(|v| v.as_str())
+                    return ["/file/url", "/result/file/url", "/url", "/result/url"]
+                        .iter()
+                        .filter_map(|ptr| json.pointer(ptr).and_then(|v| v.as_str()))
+                        .map(|s| s.trim())
+                        .find(|s| !s.is_empty())
                         .map(|s| s.to_string())
                         .ok_or_else(|| "Image upload response missing file.url".to_string());
                 }
@@ -1761,7 +1799,7 @@ impl SelfPubClient {
         title_l1_block: Option<Value>,
         blocks: &[PlannedBlock],
         uploaded_urls: &BTreeMap<String, String>,
-    ) -> Result<(usize, usize, usize), String> {
+    ) -> Result<PatchBlocksOutcome, String> {
         let patch_url = match target.chapter_id {
             Some(cid) => format!("{SELFPUB_ORIGIN}/api/editor/{}/?chapterId={cid}", target.book_id),
             None => format!("{SELFPUB_ORIGIN}/api/editor/{}/", target.book_id),
@@ -1775,13 +1813,14 @@ impl SelfPubClient {
                 tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
                 let _ = self.refresh_csrf().await;
             }
-            let (final_blocks, chapters_count, paragraphs_count) = build_editor_payload_blocks(
-                title_l1_block.as_ref(),
-                blocks,
-                uploaded_urls,
-                target.chapter_id.is_none(),
-                fallback_level,
-            );
+            let (final_blocks, chapters_count, paragraphs_count, images_count) =
+                build_editor_payload_blocks(
+                    title_l1_block.as_ref(),
+                    blocks,
+                    uploaded_urls,
+                    target.chapter_id.is_none(),
+                    fallback_level,
+                );
             let body = json!({ "blocks": final_blocks }).to_string();
             let mut h = self.build_headers(&target.editor_url, true, true);
             if attempt > 0 {
@@ -1850,7 +1889,17 @@ impl SelfPubClient {
                         }
                         return Err(err);
                     }
-                    return Ok((chapters_count, paragraphs_count, final_blocks.len()));
+                    let returned_blocks = serde_json::from_str::<Value>(&text)
+                        .ok()
+                        .and_then(|j| j.get("result").and_then(|v| v.as_array()).cloned());
+                    return Ok(PatchBlocksOutcome {
+                        chapters_count,
+                        paragraphs_count,
+                        images_count,
+                        total_blocks: final_blocks.len(),
+                        fallback_level,
+                        returned_blocks,
+                    });
                 }
                 Err(e) => {
                     last_err = format!("PATCH editor failed: {}", format_error_chain(&e));
@@ -1871,20 +1920,31 @@ impl SelfPubClient {
         opts: &SelfPubPushOptions,
         warnings: &mut Vec<String>,
         progress_cb: &Arc<impl Fn(String, usize, usize, String) + Send + Sync + 'static>,
-    ) -> Result<(Option<u64>, String, usize, usize, usize, usize, usize, usize, bool), String> {
+    ) -> Result<PushEditorOutcome, String> {
+        if opts.insert_trial_end_after_chapter.is_some()
+            && plan
+                .blocks
+                .iter()
+                .any(|b| matches!(b, PlannedBlock::TrialEnd { .. }))
+        {
+            warnings.push("ERR:warn_sp_trial_end_chapter_draft".to_string());
+        }
+
         let groups = split_blocks_into_chapters(&plan.blocks);
         if groups.is_empty() {
-            return Ok((
-                existing_chapters.first().map(|c| c.id),
-                format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?"),
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                true,
-            ));
+            return Ok(PushEditorOutcome {
+                chapter_id: existing_chapters.first().map(|c| c.id),
+                editor_url: format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?"),
+                chapters_count: 0,
+                paragraphs_count: 0,
+                images_included: 0,
+                total_blocks: 0,
+                verified_chapters: 0,
+                verified_paragraphs: 0,
+                verified_images: 0,
+                verified_all_chapters: true,
+                max_fallback_level: 0,
+            });
         }
 
         let mut cids: Vec<u64> = Vec::with_capacity(groups.len());
@@ -1899,7 +1959,10 @@ impl SelfPubClient {
 
         let mut total_chapters = 0usize;
         let mut total_paragraphs = 0usize;
+        let mut total_images_included = 0usize;
         let mut total_blocks = 0usize;
+        let mut max_fallback_level = 0u8;
+        let mut patch_returned_blocks: Vec<Option<Vec<Value>>> = Vec::with_capacity(groups.len());
 
         for (idx, ((chap_title, chap_blocks), &cid)) in groups.iter().zip(cids.iter()).enumerate() {
             if idx > 0 {
@@ -1919,12 +1982,15 @@ impl SelfPubClient {
                 opts.update_title_block,
             );
 
-            let (ch_cnt, p_cnt, b_cnt) = self
+            let patch_out = self
                 .patch_editor_blocks(&chap_target, title_l1_block, chap_blocks, uploaded_urls)
                 .await?;
-            total_chapters += ch_cnt.max(1);
-            total_paragraphs += p_cnt;
-            total_blocks += b_cnt;
+            total_chapters += patch_out.chapters_count.max(1);
+            total_paragraphs += patch_out.paragraphs_count;
+            total_images_included += patch_out.images_count;
+            total_blocks += patch_out.total_blocks;
+            max_fallback_level = max_fallback_level.max(patch_out.fallback_level);
+            patch_returned_blocks.push(patch_out.returned_blocks);
 
             if let Err(e) = self.save_draft_chapter_name(book_id, cid, chap_title).await {
                 warnings.push(format!("ERR:warn_sp_chap_name|{e}"));
@@ -1942,43 +2008,48 @@ impl SelfPubClient {
             }
         }
 
-        // Readback verification of chapter-draft manuscript
+        // Full 100% GET readback verification of ALL chapter-draft chapters
         let verified_list = self.list_draft_chapters(book_id).await.unwrap_or_default();
         let verified_chapters = verified_list.len();
 
-        let sample_all = cids.len() <= 8;
-        let sample_indices: Vec<usize> = if sample_all {
-            (0..cids.len()).collect()
-        } else {
-            let mut idxs = vec![0usize, cids.len() - 1];
-            for (i, (_, cb)) in groups.iter().enumerate() {
-                if i != 0
-                    && i != cids.len() - 1
-                    && cb.iter().any(|b| matches!(b, PlannedBlock::Image { .. }))
-                    && idxs.len() < 8
-                {
-                    idxs.push(i);
-                }
-            }
-            idxs
-        };
-
         let mut verified_paragraphs = 0usize;
         let mut verified_images = 0usize;
-        for &i in &sample_indices {
-            let cid = cids[i];
+        let mut verified_chapters_ok = 0usize;
+        for (idx, &cid) in cids.iter().enumerate() {
+            if idx > 0 {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
+            progress_cb(
+                "verify".to_string(),
+                idx + 1,
+                cids.len(),
+                format!("{}/{}", idx + 1, cids.len()),
+            );
             let chap_target = SelfPubTarget {
                 book_id,
                 chapter_id: Some(cid),
                 editor_url: format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?chapterId={cid}"),
                 master_url: format!("{SELFPUB_ORIGIN}/books/{book_id}"),
             };
-            if let Ok(rb) = self.get_editor_blocks(&chap_target).await {
-                let (_, vp, vi) = count_verified_editor_blocks(&rb);
-                verified_paragraphs += vp;
-                verified_images += vi;
+            match self.get_editor_blocks(&chap_target).await {
+                Ok(rb) => {
+                    let (_, vp, vi) = count_verified_editor_blocks(&rb);
+                    verified_paragraphs += vp;
+                    verified_images += vi;
+                    verified_chapters_ok += 1;
+                }
+                Err(e) => {
+                    warnings.push(format!("GET readback chapter {} failed: {e}", idx + 1));
+                    if let Some(rb) = patch_returned_blocks.get(idx).and_then(|v| v.as_ref()) {
+                        let (_, vp, vi) = count_verified_editor_blocks(rb);
+                        verified_paragraphs += vp;
+                        verified_images += vi;
+                        verified_chapters_ok += 1;
+                    }
+                }
             }
         }
+        let verified_all_chapters = verified_chapters_ok == cids.len();
 
         if total_paragraphs > 0 && verified_paragraphs == 0 {
             return Err("ERR:err_sp_editor_verify_empty".to_string());
@@ -1986,17 +2057,19 @@ impl SelfPubClient {
 
         let first_cid = cids[0];
         let editor_url = format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?chapterId={first_cid}");
-        Ok((
-            Some(first_cid),
+        Ok(PushEditorOutcome {
+            chapter_id: Some(first_cid),
             editor_url,
-            total_chapters,
-            total_paragraphs,
+            chapters_count: total_chapters,
+            paragraphs_count: total_paragraphs,
+            images_included: total_images_included,
             total_blocks,
             verified_chapters,
             verified_paragraphs,
             verified_images,
-            sample_all,
-        ))
+            verified_all_chapters,
+            max_fallback_level,
+        })
     }
 
     pub async fn push_book_to_editor<F>(
@@ -2026,22 +2099,15 @@ impl SelfPubClient {
             return Err(book_status_error_code(&st));
         }
 
-        let meta_is_chapter_draft = meta
-            .get("is_chapter_draft")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-            || meta
-                .get("is_draft_book")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-
-        let existing_chapters = if target.chapter_id.is_none() {
+        let existing_chapters = if target.chapter_id.is_none()
+            && meta.get("is_chapter_draft").and_then(|v| v.as_bool()) != Some(false)
+        {
             self.list_draft_chapters(target.book_id).await.unwrap_or_default()
         } else {
             Vec::new()
         };
         let use_chapter_draft =
-            target.chapter_id.is_none() && (meta_is_chapter_draft || !existing_chapters.is_empty());
+            should_use_chapter_draft(&meta, target.chapter_id, existing_chapters.len());
 
         let progress_cb = Arc::new(on_progress);
         progress_cb("prepare".to_string(), 0, 1, String::new());
@@ -2052,8 +2118,9 @@ impl SelfPubClient {
         let mut image_refs: Vec<String> = Vec::new();
         for blk in &plan.blocks {
             if let PlannedBlock::Image { source_ref, .. } = blk {
-                if !source_ref.starts_with("http://")
-                    && !source_ref.starts_with("https://")
+                let sr_low = source_ref.trim().to_ascii_lowercase();
+                if !sr_low.starts_with("http://")
+                    && !sr_low.starts_with("https://")
                     && !image_refs.contains(source_ref)
                 {
                     image_refs.push(source_ref.clone());
@@ -2098,17 +2165,7 @@ impl SelfPubClient {
             }
         }
 
-        let (
-            result_chapter_id,
-            result_editor_url,
-            chapters_count,
-            paragraphs_count,
-            total_blocks,
-            verified_chapters,
-            verified_paragraphs,
-            verified_images,
-            verified_all_chapters,
-        ) = if use_chapter_draft {
+        let editor_out = if use_chapter_draft {
             self.push_chapter_drafts_and_verify(
                 target.book_id,
                 content,
@@ -2140,13 +2197,23 @@ impl SelfPubClient {
             };
 
             progress_cb("patch".to_string(), 1, 1, String::new());
-            let (ch_cnt, p_cnt, b_cnt) = self
+            let patch_out = self
                 .patch_editor_blocks(&target, title_l1_block, &plan.blocks, &uploaded_urls)
                 .await?;
 
             // Mandatory GET readback verification for single-doc mode
-            let readback = self.get_editor_blocks(&target).await.unwrap_or_default();
-            if target.chapter_id.is_none() && readback.len() <= 1 && p_cnt > 0 {
+            let (readback, readback_ok) = match self.get_editor_blocks(&target).await {
+                Ok(rb) => (rb, true),
+                Err(e) => {
+                    warnings.push(format!("GET readback failed: {e}"));
+                    if let Some(rb) = patch_out.returned_blocks {
+                        (rb, true)
+                    } else {
+                        (Vec::new(), false)
+                    }
+                }
+            };
+            if target.chapter_id.is_none() && readback.len() <= 1 && patch_out.paragraphs_count > 0 {
                 let probe_chapters = self.list_draft_chapters(target.book_id).await.unwrap_or_default();
                 if !probe_chapters.is_empty() {
                     self.push_chapter_drafts_and_verify(
@@ -2165,7 +2232,7 @@ impl SelfPubClient {
                 }
             } else {
                 let (vh2, vp, vi) = count_verified_editor_blocks(&readback);
-                if p_cnt > 0 && vp == 0 {
+                if patch_out.paragraphs_count > 0 && vp == 0 {
                     return Err("ERR:err_sp_editor_verify_empty".to_string());
                 }
                 let vch = if vh2 > 0 {
@@ -2175,41 +2242,63 @@ impl SelfPubClient {
                 } else {
                     0
                 };
-                (
-                    target.chapter_id,
-                    target.editor_url.clone(),
-                    ch_cnt,
-                    p_cnt,
-                    b_cnt,
-                    vch,
-                    vp,
-                    vi,
-                    true,
-                )
+                PushEditorOutcome {
+                    chapter_id: target.chapter_id,
+                    editor_url: target.editor_url.clone(),
+                    chapters_count: patch_out.chapters_count,
+                    paragraphs_count: patch_out.paragraphs_count,
+                    images_included: patch_out.images_count,
+                    total_blocks: patch_out.total_blocks,
+                    verified_chapters: vch,
+                    verified_paragraphs: vp,
+                    verified_images: vi,
+                    verified_all_chapters: readback_ok,
+                    max_fallback_level: patch_out.fallback_level,
+                }
             }
         };
+
+        let result_chapter_id = editor_out.chapter_id;
+        let result_editor_url = editor_out.editor_url;
+        let chapters_count = editor_out.chapters_count;
+        let paragraphs_count = editor_out.paragraphs_count;
+        let total_images_included = editor_out.images_included;
+        let total_blocks = editor_out.total_blocks;
+        let verified_chapters = editor_out.verified_chapters;
+        let verified_paragraphs = editor_out.verified_paragraphs;
+        let verified_images = editor_out.verified_images;
+        let verified_all_chapters = editor_out.verified_all_chapters;
+        let max_fallback_level = editor_out.max_fallback_level;
+
+        if images_uploaded > 0 && total_images_included < images_uploaded {
+            warnings.push(format!(
+                "Не удалось включить часть иллюстраций в блоки редактора: {total_images_included}/{images_uploaded}"
+            ));
+        }
+        if max_fallback_level > 0 {
+            warnings.push("ERR:warn_sp_patch_fallback".to_string());
+        }
 
         let mut editor_verify_items = vec![SelfPubVerifyItem {
             field: "editor_content".to_string(),
             label: Some("Текст и главы".to_string()),
-            ok: (chapters_count == 0 || verified_chapters >= chapters_count)
-                && (paragraphs_count == 0 || verified_paragraphs >= 1),
+            ok: verified_all_chapters
+                && (chapters_count == 0 || verified_chapters >= chapters_count)
+                && (paragraphs_count == 0 || verified_paragraphs >= paragraphs_count),
             expected: format!("{chapters_count} гл., {paragraphs_count} абз."),
             actual: format!("{verified_chapters} гл., {verified_paragraphs} абз."),
         }];
-        if images_uploaded > 0 {
+        let expected_images = total_images_included.max(images_uploaded);
+        if expected_images > 0 {
             editor_verify_items.push(SelfPubVerifyItem {
                 field: "editor_images".to_string(),
                 label: Some("Иллюстрации".to_string()),
-                ok: if verified_all_chapters {
-                    verified_images >= images_uploaded
-                } else {
-                    verified_images >= 1
-                },
-                expected: format!("{images_uploaded}"),
+                ok: verified_all_chapters && verified_images >= expected_images,
+                expected: format!("{expected_images}"),
                 actual: format!("{verified_images}"),
             });
         }
+        let editor_all_ok = editor_verify_items.iter().all(|it| it.ok);
 
         // Sync master card (cover, annotation, up to 3 genres, up to 5 tags, age, obscene, lgbt, OWNER_ARCHIVE, without_audiobook) + 100% GET verify
         let mut meta_summary = None;
@@ -2231,10 +2320,14 @@ impl SelfPubClient {
                 .await
             {
                 Ok((m, mut v)) => {
+                    let card_all_ok = v.items.iter().all(|it| it.ok);
                     v.items.extend(editor_verify_items.clone());
-                    v.all_verified = v.items.iter().all(|it| it.ok);
-                    if !v.all_verified {
+                    v.all_verified = card_all_ok && editor_all_ok;
+                    if !card_all_ok {
                         warnings.push("ERR:err_sp_verify_mismatch".to_string());
+                    }
+                    if !editor_all_ok {
+                        warnings.push("ERR:err_sp_editor_verify_mismatch".to_string());
                     }
                     meta_summary = Some(m);
                     verification = Some(v);
@@ -2245,12 +2338,11 @@ impl SelfPubClient {
             }
         }
         if verification.is_none() {
-            let all_ok = editor_verify_items.iter().all(|it| it.ok);
-            if !all_ok {
-                warnings.push("ERR:err_sp_verify_mismatch".to_string());
+            if !editor_all_ok {
+                warnings.push("ERR:err_sp_editor_verify_mismatch".to_string());
             }
             verification = Some(SelfPubVerifyReport {
-                all_verified: all_ok,
+                all_verified: editor_all_ok,
                 items: editor_verify_items,
             });
         }
@@ -2664,13 +2756,86 @@ fn sanitize_payload_inline(raw: &str, fallback_level: u8, preserve_br: bool) -> 
     }
 }
 
+struct PatchBlocksOutcome {
+    chapters_count: usize,
+    paragraphs_count: usize,
+    images_count: usize,
+    total_blocks: usize,
+    fallback_level: u8,
+    returned_blocks: Option<Vec<Value>>,
+}
+
+struct PushEditorOutcome {
+    chapter_id: Option<u64>,
+    editor_url: String,
+    chapters_count: usize,
+    paragraphs_count: usize,
+    images_included: usize,
+    total_blocks: usize,
+    verified_chapters: usize,
+    verified_paragraphs: usize,
+    verified_images: usize,
+    verified_all_chapters: bool,
+    max_fallback_level: u8,
+}
+
+pub fn should_use_chapter_draft(
+    meta: &Value,
+    target_chapter_id: Option<u64>,
+    existing_chapters_count: usize,
+) -> bool {
+    if target_chapter_id.is_some() {
+        return false;
+    }
+    match meta.get("is_chapter_draft").and_then(|v| v.as_bool()) {
+        Some(true) => true,
+        Some(false) => false,
+        None => existing_chapters_count > 0,
+    }
+}
+
+pub fn resolve_editor_image_url<'a>(
+    source_ref: &'a str,
+    uploaded_urls: &'a BTreeMap<String, String>,
+) -> Option<&'a str> {
+    if let Some(uploaded) = uploaded_urls.get(source_ref) {
+        let trimmed = uploaded.trim();
+        if trimmed.is_empty()
+            || trimmed.contains('\\')
+            || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+        {
+            return None;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("https://")
+            || lower.starts_with("http://")
+            || trimmed.starts_with('/')
+        {
+            return Some(trimmed);
+        }
+        return None;
+    }
+    let trimmed = source_ref.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('\\')
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        return Some(trimmed);
+    }
+    None
+}
+
 fn build_editor_payload_blocks(
     title_l1_block: Option<&Value>,
     blocks: &[PlannedBlock],
     uploaded_urls: &BTreeMap<String, String>,
     include_trial_end: bool,
     fallback_level: u8,
-) -> (Vec<Value>, usize, usize) {
+) -> (Vec<Value>, usize, usize, usize) {
     let mut final_blocks: Vec<Value> = Vec::with_capacity(blocks.len() + 1);
     if let Some(l1) = title_l1_block {
         let raw_text = l1
@@ -2694,6 +2859,7 @@ fn build_editor_payload_blocks(
     }
     let mut paragraphs_count = 0usize;
     let mut chapters_count = 0usize;
+    let mut images_count = 0usize;
     for blk in blocks {
         match blk {
             PlannedBlock::Header { id, level, text } => {
@@ -2731,6 +2897,7 @@ fn build_editor_payload_blocks(
                 if formats::strip_html_tags(&clean_main).trim().is_empty() {
                     continue;
                 }
+                paragraphs_count += 1;
                 let clean_sec = sanitize_payload_inline(secondary_text, fallback_level, false);
                 final_blocks.push(json!({
                     "id": id,
@@ -2747,6 +2914,7 @@ fn build_editor_payload_blocks(
                 if formats::strip_html_tags(&clean_main).trim().is_empty() {
                     continue;
                 }
+                paragraphs_count += 1;
                 let clean_sec = sanitize_payload_inline(secondary_text, fallback_level, false);
                 final_blocks.push(json!({
                     "id": id,
@@ -2763,6 +2931,7 @@ fn build_editor_payload_blocks(
                 if formats::strip_html_tags(&clean_main).trim().is_empty() {
                     continue;
                 }
+                paragraphs_count += 1;
                 let clean_sec = sanitize_payload_inline(secondary_text, fallback_level, false);
                 final_blocks.push(json!({
                     "id": id,
@@ -2771,12 +2940,8 @@ fn build_editor_payload_blocks(
                 }));
             }
             PlannedBlock::Image { id, source_ref, .. } => {
-                let resolved_url = uploaded_urls
-                    .get(source_ref)
-                    .map(|s| s.as_str())
-                    .unwrap_or(source_ref.as_str())
-                    .trim();
-                if resolved_url.starts_with("https://") || resolved_url.starts_with("http://") {
+                if let Some(resolved_url) = resolve_editor_image_url(source_ref, uploaded_urls) {
+                    images_count += 1;
                     final_blocks.push(json!({
                         "id": id,
                         "type": "image",
@@ -2797,7 +2962,7 @@ fn build_editor_payload_blocks(
             }
         }
     }
-    (final_blocks, chapters_count, paragraphs_count)
+    (final_blocks, chapters_count, paragraphs_count, images_count)
 }
 
 fn count_verified_editor_blocks(blocks: &[Value]) -> (usize, usize, usize) {
@@ -2824,9 +2989,12 @@ fn count_verified_editor_blocks(blocks: &[Value]) -> (usize, usize, usize) {
                     paras += 1;
                 }
             }
-            "image" => {
-                let url = b.pointer("/data/file/url").and_then(|v| v.as_str()).unwrap_or("");
-                if !url.trim().is_empty() {
+            "image" | "picture" | "img" => {
+                let has_url = ["/data/file/url", "/data/url", "/data/src", "/data/file"]
+                    .iter()
+                    .filter_map(|ptr| b.pointer(ptr).and_then(|v| v.as_str()))
+                    .any(|s| !s.trim().is_empty());
+                if has_url {
                     imgs += 1;
                 }
             }
@@ -5447,7 +5615,7 @@ mod tests {
     fn build_editor_payload_blocks_validates_headers_paragraphs_images_and_fallbacks() {
         let mut uploaded = BTreeMap::new();
         uploaded.insert("img_ok".to_string(), "https://cdn.selfpub.ru/img1.jpg".to_string());
-        uploaded.insert("img_bad".to_string(), "relative/path.jpg".to_string());
+        uploaded.insert("img_rel".to_string(), "/media/editor/img1.jpg".to_string());
 
         let blocks = vec![
             PlannedBlock::Header {
@@ -5474,32 +5642,280 @@ mod tests {
                 caption: String::new(),
             },
             PlannedBlock::Image {
-                id: "i_bad".to_string(),
-                source_ref: "img_bad".to_string(),
+                id: "i_rel".to_string(),
+                source_ref: "img_rel".to_string(),
+                caption: String::new(),
+            },
+            PlannedBlock::Image {
+                id: "i_un_uploaded_local".to_string(),
+                source_ref: "/api/book/b1/res/missing.jpg".to_string(),
                 caption: String::new(),
             },
         ];
 
-        let (b0, ch0, p0) = build_editor_payload_blocks(None, &blocks, &uploaded, false, 0);
+        let (b0, ch0, p0, img0) = build_editor_payload_blocks(None, &blocks, &uploaded, false, 0);
         assert_eq!(ch0, 1);
         assert_eq!(p0, 1);
-        assert_eq!(b0.len(), 3); // h_ok, p_rich, i_ok (empty header/para & bad image dropped)
+        assert_eq!(img0, 2);
+        assert_eq!(b0.len(), 4); // h_ok, p_rich, i_ok, i_rel (empty header/para & un-uploaded local path dropped)
         assert_eq!(b0[0].pointer("/data/text").and_then(|v| v.as_str()), Some("Глава 1 Начало"));
         assert!(b0[1].pointer("/data/text").and_then(|v| v.as_str()).unwrap().contains("cdx-tooltip"));
+        assert_eq!(b0[2].pointer("/data/file/url").and_then(|v| v.as_str()), Some("https://cdn.selfpub.ru/img1.jpg"));
+        assert_eq!(b0[3].pointer("/data/file/url").and_then(|v| v.as_str()), Some("/media/editor/img1.jpg"));
 
         // Fallback level 1 strips <span>/<a> while preserving <b>/<i>
-        let (b1, _, _) = build_editor_payload_blocks(None, &blocks, &uploaded, false, 1);
+        let (b1, _, _, img1) = build_editor_payload_blocks(None, &blocks, &uploaded, false, 1);
         let p1_text = b1[1].pointer("/data/text").and_then(|v| v.as_str()).unwrap();
         assert!(p1_text.contains("<b>Текст</b>"));
         assert!(!p1_text.contains("<span"));
         assert!(!p1_text.contains("<a "));
         assert!(p1_text.contains("ссылка"));
+        assert_eq!(img1, 2);
 
         // Fallback level 2 strips all inline tags to clean XML plain text while keeping images
-        let (b2, _, _) = build_editor_payload_blocks(None, &blocks, &uploaded, false, 2);
+        let (b2, _, _, img2) = build_editor_payload_blocks(None, &blocks, &uploaded, false, 2);
         let p2_text = b2[1].pointer("/data/text").and_then(|v| v.as_str()).unwrap();
         assert!(!p2_text.contains('<'));
         assert!(p2_text.contains("Текст"));
-        assert_eq!(b2.len(), 3);
+        assert_eq!(img2, 2);
+        assert_eq!(b2.len(), 4);
+    }
+
+    #[test]
+    fn build_editor_payload_blocks_preserves_relative_server_image_urls_and_blocks_local_paths() {
+        let mut uploaded = BTreeMap::new();
+        uploaded.insert("rel_media".to_string(), "/media/editor/pic1.jpg".to_string());
+        uploaded.insert("rel_bc".to_string(), " /books_content/images/pic2.jpg ".to_string());
+        uploaded.insert("proto_rel".to_string(), "//cdn.selfpub.ru/pic3.jpg".to_string());
+        uploaded.insert("abs_https".to_string(), "https://cdn.selfpub.ru/pic4.jpg".to_string());
+        uploaded.insert("bad_js".to_string(), "javascript:alert(1)".to_string());
+        uploaded.insert("bad_js_mixed".to_string(), "JavaScript:alert(1)".to_string());
+        uploaded.insert("bad_data".to_string(), "data:image/png;base64,AAAA".to_string());
+        uploaded.insert("bad_data_svg".to_string(), "DATA:image/svg+xml,<svg/>".to_string());
+        uploaded.insert("bad_vbs".to_string(), "vbscript:msgbox(1)".to_string());
+        uploaded.insert("bad_vbs_mixed".to_string(), "VBScript:foo".to_string());
+        uploaded.insert("bad_file".to_string(), "file:///C:/secret.png".to_string());
+        uploaded.insert("bad_blob".to_string(), "blob:https://example.com/1".to_string());
+        uploaded.insert("bad_unc".to_string(), r"\\evil\share\a.png".to_string());
+        uploaded.insert("bad_crlf".to_string(), "https://evil.com/a\r\nb".to_string());
+        uploaded.insert("bad_ws".to_string(), "/media/has space.jpg".to_string());
+        uploaded.insert("bad_ctrl".to_string(), "/media/a\nb.jpg".to_string());
+
+        assert_eq!(resolve_editor_image_url("rel_media", &uploaded), Some("/media/editor/pic1.jpg"));
+        assert_eq!(resolve_editor_image_url("rel_bc", &uploaded), Some("/books_content/images/pic2.jpg"));
+        assert_eq!(resolve_editor_image_url("proto_rel", &uploaded), Some("//cdn.selfpub.ru/pic3.jpg"));
+        assert_eq!(resolve_editor_image_url("abs_https", &uploaded), Some("https://cdn.selfpub.ru/pic4.jpg"));
+        assert_eq!(resolve_editor_image_url("bad_js", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("bad_js_mixed", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("bad_data", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("bad_data_svg", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("bad_vbs", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("bad_vbs_mixed", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("bad_file", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("bad_blob", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("bad_unc", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("bad_crlf", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("bad_ws", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("bad_ctrl", &uploaded), None);
+
+        // Un-uploaded refs: allow only http(s), strictly block local/relative/dangerous paths
+        assert_eq!(resolve_editor_image_url("https://example.com/ok.jpg", &uploaded), Some("https://example.com/ok.jpg"));
+        assert_eq!(resolve_editor_image_url("HTTPS://example.com/ok.jpg", &uploaded), Some("HTTPS://example.com/ok.jpg"));
+        assert_eq!(resolve_editor_image_url("http://example.com/ok.jpg", &uploaded), Some("http://example.com/ok.jpg"));
+        assert_eq!(resolve_editor_image_url("https://evil.com/a\r\nb", &uploaded), None);
+        assert_eq!(resolve_editor_image_url(r"https://evil.com/a\b.jpg", &uploaded), None);
+        assert_eq!(resolve_editor_image_url(r"\\evil\share\a.png", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("vbscript:msgbox(1)", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("file:///C:/secret.png", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("/api/book/b1/res/img.jpg", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("/media/not_uploaded.jpg", &uploaded), None);
+        assert_eq!(resolve_editor_image_url("images/ch1.jpg", &uploaded), None);
+
+        // Full 12-chapter x (1 L1 + 1 H2 + 60 P + 1 Img) with server-returned relative URLs
+        let mut chapter_uploads = BTreeMap::new();
+        for ch in 1..=12usize {
+            chapter_uploads.insert(
+                format!("/api/book/b1/res/ch{ch}.jpg"),
+                format!("/media/editor/book42/ch{ch}.jpg"),
+            );
+        }
+        let l1 = json!({
+            "id": "l1_title",
+            "type": "header",
+            "data": { "text": "Книга", "level": 1 }
+        });
+
+        let mut total_blocks_all = 0usize;
+        let mut total_chapters_all = 0usize;
+        let mut total_paragraphs_all = 0usize;
+        let mut total_images_all = 0usize;
+        for ch in 1..=12usize {
+            let mut ch_blocks = Vec::with_capacity(62);
+            ch_blocks.push(PlannedBlock::Header {
+                id: format!("h_{ch}"),
+                level: 2,
+                text: format!("Глава {ch}"),
+            });
+            for p in 1..=60usize {
+                ch_blocks.push(PlannedBlock::Paragraph {
+                    id: format!("p_{ch}_{p}"),
+                    text: format!("Абзац {p} главы {ch}."),
+                });
+            }
+            ch_blocks.push(PlannedBlock::Image {
+                id: format!("img_{ch}"),
+                source_ref: format!("/api/book/b1/res/ch{ch}.jpg"),
+                caption: String::new(),
+            });
+            let (out, c, p, i) = build_editor_payload_blocks(Some(&l1), &ch_blocks, &chapter_uploads, false, 0);
+            assert_eq!(out.len(), 63); // 1 L1 + 1 H2 + 60 P + 1 Img
+            assert_eq!(c, 1);
+            assert_eq!(p, 60);
+            assert_eq!(i, 1);
+            assert_eq!(
+                out.last().and_then(|v| v.pointer("/data/file/url")).and_then(|v| v.as_str()),
+                Some(format!("/media/editor/book42/ch{ch}.jpg").as_str())
+            );
+            total_blocks_all += out.len();
+            total_chapters_all += c;
+            total_paragraphs_all += p;
+            total_images_all += i;
+        }
+        assert_eq!(total_blocks_all, 12 * 63);
+        assert_eq!(total_chapters_all, 12);
+        assert_eq!(total_paragraphs_all, 720);
+        assert_eq!(total_images_all, 12);
+    }
+
+    #[test]
+    fn count_verified_editor_blocks_counts_all_image_shapes_and_text_parity() {
+        let shape_blocks = vec![
+            json!({ "type": "image", "data": { "file": { "url": "/media/editor/1.jpg" } } }),
+            json!({ "type": "image", "data": { "file": { "url": "https://cdn.selfpub.ru/2.jpg" } } }),
+            json!({ "type": "image", "data": { "url": "/books_content/3.jpg" } }),
+            json!({ "type": "picture", "data": { "src": "/media/4.jpg" } }),
+            json!({ "type": "img", "data": { "file": "/media/5.jpg" } }),
+            json!({ "type": "image", "data": { "file": { "url": "   " } } }),
+        ];
+        let (sc, sp, si) = count_verified_editor_blocks(&shape_blocks);
+        assert_eq!(sc, 0);
+        assert_eq!(sp, 0);
+        assert_eq!(si, 5);
+
+        let mut uploaded = BTreeMap::new();
+        uploaded.insert("/api/book/b1/res/fig1.jpg".to_string(), "/media/editor/fig1.jpg".to_string());
+        let planned = vec![
+            PlannedBlock::Header {
+                id: "h1".to_string(),
+                level: 2,
+                text: "Глава 1".to_string(),
+            },
+            PlannedBlock::Paragraph {
+                id: "p1".to_string(),
+                text: "Обычный абзац.".to_string(),
+            },
+            PlannedBlock::Epigraph {
+                id: "e1".to_string(),
+                main_text: "Текст эпиграфа.".to_string(),
+                secondary_text: "Автор".to_string(),
+            },
+            PlannedBlock::Poem {
+                id: "po1".to_string(),
+                main_text: "Строка стиха<br>Вторая строка".to_string(),
+                secondary_text: String::new(),
+            },
+            PlannedBlock::Quote {
+                id: "q1".to_string(),
+                main_text: "Цитата героя.".to_string(),
+                secondary_text: "Дневник".to_string(),
+            },
+            PlannedBlock::Image {
+                id: "i1".to_string(),
+                source_ref: "/api/book/b1/res/fig1.jpg".to_string(),
+                caption: String::new(),
+            },
+        ];
+
+        let (payload, built_ch, built_p, built_img) =
+            build_editor_payload_blocks(None, &planned, &uploaded, false, 0);
+        let (ver_ch, ver_p, ver_img) = count_verified_editor_blocks(&payload);
+        assert_eq!(built_ch, 1);
+        assert_eq!(built_p, 4);
+        assert_eq!(built_img, 1);
+        assert_eq!((built_ch, built_p, built_img), (ver_ch, ver_p, ver_img));
+    }
+
+    #[test]
+    fn should_use_chapter_draft_matches_selfpub_is_chapter_draft_rules() {
+        assert!(should_use_chapter_draft(
+            &json!({ "is_chapter_draft": true }),
+            None,
+            0
+        ));
+        assert!(!should_use_chapter_draft(
+            &json!({ "is_chapter_draft": false, "is_draft_book": true }),
+            None,
+            5
+        ));
+        assert!(!should_use_chapter_draft(
+            &json!({ "is_draft_book": true }),
+            None,
+            0
+        ));
+        assert!(should_use_chapter_draft(
+            &json!({ "is_draft_book": true }),
+            None,
+            3
+        ));
+        assert!(!should_use_chapter_draft(
+            &json!({ "is_chapter_draft": true }),
+            Some(999),
+            3
+        ));
+    }
+
+    #[test]
+    fn split_blocks_into_chapters_preserves_all_12_chapters_and_12_images() {
+        let mut blocks = Vec::new();
+        for ch in 1..=12usize {
+            blocks.push(PlannedBlock::Header {
+                id: format!("h_{ch}"),
+                level: 2,
+                text: format!("Глава {ch}"),
+            });
+            for p in 1..=5usize {
+                blocks.push(PlannedBlock::Paragraph {
+                    id: format!("p_{ch}_{p}"),
+                    text: format!("Текст главы {ch}, абзац {p}"),
+                });
+            }
+            blocks.push(PlannedBlock::Image {
+                id: format!("img_{ch}"),
+                source_ref: format!("/api/book/b1/res/ch{ch}.jpg"),
+                caption: String::new(),
+            });
+            if ch == 2 {
+                blocks.push(PlannedBlock::TrialEnd {
+                    id: "trial_end".to_string(),
+                });
+            }
+        }
+
+        let groups = split_blocks_into_chapters(&blocks);
+        assert_eq!(groups.len(), 12);
+        for (idx, (title, g_blocks)) in groups.iter().enumerate() {
+            let ch = idx + 1;
+            assert_eq!(title, &format!("Глава {ch}"));
+            assert!(g_blocks.iter().any(|b| matches!(b, PlannedBlock::Header { level: 2, .. })));
+            assert_eq!(
+                g_blocks.iter().filter(|b| matches!(b, PlannedBlock::Paragraph { .. })).count(),
+                5
+            );
+            assert_eq!(
+                g_blocks.iter().filter(|b| matches!(b, PlannedBlock::Image { source_ref, .. } if source_ref == &format!("/api/book/b1/res/ch{ch}.jpg"))).count(),
+                1
+            );
+            assert!(!g_blocks.iter().any(|b| matches!(b, PlannedBlock::TrialEnd { .. })));
+        }
     }
 }
