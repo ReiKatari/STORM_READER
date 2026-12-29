@@ -38,6 +38,7 @@ pub struct LibraryEngine {
     last_progress_save: Arc<Mutex<Option<Instant>>>,
     dirty_progress: Arc<AtomicBool>,
     pub scan_in_flight: Arc<AtomicBool>,
+    persist_enabled: bool,
 }
 
 pub fn make_id(prefix: &str) -> String {
@@ -120,6 +121,7 @@ impl LibraryEngine {
             last_progress_save: Arc::new(Mutex::new(None)),
             dirty_progress: Arc::new(AtomicBool::new(false)),
             scan_in_flight: Arc::new(AtomicBool::new(false)),
+            persist_enabled: true,
         }
     }
 
@@ -141,7 +143,12 @@ impl LibraryEngine {
             last_progress_save: Arc::new(Mutex::new(None)),
             dirty_progress: Arc::new(AtomicBool::new(false)),
             scan_in_flight: Arc::new(AtomicBool::new(false)),
+            persist_enabled: false,
         }
+    }
+
+    pub fn is_persist_enabled(&self) -> bool {
+        self.persist_enabled
     }
 
     pub fn read<R>(&self, f: impl FnOnce(&LibraryState) -> R) -> R {
@@ -157,12 +164,18 @@ impl LibraryEngine {
     #[allow(dead_code)]
     pub fn persist_books_now(&self) {
         self.dirty_progress.store(false, Ordering::Release);
+        if !self.persist_enabled {
+            return;
+        }
         let books = self.read(|s| s.books.clone());
         let _ = storage::save_books(&books);
     }
 
     pub fn persist_all(&self) {
         self.dirty_progress.store(false, Ordering::Release);
+        if !self.persist_enabled {
+            return;
+        }
         let (settings, books, collections, annotations, stats) = self.read(|s| {
             (
                 s.settings.clone(),
@@ -216,6 +229,7 @@ impl LibraryEngine {
         persist: bool,
         progress_cb: Option<&(dyn Fn(usize, usize, &str) + Sync)>,
     ) -> ImportSummary {
+        let do_persist = persist && self.persist_enabled;
         let mut expanded = Vec::new();
         let mut seen_discovered = HashSet::new();
         for (p, recursive) in specs {
@@ -327,7 +341,7 @@ impl LibraryEngine {
                     }
                     s.books.clone()
                 });
-                if persist {
+                if do_persist {
                     let _ = storage::save_books(&snap);
                 }
             }
@@ -477,7 +491,7 @@ impl LibraryEngine {
                     meta,
                 } => {
                     let mut new_cover_flag = None;
-                    if persist {
+                    if do_persist {
                         if let Some(ref cbytes) = meta.cover_bytes {
                             if storage::save_cover_thumbnail(&book_id, cbytes).is_ok() {
                                 new_cover_flag = Some(true);
@@ -503,7 +517,7 @@ impl LibraryEngine {
                     }
                     let id = make_id("bk");
                     let mut has_cover = false;
-                    if persist {
+                    if do_persist {
                         if let Some(ref cbytes) = meta.cover_bytes {
                             has_cover = storage::save_cover_thumbnail(&id, cbytes).is_ok();
                         }
@@ -639,14 +653,14 @@ impl LibraryEngine {
                 let drop_set: HashSet<&str> =
                     race_dropped_ids.iter().map(|x| x.as_str()).collect();
                 summary.added_ids.retain(|id| !drop_set.contains(id.as_str()));
-                if persist {
+                if do_persist {
                     for did in &race_dropped_ids {
                         storage::delete_cover_thumbnail(did);
                     }
                 }
                 let _ = &mut race_skipped;
             }
-            if persist {
+            if do_persist {
                 let _ = storage::save_books(&books_snapshot);
             }
         }
@@ -666,6 +680,9 @@ impl LibraryEngine {
             val
         }) {
             return Some(hit);
+        }
+        if !self.persist_enabled {
+            return None;
         }
         let path = storage::cover_path_for(book_id);
         let raw = std::fs::read(&path).ok()?;
@@ -703,7 +720,7 @@ impl LibraryEngine {
                 }
                 s.books.clone()
             });
-            if changed {
+            if changed && self.persist_enabled {
                 let _ = storage::save_books(&snap);
             }
             return Err("ERR:err_book_file_missing".to_string());
@@ -818,7 +835,7 @@ impl LibraryEngine {
                 recompute_streaks(&mut s.stats);
             }
         });
-        if persist {
+        if persist && self.persist_enabled {
             let should_flush = {
                 let mut guard = self.last_progress_save.lock().unwrap_or_else(|e| e.into_inner());
                 let now = Instant::now();
@@ -846,6 +863,10 @@ impl LibraryEngine {
     }
 
     pub fn flush_pending_saves(&self) {
+        if !self.persist_enabled {
+            self.dirty_progress.store(false, Ordering::Release);
+            return;
+        }
         if self.dirty_progress.swap(false, Ordering::AcqRel) {
             let (books_snap, stats_snap) = self.read(|s| (s.books.clone(), s.stats.clone()));
             let b_ok = storage::save_books(&books_snap).is_ok();
@@ -879,7 +900,7 @@ impl LibraryEngine {
             s.collections.push(col.clone());
             s.collections.clone()
         });
-        if persist {
+        if persist && self.persist_enabled {
             let _ = storage::save_collections(&snap);
         }
         col
@@ -909,7 +930,7 @@ impl LibraryEngine {
             }
             s.collections.clone()
         });
-        if persist {
+        if persist && self.persist_enabled {
             let _ = storage::save_collections(&snap);
         }
     }
@@ -922,7 +943,7 @@ impl LibraryEngine {
             }
             (s.collections.clone(), s.books.clone())
         });
-        if persist {
+        if persist && self.persist_enabled {
             let _ = storage::save_collections(&cols);
             let _ = storage::save_books(&books);
         }
@@ -941,7 +962,7 @@ impl LibraryEngine {
             }
             s.books.clone()
         });
-        if persist {
+        if persist && self.persist_enabled {
             let _ = storage::save_books(&snap);
         }
     }
@@ -956,7 +977,7 @@ impl LibraryEngine {
             }
             s.books.clone()
         });
-        if persist {
+        if persist && self.persist_enabled {
             let _ = storage::save_books(&snap);
         }
         snap
@@ -979,7 +1000,7 @@ impl LibraryEngine {
             }
             s.books.clone()
         });
-        if persist {
+        if persist && self.persist_enabled {
             let _ = storage::save_books(&snap);
         }
         snap
@@ -1030,7 +1051,7 @@ impl LibraryEngine {
             }
             diff
         });
-        if changed {
+        if changed && self.persist_enabled {
             let snap = self.read(|s| s.books.clone());
             let _ = storage::save_books(&snap);
         }
@@ -1078,7 +1099,7 @@ impl LibraryEngine {
             s.annotations.push(ann.clone());
             s.annotations.clone()
         });
-        if persist {
+        if persist && self.persist_enabled {
             let _ = storage::save_annotations(&snap);
         }
         ann
@@ -1105,7 +1126,7 @@ impl LibraryEngine {
             }
             (false, None)
         });
-        if persist {
+        if persist && self.persist_enabled {
             if let Some(s) = snap {
                 let _ = storage::save_annotations(&s);
             }
@@ -1118,7 +1139,7 @@ impl LibraryEngine {
             s.annotations.retain(|a| a.id != id);
             s.annotations.clone()
         });
-        if persist {
+        if persist && self.persist_enabled {
             let _ = storage::save_annotations(&snap);
         }
     }
@@ -1183,7 +1204,9 @@ impl LibraryEngine {
                     s.cache_order.retain(|x| x != &b.id);
                     s.cover_cache.remove(&b.id);
                     s.cover_order.retain(|x| x != &b.id);
-                    storage::delete_cover_thumbnail(&b.id);
+                    if self.persist_enabled {
+                        storage::delete_cover_thumbnail(&b.id);
+                    }
                 }
                 s.books.retain(|b| !id_set.contains(b.id.as_str()));
                 s.annotations.retain(|a| !id_set.contains(a.book_id.as_str()));
@@ -1199,7 +1222,7 @@ impl LibraryEngine {
         for p in disk_paths {
             let _ = std::fs::remove_file(p);
         }
-        if persist {
+        if persist && self.persist_enabled {
             let _ = storage::save_books(&books_snap);
             let _ = storage::save_annotations(&anns_snap);
         }
@@ -1221,7 +1244,7 @@ impl LibraryEngine {
             }
             s.books.clone()
         });
-        if persist {
+        if persist && self.persist_enabled {
             let _ = storage::save_books(&snap);
         }
     }
@@ -1235,7 +1258,9 @@ impl LibraryEngine {
             }
             s.books.clone()
         });
-        let _ = storage::save_books(&snap);
+        if self.persist_enabled {
+            let _ = storage::save_books(&snap);
+        }
     }
 }
 
@@ -1552,5 +1577,49 @@ mod tests {
         assert!(cached2.chapters[0].html.contains("Expanded manuscript"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn empty_for_test_never_persists_to_disk() {
+        let _guard = storage::test_data_dir_lock();
+        let root = std::env::temp_dir().join(format!("storm_empty_nopersist_{}", std::process::id()));
+        let data_d = root.join("data");
+        let books_d = root.join("books");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&data_d).unwrap();
+        std::fs::create_dir_all(&books_d).unwrap();
+        storage::set_data_dir_override(data_d.clone());
+
+        let f = books_d.join("ephemeral.txt");
+        std::fs::write(&f, "Chapter 1\nEphemeral test book.").unwrap();
+
+        let lib = LibraryEngine::empty_for_test();
+        assert!(!lib.is_persist_enabled());
+        let sum = lib.import_paths(&[f.clone()], true);
+        assert_eq!(sum.added, 1);
+        let bid = sum.added_ids[0].clone();
+
+        std::fs::remove_file(&f).unwrap();
+        let (miss, total) = lib.scan_missing_files();
+        assert_eq!(miss, 1);
+        assert_eq!(total, 1);
+        assert_eq!(
+            lib.load_content_cached(&bid).unwrap_err(),
+            "ERR:err_book_file_missing"
+        );
+        lib.set_book_has_cover(&bid, true);
+        lib.persist_books_now();
+        lib.persist_all();
+        lib.delete_books(&[bid], true, false, true);
+
+        assert!(!data_d.join("library.json").exists());
+        assert!(!data_d.join("settings.json").exists());
+        assert!(!data_d.join("collections.json").exists());
+        assert!(!data_d.join("annotations.json").exists());
+        assert!(!data_d.join("stats.json").exists());
+        assert!(!data_d.join("covers").exists());
+
+        storage::clear_data_dir_override();
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

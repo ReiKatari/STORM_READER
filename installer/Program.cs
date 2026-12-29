@@ -1529,7 +1529,7 @@ namespace StormReader.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM READER";
-        private const string AppVersion = "1.0.24";
+        private const string AppVersion = "1.0.25";
         private const string AppFolderName = "STORM READER";
         private const string ExeName = "STORM READER.exe";
         private const string UninstallExeName = "Uninstall.exe";

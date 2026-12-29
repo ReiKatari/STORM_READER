@@ -179,15 +179,27 @@ pub fn data_dir() -> PathBuf {
             }
         }
     }
-    let dir = if is_portable() {
-        exe_dir().join("data")
-    } else if let Ok(appdata) = std::env::var("APPDATA") {
-        PathBuf::from(appdata).join("STORM READER")
-    } else {
-        exe_dir().join("data")
-    };
-    let _ = fs::create_dir_all(&dir);
-    dir
+    #[cfg(test)]
+    {
+        let dir = std::env::temp_dir().join(format!(
+            "storm_reader_test_default_{}",
+            std::process::id()
+        ));
+        let _ = fs::create_dir_all(&dir);
+        dir
+    }
+    #[cfg(not(test))]
+    {
+        let dir = if is_portable() {
+            exe_dir().join("data")
+        } else if let Ok(appdata) = std::env::var("APPDATA") {
+            PathBuf::from(appdata).join("STORM READER")
+        } else {
+            exe_dir().join("data")
+        };
+        let _ = fs::create_dir_all(&dir);
+        dir
+    }
 }
 
 pub fn private_dir() -> PathBuf {
@@ -871,36 +883,43 @@ const VALID_ECOSYSTEM_THEMES: [&str; 18] = [
 ];
 
 pub fn ecosystem_profile_path() -> PathBuf {
-    // Keep unit tests and --self-test strictly isolated when DATA_DIR_OVERRIDE is active
-    if DATA_DIR_OVERRIDE
-        .get()
-        .and_then(|l| l.read().ok())
-        .and_then(|g| g.clone())
-        .is_some()
-    {
-        return data_dir().join("ecosystem_profile.json");
-    }
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            let p = PathBuf::from(appdata).join("STORM");
-            if fs::create_dir_all(&p).is_ok() {
-                return p.join("ecosystem_profile.json");
-            }
-        }
-        return data_dir().join("ecosystem_profile.json");
-    }
-    #[cfg(target_os = "android")]
-    {
-        let shared = PathBuf::from("/storage/emulated/0/STORM");
-        if shared.is_dir() || fs::create_dir_all(&shared).is_ok() {
-            return shared.join("ecosystem_profile.json");
-        }
-        return data_dir().join("ecosystem_profile.json");
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "android")))]
+    #[cfg(test)]
     {
         data_dir().join("ecosystem_profile.json")
+    }
+    #[cfg(not(test))]
+    {
+        // Keep --self-test and --startup-smoke-test strictly isolated when DATA_DIR_OVERRIDE is active
+        if DATA_DIR_OVERRIDE
+            .get()
+            .and_then(|l| l.read().ok())
+            .and_then(|g| g.clone())
+            .is_some()
+        {
+            return data_dir().join("ecosystem_profile.json");
+        }
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(appdata) = std::env::var("APPDATA") {
+                let p = PathBuf::from(appdata).join("STORM");
+                if fs::create_dir_all(&p).is_ok() {
+                    return p.join("ecosystem_profile.json");
+                }
+            }
+            return data_dir().join("ecosystem_profile.json");
+        }
+        #[cfg(target_os = "android")]
+        {
+            let shared = PathBuf::from("/storage/emulated/0/STORM");
+            if shared.is_dir() || fs::create_dir_all(&shared).is_ok() {
+                return shared.join("ecosystem_profile.json");
+            }
+            return data_dir().join("ecosystem_profile.json");
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "android")))]
+        {
+            data_dir().join("ecosystem_profile.json")
+        }
     }
 }
 
@@ -2248,5 +2267,49 @@ mod tests {
             }
         }
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_mode_data_dir_never_touches_real_appdata() {
+        let _guard = test_data_dir_lock();
+        let prev_override = DATA_DIR_OVERRIDE
+            .get()
+            .and_then(|l| l.read().ok())
+            .and_then(|g| g.clone());
+        clear_data_dir_override();
+
+        let tmp_root = std::env::temp_dir();
+        let resolved_data = data_dir();
+        let resolved_eco = ecosystem_profile_path();
+        assert!(
+            resolved_data.starts_with(&tmp_root),
+            "cfg(test) data_dir() must stay inside temp_dir, got: {}",
+            resolved_data.display()
+        );
+        assert!(
+            resolved_eco.starts_with(&tmp_root),
+            "cfg(test) ecosystem_profile_path() must stay inside temp_dir, got: {}",
+            resolved_eco.display()
+        );
+        assert_eq!(resolved_eco, resolved_data.join("ecosystem_profile.json"));
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            let real_reader = PathBuf::from(&appdata).join("STORM READER");
+            let real_storm = PathBuf::from(&appdata).join("STORM");
+            assert!(
+                !resolved_data.starts_with(&real_reader),
+                "cfg(test) data_dir() must NEVER resolve to real %APPDATA%\\STORM READER"
+            );
+            assert!(
+                !resolved_eco.starts_with(&real_storm),
+                "cfg(test) ecosystem_profile_path() must NEVER resolve to real %APPDATA%\\STORM"
+            );
+        }
+
+        if let Some(lock) = DATA_DIR_OVERRIDE.get() {
+            if let Ok(mut g) = lock.write() {
+                *g = prev_override;
+            }
+        }
+        let _ = fs::remove_dir(&resolved_data);
     }
 }

@@ -1079,7 +1079,7 @@ async fn serve_book_content(
                 }
                 s.books.clone()
             });
-            if changed {
+            if changed && st.library.is_persist_enabled() {
                 let _ = storage::save_books(&snap);
             }
             return build_resp(
@@ -1292,7 +1292,9 @@ async fn upload_cover_snapshot(
     }
     let lib = st.library.clone();
     let res = tokio::task::spawn_blocking(move || {
-        storage::save_cover_thumbnail(&id, &body)?;
+        if lib.is_persist_enabled() {
+            storage::save_cover_thumbnail(&id, &body)?;
+        }
         lib.set_book_has_cover(&id, true);
         Ok::<(), String>(())
     })
@@ -1445,6 +1447,7 @@ mod tests {
     #[tokio::test]
     async fn strict_host_and_mutating_header_token_enforcement() {
         let lib = LibraryEngine::empty_for_test();
+        assert!(!lib.is_persist_enabled());
         let srv = start_local_server(lib, None).await.unwrap();
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
@@ -1557,6 +1560,7 @@ mod tests {
         std::fs::write(&f, "Chapter 1\nTemporary file.").unwrap();
 
         let lib = LibraryEngine::empty_for_test();
+        assert!(!lib.is_persist_enabled());
         let sum = lib.import_paths(&[f.clone()], false);
         assert_eq!(sum.added, 1);
         let bid = sum.added_ids[0].clone();

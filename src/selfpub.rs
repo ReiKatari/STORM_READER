@@ -19,6 +19,7 @@ use reqwest::header::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use crate::formats;
 use crate::models::{
@@ -32,6 +33,8 @@ use crate::selfpub_meta::{
 use crate::storage;
 
 const SELFPUB_ORIGIN: &str = "https://selfpub.ru";
+const ACCOUNT_DEFAULT_AUTHOR_EMAIL_SHA256: &str =
+    "c78480a1b0e3d67de0d8246962d8b62feea397819639cca655e762b32497a225";
 const MAX_IMAGE_BYTES: usize = 4_800_000;
 const TARGET_IMG_W: u32 = 1280;
 const TARGET_IMG_H: u32 = 720;
@@ -1449,12 +1452,198 @@ impl SelfPubClient {
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
+    async fn create_selfpub_employee(
+        &self,
+        book_id: u64,
+        first_name: &str,
+        last_name: &str,
+    ) -> Result<u64, String> {
+        self.ensure_csrf().await?;
+        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}");
+        let body = json!({
+            "first_name": first_name.trim(),
+            "middle_name": "",
+            "last_name": last_name.trim(),
+        })
+        .to_string();
+
+        let mut last_err = String::new();
+        for attempt in 0..2usize {
+            if attempt > 0 {
+                let _ = self.refresh_csrf().await;
+            }
+            let resp = self
+                .http
+                .post(format!("{SELFPUB_ORIGIN}/api/authors/employees/"))
+                .headers(self.build_headers(&referer, true, true))
+                .body(body.clone())
+                .timeout(Duration::from_secs(20))
+                .send()
+                .await
+                .map_err(|e| format!("create_selfpub_employee failed: {e}"))?;
+            self.absorb_cookies(resp.headers());
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            if status == reqwest::StatusCode::FORBIDDEN && attempt == 0 {
+                last_err = extract_api_errors(&text)
+                    .unwrap_or_else(|| format!("create_selfpub_employee HTTP {status}"));
+                continue;
+            }
+            if !status.is_success() {
+                return Err(extract_api_errors(&text)
+                    .unwrap_or_else(|| format!("create_selfpub_employee HTTP {status}")));
+            }
+            if let Some(err) = extract_api_errors(&text) {
+                return Err(err);
+            }
+            let json: Value = serde_json::from_str(&text)
+                .map_err(|e| format!("create_selfpub_employee JSON error: {e}"))?;
+            return json
+                .pointer("/result/id")
+                .and_then(json_u64)
+                .or_else(|| json.pointer("/result/employee_id").and_then(json_u64))
+                .or_else(|| json.get("id").and_then(json_u64))
+                .or_else(|| json.get("employee_id").and_then(json_u64))
+                .ok_or_else(|| "create_selfpub_employee response missing employee id".to_string());
+        }
+        Err(last_err)
+    }
+
+    async fn resolve_author_employees_payload(
+        &self,
+        book_id: u64,
+        first_name: &str,
+        last_name: &str,
+    ) -> Result<Vec<Value>, String> {
+        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}");
+        let remote_meta = self.get_book_meta(book_id).await.ok();
+        let existing_employees = remote_meta
+            .as_ref()
+            .and_then(|m| m.get("employees"))
+            .and_then(|v| v.as_array())
+            .map(|a| a.as_slice());
+
+        // 1. Resolve "author" role type_id
+        let mut author_type_id: Option<u64> = None;
+        for url in [
+            format!("{SELFPUB_ORIGIN}/api/authors/types/"),
+            format!("{SELFPUB_ORIGIN}/api/authors/employees/roles/"),
+        ] {
+            if let Ok(resp) = self
+                .http
+                .get(&url)
+                .headers(self.build_headers(&referer, false, false))
+                .timeout(Duration::from_secs(15))
+                .send()
+                .await
+            {
+                self.absorb_cookies(resp.headers());
+                if resp.status().is_success() {
+                    if let Ok(json) = resp.json::<Value>().await {
+                        if let Some(tid) = parse_author_role_type_id(&json) {
+                            author_type_id = Some(tid);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if author_type_id.is_none() {
+            author_type_id = parse_author_type_id_from_employees(existing_employees);
+        }
+        let author_type_id = author_type_id
+            .ok_or_else(|| "SelfPub author role type_id not found".to_string())?;
+
+        // 2. Look up existing employee in user's SelfPub account
+        let mut employee_id: Option<u64> = None;
+
+        let book_authors_url = format!(
+            "{SELFPUB_ORIGIN}/api/authors/?art_id={book_id}&type_id={author_type_id}&art_type=book"
+        );
+        if let Ok(resp) = self
+            .http
+            .get(&book_authors_url)
+            .headers(self.build_headers(&referer, false, false))
+            .timeout(Duration::from_secs(15))
+            .send()
+            .await
+        {
+            self.absorb_cookies(resp.headers());
+            if resp.status().is_success() {
+                if let Ok(json) = resp.json::<Value>().await {
+                    employee_id = find_matching_employee_id(&json, first_name, last_name);
+                }
+            }
+        }
+
+        if employee_id.is_none() {
+            let mut next_url: Option<String> =
+                Some(format!("{SELFPUB_ORIGIN}/api/authors/employees/"));
+            let mut visited: BTreeSet<String> = BTreeSet::new();
+            for _ in 0..5usize {
+                let Some(url) = next_url.take() else {
+                    break;
+                };
+                if !visited.insert(url.clone()) {
+                    break;
+                }
+                let Ok(resp) = self
+                    .http
+                    .get(&url)
+                    .headers(self.build_headers(&referer, false, false))
+                    .timeout(Duration::from_secs(15))
+                    .send()
+                    .await
+                else {
+                    break;
+                };
+                self.absorb_cookies(resp.headers());
+                if !resp.status().is_success() {
+                    break;
+                }
+                let Ok(json) = resp.json::<Value>().await else {
+                    break;
+                };
+                if let Some(eid) = find_matching_employee_id(&json, first_name, last_name) {
+                    employee_id = Some(eid);
+                    break;
+                }
+                next_url = resolve_selfpub_next_page_url(&json)
+                    .or_else(|| json.get("result").and_then(resolve_selfpub_next_page_url));
+            }
+        }
+
+        if employee_id.is_none() {
+            if let Some(arr) = existing_employees {
+                employee_id =
+                    find_matching_employee_id(&Value::Array(arr.to_vec()), first_name, last_name);
+            }
+        }
+
+        // 3. Create employee ONLY if not found in user's SelfPub account
+        let employee_id = match employee_id {
+            Some(id) => id,
+            None => {
+                self.create_selfpub_employee(book_id, first_name, last_name)
+                    .await?
+            }
+        };
+
+        // 4. Merge into existing employees list preserving non-author participants
+        Ok(merge_author_into_employees(
+            existing_employees,
+            employee_id,
+            author_type_id,
+        ))
+    }
+
     pub async fn verify_book_master_and_cover(
         &self,
         book_id: u64,
         meta: &SelfPubAutoMeta,
         opts: &SelfPubPushOptions,
         uploaded_cover: bool,
+        expected_author: Option<(&str, &str)>,
     ) -> Result<SelfPubVerifyReport, String> {
         let remote_meta = self.get_book_meta(book_id).await?;
         let remote_cover = if opts.sync_cover {
@@ -1624,6 +1813,21 @@ impl SelfPubClient {
             }
         }
 
+        if let Some((exp_first, exp_last)) = expected_author {
+            let remote_employees = remote_meta
+                .get("employees")
+                .and_then(|v| v.as_array())
+                .map(|a| a.as_slice());
+            let (ok, actual) = verify_author_in_employees(remote_employees, exp_first, exp_last);
+            items.push(SelfPubVerifyItem {
+                field: "employees".to_string(),
+                label: Some("Автор и участники".to_string()),
+                ok,
+                expected: format!("{exp_first} {exp_last}"),
+                actual,
+            });
+        }
+
         let all_verified = items.iter().all(|it| it.ok);
         Ok(SelfPubVerifyReport {
             all_verified,
@@ -1776,7 +1980,34 @@ impl SelfPubClient {
         }
         auto_meta.tags = resolved_tags;
 
-        let obj = build_master_card_patch_payload(&auto_meta, opts);
+        let mut obj = build_master_card_patch_payload(&auto_meta, opts);
+        let mut session_email = self.status().email;
+        if session_email.trim().is_empty() {
+            if let Ok(st) = self.fetch_my_info().await {
+                session_email = st.email;
+            }
+        }
+        let default_author = account_default_author(&session_email);
+        if let Some((first_name, last_name)) = default_author {
+            match self
+                .resolve_author_employees_payload(book_id, first_name, last_name)
+                .await
+            {
+                Ok(emp_vec) if !emp_vec.is_empty() => {
+                    obj.insert("employees".to_string(), Value::Array(emp_vec));
+                }
+                Ok(_) => {
+                    eprintln!(
+                        "[SelfPub] resolve_author_employees_payload returned empty list for book {book_id}"
+                    );
+                }
+                Err(e) => {
+                    eprintln!(
+                        "[SelfPub] resolve_author_employees_payload failed for book {book_id}: {e}"
+                    );
+                }
+            }
+        }
         self.patch_book_master_full(book_id, &Value::Object(obj)).await?;
 
         let mut uploaded_cover = false;
@@ -1788,7 +2019,7 @@ impl SelfPubClient {
         }
 
         let verify = self
-            .verify_book_master_and_cover(book_id, &auto_meta, opts, uploaded_cover)
+            .verify_book_master_and_cover(book_id, &auto_meta, opts, uploaded_cover, default_author)
             .await?;
         Ok((auto_meta, verify))
     }
@@ -4400,6 +4631,341 @@ pub fn build_master_card_patch_payload(
     obj
 }
 
+pub fn account_default_author(email: &str) -> Option<(&'static str, &'static str)> {
+    let norm = email.trim().to_ascii_lowercase();
+    if norm.is_empty() {
+        return None;
+    }
+    let digest = Sha256::digest(norm.as_bytes());
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    if hex == ACCOUNT_DEFAULT_AUTHOR_EMAIL_SHA256 {
+        Some(("Станислав", "Рубинов"))
+    } else {
+        None
+    }
+}
+
+fn json_u64(v: &Value) -> Option<u64> {
+    v.as_u64()
+        .or_else(|| v.as_i64().and_then(|n| u64::try_from(n).ok()))
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+        .filter(|&id| id > 0)
+}
+
+fn is_role_author_object(item: &Value, allow_name_field: bool) -> bool {
+    let slug_match = ["slug", "type_slug", "role_slug", "code"]
+        .iter()
+        .filter_map(|k| item.get(*k).and_then(|v| v.as_str()))
+        .any(|s| s.trim().eq_ignore_ascii_case("author"));
+    if slug_match {
+        return true;
+    }
+    let mut name_keys: Vec<&str> = vec!["type_name", "role_name"];
+    if allow_name_field {
+        name_keys.push("name");
+        name_keys.push("title");
+    }
+    let name_match = name_keys
+        .iter()
+        .filter_map(|k| item.get(*k).and_then(|v| v.as_str()))
+        .any(|s| {
+            let low = s.trim().to_lowercase();
+            low == "автор" || low == "author"
+        });
+    if name_match {
+        return true;
+    }
+    if let Some(role_obj) = item
+        .get("type")
+        .or_else(|| item.get("role"))
+        .filter(|v| v.is_object())
+    {
+        return is_role_author_object(role_obj, true);
+    }
+    false
+}
+
+fn extract_role_id_from_role_entry(item: &Value) -> Option<u64> {
+    item.get("type_id")
+        .and_then(json_u64)
+        .or_else(|| item.get("id").and_then(json_u64))
+        .or_else(|| item.get("role_id").and_then(json_u64))
+        .or_else(|| {
+            item.get("type")
+                .or_else(|| item.get("role"))
+                .and_then(|obj| obj.get("id").and_then(json_u64))
+        })
+}
+
+fn extract_employee_type_id(item: &Value) -> Option<u64> {
+    item.get("type_id")
+        .and_then(json_u64)
+        .or_else(|| item.get("role_id").and_then(json_u64))
+        .or_else(|| {
+            item.get("type")
+                .or_else(|| item.get("role"))
+                .and_then(|obj| obj.get("id").and_then(json_u64))
+        })
+}
+
+fn parse_author_type_id_from_employees(employees: Option<&[Value]>) -> Option<u64> {
+    let arr = employees?;
+    for item in arr {
+        if is_role_author_object(item, false) {
+            if let Some(tid) = extract_employee_type_id(item) {
+                return Some(tid);
+            }
+        }
+    }
+    None
+}
+
+pub fn parse_author_role_type_id(json: &Value) -> Option<u64> {
+    let root = json.get("result").unwrap_or(json);
+
+    // 1. Direct object key: { result: { author: { id } } } or { author: { id } }
+    for container in [root, json] {
+        if let Some(author_val) = container.get("author") {
+            if let Some(id) = json_u64(author_val)
+                .or_else(|| author_val.get("id").and_then(json_u64))
+                .or_else(|| author_val.get("type_id").and_then(json_u64))
+            {
+                return Some(id);
+            }
+        }
+    }
+
+    // 2. Array shapes: { result: [...] }, { result: { results: [...] } }, { results: [...] }, [...]
+    let arr_opt = root
+        .as_array()
+        .or_else(|| root.get("results").and_then(|v| v.as_array()))
+        .or_else(|| json.get("results").and_then(|v| v.as_array()))
+        .or_else(|| json.as_array());
+    if let Some(arr) = arr_opt {
+        for item in arr {
+            if is_role_author_object(item, true) {
+                if let Some(id) = extract_role_id_from_role_entry(item) {
+                    return Some(id);
+                }
+            }
+        }
+    }
+
+    // 3. Map values fallback: { result: { "key": { id, slug: "author" } } }
+    if let Some(map) = root.as_object() {
+        for (k, v) in map {
+            if k.trim().eq_ignore_ascii_case("author") || is_role_author_object(v, true) {
+                if let Some(id) = json_u64(v).or_else(|| extract_role_id_from_role_entry(v)) {
+                    return Some(id);
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn normalize_person_token(s: &str) -> String {
+    s.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn extract_employee_id(item: &Value) -> Option<u64> {
+    item.get("employee_id")
+        .and_then(json_u64)
+        .or_else(|| {
+            item.get("employee")
+                .and_then(|e| e.get("id").and_then(json_u64))
+        })
+        .or_else(|| item.get("id").and_then(json_u64))
+}
+
+fn extract_employee_first_last(item: &Value) -> (String, String) {
+    let emp_obj = item
+        .get("employee")
+        .filter(|v| v.is_object())
+        .unwrap_or(item);
+    let first = emp_obj
+        .get("first_name")
+        .or_else(|| item.get("first_name"))
+        .and_then(|v| v.as_str())
+        .map(normalize_person_token)
+        .unwrap_or_default();
+    let last = emp_obj
+        .get("last_name")
+        .or_else(|| item.get("last_name"))
+        .and_then(|v| v.as_str())
+        .map(normalize_person_token)
+        .unwrap_or_default();
+    (first, last)
+}
+
+fn employee_name_matches(item: &Value, first_name: &str, last_name: &str) -> bool {
+    let exp_first = normalize_person_token(first_name);
+    let exp_last = normalize_person_token(last_name);
+    if exp_first.is_empty() || exp_last.is_empty() {
+        return false;
+    }
+    let (first, last) = extract_employee_first_last(item);
+    if !first.is_empty() || !last.is_empty() {
+        return first == exp_first && last == exp_last;
+    }
+    let emp_obj = item
+        .get("employee")
+        .filter(|v| v.is_object())
+        .unwrap_or(item);
+    let full = emp_obj
+        .get("full_name")
+        .or_else(|| emp_obj.get("name"))
+        .or_else(|| item.get("full_name"))
+        .or_else(|| item.get("name"))
+        .and_then(|v| v.as_str())
+        .map(normalize_person_token)
+        .unwrap_or_default();
+    full == format!("{exp_first} {exp_last}") || full == format!("{exp_last} {exp_first}")
+}
+
+fn format_employee_display_name(item: &Value) -> Option<String> {
+    let emp_obj = item
+        .get("employee")
+        .filter(|v| v.is_object())
+        .unwrap_or(item);
+    let first = emp_obj
+        .get("first_name")
+        .or_else(|| item.get("first_name"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    let last = emp_obj
+        .get("last_name")
+        .or_else(|| item.get("last_name"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    let joined = [first, last]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !joined.is_empty() {
+        return Some(joined);
+    }
+    emp_obj
+        .get("full_name")
+        .or_else(|| emp_obj.get("name"))
+        .or_else(|| item.get("full_name"))
+        .or_else(|| item.get("name"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+}
+
+pub fn find_matching_employee_id(json: &Value, first_name: &str, last_name: &str) -> Option<u64> {
+    let root = json.get("result").unwrap_or(json);
+    let arr = root
+        .as_array()
+        .or_else(|| root.get("results").and_then(|v| v.as_array()))
+        .or_else(|| json.get("results").and_then(|v| v.as_array()))
+        .or_else(|| json.as_array())?;
+    for item in arr {
+        if employee_name_matches(item, first_name, last_name) {
+            if let Some(id) = extract_employee_id(item) {
+                return Some(id);
+            }
+        }
+    }
+    None
+}
+
+pub fn merge_author_into_employees(
+    existing: Option<&[Value]>,
+    author_employee_id: u64,
+    author_type_id: u64,
+) -> Vec<Value> {
+    let mut seen: BTreeSet<(u64, u64)> = BTreeSet::new();
+    let mut out: Vec<Value> = Vec::new();
+    if author_employee_id > 0 && author_type_id > 0 {
+        seen.insert((author_employee_id, author_type_id));
+        out.push(json!({
+            "employee_id": author_employee_id,
+            "type_id": author_type_id,
+        }));
+    }
+    if let Some(arr) = existing {
+        for item in arr {
+            let Some(emp_id) = extract_employee_id(item) else {
+                continue;
+            };
+            let Some(tid) = extract_employee_type_id(item) else {
+                continue;
+            };
+            if tid == author_type_id || is_role_author_object(item, false) {
+                continue;
+            }
+            if seen.insert((emp_id, tid)) {
+                out.push(json!({
+                    "employee_id": emp_id,
+                    "type_id": tid,
+                }));
+            }
+        }
+    }
+    out
+}
+
+pub fn verify_author_in_employees(
+    employees: Option<&[Value]>,
+    first_name: &str,
+    last_name: &str,
+) -> (bool, String) {
+    let Some(arr) = employees else {
+        return (false, "-".to_string());
+    };
+    if arr.is_empty() {
+        return (false, "-".to_string());
+    }
+    let mut found_names: Vec<String> = Vec::new();
+    for item in arr {
+        let role_slug = [
+            item.get("slug"),
+            item.get("type_slug"),
+            item.get("role_slug"),
+            item.pointer("/type/slug"),
+            item.pointer("/role/slug"),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str())
+        .map(str::trim)
+        .find(|s| !s.is_empty());
+        let is_author_role_or_unspecified = match role_slug {
+            Some(s) => s.eq_ignore_ascii_case("author"),
+            None => true,
+        };
+        if is_author_role_or_unspecified && employee_name_matches(item, first_name, last_name) {
+            return (true, format!("{} {}", first_name.trim(), last_name.trim()));
+        }
+        if let Some(name) = format_employee_display_name(item) {
+            if !found_names.iter().any(|n| n == &name) {
+                found_names.push(name);
+            }
+        }
+    }
+    let actual = if found_names.is_empty() {
+        "-".to_string()
+    } else {
+        found_names.join(", ")
+    };
+    (false, actual)
+}
+
 pub fn format_selfpub_annotation_html(raw: &str) -> String {
     let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
     let escape = |s: &str| {
@@ -5917,5 +6483,186 @@ mod tests {
             );
             assert!(!g_blocks.iter().any(|b| matches!(b, PlannedBlock::TrialEnd { .. })));
         }
+    }
+
+    #[test]
+    fn account_default_author_matches_only_target_account_hash() {
+        assert_eq!(account_default_author(""), None);
+        assert_eq!(account_default_author("   "), None);
+        assert_eq!(account_default_author("other@example.com"), None);
+        assert_eq!(account_default_author("user@outlook.com"), None);
+
+        let target_lower = ["rei", "katari", "@", "outlook.com"].concat();
+        assert_eq!(
+            account_default_author(&target_lower),
+            Some(("Станислав", "Рубинов"))
+        );
+
+        let target_mixed = format!("  {}  ", ["Rei", "Katari", "@", "OUTLOOK.COM"].concat());
+        assert_eq!(
+            account_default_author(&target_mixed),
+            Some(("Станислав", "Рубинов"))
+        );
+
+        let near_miss = ["rei", "katari2", "@", "outlook.com"].concat();
+        assert_eq!(account_default_author(&near_miss), None);
+    }
+
+    #[test]
+    fn parse_author_role_type_id_supports_object_and_array_shapes() {
+        assert_eq!(
+            parse_author_role_type_id(&json!({ "result": { "author": { "id": 1 } } })),
+            Some(1)
+        );
+        assert_eq!(
+            parse_author_role_type_id(&json!({ "author": { "id": 3 } })),
+            Some(3)
+        );
+        assert_eq!(
+            parse_author_role_type_id(&json!({
+                "result": [
+                    { "id": 4, "slug": "illustrator" },
+                    { "id": 7, "slug": "author" }
+                ]
+            })),
+            Some(7)
+        );
+        assert_eq!(
+            parse_author_role_type_id(&json!({
+                "result": [
+                    { "id": 8, "type_slug": "author" }
+                ]
+            })),
+            Some(8)
+        );
+        assert_eq!(
+            parse_author_role_type_id(&json!({
+                "result": [
+                    { "id": 9, "name": "Автор" }
+                ]
+            })),
+            Some(9)
+        );
+        assert_eq!(
+            parse_author_role_type_id(&json!({
+                "result": [
+                    { "id": 4, "slug": "illustrator", "name": "Иллюстратор" }
+                ]
+            })),
+            None
+        );
+        let fallback_emps = vec![
+            json!({ "id": 500, "type_id": 2, "slug": "author" }),
+            json!({ "id": 501, "type_id": 3, "slug": "illustrator" }),
+        ];
+        assert_eq!(
+            parse_author_type_id_from_employees(Some(&fallback_emps)),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn find_matching_employee_id_and_merge_preserves_non_authors() {
+        let flat_resp = json!({
+            "result": [
+                { "id": 10, "first_name": "Иван", "last_name": "Петров" },
+                { "id": 42, "first_name": "  станислав ", "last_name": "РУБИНОВ" }
+            ]
+        });
+        assert_eq!(
+            find_matching_employee_id(&flat_resp, "Станислав", "Рубинов"),
+            Some(42)
+        );
+
+        let paged_resp = json!({
+            "result": {
+                "results": [
+                    { "employee_id": 77, "first_name": "Станислав", "last_name": "Рубинов" }
+                ]
+            }
+        });
+        assert_eq!(
+            find_matching_employee_id(&paged_resp, "Станислав", "Рубинов"),
+            Some(77)
+        );
+
+        // Merge into empty list
+        let merged_empty = merge_author_into_employees(Some(&[]), 42, 1);
+        assert_eq!(
+            merged_empty,
+            vec![json!({ "employee_id": 42, "type_id": 1 })]
+        );
+
+        // Replace old author while preserving illustrator & translator and deduplicating
+        let existing = vec![
+            json!({ "id": 10, "type_id": 1, "slug": "author", "first_name": "Профиль", "last_name": "Юзер" }),
+            json!({ "id": 20, "type_id": 3, "slug": "illustrator" }),
+            json!({ "employee_id": 20, "type_id": 3, "slug": "illustrator" }),
+            json!({ "employee_id": 30, "type_id": 4, "type_slug": "translator" }),
+            json!({ "employee_id": 11, "type_id": 99, "type_slug": "author" }),
+        ];
+        let merged = merge_author_into_employees(Some(&existing), 42, 1);
+        assert_eq!(
+            merged,
+            vec![
+                json!({ "employee_id": 42, "type_id": 1 }),
+                json!({ "employee_id": 20, "type_id": 3 }),
+                json!({ "employee_id": 30, "type_id": 4 }),
+            ]
+        );
+    }
+
+    #[test]
+    fn verify_author_in_employees_detects_present_and_missing_author() {
+        let present = vec![
+            json!({ "id": 42, "type_id": 1, "slug": "author", "first_name": "Станислав", "last_name": "Рубинов" }),
+            json!({ "id": 20, "type_id": 3, "slug": "illustrator", "first_name": "Анна", "last_name": "Художник" }),
+        ];
+        assert_eq!(
+            verify_author_in_employees(Some(&present), "Станислав", "Рубинов"),
+            (true, "Станислав Рубинов".to_string())
+        );
+
+        let present_no_slug = vec![json!({
+            "employee_id": 42,
+            "first_name": "  станислав",
+            "last_name": "рубинов "
+        })];
+        assert_eq!(
+            verify_author_in_employees(Some(&present_no_slug), "Станислав", "Рубинов"),
+            (true, "Станислав Рубинов".to_string())
+        );
+
+        let wrong_role = vec![json!({
+            "id": 42,
+            "slug": "illustrator",
+            "first_name": "Станислав",
+            "last_name": "Рубинов"
+        })];
+        assert_eq!(
+            verify_author_in_employees(Some(&wrong_role), "Станислав", "Рубинов"),
+            (false, "Станислав Рубинов".to_string())
+        );
+
+        assert_eq!(
+            verify_author_in_employees(None, "Станислав", "Рубинов"),
+            (false, "-".to_string())
+        );
+        assert_eq!(
+            verify_author_in_employees(Some(&[]), "Станислав", "Рубинов"),
+            (false, "-".to_string())
+        );
+
+        let different_author = vec![json!({
+            "id": 10,
+            "type_id": 1,
+            "type_slug": "author",
+            "first_name": "Иван",
+            "last_name": "Петров"
+        })];
+        assert_eq!(
+            verify_author_in_employees(Some(&different_author), "Станислав", "Рубинов"),
+            (false, "Иван Петров".to_string())
+        );
     }
 }

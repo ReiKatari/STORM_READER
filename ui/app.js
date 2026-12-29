@@ -162,7 +162,7 @@
 
   const APP = {
     state: {
-      version: "1.0.24",
+      version: "1.0.25",
       platform: "windows",
       os_language: "",
       settings: {
@@ -547,9 +547,61 @@
       return (bytes / (1024 * 1024)).toFixed(1) + " " + this.t("unit_mb");
     },
 
-    parseSelfPubId(url) {
-      const m = String(url || "").match(/(?:selfpub\.ru\/books(?:\/new-master)?\/(\d+)|^(\d+)$)/i);
-      return m ? (m[1] || m[2]) : null;
+    parseSelfPubId(raw) {
+      const s = String(raw || "").trim();
+      if (!s) return null;
+      if (/^\d+$/.test(s)) return s;
+      try {
+        const u = new URL(s);
+        if (u.protocol !== "https:") return null;
+        if (u.port || u.username || u.password) return null;
+        const host = u.hostname.toLowerCase();
+        if (host !== "selfpub.ru" && host !== "www.selfpub.ru") return null;
+        const m = u.pathname.match(/^\/books(?:\/new-master)?\/(\d+)(?:\/|$)/i);
+        return m ? m[1] : null;
+      } catch {
+        return null;
+      }
+    },
+
+    extractSelfPubChapterId(rawUrl) {
+      const s = String(rawUrl || "").trim();
+      if (!s) return null;
+      try {
+        const u = new URL(s);
+        if (u.protocol !== "https:") return null;
+        if (u.port || u.username || u.password) return null;
+        const host = u.hostname.toLowerCase();
+        if (host !== "selfpub.ru" && host !== "www.selfpub.ru") return null;
+        const c = u.searchParams.get("chapterId");
+        return c && /^\d+$/.test(c) ? c : null;
+      } catch {
+        return null;
+      }
+    },
+
+    buildSelfPubEditorUrl(rawTarget, lr) {
+      const pid = this.parseSelfPubId(rawTarget);
+      if (!pid) return null;
+      let cid = null;
+      if (lr && String(lr.book_id) === String(pid)) {
+        if (lr.chapter_id != null && /^\d+$/.test(String(lr.chapter_id))) {
+          cid = String(lr.chapter_id);
+        } else if (lr.editor_url) {
+          cid = this.extractSelfPubChapterId(lr.editor_url);
+        }
+      }
+      if (!cid && rawTarget) {
+        cid = this.extractSelfPubChapterId(rawTarget);
+      }
+      return cid
+        ? `https://selfpub.ru/books/${pid}/editor-concept/?chapterId=${cid}`
+        : `https://selfpub.ru/books/${pid}/editor-concept/?`;
+    },
+
+    buildSelfPubMasterUrl(rawTarget) {
+      const pid = this.parseSelfPubId(rawTarget);
+      return pid ? `https://selfpub.ru/books/${pid}` : null;
     },
 
     isTypingTarget(el) {
@@ -960,7 +1012,7 @@
         stTh.textContent = thObj ? thObj.label : "STORM DAY";
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.24").replace(/^[vV]/, "");
+      if (stVer) stVer.textContent = String(this.state.version || "1.0.25").replace(/^[vV]/, "");
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -2719,6 +2771,7 @@
         if (k === "annotation") return this.t("pub_meta_ann");
         if (k.startsWith("genres")) return this.t("pub_meta_genres_tags").replace(/\s*\([^)]*\)\s*/g, " ").trim().split(/\s+/)[0] + " (3)";
         if (k.startsWith("tags")) return this.t("field_tags").replace(/\s*\([^)]*\)\s*/g, " ").split(/[,/]/)[0].trim() + " (5)";
+        if (k === "employees") return this.t("pub_employees_label");
         if (k === "age") return this.t("pub_age_label");
         if (k === "obscene_language") return this.t("pub_obscene_label");
         if (k === "lgbt_mark") return this.t("pub_lgbt_label");
@@ -2740,7 +2793,7 @@
           <span class="pub-chip ${headCls}">${this.esc(this.t(report.all_verified ? "pub_verify_ok" : "pub_verify_fail"))}</span>
         </div>
         <div class="pub-verify-list">${report.items.map((it) => {
-          const isEd = it.field === "editor_content" || it.field === "editor_images";
+          const isEd = it.field === "editor_content" || it.field === "editor_images" || it.field === "employees";
           const showSub = isEd || !it.ok;
           const sub = showSub ? `<span class="pub-verify-sub tabular">${this.esc(this.t("pub_verify_expected"))}: ${this.esc(fmtVal(it.expected))} | ${this.esc(this.t("pub_verify_actual"))}: ${this.esc(fmtVal(it.actual))}</span>` : "";
           return `<div class="pub-verify-item ${it.ok ? "ok" : "fail"}" title="${this.esc(fmtVal(it.expected))} -> ${this.esc(fmtVal(it.actual))}">
@@ -3306,11 +3359,25 @@
         const mmOnly = (!lock && this.getSelfPubTitleComparison(pid).mismatch) ? this.renderTitleMismatchHtml(pid) : "";
         notice.innerHTML = mmOnly;
       }
-      const canRun = !busy && sp.authenticated && Boolean(pid) && Boolean(this.pub.bookId) && !lock;
+      const hasTarget = Boolean(pid);
+      const canRun = !busy && sp.authenticated && hasTarget && Boolean(this.pub.bookId) && !lock;
+      const canPublish = !busy && sp.authenticated && hasTarget && !lock;
       const pushBtn = document.getElementById("btnPubPush");
       const syncBtn = document.getElementById("btnPubSyncMeta");
+      const openEdBtn = document.getElementById("btnPubOpenEditor");
+      const openMasterBtn = document.getElementById("btnPubOpenMaster");
+      const quickPubBtn = document.getElementById("btnPubQuickPublish");
+      const metaEdBtn = document.getElementById("btnMetaOpenEditor");
+      const metaMasterBtn = document.getElementById("btnMetaOpenMaster");
+      const metaPubBtn = document.getElementById("btnMetaPublish");
       if (pushBtn) pushBtn.disabled = !canRun;
       if (syncBtn) syncBtn.disabled = !canRun;
+      if (openEdBtn) openEdBtn.disabled = !hasTarget;
+      if (openMasterBtn) openMasterBtn.disabled = !hasTarget;
+      if (quickPubBtn) quickPubBtn.disabled = !canPublish;
+      if (metaEdBtn) metaEdBtn.disabled = !hasTarget;
+      if (metaMasterBtn) metaMasterBtn.disabled = !hasTarget;
+      if (metaPubBtn) metaPubBtn.disabled = !canPublish;
     },
 
     renderPublish(root) {
@@ -3458,6 +3525,9 @@
             <button class="btn-3d btn-emerald" id="btnPubSyncMeta" type="button" ${busy || !sp.authenticated || !parsedId || !this.pub.bookId || Boolean(targetLock) ? "disabled" : ""}>
               ${this.esc(this.t("pub_sync_meta_btn"))}
             </button>
+            <button class="btn-3d btn-ghost" id="btnPubOpenEditor" type="button" ${!parsedId ? "disabled" : ""}>${this.esc(this.t("pub_open_editor"))}</button>
+            <button class="btn-3d btn-ghost" id="btnPubOpenMaster" type="button" ${!parsedId ? "disabled" : ""}>${this.esc(this.t("pub_open_master"))}</button>
+            <button class="btn-3d btn-emerald" id="btnPubQuickPublish" type="button" ${busy || !sp.authenticated || !parsedId || Boolean(targetLock) ? "disabled" : ""}>${this.esc(this.t("pub_submit_pub"))}</button>
           </div>
           ${busy ? `<div class="pub-progress-box" id="pubProgBox">
             <div id="pubProgTxt" style="font-size:12.5px;font-weight:700">${this.esc(this.pub.progressMsg || this.t("pub_preparing"))}</div>
@@ -3481,6 +3551,11 @@
           ${this.pub.lastMetaSync && !this.pub.lastResult ? `<div class="pub-result-box">
             <strong>${this.esc(this.t("toast_meta_synced"))}</strong>
             ${this.renderVerifyHtml(this.pub.lastMetaSync.verification)}
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn-3d btn-sm btn-primary" id="btnMetaOpenEditor" type="button" ${!parsedId ? "disabled" : ""}>${this.esc(this.t("pub_open_editor"))}</button>
+              <button class="btn-3d btn-sm btn-ghost" id="btnMetaOpenMaster" type="button" ${!parsedId ? "disabled" : ""}>${this.esc(this.t("pub_open_master"))}</button>
+              <button class="btn-3d btn-sm btn-emerald" id="btnMetaPublish" type="button" ${busy || !sp.authenticated || !parsedId || Boolean(targetLock) ? "disabled" : ""}>${this.esc(this.t("pub_submit_pub"))}</button>
+            </div>
           </div>` : ""}
         </section>`;
 
@@ -3661,16 +3736,60 @@
         this.ipc("selfpub_sync_meta", { book_id: this.pub.bookId, editor_url: this.pub.editorUrl, options: opts });
       });
 
-      const reBtn = document.getElementById("btnResOpenEditor");
-      if (reBtn) reBtn.onclick = () => this.ipc("open_url", { url: this.pub.lastResult.editor_url });
-      const rmBtn = document.getElementById("btnResOpenMaster");
-      if (rmBtn) rmBtn.onclick = () => this.ipc("open_url", { url: this.pub.lastResult.master_url });
-      const rpBtn = document.getElementById("btnResPublish");
-      if (rpBtn) rpBtn.onclick = () => {
+      const openSelfPubEditor = (rawTarget, lrOverride) => {
+        const url = this.buildSelfPubEditorUrl(
+          rawTarget !== undefined ? rawTarget : this.pub.editorUrl,
+          lrOverride !== undefined ? lrOverride : this.pub.lastResult
+        );
+        if (url) this.ipc("open_url", { url });
+      };
+      const openSelfPubMaster = (rawTarget) => {
+        const url = this.buildSelfPubMasterUrl(rawTarget !== undefined ? rawTarget : this.pub.editorUrl);
+        if (url) this.ipc("open_url", { url });
+      };
+      const triggerSelfPubPublish = () => {
+        const pid = this.parseSelfPubId(this.pub.editorUrl);
+        if (!pid) return;
         this.stormConfirm(this.t("pub_confirm_pub"), () => {
-          this.ipc("selfpub_publish", { book_id: this.pub.lastResult.book_id });
+          this.ipc("selfpub_publish", { book_id: Number(pid) });
         }, false);
       };
+      const openEdBtn = document.getElementById("btnPubOpenEditor");
+      if (openEdBtn) openEdBtn.onclick = () => openSelfPubEditor();
+      const openMasterBtn = document.getElementById("btnPubOpenMaster");
+      if (openMasterBtn) openMasterBtn.onclick = () => openSelfPubMaster();
+      const quickPubBtn = document.getElementById("btnPubQuickPublish");
+      if (quickPubBtn) quickPubBtn.onclick = triggerSelfPubPublish;
+
+      const reBtn = document.getElementById("btnResOpenEditor");
+      if (reBtn) reBtn.onclick = () => {
+        const lr = this.pub.lastResult;
+        if (!lr) return;
+        const target = lr.book_id != null ? String(lr.book_id) : lr.editor_url;
+        openSelfPubEditor(target, lr);
+      };
+      const rmBtn = document.getElementById("btnResOpenMaster");
+      if (rmBtn) rmBtn.onclick = () => {
+        const lr = this.pub.lastResult;
+        if (!lr) return;
+        const target = lr.book_id != null ? String(lr.book_id) : lr.master_url;
+        openSelfPubMaster(target);
+      };
+      const rpBtn = document.getElementById("btnResPublish");
+      if (rpBtn) rpBtn.onclick = () => {
+        const lr = this.pub.lastResult;
+        const pid = lr ? this.parseSelfPubId(lr.book_id != null ? String(lr.book_id) : lr.editor_url) : null;
+        if (!pid) return;
+        this.stormConfirm(this.t("pub_confirm_pub"), () => {
+          this.ipc("selfpub_publish", { book_id: Number(pid) });
+        }, false);
+      };
+      const meBtn = document.getElementById("btnMetaOpenEditor");
+      if (meBtn) meBtn.onclick = () => openSelfPubEditor();
+      const mmBtn = document.getElementById("btnMetaOpenMaster");
+      if (mmBtn) mmBtn.onclick = () => openSelfPubMaster();
+      const mpBtn = document.getElementById("btnMetaPublish");
+      if (mpBtn) mpBtn.onclick = triggerSelfPubPublish;
     },
 
     getFilteredRemoteBooks() {
