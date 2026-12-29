@@ -160,6 +160,15 @@ const DEFAULT_FALLBACK_LAYOUT = {
 
 const _physicsStateMap = new WeakMap();
 const _PBR_CACHE = new Map();
+const _TZ_OFFSET_MS = new Date().getTimezoneOffset() * 60000;
+const _scratchInvRoot = new THREE.Matrix4();
+const _scratchRelMat = new THREE.Matrix4();
+const _scratchVec = new THREE.Vector3();
+const _scratchShiftVec = new THREE.Vector3();
+const _scratchCheckBox = new THREE.Box3();
+const _scratchTmpBox = new THREE.Box3();
+const _scratchPhysEntries = [];
+const _scratchPairImpacts = new Map();
 
 // ---------------------------------------------------------------------------
 // Deterministic PRNG & noise helpers
@@ -267,22 +276,20 @@ function isSolidMeshForGrounding(obj) {
 
 export function getPropGroundingHelper(group) {
   group.updateMatrixWorld(true);
-  const invRoot = new THREE.Matrix4().copy(group.matrixWorld).invert();
-  const relMat = new THREE.Matrix4();
-  const v = new THREE.Vector3();
+  _scratchInvRoot.copy(group.matrixWorld).invert();
   let minY = Infinity;
   let maxY = -Infinity;
   const box = new THREE.Box3();
 
   group.traverse((obj) => {
     if (!isSolidMeshForGrounding(obj)) return;
-    relMat.multiplyMatrices(invRoot, obj.matrixWorld);
+    _scratchRelMat.multiplyMatrices(_scratchInvRoot, obj.matrixWorld);
     const pos = obj.geometry.attributes.position;
     for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(relMat);
-      if (v.y < minY) minY = v.y;
-      if (v.y > maxY) maxY = v.y;
-      box.expandByPoint(v);
+      _scratchVec.fromBufferAttribute(pos, i).applyMatrix4(_scratchRelMat);
+      if (_scratchVec.y < minY) minY = _scratchVec.y;
+      if (_scratchVec.y > maxY) maxY = _scratchVec.y;
+      box.expandByPoint(_scratchVec);
     }
   });
 
@@ -294,15 +301,15 @@ export function getPropGroundingHelper(group) {
       child.position.y += shiftY;
     }
     group.updateMatrixWorld(true);
-    const checkBox = new THREE.Box3();
-    const tmpBox = new THREE.Box3();
+    _scratchCheckBox.makeEmpty();
     group.traverse((obj) => {
       if (!isSolidMeshForGrounding(obj)) return;
-      tmpBox.setFromObject(obj);
-      checkBox.union(tmpBox);
+      _scratchTmpBox.setFromObject(obj);
+      _scratchCheckBox.union(_scratchTmpBox);
     });
-    box.translate(new THREE.Vector3(0, shiftY, 0));
-    minY = checkBox.isEmpty() ? 0 : checkBox.min.y - group.matrixWorld.elements[13];
+    _scratchShiftVec.set(0, shiftY, 0);
+    box.translate(_scratchShiftVec);
+    minY = _scratchCheckBox.isEmpty() ? 0 : _scratchCheckBox.min.y - group.matrixWorld.elements[13];
   }
 
   return { minY, maxY: Number.isFinite(maxY) ? maxY + shiftY : 0, shiftY, box };
@@ -2377,24 +2384,26 @@ function makeSteamMaterial(tr, seed, strength = 0.24) {
 }
 
 function makeFlameBloomSprite(tr, colorHex = 0xffa848, scale = 0.52, yPos = 0.46) {
-  const c = makeCanvas(128, 128);
-  const ctx = c.getContext("2d");
-  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
-  const col = new THREE.Color(colorHex);
-  const r = Math.round(col.r * 255);
-  const gr = Math.round(col.g * 255);
-  const b = Math.round(col.b * 255);
-  g.addColorStop(0.0, "rgba(255, 240, 200, 0.72)");
-  g.addColorStop(0.22, `rgba(${r}, ${gr}, ${b}, 0.36)`);
-  g.addColorStop(0.55, `rgba(${r}, ${Math.round(gr * 0.55)}, ${Math.round(b * 0.25)}, 0.11)`);
-  g.addColorStop(1.0, `rgba(${r}, 0, 0, 0.0)`);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 128);
-  const tex = finishTexture(c, tr, {
-    srgb: true,
-    wrapS: THREE.ClampToEdgeWrapping,
-    wrapT: THREE.ClampToEdgeWrapping,
-    anisotropy: 1,
+  const tex = getCachedPack(`bloom_${colorHex}`, () => {
+    const c = makeCanvas(128, 128);
+    const ctx = c.getContext("2d");
+    const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+    const col = new THREE.Color(colorHex);
+    const r = Math.round(col.r * 255);
+    const gr = Math.round(col.g * 255);
+    const b = Math.round(col.b * 255);
+    g.addColorStop(0.0, "rgba(255, 240, 200, 0.72)");
+    g.addColorStop(0.22, `rgba(${r}, ${gr}, ${b}, 0.36)`);
+    g.addColorStop(0.55, `rgba(${r}, ${Math.round(gr * 0.55)}, ${Math.round(b * 0.25)}, 0.11)`);
+    g.addColorStop(1.0, `rgba(${r}, 0, 0, 0.0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    return buildCanvasTex(c, {
+      srgb: true,
+      wrapS: THREE.ClampToEdgeWrapping,
+      wrapT: THREE.ClampToEdgeWrapping,
+      anisotropy: 1,
+    });
   });
   const mat = tr.mat(
     new THREE.SpriteMaterial({
@@ -5471,14 +5480,13 @@ function applyNodeMotionFX(node, p) {
 
 function measureSolidMinYWorld(group) {
   group.updateMatrixWorld(true);
-  const checkBox = new THREE.Box3();
-  const tmpBox = new THREE.Box3();
+  _scratchCheckBox.makeEmpty();
   group.traverse((obj) => {
     if (!isSolidMeshForGrounding(obj)) return;
-    tmpBox.setFromObject(obj);
-    checkBox.union(tmpBox);
+    _scratchTmpBox.setFromObject(obj);
+    _scratchCheckBox.union(_scratchTmpBox);
   });
-  return checkBox.isEmpty() ? 0 : checkBox.min.y;
+  return _scratchCheckBox.isEmpty() ? 0 : _scratchCheckBox.min.y;
 }
 
 export function resetPropLayout(nodes, surfaceId = "desk", customPositions = null, layout = null) {
@@ -5595,7 +5603,8 @@ export function stepPropPhysics(nodes, dt = 0.016, layout = null, dragState = nu
   const rawTz = dragState && Number.isFinite(dragState.targetZ) ? dragState.targetZ : (dragState && Number.isFinite(dragState.z) ? dragState.z : null);
   const hasDragTarget = dragId !== null && rawTx !== null && rawTz !== null;
 
-  const entries = [];
+  const entries = _scratchPhysEntries;
+  entries.length = 0;
   for (const [id, node] of nodes) {
     if (!node || !node.def || !node.grp || !node.grp.visible) continue;
     if (!node.phys) {
@@ -5646,7 +5655,8 @@ export function stepPropPhysics(nodes, dt = 0.016, layout = null, dragState = nu
     });
   }
 
-  const pairImpacts = new Map();
+  const pairImpacts = _scratchPairImpacts;
+  pairImpacts.clear();
 
   for (let pass = 0; pass < 6; pass++) {
     for (let i = 0; i < entries.length; i++) {
@@ -5886,13 +5896,15 @@ export function updateDeskProps3D(nodes, t = 0, dt = 0.016, state = null) {
   if (!nodes) return;
   const safeDt = clamp(Number.isFinite(dt) ? dt : 0.016, 0, 0.1);
   const time = Number.isFinite(t) ? t : 0;
+  const lightEase = 1.0 - Math.exp(-safeDt * 9.5);
 
   const watchNode = nodes.get("pocket_watch");
   if (watchNode && watchNode.watchHands && watchNode.grp.visible) {
-    const d = new Date();
-    const nowSec = d.getSeconds() + d.getMilliseconds() / 1000;
-    const nowMin = d.getMinutes() + nowSec / 60;
-    const nowHr = (d.getHours() % 12) + nowMin / 60;
+    const localMs = Date.now() - _TZ_OFFSET_MS;
+    const daySec = (((localMs % 86400000) + 86400000) % 86400000) * 0.001;
+    const nowSec = daySec % 60;
+    const nowMin = (daySec / 60) % 60;
+    const nowHr = (daySec / 3600) % 12;
     watchNode.watchHands.hour.rotation.y = -(nowHr / 12) * Math.PI * 2;
     watchNode.watchHands.minute.rotation.y = -(nowMin / 60) * Math.PI * 2;
     watchNode.watchHands.second.rotation.y = -(nowSec / 60) * Math.PI * 2;
@@ -5912,18 +5924,27 @@ export function updateDeskProps3D(nodes, t = 0, dt = 0.016, state = null) {
       const ps = (state && state.propStates) || {};
       if (id === "candle") {
         const lit = ps.candle_lit !== false;
-        if (node.flameGroup) node.flameGroup.visible = lit;
-        if (node.bloom && node.bloom.sprite) node.bloom.sprite.visible = lit;
-        if (node.wickEmber) node.wickEmber.visible = lit;
+        const tgt = lit ? 1.0 : 0.0;
+        node._litMix = typeof node._litMix === "number" ? node._litMix + (tgt - node._litMix) * lightEase : tgt;
+        const mix = node._litMix;
+        const vis = mix > 0.015;
+        if (node.flameGroup) {
+          node.flameGroup.visible = vis;
+          if (vis) node.flameGroup.scale.setScalar(0.35 + 0.65 * mix);
+        }
+        if (node.bloom && node.bloom.sprite) node.bloom.sprite.visible = vis;
+        if (node.wickEmber) node.wickEmber.visible = vis;
+        node.light.visible = mix > 0.004;
+        // Smooth organic low-pass flame breathing (0.9..2.8 Hz, zero jitter/strobe)
         const flick =
-          Math.sin(time * 7.2) * 0.14 +
-          Math.sin(time * 13.7 + 1.1) * 0.08 +
-          Math.sin(time * 22.3 + 2.4) * 0.04;
-        const airBoost = node.phys ? Math.min(0.28, node.phys.airSpeed * 0.25) : 0;
-        node.light.intensity = lit ? (1.55 + flick * 0.58) * fireScale : 0.0;
-        if (lit && node.bloom) {
-          node.bloom.mat.opacity = clamp((0.26 + flick * 0.07 + airBoost * 0.12) * Math.min(1.3, fireScale), 0.12, 0.42);
-          const sc = node.bloom.baseScale * (1.0 + flick * 0.10 + airBoost * 0.14);
+          Math.sin(time * 1.15) * 0.075 +
+          Math.sin(time * 2.05 + 1.2) * 0.045 +
+          Math.sin(time * 2.85 + 2.5) * 0.025;
+        const airBoost = node.phys ? Math.min(0.24, node.phys.airSpeed * 0.22) : 0;
+        node.light.intensity = mix * (1.55 + flick * 0.52) * fireScale;
+        if (vis && node.bloom) {
+          node.bloom.mat.opacity = clamp((0.26 + flick * 0.06 + airBoost * 0.10) * Math.min(1.3, fireScale) * mix, 0.0, 0.42);
+          const sc = node.bloom.baseScale * (0.65 + 0.35 * mix) * (1.0 + flick * 0.08 + airBoost * 0.12);
           node.bloom.sprite.scale.set(sc, sc, 1);
           if (node.phys) {
             node.bloom.sprite.position.set(
@@ -5934,35 +5955,48 @@ export function updateDeskProps3D(nodes, t = 0, dt = 0.016, state = null) {
           }
         }
         if (node.waxMat) {
-          node.waxMat.emissiveIntensity = lit ? (0.30 + flick * 0.18) * Math.min(1.3, fireScale) : 0.0;
+          node.waxMat.emissiveIntensity = mix * (0.30 + flick * 0.14) * Math.min(1.3, fireScale);
         }
         if (node.waxPoolMat) {
-          node.waxPoolMat.emissiveIntensity = lit ? (0.48 + flick * 0.22) * Math.min(1.3, fireScale) : 0.0;
+          node.waxPoolMat.emissiveIntensity = mix * (0.48 + flick * 0.18) * Math.min(1.3, fireScale);
         }
       } else if (id === "lampada") {
         const lit = ps.lampada_lit !== false;
-        if (node.flameGroup) node.flameGroup.visible = lit;
-        if (node.bloom && node.bloom.sprite) node.bloom.sprite.visible = lit;
+        const tgt = lit ? 1.0 : 0.0;
+        node._litMix = typeof node._litMix === "number" ? node._litMix + (tgt - node._litMix) * lightEase : tgt;
+        const mix = node._litMix;
+        const vis = mix > 0.015;
+        if (node.flameGroup) {
+          node.flameGroup.visible = vis;
+          if (vis) node.flameGroup.scale.setScalar(0.35 + 0.65 * mix);
+        }
+        if (node.bloom && node.bloom.sprite) node.bloom.sprite.visible = vis;
+        node.light.visible = mix > 0.004;
         const flick =
-          Math.sin(time * 6.4 + 0.8) * 0.11 +
-          Math.sin(time * 12.1 + 2.9) * 0.07;
-        node.light.intensity = lit ? (1.45 + flick * 0.65) * fireScale : 0.0;
-        if (lit && node.bloom) {
-          node.bloom.mat.opacity = clamp((0.24 + flick * 0.06) * Math.min(1.3, fireScale), 0.10, 0.38);
-          const sc = node.bloom.baseScale * (1.0 + flick * 0.09);
+          Math.sin(time * 1.05 + 0.8) * 0.065 +
+          Math.sin(time * 2.15 + 2.9) * 0.038;
+        node.light.intensity = mix * (1.45 + flick * 0.55) * fireScale;
+        if (vis && node.bloom) {
+          node.bloom.mat.opacity = clamp((0.24 + flick * 0.05) * Math.min(1.3, fireScale) * mix, 0.0, 0.38);
+          const sc = node.bloom.baseScale * (0.65 + 0.35 * mix) * (1.0 + flick * 0.07);
           node.bloom.sprite.scale.set(sc, sc, 1);
         }
       } else if (id === "lamp") {
         const lampOn = !(state && state.lampOn === false) && !(state && typeof state.lampScale === "number" && state.lampScale <= 0.02);
-        const lScale = lampOn ? (state && typeof state.lampScale === "number" ? clamp(state.lampScale, 0.2, 2.0) : 1.0) : 0.0;
-        const hum = lampOn ? Math.sin(time * 1.6) * 0.04 : 0.0;
-        node.light.intensity = lampOn ? (2.15 + hum) * lScale : 0.0;
+        const lScale = state && typeof state.lampScale === "number" ? clamp(state.lampScale, 0.2, 2.0) : 1.0;
+        const tgt = lampOn ? 1.0 : 0.0;
+        node._litMix = typeof node._litMix === "number" ? node._litMix + (tgt - node._litMix) * lightEase : tgt;
+        const mix = node._litMix;
+        node.light.visible = mix > 0.004;
+        const hum = mix * Math.sin(time * 1.4) * 0.03;
+        node.light.intensity = mix * (2.15 + hum) * lScale;
         if (node.lampMats) {
-          node.lampMats.emeraldOuter.emissiveIntensity = lampOn ? 0.52 * Math.min(1.3, lScale) : 0.0;
-          node.lampMats.emeraldInner.emissiveIntensity = lampOn ? 1.05 * Math.min(1.3, lScale) : 0.0;
-          node.lampMats.lampBulb.emissiveIntensity = lampOn ? 1.65 * Math.min(1.3, lScale) : 0.0;
+          const emScale = mix * Math.min(1.3, lScale);
+          node.lampMats.emeraldOuter.emissiveIntensity = 0.52 * emScale;
+          node.lampMats.emeraldInner.emissiveIntensity = 1.05 * emScale;
+          node.lampMats.lampBulb.emissiveIntensity = 1.65 * emScale;
           if (node.lampMats.lampFilament) {
-            node.lampMats.lampFilament.emissiveIntensity = lampOn ? 3.2 * Math.min(1.3, lScale) : 0.0;
+            node.lampMats.lampFilament.emissiveIntensity = 3.2 * emScale;
           }
         }
       }

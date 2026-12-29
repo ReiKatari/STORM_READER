@@ -299,14 +299,188 @@ pub fn count_words(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
+pub(crate) fn html_has_visible_content(html: &str) -> bool {
+    if html.to_ascii_lowercase().contains("<img") {
+        return true;
+    }
+    let plain = strip_html_tags(html);
+    plain.chars().any(|c| {
+        !c.is_whitespace() && !c.is_control() && c != '\u{00a0}' && c != '\u{200b}' && c != '\u{feff}'
+    })
+}
+
+fn extract_safe_svg_image_url(raw_val: &str) -> Option<String> {
+    let decoded = html_unescape(raw_val);
+    let trimmed = decoded.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
+        return None;
+    }
+    let compact: String = trimmed
+        .chars()
+        .filter(|c| !c.is_control() && !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if compact.is_empty()
+        || compact.starts_with('#')
+        || compact.starts_with("javascript:")
+        || compact.starts_with("vbscript:")
+        || compact.starts_with("livescript:")
+        || compact.starts_with("file:")
+        || compact.starts_with("\\\\")
+        || compact.starts_with("http:")
+        || compact.starts_with("https:")
+        || compact.starts_with("//")
+    {
+        return None;
+    }
+    if compact.starts_with("data:") {
+        let allowed_data = compact.starts_with("data:image/png")
+            || compact.starts_with("data:image/jpeg")
+            || compact.starts_with("data:image/jpg")
+            || compact.starts_with("data:image/gif")
+            || compact.starts_with("data:image/webp")
+            || compact.starts_with("data:image/bmp")
+            || compact.starts_with("data:image/avif");
+        if !allowed_data {
+            return None;
+        }
+    }
+    Some(trimmed.to_string())
+}
+
+fn is_full_height_css_value(val_clean: &str) -> bool {
+    if matches!(val_clean, "100%" | "100vh" | "100dvh" | "100svh" | "100lvh") {
+        return true;
+    }
+    for unit in ["dvh", "svh", "lvh", "vh"] {
+        if let Some(num) = val_clean.strip_suffix(unit) {
+            if let Ok(v) = num.trim().parse::<f64>() {
+                if v >= 90.0 {
+                    return true;
+                }
+            }
+        }
+    }
+    if let Some(num) = val_clean.strip_suffix('%') {
+        if let Ok(v) = num.trim().parse::<f64>() {
+            if v >= 99.0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn sanitize_inline_style(style_val: &str) -> String {
+    let mut kept = Vec::new();
+    for decl in style_val.split(';') {
+        let d = decl.trim();
+        if d.is_empty() {
+            continue;
+        }
+        let Some((prop, val)) = d.split_once(':') else {
+            continue;
+        };
+        let prop_l = prop.trim().to_ascii_lowercase();
+        let val_l = val.trim().to_ascii_lowercase();
+        let val_clean = val_l.split('!').next().unwrap_or(&val_l).trim();
+        let drop_decl = matches!(
+            prop_l.as_str(),
+            "page-break-before" | "page-break-after" | "break-before" | "break-after"
+        ) || (matches!(prop_l.as_str(), "height" | "min-height")
+            && is_full_height_css_value(val_clean));
+        if !drop_decl {
+            kept.push(d);
+        }
+    }
+    kept.join("; ")
+}
+
+fn replace_empty_spacer(cap: &regex::Captures, re_id: &Regex) -> String {
+    let attrs = cap.get(1).map(|m| m.as_str()).unwrap_or("");
+    if attrs.trim_end().ends_with('/') {
+        return cap[0].to_string();
+    }
+    if let Some(id_cap) = re_id.captures(attrs) {
+        let id_val = id_cap
+            .get(1)
+            .or_else(|| id_cap.get(2))
+            .or_else(|| id_cap.get(3))
+            .map(|m| m.as_str())
+            .unwrap_or("")
+            .trim();
+        if !id_val.is_empty() {
+            return format!(r#"<span id="{}"></span>"#, html_escape(id_val));
+        }
+    }
+    String::new()
+}
+
+fn collapse_empty_spacer_nodes(input: &str) -> String {
+    static RE_EMPTY_P: OnceLock<Regex> = OnceLock::new();
+    static RE_EMPTY_DIV: OnceLock<Regex> = OnceLock::new();
+    static RE_ID_ATTR: OnceLock<Regex> = OnceLock::new();
+
+    let re_empty_p = RE_EMPTY_P.get_or_init(|| {
+        Regex::new(
+            r"(?is)<p\b([^>]*)>(?:\s|&nbsp;|&#0*160;|&#x0*a0;|&#0*8203;|&#x0*200b;|\u{00a0}|\u{200b}|\u{feff})*</\s*p\s*>",
+        )
+        .expect("valid empty p regex")
+    });
+    let re_empty_div = RE_EMPTY_DIV.get_or_init(|| {
+        Regex::new(
+            r"(?is)<div\b([^>]*)>(?:\s|&nbsp;|&#0*160;|&#x0*a0;|&#0*8203;|&#x0*200b;|\u{00a0}|\u{200b}|\u{feff})*</\s*div\s*>",
+        )
+        .expect("valid empty div regex")
+    });
+    let re_id = RE_ID_ATTR.get_or_init(|| {
+        Regex::new(r#"(?i)(?:^|\s)id\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s/>]+))"#)
+            .expect("valid id attr regex")
+    });
+
+    let mut cur = input.to_string();
+    for _ in 0..4 {
+        let next = {
+            let step1 = re_empty_p.replace_all(&cur, |cap: &regex::Captures| {
+                replace_empty_spacer(cap, re_id)
+            });
+            re_empty_div
+                .replace_all(&step1, |cap: &regex::Captures| {
+                    replace_empty_spacer(cap, re_id)
+                })
+                .into_owned()
+        };
+        if next == cur {
+            break;
+        }
+        cur = next;
+    }
+    cur
+}
+
 pub fn sanitize_html(raw: &str) -> String {
+    static RE_SVG_BLOCK: OnceLock<Regex> = OnceLock::new();
+    static RE_SVG_IMAGE_TAG: OnceLock<Regex> = OnceLock::new();
+    static RE_SVG_IMAGE_HREF: OnceLock<Regex> = OnceLock::new();
     static RE_PAIRED_DANGER: OnceLock<Regex> = OnceLock::new();
     static RE_SINGLE_DANGER: OnceLock<Regex> = OnceLock::new();
     static RE_ON_ATTR: OnceLock<Regex> = OnceLock::new();
     static RE_URL_ATTR: OnceLock<Regex> = OnceLock::new();
     static RE_STYLE_URL: OnceLock<Regex> = OnceLock::new();
+    static RE_STYLE_ATTR: OnceLock<Regex> = OnceLock::new();
     static RE_SRCSET: OnceLock<Regex> = OnceLock::new();
 
+    let re_svg_block = RE_SVG_BLOCK.get_or_init(|| {
+        Regex::new(r"(?is)<(?:[a-z0-9_-]+:)?svg\b[^>]*>.*?</\s*(?:[a-z0-9_-]+:)?svg\s*>")
+            .expect("valid svg block regex")
+    });
+    let re_svg_img_tag = RE_SVG_IMAGE_TAG.get_or_init(|| {
+        Regex::new(r"(?is)<(?:[a-z0-9_-]+:)?image\b([^>]*)>").expect("valid svg image tag regex")
+    });
+    let re_svg_img_href = RE_SVG_IMAGE_HREF.get_or_init(|| {
+        Regex::new(r#"(?is)(?:^|[\s/])(?:[a-z0-9_-]+:)?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+))"#)
+            .expect("valid svg image href regex")
+    });
     let re_paired = RE_PAIRED_DANGER.get_or_init(|| {
         Regex::new(r"(?is)<(script|style|iframe|object|embed|applet|form|svg|math|template|noscript)\b[^>]*>.*?</\s*(?:script|style|iframe|object|embed|applet|form|svg|math|template|noscript)\s*>").expect("valid danger paired regex")
     });
@@ -322,11 +496,49 @@ pub fn sanitize_html(raw: &str) -> String {
     let re_style_url = RE_STYLE_URL.get_or_init(|| {
         Regex::new(r"(?is)url\s*\([^)]*\)").expect("valid css url regex")
     });
+    let re_style_attr = RE_STYLE_ATTR.get_or_init(|| {
+        Regex::new(r#"(?is)([\s/]+)style\s*=\s*(?:"([^"]*)"|'([^']*)')"#)
+            .expect("valid inline style attr regex")
+    });
     let re_srcset = RE_SRCSET.get_or_init(|| {
         Regex::new(r#"(?is)(?:[\s/]+)srcset\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"#).expect("valid srcset regex")
     });
 
-    let s = re_paired.replace_all(raw, "");
+    // Preserve SVG-wrapped cover/illustration <image> blocks as standard <figure><img>
+    let s = re_svg_block.replace_all(raw, |cap: &regex::Captures| {
+        let block = &cap[0];
+        let mut urls: Vec<String> = Vec::new();
+        for img_cap in re_svg_img_tag.captures_iter(block) {
+            let attrs = img_cap.get(1).map(|m| m.as_str()).unwrap_or("");
+            for href_cap in re_svg_img_href.captures_iter(attrs) {
+                let raw_val = href_cap
+                    .get(1)
+                    .or_else(|| href_cap.get(2))
+                    .or_else(|| href_cap.get(3))
+                    .map(|m| m.as_str())
+                    .unwrap_or("");
+                if let Some(safe_url) = extract_safe_svg_image_url(raw_val) {
+                    urls.push(safe_url);
+                    break;
+                }
+            }
+        }
+        if urls.is_empty() {
+            String::new()
+        } else {
+            let mut out = String::new();
+            for u in urls {
+                out.push_str(
+                    r#"<figure class="epub-cover-figure"><img class="epub-cover-img" src=""#,
+                );
+                out.push_str(&html_escape(&u));
+                out.push_str(r#"" alt=""/></figure>"#);
+            }
+            out
+        }
+    });
+
+    let s = re_paired.replace_all(&s, "");
     let s = re_single.replace_all(&s, "");
     let s = re_on.replace_all(&s, " ");
     let s = re_srcset.replace_all(&s, " ");
@@ -369,7 +581,23 @@ pub fn sanitize_html(raw: &str) -> String {
         }
     });
     let s = re_style_url.replace_all(&s, "none");
-    s.into_owned()
+    let s = re_style_attr.replace_all(&s, |cap: &regex::Captures| {
+        let lead = cap.get(1).map(|m| m.as_str()).unwrap_or(" ");
+        let (quote, val) = if let Some(m) = cap.get(2) {
+            ('"', m.as_str())
+        } else if let Some(m) = cap.get(3) {
+            ('\'', m.as_str())
+        } else {
+            return String::new();
+        };
+        let cleaned = sanitize_inline_style(val);
+        if cleaned.is_empty() {
+            String::new()
+        } else {
+            format!("{lead}style={quote}{cleaned}{quote}")
+        }
+    });
+    collapse_empty_spacer_nodes(&s)
 }
 
 pub fn sanitize_svg(raw: &str) -> String {
@@ -715,7 +943,10 @@ mod tests {
         assert_eq!(meta.authors, vec!["Leo Storm"]);
         assert_eq!(meta.series.as_deref(), Some("Galactic"));
         let content = load_book_content("fb1", &p, "fb2").unwrap();
-        assert_eq!(content.chapters.len(), 1);
+        assert_eq!(content.chapters.len(), 2);
+        assert_eq!(content.chapters[0].title, "Аннотация");
+        assert!(content.chapters[0].html.contains("Short description here."));
+        assert_eq!(content.chapters[1].title, "Part 1");
         assert!(content.footnotes.contains_key("n1"));
 
         let zp = dir.join("book.fb2.zip");
@@ -904,6 +1135,47 @@ mod tests {
         assert!(html.contains("<strong>Привет мир</strong>"), "html={html}");
         assert!(!html.contains("XXXX"), "bin payload leaked: {html}");
         assert!(html.contains("Вторая строка"), "html={html}");
+    }
+
+    #[test]
+    fn sanitize_html_preserves_svg_cover_images_and_strips_vector_only_svg() {
+        let html = r#"<div class="cover"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 600 900"><image width="600" height="900" xlink:href="images/cover.jpg"/></svg><svg viewBox="0 0 100 100"><image href="images/a.png"/><image href='images/b.png'/></svg><svg viewBox="0 0 10 10"><path d="M0 0h10v10z"/></svg><svg><image xlink:href="javascript:alert(1)"/></svg></div>"#;
+        let clean = sanitize_html(html);
+        assert!(!clean.to_ascii_lowercase().contains("<svg"), "svg survived: {clean}");
+        assert!(
+            clean.contains(r#"<figure class="epub-cover-figure"><img class="epub-cover-img" src="images/cover.jpg" alt=""/></figure>"#),
+            "xlink cover missing: {clean}"
+        );
+        assert!(
+            clean.contains(r#"<figure class="epub-cover-figure"><img class="epub-cover-img" src="images/a.png" alt=""/></figure>"#),
+            "first multi svg image missing: {clean}"
+        );
+        assert!(
+            clean.contains(r#"<figure class="epub-cover-figure"><img class="epub-cover-img" src="images/b.png" alt=""/></figure>"#),
+            "second multi svg image missing: {clean}"
+        );
+        assert!(!clean.to_ascii_lowercase().contains("javascript:"), "js leaked: {clean}");
+        assert!(!clean.contains("<path"), "vector svg survived: {clean}");
+    }
+
+    #[test]
+    fn sanitize_html_strips_layout_breaking_inline_styles_and_empty_spacers() {
+        let html = "<div style=\"page-break-before: always; height: 100vh; color: #222; min-height: 100vh; break-after: page; height: 100%\"><p>Real text</p><p class=\"caption-spacer\">&nbsp;</p><p>&#160;</p><p>\u{00a0}</p><div class=\"spacer\">   </div><hr/><p>* * *</p><p><br/></p></div><div style=\"page-break-after: always; break-before: column; height: 100vh\">Keep me</div>";
+        let clean = sanitize_html(html);
+        let lower = clean.to_ascii_lowercase();
+        assert!(!lower.contains("page-break-before"), "page-break-before survived: {clean}");
+        assert!(!lower.contains("page-break-after"), "page-break-after survived: {clean}");
+        assert!(!lower.contains("break-before"), "break-before survived: {clean}");
+        assert!(!lower.contains("break-after"), "break-after survived: {clean}");
+        assert!(!lower.contains("100vh"), "100vh survived: {clean}");
+        assert!(!lower.contains("100%"), "100% survived: {clean}");
+        assert!(clean.contains("color: #222"), "safe inline style lost: {clean}");
+        assert!(!clean.contains("caption-spacer"), "empty nbsp spacer survived: {clean}");
+        assert!(!clean.contains("spacer"), "empty div spacer survived: {clean}");
+        assert!(clean.contains("<hr/>"), "scene break hr lost: {clean}");
+        assert!(clean.contains("* * *"), "scene break asterisks lost: {clean}");
+        assert!(clean.contains("<p><br/></p>"), "explicit br lost: {clean}");
+        assert!(clean.contains("<div>Keep me</div>"), "empty style attr not cleaned: {clean}");
     }
 
     #[test]

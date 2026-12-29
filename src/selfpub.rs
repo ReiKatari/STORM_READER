@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error as StdError;
 use std::io::Cursor;
 use std::path::Path;
@@ -404,97 +404,46 @@ impl SelfPubClient {
             "published" | "moderation" | "unpublished" => state,
             _ => "unpublished",
         };
-        let url = format!("{SELFPUB_ORIGIN}/api/books/my_books/texts/?state={st}");
-        let resp = self
-            .http
-            .get(&url)
-            .headers(self.build_headers(&format!("{SELFPUB_ORIGIN}/books/ebooks/?state={st}"), false, false))
-            .timeout(Duration::from_secs(20))
-            .send()
-            .await
-            .map_err(|e| format!("Failed to fetch SelfPub books: {e}"))?;
-        self.absorb_cookies(resp.headers());
-        if !resp.status().is_success() {
-            return Err(format!("SelfPub returned HTTP {}", resp.status()));
-        }
-        let json: Value = resp.json().await.map_err(|e| e.to_string())?;
-        let arr = json
-            .get("result")
-            .and_then(|v| v.as_array())
-            .or_else(|| json.as_array())
-            .cloned()
-            .unwrap_or_default();
+        let referer = format!("{SELFPUB_ORIGIN}/books/ebooks/?state={st}");
+        let mut next_url: Option<String> =
+            Some(format!("{SELFPUB_ORIGIN}/api/books/my_books/texts/?state={st}"));
+        let mut visited: BTreeSet<String> = BTreeSet::new();
+        let mut all_items: Vec<Value> = Vec::new();
 
-        let mut books = Vec::new();
-        for item in arr {
-            let Some(id) = item.get("id").and_then(|v| v.as_u64()) else {
-                continue;
+        const MAX_PAGES: usize = 10;
+        for _ in 0..MAX_PAGES {
+            let Some(url) = next_url.take() else {
+                break;
             };
-            let name = item
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("Untitled")
-                .to_string();
-            let is_published = item
-                .get("is_published")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(st == "published");
-            let is_chapter_draft = item
-                .get("is_chapter_draft")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let text_volume = item
-                .get("text_volume")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0);
-            let cover_url = item
-                .get("cover")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string());
-            let ebook_status = item
-                .pointer("/statuses/ebook_status")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let is_on_postmoderation = item
-                .get("is_on_postmoderation")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let actions_edit = item
-                .pointer("/actions/edit")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true);
-            let printed_status = item
-                .pointer("/statuses/printed_status")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let in_ebukva = item
-                .get("in_ebukva")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let can_edit = actions_edit
-                && !is_on_postmoderation
-                && st != "moderation"
-                && !matches!(ebook_status.as_str(), "in_progress" | "unpublishing" | "importing")
-                && printed_status != "remote_published"
-                && !in_ebukva;
-            books.push(SelfPubRemoteBook {
-                id,
-                name,
-                state: st.to_string(),
-                is_published,
-                is_chapter_draft,
-                text_volume,
-                cover_url,
-                editor_url: format!("{SELFPUB_ORIGIN}/books/{id}/editor-concept/?"),
-                master_url: format!("{SELFPUB_ORIGIN}/books/{id}"),
-                ebook_status,
-                is_on_postmoderation,
-                can_edit,
-            });
+            if !visited.insert(url.clone()) {
+                break;
+            }
+            let resp = self
+                .http
+                .get(&url)
+                .headers(self.build_headers(&referer, false, false))
+                .timeout(Duration::from_secs(20))
+                .send()
+                .await
+                .map_err(|e| format!("Failed to fetch SelfPub books: {e}"))?;
+            self.absorb_cookies(resp.headers());
+            if !resp.status().is_success() {
+                return Err(format!("SelfPub returned HTTP {}", resp.status()));
+            }
+            let json: Value = resp.json().await.map_err(|e| e.to_string())?;
+            let page_arr = json
+                .get("result")
+                .and_then(|v| v.as_array())
+                .or_else(|| json.get("results").and_then(|v| v.as_array()))
+                .or_else(|| json.as_array())
+                .cloned()
+                .unwrap_or_default();
+            all_items.extend(page_arr);
+
+            next_url = resolve_selfpub_next_page_url(&json);
         }
-        Ok(books)
+
+        Ok(filter_remote_books_for_state(&all_items, st))
     }
 
     pub async fn create_book(&self, name: &str, is_draft: bool) -> Result<SelfPubTarget, String> {
@@ -1813,75 +1762,27 @@ impl SelfPubClient {
         blocks: &[PlannedBlock],
         uploaded_urls: &BTreeMap<String, String>,
     ) -> Result<(usize, usize, usize), String> {
-        let mut final_blocks: Vec<Value> = Vec::with_capacity(blocks.len() + 1);
-        if let Some(l1) = title_l1_block {
-            final_blocks.push(l1);
-        }
-        let mut paragraphs_count = 0usize;
-        let mut chapters_count = 0usize;
-        for blk in blocks {
-            match blk {
-                PlannedBlock::Header { id, level, text } => {
-                    if *level == 2 {
-                        chapters_count += 1;
-                    }
-                    final_blocks.push(json!({ "id": id, "type": "header", "data": { "text": text, "level": level } }));
-                }
-                PlannedBlock::Paragraph { id, text } => {
-                    paragraphs_count += 1;
-                    final_blocks.push(json!({ "id": id, "type": "paragraph", "data": { "text": text } }));
-                }
-                PlannedBlock::Epigraph { id, main_text, secondary_text } => {
-                    final_blocks.push(json!({ "id": id, "type": "epigraph", "data": { "mainText": main_text, "secondaryText": secondary_text } }));
-                }
-                PlannedBlock::Poem { id, main_text, secondary_text } => {
-                    final_blocks.push(json!({ "id": id, "type": "poem", "data": { "mainText": main_text, "secondaryText": secondary_text } }));
-                }
-                PlannedBlock::Quote { id, main_text, secondary_text } => {
-                    final_blocks.push(json!({ "id": id, "type": "quote", "data": { "mainText": main_text, "secondaryText": secondary_text } }));
-                }
-                PlannedBlock::Image { id, source_ref, .. } => {
-                    let resolved_url = uploaded_urls.get(source_ref).map(|s| s.as_str()).or_else(|| {
-                        if source_ref.starts_with("https://") || source_ref.starts_with("http://") {
-                            Some(source_ref.as_str())
-                        } else {
-                            None
-                        }
-                    });
-                    if let Some(url) = resolved_url {
-                        final_blocks.push(json!({
-                            "id": id,
-                            "type": "image",
-                            "data": {
-                                "file": { "url": url },
-                                "caption": "",
-                                "withBorder": false,
-                                "stretched": false,
-                                "withBackground": false
-                            }
-                        }));
-                    }
-                }
-                PlannedBlock::TrialEnd { id } => {
-                    if target.chapter_id.is_none() {
-                        final_blocks.push(json!({ "id": id, "type": "trialFragmentEnd", "data": {} }));
-                    }
-                }
-            }
-        }
         let patch_url = match target.chapter_id {
             Some(cid) => format!("{SELFPUB_ORIGIN}/api/editor/{}/?chapterId={cid}", target.book_id),
             None => format!("{SELFPUB_ORIGIN}/api/editor/{}/", target.book_id),
         };
-        let body = json!({ "blocks": final_blocks }).to_string();
-        const BACKOFF_MS: [u64; 2] = [600, 1500];
+        const BACKOFF_MS: [u64; 3] = [900, 1800, 3200];
         let mut last_err = String::new();
+        let mut fallback_level: u8 = 0;
 
-        for attempt in 0..3usize {
+        for attempt in 0..4usize {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
-                let _ = self.ensure_csrf().await;
+                let _ = self.refresh_csrf().await;
             }
+            let (final_blocks, chapters_count, paragraphs_count) = build_editor_payload_blocks(
+                title_l1_block.as_ref(),
+                blocks,
+                uploaded_urls,
+                target.chapter_id.is_none(),
+                fallback_level,
+            );
+            let body = json!({ "blocks": final_blocks }).to_string();
             let mut h = self.build_headers(&target.editor_url, true, true);
             if attempt > 0 {
                 h.insert(CONNECTION, HeaderValue::from_static("close"));
@@ -1890,7 +1791,7 @@ impl SelfPubClient {
                 .http
                 .patch(&patch_url)
                 .headers(h)
-                .body(body.clone())
+                .body(body)
                 .timeout(Duration::from_secs(120))
                 .send()
                 .await
@@ -1899,7 +1800,7 @@ impl SelfPubClient {
                     self.absorb_cookies(resp.headers());
                     let status = resp.status();
                     let text = resp.text().await.unwrap_or_default();
-                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 2 {
+                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 3 {
                         let _ = self.refresh_csrf().await;
                         last_err = extract_api_errors(&text)
                             .unwrap_or_else(|| format!("PATCH editor HTTP {status}"));
@@ -1911,31 +1812,49 @@ impl SelfPubClient {
                                 return Err(book_status_error_code(&st));
                             }
                         }
-                        if attempt < 2 {
-                            last_err = extract_api_errors(&text)
-                                .unwrap_or_else(|| "ERR:err_sp_patch_500".to_string());
+                        let err = extract_api_errors(&text)
+                            .unwrap_or_else(|| "ERR:err_sp_patch_500".to_string());
+                        if attempt < 3 {
+                            if attempt >= 1 && is_file_content_backend_error(&err) {
+                                fallback_level = (fallback_level + 1).min(2);
+                            }
+                            last_err = err;
                             continue;
                         }
-                        return Err(extract_api_errors(&text)
-                            .unwrap_or_else(|| "ERR:err_sp_patch_500".to_string()));
+                        return Err(err);
                     }
-                    if is_transient_http_status(status) && attempt < 2 {
+                    if is_transient_http_status(status) && attempt < 3 {
                         last_err = extract_api_errors(&text)
                             .unwrap_or_else(|| format!("PATCH editor HTTP {status}"));
                         continue;
                     }
                     if !status.is_success() {
-                        return Err(extract_api_errors(&text)
-                            .unwrap_or_else(|| format!("PATCH editor HTTP {status}")));
+                        let err = extract_api_errors(&text)
+                            .unwrap_or_else(|| format!("PATCH editor HTTP {status}"));
+                        if is_retryable_selfpub_error(&err) && attempt < 3 {
+                            if attempt >= 1 && is_file_content_backend_error(&err) {
+                                fallback_level = (fallback_level + 1).min(2);
+                            }
+                            last_err = err;
+                            continue;
+                        }
+                        return Err(err);
                     }
                     if let Some(err) = extract_api_errors(&text) {
+                        if is_retryable_selfpub_error(&err) && attempt < 3 {
+                            if attempt >= 1 && is_file_content_backend_error(&err) {
+                                fallback_level = (fallback_level + 1).min(2);
+                            }
+                            last_err = err;
+                            continue;
+                        }
                         return Err(err);
                     }
                     return Ok((chapters_count, paragraphs_count, final_blocks.len()));
                 }
                 Err(e) => {
                     last_err = format!("PATCH editor failed: {}", format_error_chain(&e));
-                    eprintln!("[SelfPub] patch_editor_blocks attempt {}/3 failed: {last_err}", attempt + 1);
+                    eprintln!("[SelfPub] patch_editor_blocks attempt {}/4 failed: {last_err}", attempt + 1);
                 }
             }
         }
@@ -1975,6 +1894,7 @@ impl SelfPubClient {
         for _ in existing_chapters.len()..groups.len() {
             let cid = self.create_draft_chapter(book_id).await?;
             cids.push(cid);
+            tokio::time::sleep(Duration::from_millis(280)).await;
         }
 
         let mut total_chapters = 0usize;
@@ -1982,6 +1902,9 @@ impl SelfPubClient {
         let mut total_blocks = 0usize;
 
         for (idx, ((chap_title, chap_blocks), &cid)) in groups.iter().zip(cids.iter()).enumerate() {
+            if idx > 0 {
+                tokio::time::sleep(Duration::from_millis(220)).await;
+            }
             progress_cb("patch".to_string(), idx + 1, groups.len(), format!("{}/{}", idx + 1, groups.len()));
             let chap_target = SelfPubTarget {
                 book_id,
@@ -1990,11 +1913,11 @@ impl SelfPubClient {
                 master_url: format!("{SELFPUB_ORIGIN}/books/{book_id}"),
             };
             let existing_chap_blocks = self.get_editor_blocks(&chap_target).await.unwrap_or_default();
-            let title_l1_block = Some(extract_l1_title_block(
+            let title_l1_block = extract_chapter_l1_block(
                 &existing_chap_blocks,
                 &content.title,
                 opts.update_title_block,
-            ));
+            );
 
             let (ch_cnt, p_cnt, b_cnt) = self
                 .patch_editor_blocks(&chap_target, title_l1_block, chap_blocks, uploaded_urls)
@@ -2206,11 +2129,15 @@ impl SelfPubClient {
                 }
                 Err(e) => return Err(e),
             };
-            let title_l1_block = Some(extract_l1_title_block(
-                &existing_blocks,
-                &content.title,
-                opts.update_title_block,
-            ));
+            let title_l1_block = if target.chapter_id.is_some() {
+                extract_chapter_l1_block(&existing_blocks, &content.title, opts.update_title_block)
+            } else {
+                Some(extract_l1_title_block(
+                    &existing_blocks,
+                    &content.title,
+                    opts.update_title_block,
+                ))
+            };
 
             progress_cb("patch".to_string(), 1, 1, String::new());
             let (ch_cnt, p_cnt, b_cnt) = self
@@ -2476,6 +2403,238 @@ fn is_transient_http_status(status: reqwest::StatusCode) -> bool {
     )
 }
 
+pub fn classify_remote_book_state(item: &Value) -> &'static str {
+    let is_published = item
+        .get("is_published")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let is_on_postmoderation = item
+        .get("is_on_postmoderation")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || item
+            .get("is_on_postmoderation_and_published")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+    let ebook_status = item
+        .pointer("/statuses/ebook_status")
+        .or_else(|| item.get("book_status"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let printed_status = item
+        .pointer("/statuses/printed_status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let in_ebukva = item
+        .get("in_ebukva")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let item_state = item
+        .get("state")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+
+    if is_on_postmoderation
+        || matches!(
+            ebook_status.as_str(),
+            "in_progress"
+                | "moderation"
+                | "on_moderation"
+                | "premoderation"
+                | "postmoderation"
+                | "importing"
+                | "unpublishing"
+        )
+        || item_state == "moderation"
+    {
+        "moderation"
+    } else if is_published
+        || in_ebukva
+        || matches!(ebook_status.as_str(), "published" | "remote_published")
+        || printed_status == "remote_published"
+        || item_state == "published"
+    {
+        "published"
+    } else {
+        "unpublished"
+    }
+}
+
+pub fn filter_remote_books_for_state(arr: &[Value], requested_state: &str) -> Vec<SelfPubRemoteBook> {
+    let st = match requested_state {
+        "published" | "moderation" | "unpublished" => requested_state,
+        _ => "unpublished",
+    };
+    let mut seen_ids: BTreeSet<u64> = BTreeSet::new();
+    let mut books = Vec::new();
+    for item in arr {
+        let Some(id) = item.get("id").and_then(|v| v.as_u64()) else {
+            continue;
+        };
+        if !seen_ids.insert(id) {
+            continue;
+        }
+        let classified = classify_remote_book_state(item);
+        if classified != st {
+            continue;
+        }
+        let name = item
+            .get("name")
+            .or_else(|| item.get("title"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Untitled")
+            .to_string();
+        let is_published = item
+            .get("is_published")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(classified == "published");
+        let is_chapter_draft = item
+            .get("is_chapter_draft")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let text_volume = item
+            .get("text_volume")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        let cover_url = item
+            .get("cover")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+        let ebook_status = item
+            .pointer("/statuses/ebook_status")
+            .or_else(|| item.get("book_status"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let ebook_status_lc = ebook_status.trim().to_ascii_lowercase();
+        let is_on_postmoderation = item
+            .get("is_on_postmoderation")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+            || item
+                .get("is_on_postmoderation_and_published")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+        let actions_edit = item
+            .pointer("/actions/edit")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let printed_status = item
+            .pointer("/statuses/printed_status")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        let in_ebukva = item
+            .get("in_ebukva")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let can_edit = actions_edit
+            && !is_on_postmoderation
+            && classified != "moderation"
+            && !matches!(
+                ebook_status_lc.as_str(),
+                "in_progress"
+                    | "unpublishing"
+                    | "importing"
+                    | "moderation"
+                    | "on_moderation"
+                    | "premoderation"
+                    | "postmoderation"
+            )
+            && printed_status != "remote_published"
+            && !in_ebukva;
+        books.push(SelfPubRemoteBook {
+            id,
+            name,
+            state: classified.to_string(),
+            is_published,
+            is_chapter_draft,
+            text_volume,
+            cover_url,
+            editor_url: format!("{SELFPUB_ORIGIN}/books/{id}/editor-concept/?"),
+            master_url: format!("{SELFPUB_ORIGIN}/books/{id}"),
+            ebook_status,
+            is_on_postmoderation,
+            can_edit,
+        });
+    }
+    books
+}
+
+fn resolve_selfpub_next_page_url(json: &Value) -> Option<String> {
+    let raw = json
+        .get("next")
+        .or_else(|| json.pointer("/pagination/next"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())?;
+    let origin_prefix = format!("{SELFPUB_ORIGIN}/");
+    if raw.starts_with(&origin_prefix) {
+        Some(raw.to_string())
+    } else if raw.starts_with('/') && !raw.starts_with("//") {
+        Some(format!("{SELFPUB_ORIGIN}{raw}"))
+    } else {
+        None
+    }
+}
+
+pub fn is_retryable_selfpub_error(err: &str) -> bool {
+    let lc = err.to_lowercase();
+    lc.contains("selfpub_backend_errors")
+        || lc.contains("обновлении содержимого файла")
+        || lc.contains("попробуйте позже")
+        || lc.contains("try again later")
+        || lc.contains("temporarily")
+        || lc.contains("502")
+        || lc.contains("503")
+        || lc.contains("504")
+        || lc.contains("429")
+}
+
+fn is_file_content_backend_error(err: &str) -> bool {
+    let lc = err.to_lowercase();
+    lc.contains("selfpub_backend_errors") || lc.contains("обновлении содержимого файла")
+}
+
+pub fn extract_chapter_l1_block(
+    existing_blocks: &[Value],
+    book_title: &str,
+    update_title_block: bool,
+) -> Option<Value> {
+    let first = existing_blocks.first()?;
+    let is_l1 = first.get("type").and_then(|v| v.as_str()) == Some("header")
+        && first.pointer("/data/level").and_then(|v| v.as_u64()) == Some(1);
+    if !is_l1 {
+        return None;
+    }
+    if !update_title_block {
+        return Some(first.clone());
+    }
+    let clean_title = sanitize_header_text(book_title);
+    if clean_title.is_empty() {
+        return Some(first.clone());
+    }
+    let id = first
+        .get("id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(gen_block_id);
+    Some(json!({
+        "id": id,
+        "type": "header",
+        "data": { "text": clean_title, "level": 1 }
+    }))
+}
+
 fn extract_l1_title_block(existing_blocks: &[Value], book_title: &str, update_title_block: bool) -> Value {
     if let Some(first) = existing_blocks.first() {
         let is_l1 = first.get("type").and_then(|v| v.as_str()) == Some("header")
@@ -2484,11 +2643,161 @@ fn extract_l1_title_block(existing_blocks: &[Value], book_title: &str, update_ti
             return first.clone();
         }
     }
+    let clean_title = sanitize_header_text(book_title);
+    let final_title = if clean_title.is_empty() {
+        "Untitled".to_string()
+    } else {
+        clean_title
+    };
     json!({
         "id": gen_block_id(),
         "type": "header",
-        "data": { "text": book_title.trim(), "level": 1 }
+        "data": { "text": final_title, "level": 1 }
     })
+}
+
+fn sanitize_payload_inline(raw: &str, fallback_level: u8, preserve_br: bool) -> String {
+    match fallback_level {
+        0 => balance_selfpub_inline_tags(raw),
+        1 => strip_complex_inline_keep_bi(raw),
+        _ => plain_xml_text_fallback(raw, preserve_br),
+    }
+}
+
+fn build_editor_payload_blocks(
+    title_l1_block: Option<&Value>,
+    blocks: &[PlannedBlock],
+    uploaded_urls: &BTreeMap<String, String>,
+    include_trial_end: bool,
+    fallback_level: u8,
+) -> (Vec<Value>, usize, usize) {
+    let mut final_blocks: Vec<Value> = Vec::with_capacity(blocks.len() + 1);
+    if let Some(l1) = title_l1_block {
+        let raw_text = l1
+            .pointer("/data/text")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let clean_l1 = sanitize_header_text(raw_text);
+        if !clean_l1.is_empty() {
+            let id = l1
+                .get("id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_else(gen_block_id);
+            final_blocks.push(json!({
+                "id": id,
+                "type": "header",
+                "data": { "text": clean_l1, "level": 1 }
+            }));
+        }
+    }
+    let mut paragraphs_count = 0usize;
+    let mut chapters_count = 0usize;
+    for blk in blocks {
+        match blk {
+            PlannedBlock::Header { id, level, text } => {
+                let clean_h = sanitize_header_text(text);
+                if clean_h.is_empty() {
+                    continue;
+                }
+                if *level == 2 {
+                    chapters_count += 1;
+                }
+                final_blocks.push(json!({
+                    "id": id,
+                    "type": "header",
+                    "data": { "text": clean_h, "level": level }
+                }));
+            }
+            PlannedBlock::Paragraph { id, text } => {
+                let clean_p = sanitize_payload_inline(text, fallback_level, false);
+                if formats::strip_html_tags(&clean_p).trim().is_empty() {
+                    continue;
+                }
+                paragraphs_count += 1;
+                final_blocks.push(json!({
+                    "id": id,
+                    "type": "paragraph",
+                    "data": { "text": clean_p }
+                }));
+            }
+            PlannedBlock::Epigraph {
+                id,
+                main_text,
+                secondary_text,
+            } => {
+                let clean_main = sanitize_payload_inline(main_text, fallback_level, true);
+                if formats::strip_html_tags(&clean_main).trim().is_empty() {
+                    continue;
+                }
+                let clean_sec = sanitize_payload_inline(secondary_text, fallback_level, false);
+                final_blocks.push(json!({
+                    "id": id,
+                    "type": "epigraph",
+                    "data": { "mainText": clean_main, "secondaryText": clean_sec }
+                }));
+            }
+            PlannedBlock::Poem {
+                id,
+                main_text,
+                secondary_text,
+            } => {
+                let clean_main = sanitize_payload_inline(main_text, fallback_level, true);
+                if formats::strip_html_tags(&clean_main).trim().is_empty() {
+                    continue;
+                }
+                let clean_sec = sanitize_payload_inline(secondary_text, fallback_level, false);
+                final_blocks.push(json!({
+                    "id": id,
+                    "type": "poem",
+                    "data": { "mainText": clean_main, "secondaryText": clean_sec }
+                }));
+            }
+            PlannedBlock::Quote {
+                id,
+                main_text,
+                secondary_text,
+            } => {
+                let clean_main = sanitize_payload_inline(main_text, fallback_level, true);
+                if formats::strip_html_tags(&clean_main).trim().is_empty() {
+                    continue;
+                }
+                let clean_sec = sanitize_payload_inline(secondary_text, fallback_level, false);
+                final_blocks.push(json!({
+                    "id": id,
+                    "type": "quote",
+                    "data": { "mainText": clean_main, "secondaryText": clean_sec }
+                }));
+            }
+            PlannedBlock::Image { id, source_ref, .. } => {
+                let resolved_url = uploaded_urls
+                    .get(source_ref)
+                    .map(|s| s.as_str())
+                    .unwrap_or(source_ref.as_str())
+                    .trim();
+                if resolved_url.starts_with("https://") || resolved_url.starts_with("http://") {
+                    final_blocks.push(json!({
+                        "id": id,
+                        "type": "image",
+                        "data": {
+                            "file": { "url": resolved_url },
+                            "caption": "",
+                            "withBorder": false,
+                            "stretched": false,
+                            "withBackground": false
+                        }
+                    }));
+                }
+            }
+            PlannedBlock::TrialEnd { id } => {
+                if include_trial_end {
+                    final_blocks.push(json!({ "id": id, "type": "trialFragmentEnd", "data": {} }));
+                }
+            }
+        }
+    }
+    (final_blocks, chapters_count, paragraphs_count)
 }
 
 fn count_verified_editor_blocks(blocks: &[Value]) -> (usize, usize, usize) {
@@ -2656,6 +2965,46 @@ fn extract_api_errors(body: &str) -> Option<String> {
             }
             if !parts.is_empty() {
                 return Some(parts.join("; "));
+            }
+        }
+    }
+    if let Some(errs_obj) = v.get("errors").and_then(|e| e.as_object()) {
+        let mut parts = Vec::new();
+        for (field, val) in errs_obj {
+            if let Some(s) = val.as_str() {
+                if !s.trim().is_empty() {
+                    parts.push(format!("{field}: {}", s.trim()));
+                }
+            } else if let Some(arr) = val.as_array() {
+                let joined = arr
+                    .iter()
+                    .filter_map(|m| m.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if !joined.is_empty() {
+                    parts.push(format!("{field}: {joined}"));
+                }
+            }
+        }
+        if !parts.is_empty() {
+            return Some(parts.join("; "));
+        }
+    }
+    if let Some(be) = v.get("selfpub_backend_errors") {
+        if let Some(s) = be.as_str() {
+            if !s.trim().is_empty() {
+                return Some(format!("selfpub_backend_errors: {}", s.trim()));
+            }
+        } else if let Some(arr) = be.as_array() {
+            let joined = arr
+                .iter()
+                .filter_map(|m| m.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join(", ");
+            if !joined.is_empty() {
+                return Some(format!("selfpub_backend_errors: {joined}"));
             }
         }
     }
@@ -2845,8 +3194,28 @@ fn resolve_image_bytes(book_path: &Path, book_format: &str, source_ref: &str) ->
     Ok(formats::load_resource(book_path, book_format, res_path).map(|(m, b)| (b, m)))
 }
 
+fn is_stripped_xml_control(ch: char) -> bool {
+    let cp = ch as u32;
+    matches!(
+        cp,
+        0x00..=0x08 | 0x0B | 0x0C | 0x0E..=0x1F | 0x7F..=0x9F | 0xFEFF | 0xFFFE | 0xFFFF
+    )
+}
+
+fn strip_xml_control_chars(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\t' | '\n' | '\r' | '\u{00A0}' => out.push(' '),
+            c if is_stripped_xml_control(c) => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 fn normalize_text(s: &str, normalize_hyphens: bool) -> String {
-    let mut out = s.replace('\u{00A0}', " ");
+    let mut out = strip_xml_control_chars(s);
     if normalize_hyphens {
         out = out
             .replace('\u{2014}', "-")
@@ -2866,6 +3235,480 @@ fn escape_tooltip_attr(raw: &str, normalize_hyphens: bool) -> String {
         .replace('\'', "&#39;")
 }
 
+fn decode_common_html_entities(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    s.replace("&nbsp;", " ")
+        .replace("&NBSP;", " ")
+        .replace("&shy;", "")
+        .replace("&thinsp;", " ")
+        .replace("&ensp;", " ")
+        .replace("&emsp;", " ")
+        .replace("&laquo;", "\u{00AB}")
+        .replace("&raquo;", "\u{00BB}")
+        .replace("&mdash;", "\u{2014}")
+        .replace("&ndash;", "\u{2013}")
+        .replace("&hellip;", "...")
+        .replace("&copy;", "\u{00A9}")
+        .replace("&reg;", "\u{00AE}")
+        .replace("&trade;", "\u{2122}")
+        .replace("&deg;", "\u{00B0}")
+        .replace("&plusmn;", "\u{00B1}")
+        .replace("&times;", "\u{00D7}")
+        .replace("&minus;", "-")
+        .replace("&lsquo;", "'")
+        .replace("&rsquo;", "'")
+        .replace("&ldquo;", "\"")
+        .replace("&rdquo;", "\"")
+        .replace("&bdquo;", "\u{201E}")
+}
+
+fn parse_xml_entity_at(s: &str) -> Option<(usize, Option<&'static str>)> {
+    if !s.starts_with('&') {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    let max_scan = bytes.len().min(16);
+    let mut semi = None;
+    for idx in 1..max_scan {
+        let b = bytes[idx];
+        if b == b';' {
+            semi = Some(idx);
+            break;
+        }
+        if !(b.is_ascii_alphanumeric() || b == b'#') {
+            return None;
+        }
+    }
+    let semi_idx = semi?;
+    if semi_idx <= 1 {
+        return None;
+    }
+    let body = &s[1..semi_idx];
+    let total_len = semi_idx + 1;
+    if body.eq_ignore_ascii_case("nbsp") {
+        return Some((total_len, Some(" ")));
+    }
+    if matches!(body, "amp" | "lt" | "gt" | "quot" | "apos") {
+        return Some((total_len, None));
+    }
+    if let Some(num) = body.strip_prefix('#') {
+        let cp = if let Some(hex) = num.strip_prefix('x').or_else(|| num.strip_prefix('X')) {
+            if hex.is_empty() || hex.len() > 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            u32::from_str_radix(hex, 16).ok()?
+        } else {
+            if num.is_empty() || num.len() > 7 || !num.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            num.parse::<u32>().ok()?
+        };
+        if matches!(cp, 0x09 | 0x0A | 0x0D) {
+            return Some((total_len, Some(" ")));
+        }
+        if matches!(
+            cp,
+            0x20..=0x7E | 0xA0..=0xD7FF | 0xE000..=0xFFFD | 0x10000..=0x10FFFF
+        ) && cp != 0xFEFF
+        {
+            return Some((total_len, None));
+        }
+        return Some((total_len, Some("")));
+    }
+    None
+}
+
+fn escape_selfpub_text_segment(seg: &str) -> String {
+    let mut out = String::with_capacity(seg.len());
+    let mut i = 0usize;
+    while i < seg.len() {
+        let Some(ch) = seg[i..].chars().next() else {
+            break;
+        };
+        match ch {
+            '<' => {
+                out.push_str("&lt;");
+                i += 1;
+            }
+            '>' => {
+                out.push_str("&gt;");
+                i += 1;
+            }
+            '&' => {
+                if let Some((consumed, replacement)) = parse_xml_entity_at(&seg[i..]) {
+                    match replacement {
+                        Some(rep) => out.push_str(rep),
+                        None => out.push_str(&seg[i..i + consumed]),
+                    }
+                    i += consumed;
+                } else {
+                    out.push_str("&amp;");
+                    i += 1;
+                }
+            }
+            '\t' | '\n' | '\r' | '\u{00A0}' => {
+                out.push(' ');
+                i += ch.len_utf8();
+            }
+            c if is_stripped_xml_control(c) => {
+                i += c.len_utf8();
+            }
+            c => {
+                out.push(c);
+                i += c.len_utf8();
+            }
+        }
+    }
+    out
+}
+
+fn find_tag_end(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    if bytes.first() != Some(&b'<') {
+        return None;
+    }
+    let mut in_quote: Option<u8> = None;
+    let mut i = 1usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = in_quote {
+            if b == q {
+                in_quote = None;
+            }
+        } else {
+            match b {
+                b'"' | b'\'' => in_quote = Some(b),
+                b'<' => return None,
+                b'>' => return Some(i + 1),
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+enum AllowedInlineTag {
+    Br,
+    Open {
+        name: &'static str,
+        open_html: String,
+    },
+    Close(&'static str),
+}
+
+fn parse_allowed_inline_tag(s: &str) -> Option<(AllowedInlineTag, usize)> {
+    let end = find_tag_end(s)?;
+    let inner = &s[1..end - 1];
+    if let Some(rest) = inner.strip_prefix('/') {
+        let name = rest.trim();
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return None;
+        }
+        let canon = match name.to_ascii_lowercase().as_str() {
+            "b" => "b",
+            "i" => "i",
+            "s" => "s",
+            "sub" => "sub",
+            "sup" => "sup",
+            "a" => "a",
+            "span" => "span",
+            _ => return None,
+        };
+        return Some((AllowedInlineTag::Close(canon), end));
+    }
+
+    let name_len = inner
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric())
+        .count();
+    if name_len == 0 || !inner.as_bytes()[0].is_ascii_alphabetic() {
+        return None;
+    }
+    let tag_name = inner[..name_len].to_ascii_lowercase();
+    let attrs = &inner[name_len..];
+    if !attrs.is_empty() {
+        let first_attr_byte = attrs.as_bytes()[0];
+        if !first_attr_byte.is_ascii_whitespace() && first_attr_byte != b'/' {
+            return None;
+        }
+    }
+
+    match tag_name.as_str() {
+        "br" => {
+            let trimmed = attrs.trim();
+            if trimmed.is_empty() || trimmed == "/" {
+                Some((AllowedInlineTag::Br, end))
+            } else {
+                None
+            }
+        }
+        "b" | "i" | "s" | "sub" | "sup" => {
+            if attrs.trim().is_empty() {
+                let canon = match tag_name.as_str() {
+                    "b" => "b",
+                    "i" => "i",
+                    "s" => "s",
+                    "sub" => "sub",
+                    _ => "sup",
+                };
+                Some((
+                    AllowedInlineTag::Open {
+                        name: canon,
+                        open_html: format!("<{canon}>"),
+                    },
+                    end,
+                ))
+            } else {
+                None
+            }
+        }
+        "a" => {
+            static RE_HREF: OnceLock<Regex> = OnceLock::new();
+            let re_href = RE_HREF.get_or_init(|| {
+                Regex::new(r#"(?i)\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')"#)
+                    .expect("valid href regex")
+            });
+            let cap = re_href.captures(attrs)?;
+            let raw_url = cap
+                .get(1)
+                .or_else(|| cap.get(2))
+                .map(|m| m.as_str())
+                .unwrap_or("");
+            let decoded = strip_xml_control_chars(&formats::html_unescape(raw_url));
+            let trimmed = decoded.trim();
+            if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+                return None;
+            }
+            let safe_url = formats::html_escape(trimmed);
+            Some((
+                AllowedInlineTag::Open {
+                    name: "a",
+                    open_html: format!(r#"<a href="{safe_url}">"#),
+                },
+                end,
+            ))
+        }
+        "span" => {
+            static RE_CLS: OnceLock<Regex> = OnceLock::new();
+            static RE_TT: OnceLock<Regex> = OnceLock::new();
+            let re_cls = RE_CLS.get_or_init(|| {
+                Regex::new(r#"(?is)\bclass\s*=\s*(?:"[^"]*\bcdx-tooltip\b[^"]*"|'[^']*\bcdx-tooltip\b[^']*')"#)
+                    .expect("valid class regex")
+            });
+            if !re_cls.is_match(attrs) {
+                return None;
+            }
+            let re_tt = RE_TT.get_or_init(|| {
+                Regex::new(r#"(?is)\bdata-tooltip\s*=\s*(?:"([^"]*)"|'([^']*)')"#)
+                    .expect("valid tooltip regex")
+            });
+            let cap = re_tt.captures(attrs)?;
+            let raw_val = cap
+                .get(1)
+                .or_else(|| cap.get(2))
+                .map(|m| m.as_str())
+                .unwrap_or("");
+            let decoded = formats::html_unescape(raw_val);
+            let safe = escape_tooltip_attr(&decoded, false);
+            Some((
+                AllowedInlineTag::Open {
+                    name: "span",
+                    open_html: format!(r#"<span class="cdx-tooltip" data-tooltip="{safe}">"#),
+                },
+                end,
+            ))
+        }
+        _ => None,
+    }
+}
+
+struct OpenTagEntry {
+    name: &'static str,
+    open_html: String,
+    extra_opens: usize,
+}
+
+pub fn balance_selfpub_inline_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() + 16);
+    let mut stack: Vec<OpenTagEntry> = Vec::new();
+    let mut pending_reopen: Vec<(&'static str, String)> = Vec::new();
+
+    let flush_pending = |out: &mut String,
+                         stack: &mut Vec<OpenTagEntry>,
+                         pending: &mut Vec<(&'static str, String)>| {
+        while let Some((name, open_html)) = pending.pop() {
+            out.push_str(&open_html);
+            stack.push(OpenTagEntry {
+                name,
+                open_html,
+                extra_opens: 0,
+            });
+        }
+    };
+
+    let emit_text = |seg: &str,
+                     out: &mut String,
+                     stack: &mut Vec<OpenTagEntry>,
+                     pending: &mut Vec<(&'static str, String)>| {
+        if seg.is_empty() {
+            return;
+        }
+        let escaped = escape_selfpub_text_segment(seg);
+        if !escaped.is_empty() {
+            flush_pending(out, stack, pending);
+            out.push_str(&escaped);
+        }
+    };
+
+    let bytes = input.as_bytes();
+    let mut i = 0usize;
+    let mut text_start = 0usize;
+
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            if let Some((tag, consumed)) = parse_allowed_inline_tag(&input[i..]) {
+                emit_text(&input[text_start..i], &mut out, &mut stack, &mut pending_reopen);
+                match tag {
+                    AllowedInlineTag::Br => {
+                        out.push_str("<br>");
+                    }
+                    AllowedInlineTag::Open { name, open_html } => {
+                        flush_pending(&mut out, &mut stack, &mut pending_reopen);
+                        if matches!(name, "a" | "span") {
+                            if let Some(pos) = stack.iter().rposition(|e| e.name == name) {
+                                let mut to_reopen = Vec::new();
+                                while stack.len() > pos + 1 {
+                                    if let Some(top) = stack.pop() {
+                                        out.push_str("</");
+                                        out.push_str(top.name);
+                                        out.push('>');
+                                        to_reopen.push((top.name, top.open_html));
+                                    }
+                                }
+                                if let Some(prev) = stack.pop() {
+                                    out.push_str("</");
+                                    out.push_str(prev.name);
+                                    out.push('>');
+                                }
+                                while let Some((rn, rh)) = to_reopen.pop() {
+                                    out.push_str(&rh);
+                                    stack.push(OpenTagEntry {
+                                        name: rn,
+                                        open_html: rh,
+                                        extra_opens: 0,
+                                    });
+                                }
+                            }
+                            out.push_str(&open_html);
+                            stack.push(OpenTagEntry {
+                                name,
+                                open_html,
+                                extra_opens: 0,
+                            });
+                        } else if let Some(existing) =
+                            stack.iter_mut().rev().find(|e| e.name == name)
+                        {
+                            existing.extra_opens += 1;
+                        } else {
+                            out.push_str(&open_html);
+                            stack.push(OpenTagEntry {
+                                name,
+                                open_html,
+                                extra_opens: 0,
+                            });
+                        }
+                    }
+                    AllowedInlineTag::Close(name) => {
+                        if let Some(ppos) = pending_reopen.iter().position(|(n, _)| *n == name) {
+                            pending_reopen.remove(ppos);
+                        } else if let Some(pos) = stack.iter().rposition(|e| e.name == name) {
+                            if stack[pos].extra_opens > 0 {
+                                stack[pos].extra_opens -= 1;
+                            } else {
+                                while stack.len() > pos + 1 {
+                                    if let Some(top) = stack.pop() {
+                                        out.push_str("</");
+                                        out.push_str(top.name);
+                                        out.push('>');
+                                        pending_reopen.push((top.name, top.open_html));
+                                    }
+                                }
+                                if let Some(matched) = stack.pop() {
+                                    out.push_str("</");
+                                    out.push_str(matched.name);
+                                    out.push('>');
+                                }
+                            }
+                        }
+                    }
+                }
+                i += consumed;
+                text_start = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+
+    emit_text(&input[text_start..], &mut out, &mut stack, &mut pending_reopen);
+
+    pending_reopen.clear();
+    while let Some(top) = stack.pop() {
+        out.push_str("</");
+        out.push_str(top.name);
+        out.push('>');
+    }
+    out
+}
+
+fn sanitize_header_text(raw: &str) -> String {
+    static RE_BR: OnceLock<Regex> = OnceLock::new();
+    static RE_INLINE_TAG: OnceLock<Regex> = OnceLock::new();
+    static RE_ANY_HTML_TAG: OnceLock<Regex> = OnceLock::new();
+    let re_br = RE_BR.get_or_init(|| Regex::new(r"(?i)<br\s*/?>").expect("valid br regex"));
+    let re_inline = RE_INLINE_TAG.get_or_init(|| {
+        Regex::new(r#"(?is)</?(?:b|i|s|strong|em|del|u|sub|sup|span|a|small|mark|font)(?:[\s/]+(?:[^>"']|"[^"]*"|'[^']*')*)?>"#)
+            .expect("valid inline tag regex")
+    });
+    let re_any = RE_ANY_HTML_TAG.get_or_init(|| {
+        Regex::new(r#"(?is)</?[a-z][a-z0-9]*(?:[\s/]+(?:[^>"']|"[^"]*"|'[^']*')*)?>"#)
+            .expect("valid html tag regex")
+    });
+    let step1 = re_br.replace_all(raw, " ");
+    let step2 = re_inline.replace_all(&step1, "");
+    let step3 = re_any.replace_all(&step2, " ");
+    let decoded = decode_common_html_entities(&step3);
+    let escaped = escape_selfpub_text_segment(&decoded);
+    escaped.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn strip_complex_inline_keep_bi(raw: &str) -> String {
+    static RE_COMPLEX: OnceLock<Regex> = OnceLock::new();
+    let re_complex = RE_COMPLEX.get_or_init(|| {
+        Regex::new(r#"(?is)</?(?:span|a|s|sub|sup)(?:[\s/]+(?:[^>"']|"[^"]*"|'[^']*')*)?>"#)
+            .expect("valid complex inline regex")
+    });
+    let stripped = re_complex.replace_all(raw, "");
+    balance_selfpub_inline_tags(&stripped)
+}
+
+fn plain_xml_text_fallback(raw: &str, preserve_br: bool) -> String {
+    if !preserve_br {
+        return sanitize_header_text(raw);
+    }
+    static RE_BR_SPLIT: OnceLock<Regex> = OnceLock::new();
+    let re_br = RE_BR_SPLIT.get_or_init(|| Regex::new(r"(?i)<br\s*/?>").expect("valid br split"));
+    re_br
+        .split(raw)
+        .map(sanitize_header_text)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("<br>")
+}
+
 fn sanitize_selfpub_inline(
     html: &str,
     footnotes: &BTreeMap<String, String>,
@@ -2873,6 +3716,11 @@ fn sanitize_selfpub_inline(
     normalize_hyphens: bool,
 ) -> String {
     let mut s = html.to_string();
+
+    // Strip HTML comments before tag/text sanitization
+    static RE_COMMENT: OnceLock<Regex> = OnceLock::new();
+    let re_comment = RE_COMMENT.get_or_init(|| Regex::new(r"(?s)<!--.*?-->").expect("valid comment regex"));
+    s = re_comment.replace_all(&s, "").into_owned();
 
     // Convert FB2 / DOCX footnote links into SelfPub cdx-tooltip spans
     static RE_FN: OnceLock<Regex> = OnceLock::new();
@@ -2939,7 +3787,8 @@ fn sanitize_selfpub_inline(
                         static RE_H: OnceLock<Regex> = OnceLock::new();
                         let re_h = RE_H.get_or_init(|| Regex::new(r#"(?i)href\s*=\s*["'](https?://[^"']+)["']"#).expect("r"));
                         if let Some(hc) = re_h.captures(attrs) {
-                            let safe_url = formats::html_escape(&hc[1]);
+                            let decoded = strip_xml_control_chars(&formats::html_unescape(&hc[1]));
+                            let safe_url = formats::html_escape(decoded.trim());
                             format!(r#"<a href="{safe_url}">"#)
                         } else {
                             String::new()
@@ -2979,35 +3828,10 @@ fn sanitize_selfpub_inline(
         })
         .into_owned();
 
-    // Remove orphan </span> and </a> left after stripped disallowed tags
-    let open_spans = s.matches(r#"<span class="cdx-tooltip""#).count();
-    let close_spans = s.matches("</span>").count();
-    if close_spans > open_spans {
-        let mut excess = close_spans - open_spans;
-        while excess > 0 {
-            if let Some(pos) = s.rfind("</span>") {
-                s.replace_range(pos..pos + 7, "");
-                excess -= 1;
-            } else {
-                break;
-            }
-        }
-    }
-    let open_a = s.matches(r#"<a href=""#).count();
-    let close_a = s.matches("</a>").count();
-    if close_a > open_a {
-        let mut excess = close_a - open_a;
-        while excess > 0 {
-            if let Some(pos) = s.rfind("</a>") {
-                s.replace_range(pos..pos + 4, "");
-                excess -= 1;
-            } else {
-                break;
-            }
-        }
-    }
-
+    let s = decode_common_html_entities(&s);
     let s = normalize_text(&s, normalize_hyphens);
+    let s = balance_selfpub_inline_tags(&s);
+
     // Collapse newlines/multiple spaces while preserving <br>
     static RE_WS: OnceLock<Regex> = OnceLock::new();
     let re_ws = RE_WS.get_or_init(|| Regex::new(r"[\r\n\t ]+").expect("r"));
@@ -4417,5 +5241,265 @@ mod tests {
             false,
         );
         assert!(!fn_raw_lt.contains('<'));
+    }
+
+    #[test]
+    fn classify_and_filter_remote_books_mutually_exclusive_states() {
+        let draft_item = json!({
+            "id": 101,
+            "name": "Chapter Draft",
+            "is_chapter_draft": true,
+            "is_published": false,
+            "statuses": { "ebook_status": "draft" }
+        });
+        let plain_unpub = json!({
+            "id": 106,
+            "name": "Plain Unpublished",
+            "is_chapter_draft": false,
+            "is_published": false,
+            "statuses": { "ebook_status": "" }
+        });
+        let mod_item = json!({
+            "id": 102,
+            "name": "In Moderation",
+            "is_published": false,
+            "statuses": { "ebook_status": "in_progress" }
+        });
+        let postmod_item = json!({
+            "id": 103,
+            "name": "On Postmoderation",
+            "is_published": true,
+            "is_on_postmoderation": true,
+            "statuses": { "ebook_status": "published" }
+        });
+        let pub_item = json!({
+            "id": 104,
+            "name": "Published Book",
+            "is_published": true,
+            "is_on_postmoderation": false,
+            "statuses": { "ebook_status": "published" }
+        });
+        let ebukva_item = json!({
+            "id": 105,
+            "name": "In Ebukva",
+            "is_published": false,
+            "in_ebukva": true,
+            "statuses": { "ebook_status": "remote_published" }
+        });
+
+        assert_eq!(classify_remote_book_state(&draft_item), "unpublished");
+        assert_eq!(classify_remote_book_state(&plain_unpub), "unpublished");
+        assert_eq!(classify_remote_book_state(&mod_item), "moderation");
+        assert_eq!(classify_remote_book_state(&postmod_item), "moderation");
+        assert_eq!(classify_remote_book_state(&pub_item), "published");
+        assert_eq!(classify_remote_book_state(&ebukva_item), "published");
+
+        let five = vec![
+            draft_item.clone(),
+            mod_item.clone(),
+            postmod_item.clone(),
+            pub_item.clone(),
+            ebukva_item.clone(),
+        ];
+
+        let drafts = filter_remote_books_for_state(&five, "unpublished");
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(drafts[0].id, 101);
+        assert_eq!(drafts[0].state, "unpublished");
+        assert!(drafts[0].can_edit);
+
+        let mods = filter_remote_books_for_state(&five, "moderation");
+        assert_eq!(mods.len(), 2);
+        assert_eq!(mods[0].id, 102);
+        assert_eq!(mods[1].id, 103);
+        assert!(mods.iter().all(|b| b.state == "moderation" && !b.can_edit));
+
+        let pubs = filter_remote_books_for_state(&five, "published");
+        assert_eq!(pubs.len(), 2);
+        assert_eq!(pubs[0].id, 104);
+        assert_eq!(pubs[1].id, 105);
+        assert!(pubs.iter().all(|b| b.state == "published"));
+
+        // Plain unpublished is also returned strictly under "unpublished"
+        let with_plain = vec![plain_unpub, pub_item];
+        let unpub_only = filter_remote_books_for_state(&with_plain, "unpublished");
+        assert_eq!(unpub_only.len(), 1);
+        assert_eq!(unpub_only[0].id, 106);
+
+        // Pagination same-origin URL resolver
+        assert_eq!(
+            resolve_selfpub_next_page_url(&json!({ "next": "https://selfpub.ru/api/books/my_books/texts/?page=2" })).as_deref(),
+            Some("https://selfpub.ru/api/books/my_books/texts/?page=2")
+        );
+        assert_eq!(
+            resolve_selfpub_next_page_url(&json!({ "next": "/api/books/my_books/texts/?page=2" })).as_deref(),
+            Some("https://selfpub.ru/api/books/my_books/texts/?page=2")
+        );
+        assert_eq!(
+            resolve_selfpub_next_page_url(&json!({ "next": "https://evil.example/leak" })),
+            None
+        );
+        assert_eq!(
+            resolve_selfpub_next_page_url(&json!({ "next": "//evil.example/leak" })),
+            None
+        );
+    }
+
+    #[test]
+    fn sanitize_and_balance_selfpub_inline_fixes_stray_tags_crossed_tags_entities_and_controls() {
+        let fns = BTreeMap::new();
+
+        // Non-tooltip dropcap span: zero stray </span>
+        assert_eq!(
+            sanitize_selfpub_inline(r#"<span class="dropcap">В</span>етер"#, &fns, true, true),
+            "Ветер"
+        );
+        // Dropcap span followed by real tooltip span: keeps tooltip closing tag intact
+        assert_eq!(
+            sanitize_selfpub_inline(
+                r#"<span class="dropcap">В</span>етер <span class="cdx-tooltip" data-tooltip="Примечание">1</span>"#,
+                &fns,
+                true,
+                true
+            ),
+            r#"Ветер <span class="cdx-tooltip" data-tooltip="Примечание">1</span>"#
+        );
+        // Preserved balanced tooltip span
+        assert_eq!(
+            sanitize_selfpub_inline(
+                r#"<span class="cdx-tooltip" data-tooltip="Примечание">1</span>"#,
+                &fns,
+                true,
+                true
+            ),
+            r#"<span class="cdx-tooltip" data-tooltip="Примечание">1</span>"#
+        );
+        // Unclosed opening tag auto-closed in LIFO order
+        assert_eq!(balance_selfpub_inline_tags("<b>текст"), "<b>текст</b>");
+        assert_eq!(balance_selfpub_inline_tags("<b><i>текст"), "<b><i>текст</i></b>");
+        // Crossed tags repaired cleanly
+        assert_eq!(balance_selfpub_inline_tags("<b><i>x</b></i>"), "<b><i>x</i></b>");
+        assert_eq!(balance_selfpub_inline_tags("<b><i>x</b>y</i>"), "<b><i>x</i></b><i>y</i>");
+        // Stray closing tags stripped
+        assert_eq!(balance_selfpub_inline_tags("текст</span></b></i></a>"), "текст");
+        // &nbsp; converted to plain space, bare & escaped, valid XML entities preserved
+        assert_eq!(
+            balance_selfpub_inline_tags("A&nbsp;B & C &amp; &lt;D&gt; &#160; &#x2014;"),
+            "A B &amp; C &amp; &lt;D&gt; &#160; &#x2014;"
+        );
+        // Bare < and > escaped
+        assert_eq!(
+            balance_selfpub_inline_tags("1 < 2 && 3 > 1"),
+            "1 &lt; 2 &amp;&amp; 3 &gt; 1"
+        );
+        // Control characters stripped
+        assert_eq!(
+            balance_selfpub_inline_tags("a\x00\x01\x07\x1fb\x7f\u{feff}\u{fffe}\u{ffff}c"),
+            "abc"
+        );
+    }
+
+    #[test]
+    fn extract_chapter_l1_block_only_preserves_existing_l1_header() {
+        let empty: Vec<Value> = Vec::new();
+        assert!(extract_chapter_l1_block(&empty, "My Book", false).is_none());
+        assert!(extract_chapter_l1_block(&empty, "My Book", true).is_none());
+
+        let starts_with_l2 = vec![
+            json!({ "id": "H2", "type": "header", "data": { "text": "Глава 1", "level": 2 } }),
+            json!({ "id": "P1", "type": "paragraph", "data": { "text": "Текст" } }),
+        ];
+        assert!(extract_chapter_l1_block(&starts_with_l2, "My Book", false).is_none());
+        assert!(extract_chapter_l1_block(&starts_with_l2, "My Book", true).is_none());
+
+        let starts_with_l1 = vec![
+            json!({ "id": "L1ID", "type": "header", "data": { "text": "Old Title", "level": 1 } }),
+            json!({ "id": "H2", "type": "header", "data": { "text": "Глава 1", "level": 2 } }),
+        ];
+        let kept = extract_chapter_l1_block(&starts_with_l1, "New Title", false).unwrap();
+        assert_eq!(kept.pointer("/data/text").and_then(|v| v.as_str()), Some("Old Title"));
+        assert_eq!(kept.pointer("/data/level").and_then(|v| v.as_u64()), Some(1));
+
+        let updated = extract_chapter_l1_block(&starts_with_l1, "New Title", true).unwrap();
+        assert_eq!(updated.get("id").and_then(|v| v.as_str()), Some("L1ID"));
+        assert_eq!(updated.pointer("/data/text").and_then(|v| v.as_str()), Some("New Title"));
+        assert_eq!(updated.pointer("/data/level").and_then(|v| v.as_u64()), Some(1));
+    }
+
+    #[test]
+    fn is_retryable_selfpub_error_matches_backend_file_and_transient_errors() {
+        assert!(is_retryable_selfpub_error(
+            "selfpub_backend_errors: Ошибка при обновлении содержимого файла. Пожалуйста, попробуйте позже"
+        ));
+        assert!(is_retryable_selfpub_error("Ошибка при обновлении содержимого файла."));
+        assert!(is_retryable_selfpub_error("Пожалуйста, попробуйте позже"));
+        assert!(is_retryable_selfpub_error("Please try again later"));
+        assert!(is_retryable_selfpub_error("Service temporarily unavailable"));
+        assert!(is_retryable_selfpub_error("PATCH editor HTTP 502 Bad Gateway"));
+        assert!(is_retryable_selfpub_error("PATCH editor HTTP 503"));
+        assert!(is_retryable_selfpub_error("PATCH editor HTTP 504"));
+        assert!(is_retryable_selfpub_error("PATCH editor HTTP 429 Too Many Requests"));
+        assert!(!is_retryable_selfpub_error("ERR:err_sp_not_auth"));
+        assert!(!is_retryable_selfpub_error("title: Too short"));
+    }
+
+    #[test]
+    fn build_editor_payload_blocks_validates_headers_paragraphs_images_and_fallbacks() {
+        let mut uploaded = BTreeMap::new();
+        uploaded.insert("img_ok".to_string(), "https://cdn.selfpub.ru/img1.jpg".to_string());
+        uploaded.insert("img_bad".to_string(), "relative/path.jpg".to_string());
+
+        let blocks = vec![
+            PlannedBlock::Header {
+                id: "h_empty".to_string(),
+                level: 2,
+                text: "  <br> &nbsp; ".to_string(),
+            },
+            PlannedBlock::Header {
+                id: "h_ok".to_string(),
+                level: 2,
+                text: "<b>Глава 1</b><br>Начало".to_string(),
+            },
+            PlannedBlock::Paragraph {
+                id: "p_empty".to_string(),
+                text: "   &nbsp;  ".to_string(),
+            },
+            PlannedBlock::Paragraph {
+                id: "p_rich".to_string(),
+                text: r#"<b>Текст</b> и <span class="cdx-tooltip" data-tooltip="Заметка">1</span> и <a href="https://example.com">ссылка</a>"#.to_string(),
+            },
+            PlannedBlock::Image {
+                id: "i_ok".to_string(),
+                source_ref: "img_ok".to_string(),
+                caption: String::new(),
+            },
+            PlannedBlock::Image {
+                id: "i_bad".to_string(),
+                source_ref: "img_bad".to_string(),
+                caption: String::new(),
+            },
+        ];
+
+        let (b0, ch0, p0) = build_editor_payload_blocks(None, &blocks, &uploaded, false, 0);
+        assert_eq!(ch0, 1);
+        assert_eq!(p0, 1);
+        assert_eq!(b0.len(), 3); // h_ok, p_rich, i_ok (empty header/para & bad image dropped)
+        assert_eq!(b0[0].pointer("/data/text").and_then(|v| v.as_str()), Some("Глава 1 Начало"));
+        assert!(b0[1].pointer("/data/text").and_then(|v| v.as_str()).unwrap().contains("cdx-tooltip"));
+
+        // Fallback level 1 strips <span>/<a> while preserving <b>/<i>
+        let (b1, _, _) = build_editor_payload_blocks(None, &blocks, &uploaded, false, 1);
+        let p1_text = b1[1].pointer("/data/text").and_then(|v| v.as_str()).unwrap();
+        assert!(p1_text.contains("<b>Текст</b>"));
+        assert!(!p1_text.contains("<span"));
+        assert!(!p1_text.contains("<a "));
+        assert!(p1_text.contains("ссылка"));
+
+        // Fallback level 2 strips all inline tags to clean XML plain text while keeping images
+        let (b2, _, _) = build_editor_payload_blocks(None, &blocks, &uploaded, false, 2);
+        let p2_text = b2[1].pointer("/data/text").and_then(|v| v.as_str()).unwrap();
+        assert!(!p2_text.contains('<'));
+        assert!(p2_text.contains("Текст"));
+        assert_eq!(b2.len(), 3);
     }
 }

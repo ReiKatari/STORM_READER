@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ static SERVER: OnceLock<AndroidServerHandle> = OnceLock::new();
 
 struct AndroidHostBridge {
     events_tx: broadcast::Sender<String>,
+    fullscreen: AtomicBool,
 }
 
 impl AndroidHostBridge {
@@ -135,10 +137,24 @@ impl HostBridge for AndroidHostBridge {
                     vec![json!(stage), json!(voice_id), json!(percent), json!(error)],
                 );
             }
+            UserEvent::ToggleFullscreen => {
+                let next = !self.fullscreen.load(Ordering::SeqCst);
+                self.fullscreen.store(next, Ordering::SeqCst);
+                self.send_action("setImmersive", vec![json!(next)]);
+            }
             UserEvent::SetFullscreen(on) => {
+                self.fullscreen.store(on, Ordering::SeqCst);
                 self.send_action("setImmersive", vec![json!(on)]);
             }
-            UserEvent::EvalJs(_) => {}
+            UserEvent::EvalJs(script) => {
+                if script.contains("__stormOnFullscreenState(true)") {
+                    self.fullscreen.store(true, Ordering::SeqCst);
+                    self.send_action("setImmersive", vec![json!(true)]);
+                } else if script.contains("__stormOnFullscreenState(false)") {
+                    self.fullscreen.store(false, Ordering::SeqCst);
+                    self.send_action("setImmersive", vec![json!(false)]);
+                }
+            }
             _ => {}
         }
     }
@@ -358,6 +374,7 @@ pub extern "system" fn Java_com_storm_reader_RustCore_startServer(
             .expect("Failed to start local server");
         let host: Arc<dyn HostBridge> = Arc::new(AndroidHostBridge {
             events_tx: srv.events_tx.clone(),
+            fullscreen: AtomicBool::new(true),
         });
         let ctrl = AppController {
             library,

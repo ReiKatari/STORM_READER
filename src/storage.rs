@@ -317,31 +317,53 @@ pub fn write_atomic_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::Foundation::GetLastError;
+        use windows_sys::Win32::Foundation::{
+            GetLastError, ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
+        };
         use windows_sys::Win32::Storage::FileSystem::{
             MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
         };
         let src_w: Vec<u16> = tmp.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
         let dst_w: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-        let ok = unsafe {
-            MoveFileExW(
-                src_w.as_ptr(),
-                dst_w.as_ptr(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-            )
-        };
-        if ok != 0 {
-            return Ok(());
+        const BACKOFF_MS: [u64; 6] = [15, 30, 60, 100, 150, 220];
+        let mut last_err = 0u32;
+        for attempt in 0..=BACKOFF_MS.len() {
+            let ok = unsafe {
+                MoveFileExW(
+                    src_w.as_ptr(),
+                    dst_w.as_ptr(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+                )
+            };
+            if ok != 0 {
+                return Ok(());
+            }
+            last_err = unsafe { GetLastError() };
+            let retryable = matches!(
+                last_err,
+                ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION
+            );
+            if retryable && attempt < BACKOFF_MS.len() {
+                std::thread::sleep(std::time::Duration::from_millis(BACKOFF_MS[attempt]));
+                continue;
+            }
+            break;
         }
-        let err = unsafe { GetLastError() };
         let _ = fs::remove_file(&tmp);
-        return Err(format!("MoveFileExW failed with error {err}"));
+        let msg = format!(
+            "MoveFileExW failed for {} with error {last_err}",
+            path.display()
+        );
+        eprintln!("[STORM storage] {msg}");
+        return Err(msg);
     }
     #[cfg(not(target_os = "windows"))]
     {
         fs::rename(&tmp, path).map_err(|e| {
             let _ = fs::remove_file(&tmp);
-            format!("Rename tmp failed: {e}")
+            let msg = format!("Rename tmp failed for {}: {e}", path.display());
+            eprintln!("[STORM storage] {msg}");
+            msg
         })
     }
 }
@@ -752,6 +774,36 @@ pub fn normalize_loaded_settings(parsed: &mut AppSettings) -> bool {
         parsed.font_default_v2_migrated = true;
         changed = true;
     }
+    for placement in parsed.sanctuary.shelf_placements.values_mut() {
+        if !placement.x_norm.is_finite() {
+            placement.x_norm = 0.0;
+            changed = true;
+        }
+        if !placement.z_off.is_finite() {
+            placement.z_off = 0.0;
+            changed = true;
+        }
+        if !placement.yaw.is_finite() {
+            placement.yaw = 0.0;
+            changed = true;
+        }
+        if !placement.pitch.is_finite() {
+            placement.pitch = 0.0;
+            changed = true;
+        }
+        if !placement.roll.is_finite() {
+            placement.roll = 0.0;
+            changed = true;
+        }
+        if !placement.stack_y.is_finite() {
+            placement.stack_y = 0.0;
+            changed = true;
+        }
+        if placement.pose.trim().is_empty() {
+            placement.pose = "stand".to_string();
+            changed = true;
+        }
+    }
     changed
 }
 
@@ -1067,10 +1119,14 @@ pub fn save_settings_if_latest(
 pub fn load_json_with_backup<T: DeserializeOwned + Serialize + Default>(path: &Path, stem: &str) -> T {
     let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
     let bak = append_suffix(path, ".bak");
+    let bak2 = append_suffix(path, ".bak2");
     if let Ok(bytes) = fs::read(path) {
         if let Ok(parsed) = serde_json::from_slice::<T>(&bytes) {
             if !bak.exists() {
                 let _ = write_atomic_bytes(&bak, &bytes);
+            }
+            if !bak2.exists() {
+                let _ = write_atomic_bytes(&bak2, &bytes);
             }
             return parsed;
         }
@@ -1078,10 +1134,15 @@ pub fn load_json_with_backup<T: DeserializeOwned + Serialize + Default>(path: &P
     if path.exists() {
         let _ = quarantine_corrupt_file(path, stem);
     }
-    if let Ok(bytes) = fs::read(&bak) {
-        if let Ok(parsed) = serde_json::from_slice::<T>(&bytes) {
-            let _ = write_atomic_bytes(path, &bytes);
-            return parsed;
+    for candidate in [&bak, &bak2] {
+        if let Ok(bytes) = fs::read(candidate) {
+            if let Ok(parsed) = serde_json::from_slice::<T>(&bytes) {
+                let _ = write_atomic_bytes(path, &bytes);
+                if candidate == &bak2 {
+                    let _ = write_atomic_bytes(&bak, &bytes);
+                }
+                return parsed;
+            }
         }
     }
     T::default()
@@ -1092,14 +1153,23 @@ fn save_json_with_backup_locked<T: Serialize + DeserializeOwned>(
     value: &T,
 ) -> Result<(), String> {
     let bak = append_suffix(path, ".bak");
+    let bak2 = append_suffix(path, ".bak2");
     if let Ok(existing) = fs::read(path) {
         if serde_json::from_slice::<T>(&existing).is_ok() {
+            if let Ok(prev_bak) = fs::read(&bak) {
+                if serde_json::from_slice::<T>(&prev_bak).is_ok() {
+                    let _ = write_atomic_bytes(&bak2, &prev_bak);
+                }
+            }
             let _ = write_atomic_bytes(&bak, &existing);
         }
     }
     save_json(path, value)?;
     if !bak.exists() {
         let _ = save_json(&bak, value);
+    }
+    if !bak2.exists() {
+        let _ = save_json(&bak2, value);
     }
     Ok(())
 }
@@ -1123,12 +1193,20 @@ pub fn save_json_with_backup_if_latest<T: Serialize + DeserializeOwned>(
     Ok(true)
 }
 
+pub static BOOKS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+pub fn next_books_save_seq() -> u64 {
+    BOOKS_SAVE_SEQ.fetch_add(1, Ordering::AcqRel) + 1
+}
+
 pub fn load_books() -> Vec<BookRecord> {
     load_json_with_backup(&library_path(), "library")
 }
 
 pub fn save_books(books: &[BookRecord]) -> Result<(), String> {
-    save_json_with_backup::<Vec<BookRecord>>(&library_path(), &books.to_vec())
+    BOOKS_SAVE_SEQ.fetch_add(1, Ordering::AcqRel);
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    save_json_with_backup_locked::<Vec<BookRecord>>(&library_path(), &books.to_vec())
 }
 
 pub fn save_books_if_latest(
@@ -1136,12 +1214,12 @@ pub fn save_books_if_latest(
     seq_counter: &AtomicU64,
     expected_seq: u64,
 ) -> Result<bool, String> {
-    save_json_with_backup_if_latest::<Vec<BookRecord>>(
-        &library_path(),
-        &books.to_vec(),
-        seq_counter,
-        expected_seq,
-    )
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    if seq_counter.load(Ordering::Acquire) != expected_seq {
+        return Ok(false);
+    }
+    save_json_with_backup_locked::<Vec<BookRecord>>(&library_path(), &books.to_vec())?;
+    Ok(true)
 }
 
 pub fn load_collections() -> Vec<CollectionRecord> {
@@ -1917,6 +1995,258 @@ mod tests {
         let raw = fs::read_to_string(&p).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
         assert!(parsed.get("t").is_some());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn shelf_placements_roundtrip_and_def013_no_ecosystem_touch() {
+        let _test_guard = test_data_dir_lock();
+        let tmp = std::env::temp_dir().join(format!("storm_shelf_pl_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let prev_override = DATA_DIR_OVERRIDE
+            .get()
+            .and_then(|l| l.read().ok())
+            .and_then(|g| g.clone());
+        set_data_dir_override(tmp.clone());
+
+        let ep = ecosystem_profile_path();
+        assert!(!ep.exists());
+
+        // 1. Old settings.json lacking shelf_placements loads cleanly
+        fs::write(
+            tmp.join("settings.json"),
+            r#"{"theme":"day","sanctuary":{"interior":"walnut_study","shelf_mode":"auto"}}"#,
+        )
+        .unwrap();
+        let legacy_loaded = load_settings();
+        assert!(legacy_loaded.sanctuary.shelf_placements.is_empty());
+        assert!(!ep.exists(), "load_settings must never touch ecosystem_profile.json");
+
+        // 2. Saving shelf_placements persists cleanly and preserves DEF-013 isolation
+        let mut updated = legacy_loaded.clone();
+        updated.sanctuary.shelf_placements.insert(
+            "bk_alpha".to_string(),
+            crate::models::ShelfBookPlacement {
+                shelf_id: 2,
+                x_norm: 0.33,
+                z_off: 0.02,
+                yaw: 0.15,
+                pitch: 0.0,
+                roll: 0.08,
+                pose: "flat".to_string(),
+                stack_y: 0.12,
+            },
+        );
+        save_settings(&updated).unwrap();
+        assert!(
+            !ep.exists(),
+            "DEF-013: saving shelf_placements must not create or touch ecosystem_profile.json"
+        );
+
+        let reloaded = load_settings();
+        let got = reloaded
+            .sanctuary
+            .shelf_placements
+            .get("bk_alpha")
+            .expect("bk_alpha placement must persist");
+        assert_eq!(got.shelf_id, 2);
+        assert!((got.x_norm - 0.33).abs() < 1e-5);
+        assert!((got.z_off - 0.02).abs() < 1e-5);
+        assert!((got.yaw - 0.15).abs() < 1e-5);
+        assert!((got.roll - 0.08).abs() < 1e-5);
+        assert_eq!(got.pose, "flat");
+        assert!((got.stack_y - 0.12).abs() < 1e-5);
+
+        if let Some(lock) = DATA_DIR_OVERRIDE.get() {
+            if let Ok(mut g) = lock.write() {
+                *g = prev_override;
+            }
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn direct_save_books_supersedes_stale_async_snapshot() {
+        let _test_guard = test_data_dir_lock();
+        let tmp = std::env::temp_dir().join(format!("storm_seq_books_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let prev_override = DATA_DIR_OVERRIDE
+            .get()
+            .and_then(|l| l.read().ok())
+            .and_then(|g| g.clone());
+        set_data_dir_override(tmp.clone());
+
+        let stale_books = vec![BookRecord {
+            id: "bk_old".to_string(),
+            title: "Old Book".to_string(),
+            status: "unread".to_string(),
+            ..Default::default()
+        }];
+        let stale_seq = next_books_save_seq();
+
+        let newer_books = vec![
+            BookRecord {
+                id: "bk_old".to_string(),
+                title: "Old Book".to_string(),
+                status: "reading".to_string(),
+                favorite: true,
+                ..Default::default()
+            },
+            BookRecord {
+                id: "bk_new".to_string(),
+                title: "New Book".to_string(),
+                status: "finished".to_string(),
+                ..Default::default()
+            },
+        ];
+        save_books(&newer_books).unwrap();
+
+        let wrote_stale = save_books_if_latest(&stale_books, &BOOKS_SAVE_SEQ, stale_seq).unwrap();
+        assert!(!wrote_stale, "Stale async snapshot must be rejected after direct save_books");
+
+        let loaded = load_books();
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].id, "bk_old");
+        assert_eq!(loaded[0].status, "reading");
+        assert!(loaded[0].favorite);
+        assert_eq!(loaded[1].id, "bk_new");
+        assert_eq!(loaded[1].status, "finished");
+
+        let fresh_seq = next_books_save_seq();
+        let wrote_fresh = save_books_if_latest(&newer_books, &BOOKS_SAVE_SEQ, fresh_seq).unwrap();
+        assert!(wrote_fresh, "Fresh sequence snapshot must succeed");
+
+        if let Some(lock) = DATA_DIR_OVERRIDE.get() {
+            if let Ok(mut g) = lock.write() {
+                *g = prev_override;
+            }
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn bak2_recovers_books_when_primary_and_bak_corrupted() {
+        let _test_guard = test_data_dir_lock();
+        let tmp = std::env::temp_dir().join(format!("storm_bak2_books_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let prev_override = DATA_DIR_OVERRIDE
+            .get()
+            .and_then(|l| l.read().ok())
+            .and_then(|g| g.clone());
+        set_data_dir_override(tmp.clone());
+
+        let v1 = vec![
+            BookRecord {
+                id: "bk_v1_a".to_string(),
+                title: "Dune".to_string(),
+                status: "reading".to_string(),
+                favorite: true,
+                ..Default::default()
+            },
+            BookRecord {
+                id: "bk_v1_b".to_string(),
+                title: "Hyperion".to_string(),
+                status: "postponed".to_string(),
+                ..Default::default()
+            },
+        ];
+        let v2 = vec![BookRecord {
+            id: "bk_v2".to_string(),
+            title: "Foundation".to_string(),
+            status: "finished".to_string(),
+            ..Default::default()
+        }];
+        let v3 = vec![BookRecord {
+            id: "bk_v3".to_string(),
+            title: "Solaris".to_string(),
+            status: "to_read".to_string(),
+            ..Default::default()
+        }];
+
+        save_books(&v1).unwrap();
+        save_books(&v2).unwrap();
+        save_books(&v3).unwrap();
+
+        let lib_path = library_path();
+        let bak_path = append_suffix(&lib_path, ".bak");
+        let bak2_path = append_suffix(&lib_path, ".bak2");
+        assert!(bak_path.exists(), ".bak must exist");
+        assert!(bak2_path.exists(), ".bak2 must exist");
+
+        // Corrupt both primary library.json and .bak
+        fs::write(&lib_path, b"{ corrupt primary json").unwrap();
+        fs::write(&bak_path, b"{ corrupt bak json").unwrap();
+
+        let recovered = load_books();
+        assert_eq!(recovered.len(), 2);
+        assert_eq!(recovered[0].id, "bk_v1_a");
+        assert_eq!(recovered[0].status, "reading");
+        assert!(recovered[0].favorite);
+        assert_eq!(recovered[1].id, "bk_v1_b");
+        assert_eq!(recovered[1].status, "postponed");
+
+        // Verify primary and .bak were repaired from .bak2
+        let reloaded = load_books();
+        assert_eq!(reloaded.len(), 2);
+        assert_eq!(reloaded[0].title, "Dune");
+
+        if let Some(lock) = DATA_DIR_OVERRIDE.get() {
+            if let Ok(mut g) = lock.write() {
+                *g = prev_override;
+            }
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn all_book_statuses_and_favorites_roundtrip_intact() {
+        let _test_guard = test_data_dir_lock();
+        let tmp = std::env::temp_dir().join(format!("storm_statuses_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let prev_override = DATA_DIR_OVERRIDE
+            .get()
+            .and_then(|l| l.read().ok())
+            .and_then(|g| g.clone());
+        set_data_dir_override(tmp.clone());
+
+        let cases = [
+            ("bk_reading", "reading", false),
+            ("bk_to_read", "to_read", false),
+            ("bk_postponed", "postponed", true),
+            ("bk_finished", "finished", true),
+            ("bk_dropped", "dropped", false),
+            ("bk_unread", "unread", false),
+            ("bk_favorite_unread", "unread", true),
+        ];
+        let books: Vec<BookRecord> = cases
+            .iter()
+            .map(|(id, st, fav)| BookRecord {
+                id: (*id).to_string(),
+                title: format!("Title {st}"),
+                status: (*st).to_string(),
+                favorite: *fav,
+                ..Default::default()
+            })
+            .collect();
+
+        save_books(&books).unwrap();
+        let loaded = load_books();
+        assert_eq!(loaded.len(), cases.len());
+        for ((id, st, fav), got) in cases.iter().zip(loaded.iter()) {
+            assert_eq!(got.id, *id);
+            assert_eq!(got.status, *st);
+            assert_eq!(got.favorite, *fav);
+        }
+
+        if let Some(lock) = DATA_DIR_OVERRIDE.get() {
+            if let Ok(mut g) = lock.write() {
+                *g = prev_override;
+            }
+        }
         let _ = fs::remove_dir_all(&tmp);
     }
 }

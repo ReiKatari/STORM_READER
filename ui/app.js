@@ -162,7 +162,7 @@
 
   const APP = {
     state: {
-      version: "1.0.22",
+      version: "1.0.23",
       platform: "windows",
       os_language: "",
       settings: {
@@ -245,6 +245,13 @@
     _renderLimit: INITIAL_CHUNK,
     _sentinelObserver: null,
     _coverEpoch: 1,
+    _lastCoverSig: null,
+    _forceCoverReload: false,
+    _lastThemeSig: "",
+    _snapRafId: 0,
+    _lastFsToggleTs: 0,
+    isFullscreen: false,
+    _mobileFmtOpen: false,
     _modalResizeCleanup: null,
     _modalKeyCleanup: null,
     pub: {
@@ -364,6 +371,7 @@
         "__stormDragOverlay",
         "__stormSnapMaxState",
         "__stormOnMaxState",
+        "__stormOnFullscreenState",
         "__stormOpenBook",
         "__stormOnImportDone",
         "__stormImportProgress",
@@ -457,6 +465,7 @@
         if (cmd === "open_url" && sa.openUrl) { sa.openUrl(String(pl.url || "")); return; }
         if (cmd === "copy_text" && sa.copyText) { sa.copyText(String(pl.text || "")); return; }
         if (cmd === "win_fullscreen" && sa.setImmersive) { sa.setImmersive(Boolean(pl.on)); return; }
+        if (cmd === "toggle_fullscreen" && sa.setImmersive) { sa.setImmersive(!this.isFullscreen); return; }
         if (cmd === "show_in_explorer" && sa.shareFile) { sa.shareFile(String(pl.path || ""), "*/*"); return; }
         if (cmd === "win_min" || cmd === "win_max" || cmd === "win_close" || cmd === "win_drag" || cmd === "win_resize" || cmd === "win_compact") {
           return;
@@ -543,22 +552,198 @@
       return m ? (m[1] || m[2]) : null;
     },
 
-    applyTheme() {
+    isTypingTarget(el) {
+      if (!el || el === document.body || el === document.documentElement) return false;
+      if (el.isContentEditable) return true;
+      const tag = (el.tagName || "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+      if (typeof el.closest === "function" && el.closest("[contenteditable=''], [contenteditable='true']")) return true;
+      return false;
+    },
+
+    setFullscreen(on) {
+      const target = Boolean(on);
+      if (window.ipc && window.ipc.postMessage) {
+        this.ipc("win_fullscreen", { on: target });
+        return;
+      }
+      if (window.AndroidBridge && typeof window.AndroidBridge.setImmersive === "function") {
+        try { window.AndroidBridge.setImmersive(target); } catch {}
+        window.__stormOnFullscreenState && window.__stormOnFullscreenState(target);
+        return;
+      }
+      if (window.StormAndroid && typeof window.StormAndroid.setImmersive === "function") {
+        try { window.StormAndroid.setImmersive(target); } catch {}
+        window.__stormOnFullscreenState && window.__stormOnFullscreenState(target);
+        return;
+      }
+      if (target) {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    },
+
+    toggleFullscreen() {
+      const now = Date.now();
+      if (now - (this._lastFsToggleTs || 0) < 120) return;
+      this._lastFsToggleTs = now;
+      if (window.ipc && window.ipc.postMessage) {
+        this.ipc("toggle_fullscreen", { action: "toggle_fullscreen" });
+        return;
+      }
+      const next = !this.isFullscreen;
+      if (window.AndroidBridge && typeof window.AndroidBridge.setImmersive === "function") {
+        try { window.AndroidBridge.setImmersive(next); } catch {}
+        window.__stormOnFullscreenState && window.__stormOnFullscreenState(next);
+        return;
+      }
+      if (window.StormAndroid && typeof window.StormAndroid.setImmersive === "function") {
+        try { window.StormAndroid.setImmersive(next); } catch {}
+        window.__stormOnFullscreenState && window.__stormOnFullscreenState(next);
+        return;
+      }
+      if (document.fullscreenElement) {
+        document.exitFullscreen && document.exitFullscreen().catch(() => {});
+      } else if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    },
+
+    openHotkeyMapModal() {
+      const groups = [
+        {
+          title: this.t("hotkeys_sec_window"),
+          rows: [
+            ["F11", this.t("hk_f11")],
+            ["Esc", this.t("hk_esc")],
+            ["F1 / ?", this.t("hk_f1")],
+            ["Ctrl+K / /", this.t("hk_cmd_palette")],
+            ["Ctrl+F", this.t("hk_find")],
+            ["Ctrl+,", this.t("hk_settings")],
+            ["Ctrl+B", this.t("hk_sidebar")],
+            ["F5 / Ctrl+R", this.t("hk_refresh")],
+            ["Ctrl+S", this.t("hk_save")],
+            ["Ctrl+Z / Ctrl+Y", this.t("hk_undo_redo")],
+            ["Ctrl++ / - / 0", this.t("hk_zoom")],
+            ["Ctrl+O", this.t("hk_open_books")],
+            ["Ctrl+Q", this.t("hk_quit")],
+          ],
+        },
+        {
+          title: this.t("hotkeys_sec_nav"),
+          rows: [
+            ["Ctrl+1 .. Ctrl+6", this.t("hk_nav_sections")],
+            ["Alt+1 .. Alt+5", this.t("hk_nav_structs")],
+          ],
+        },
+        {
+          title: this.t("hotkeys_sec_reader"),
+          rows: [
+            ["<- / -> / Space", this.t("hk_reader_pages")],
+            ["Ctrl+D", this.t("hk_reader_bookmark")],
+          ],
+        },
+        {
+          title: this.t("hotkeys_sec_sanctuary"),
+          rows: [
+            ["Q / E / Wheel", this.t("hk_sanc_rotate")],
+            ["R", this.t("hk_sanc_lay")],
+            ["Click", this.t("hk_sanc_hotspots")],
+          ],
+        },
+      ];
+
+      const renderGroup = (g) => `<section class="hotkey-group">
+                <h4 class="hotkey-group-title">${this.esc(g.title)}</h4>
+                <div class="hotkey-list">
+                  ${g.rows.map(([keys, desc]) => `<div class="hotkey-row">
+                    <span class="hotkey-keys">${keys.split(" / ").map((k) => `<kbd>${this.esc(k)}</kbd>`).join(" / ")}</span>
+                    <span class="hotkey-desc">${this.esc(desc)}</span>
+                  </div>`).join("")}
+                </div>
+              </section>`;
+
+      this.openModal(`<div id="hotkeyMapModal" class="hotkey-map-root">
+          <div class="modal-head">
+            <h3>${this.esc(this.t("hotkeys_title"))}</h3>
+          </div>
+          <div class="modal-body hotkey-map-body">
+            <p class="hotkey-map-note">${this.esc(this.t("hk_hint_layouts"))}</p>
+            <div class="hotkey-groups">
+              <div class="hotkey-col">${renderGroup(groups[0])}</div>
+              <div class="hotkey-col">${groups.slice(1).map(renderGroup).join("")}</div>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn-3d btn-ghost" id="btnHkOpenGuide" type="button">${this.esc(this.t("nav_guide"))}</button>
+            <button class="btn-3d btn-primary" id="mCloseFoot" type="button">${this.esc(this.t("close"))}</button>
+          </div>
+        </div>`, "modal-md hotkey-modal");
+
+      const closeBtn = document.getElementById("mCloseFoot");
+      if (closeBtn) closeBtn.onclick = () => this.closeModal();
+      const guideBtn = document.getElementById("btnHkOpenGuide");
+      if (guideBtn) guideBtn.onclick = () => {
+        this.closeModal();
+        if (window.STORM_READER) window.STORM_READER.closeShell();
+        this.nav = "guide";
+        this.render();
+      };
+    },
+
+    applyTheme(force) {
       const s = this.state.settings || {};
       const lang = this.lang();
+      const isAnd = this.isAndroid();
+      const isLs = this.isMobileLandscape();
+      const themeSig = [
+        s.theme || "day",
+        s.accent || "",
+        s.font || "",
+        lang,
+        s.ui_scale || 0,
+        s.nav_structure || "s1",
+        s.icon_pack || "vivid",
+        s.layout_view || "flagship",
+        s.icon_only_nav ? 1 : 0,
+        s.sidebar_collapsed ? 1 : 0,
+        s.reduced_motion ? 1 : 0,
+        s.sidebar_width || 268,
+        s.close_to_tray === false ? 0 : 1,
+        isAnd ? 1 : 0,
+        isLs ? 1 : 0,
+      ].join("|");
+      if (!force && this._lastThemeSig === themeSig) {
+        this.syncHorizNavActive();
+        this.syncMobileDock();
+        return;
+      }
+      this._lastThemeSig = themeSig;
+
       const isRtl = lang === "ar" || lang === "ur";
       document.documentElement.lang = lang;
       document.documentElement.dir = isRtl ? "rtl" : "ltr";
 
       const normThemeId = normalizeThemeId(s.theme);
       const activeThemeObj = (window.STORM_THEMES || []).find((x) => x.id === normThemeId) || (window.STORM_THEMES || [])[0];
+      const isLightTheme = Boolean(activeThemeObj && activeThemeObj.isLight);
+      const themeBg = (activeThemeObj && activeThemeObj.bg) ? activeThemeObj.bg : (isLightTheme ? "#f5f7fb" : "#0b0e17");
+      document.documentElement.style.colorScheme = isLightTheme ? "only light" : "only dark";
+      const metaCs = document.querySelector('meta[name="color-scheme"]');
+      if (metaCs) metaCs.setAttribute("content", isLightTheme ? "only light" : "only dark");
+      const metaTc = document.querySelector('meta[name="theme-color"]');
+      if (metaTc) metaTc.setAttribute("content", themeBg);
+
       const themeCls = (activeThemeObj && activeThemeObj.cssClass) ? activeThemeObj.cssClass : ("theme-" + normThemeId.replace(/_/g, "-"));
       for (const cls of Array.from(document.body.classList)) {
         if (cls.startsWith("theme-")) document.body.classList.remove(cls);
       }
       document.body.classList.add(themeCls);
-      document.body.classList.toggle("is-android", this.isAndroid());
-      document.body.classList.toggle("is-mobile-landscape", this.isMobileLandscape());
+      document.body.classList.toggle("is-android", isAnd);
+      document.body.classList.toggle("is-mobile-landscape", isLs);
       document.body.classList.toggle("icon-only-nav", Boolean(s.icon_only_nav));
       document.body.classList.toggle("sidebar-collapsed", Boolean(s.sidebar_collapsed));
       document.body.classList.toggle("reduced-motion", Boolean(s.reduced_motion));
@@ -602,7 +787,7 @@
         document.documentElement.style.setProperty("--font-family", font.css);
         document.body.style.fontFamily = font.css;
       }
-      const effScale = (!s.ui_scale || Number(s.ui_scale) <= 0.01 || this.isAndroid() || this.isMobileLandscape() || window.innerWidth <= 600) ? 1 : Number(s.ui_scale);
+      const effScale = (!s.ui_scale || Number(s.ui_scale) <= 0.01 || isAnd || isLs || window.innerWidth <= 600) ? 1 : Number(s.ui_scale);
       document.documentElement.style.setProperty("--ui-scale", String(effScale));
 
       // Clean OS/header product name without version or underscore (Law #44)
@@ -618,8 +803,17 @@
         const aliveN = (this.state.books || []).filter((b) => b.status !== "trash").length;
         hLbl.textContent = this.pluralBooksLabel(aliveN);
       }
+      const HOTKEY_HINTS = {
+        btnToggleSidebar: "Ctrl+B",
+        btnOpenSettings: "Ctrl+,",
+        btnReaderSearch: "Ctrl+F",
+        btnReaderBookmark: "Ctrl+D",
+        btnReaderZen: "F11",
+      };
       document.querySelectorAll("[data-i18n-title]").forEach((el) => {
-        const val = this.t(el.dataset.i18nTitle);
+        let val = this.t(el.dataset.i18nTitle);
+        const hint = el.id && HOTKEY_HINTS[el.id];
+        if (hint && !val.includes(hint)) val = `${val} (${hint})`;
         el.setAttribute("title", val);
       });
       document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
@@ -650,6 +844,21 @@
       if (typeof this.syncSnapMaxRect === "function") this.syncSnapMaxRect();
 
       if (window.STORM_READER) window.STORM_READER.applyVisualSettings();
+    },
+
+    syncHorizNavActive() {
+      const listEl = document.getElementById("hypHorizList");
+      if (!listEl) return;
+      listEl.querySelectorAll("[data-hnav]").forEach((btn) => {
+        const navId = btn.dataset.hnav;
+        const isActive = navId === this.nav || (navId === "series" && this.nav.startsWith("ser:"));
+        btn.classList.toggle("active", isActive);
+        const srcBadge = document.querySelector(`.sidebar .nav-pill[data-nav="${navId}"] .nav-badge`);
+        const dstBadge = btn.querySelector(".nav-badge");
+        if (srcBadge && dstBadge && dstBadge.textContent !== srcBadge.textContent) {
+          dstBadge.textContent = srcBadge.textContent;
+        }
+      });
     },
 
     syncHorizNav() {
@@ -683,33 +892,37 @@
 
     syncSnapMaxRect() {
       if (this.isAndroid() || !window.ipc) return;
-      const btn = document.getElementById("btnWinMax");
-      if (!btn) return;
-      const mb = document.getElementById("modalBackdrop");
-      const cm = document.getElementById("ctxMenu");
-      const dr = document.getElementById("dragOverlay");
-      const sp = document.getElementById("stormSelectPortal");
-      const modalOpen = Boolean(mb && !mb.classList.contains("hidden"));
-      const ctxOpen = Boolean(cm && !cm.classList.contains("hidden"));
-      const dragOpen = Boolean(dr && !dr.classList.contains("hidden"));
-      const selOpen = Boolean(sp);
-      const zenOpen = Boolean(window.STORM_READER && window.STORM_READER.zenMode);
-      const rect = btn.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      const effScale = this.effectiveUiScale();
-      const mult = dpr * (effScale && effScale !== 1 ? effScale : 1);
-      const visible = !modalOpen && !ctxOpen && !dragOpen && !selOpen && !zenOpen && rect.width > 4 && rect.height > 4;
-      const payload = {
-        x: Math.round(rect.left * mult),
-        y: Math.round(rect.top * mult),
-        w: Math.round(rect.width * mult),
-        h: Math.round(rect.height * mult),
-        visible,
-      };
-      const sig = `${payload.x},${payload.y},${payload.w},${payload.h},${payload.visible ? 1 : 0}`;
-      if (this._lastSnapSig === sig) return;
-      this._lastSnapSig = sig;
-      this.ipc("update_snap_max_rect", payload);
+      if (this._snapRafId) return;
+      this._snapRafId = requestAnimationFrame(() => {
+        this._snapRafId = 0;
+        const btn = document.getElementById("btnWinMax");
+        if (!btn) return;
+        const mb = document.getElementById("modalBackdrop");
+        const cm = document.getElementById("ctxMenu");
+        const dr = document.getElementById("dragOverlay");
+        const sp = document.getElementById("stormSelectPortal");
+        const modalOpen = Boolean(mb && !mb.classList.contains("hidden"));
+        const ctxOpen = Boolean(cm && !cm.classList.contains("hidden"));
+        const dragOpen = Boolean(dr && !dr.classList.contains("hidden"));
+        const selOpen = Boolean(sp);
+        const zenOpen = Boolean(window.STORM_READER && window.STORM_READER.zenMode);
+        const rect = btn.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const effScale = this.effectiveUiScale();
+        const mult = dpr * (effScale && effScale !== 1 ? effScale : 1);
+        const visible = !this.isFullscreen && !modalOpen && !ctxOpen && !dragOpen && !selOpen && !zenOpen && rect.width > 4 && rect.height > 4;
+        const payload = {
+          x: Math.round(rect.left * mult),
+          y: Math.round(rect.top * mult),
+          w: Math.round(rect.width * mult),
+          h: Math.round(rect.height * mult),
+          visible,
+        };
+        const sig = `${payload.x},${payload.y},${payload.w},${payload.h},${payload.visible ? 1 : 0}`;
+        if (this._lastSnapSig === sig) return;
+        this._lastSnapSig = sig;
+        this.ipc("update_snap_max_rect", payload);
+      });
     },
 
     pluralBooksLabel(n) {
@@ -747,7 +960,7 @@
         stTh.textContent = thObj ? thObj.label : "STORM DAY";
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.22").replace(/^[vV]/, "");
+      if (stVer) stVer.textContent = String(this.state.version || "1.0.23").replace(/^[vV]/, "");
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -961,6 +1174,7 @@
     render() {
       this.applyTheme();
       this.updateSidebar();
+      this.syncHorizNavActive();
       const root = document.getElementById("mainScroll");
       root.classList.remove("landscape-library-root", "library-pinned-root");
 
@@ -1015,11 +1229,12 @@
           <button class="view-btn ${view === "grid" ? "active" : ""}" data-view="grid" title="${this.esc(this.t("view_grid"))}" type="button"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="var(--ico-emerald)" fill-opacity="0.24" stroke="var(--ico-emerald)"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.24" stroke="var(--ico-cyan)"/><rect x="3" y="14" width="7" height="7" rx="1.5" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="var(--ico-violet)" fill-opacity="0.24" stroke="var(--ico-violet)"/></svg></button>
           <button class="view-btn ${view === "table" ? "active" : ""}" data-view="table" title="${this.esc(this.t("view_table"))}" type="button"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-sky)" fill-opacity="0.20" stroke="var(--ico-sky)"/><line x1="3" y1="9" x2="21" y2="9" stroke="var(--ico-cyan)"/><line x1="9" y1="9" x2="9" y2="21" stroke="var(--ico-indigo)"/></svg></button>
           <button class="view-btn ${view === "compact" ? "active" : ""}" data-view="compact" title="${this.esc(this.t("view_compact"))}" type="button"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6" stroke="var(--ico-teal)"/><line x1="4" y1="12" x2="20" y2="12" stroke="var(--ico-cyan)"/><line x1="4" y1="18" x2="20" y2="18" stroke="var(--ico-sky)"/></svg></button>
-          <button class="view-btn ${view === "shelf" ? "active" : ""}" data-view="shelf" title="${this.esc(this.t("view_shelf"))}" type="button"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="4" height="15" rx="0.8" fill="var(--ico-violet)" fill-opacity="0.26" stroke="var(--ico-violet)"/><rect x="10" y="6" width="4" height="13" rx="0.8" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/><rect x="16" y="3.5" width="4" height="15.5" rx="0.8" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><line x1="2" y1="20" x2="22" y2="20" stroke="var(--ico-orange)" stroke-width="2.2"/></svg></button>
+          <button class="view-btn ${view === "shelf" ? "active" : ""}" data-view="shelf" title="${this.esc(this.t("view_shelf"))}" type="button"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V4.5h3.2V11" fill="var(--ico-teal)" fill-opacity="0.26" stroke="var(--ico-teal)"/><path d="M9.5 11V5.5h3V11" fill="var(--ico-cyan)" fill-opacity="0.26" stroke="var(--ico-cyan)"/><path d="M14.5 11l1.8-6 2.8.8L17.3 11" fill="var(--ico-rose)" fill-opacity="0.26" stroke="var(--ico-rose)"/><line x1="2.5" y1="11.5" x2="21.5" y2="11.5" stroke="var(--ico-amber)" stroke-width="2.1"/><path d="M5 19.5V14h3.5v5.5" fill="var(--ico-indigo)" fill-opacity="0.26" stroke="var(--ico-indigo)"/><path d="M10.5 19.5V14.5h3v5" fill="var(--ico-emerald)" fill-opacity="0.26" stroke="var(--ico-emerald)"/><line x1="2.5" y1="20" x2="21.5" y2="20" stroke="var(--ico-amber)" stroke-width="2.1"/></svg></button>
         </div>`;
 
+      const mobileFmtCollapsed = !isLandscapeSplit && this.formatFilter === "all" && !this._mobileFmtOpen;
       const fmtChipsHtml = formatsPresent.length > 0
-        ? `<div class="chip-strip ${isLandscapeSplit ? "landscape-chips" : ""}">
+        ? `<div class="chip-strip ${isLandscapeSplit ? "landscape-chips" : ""} ${mobileFmtCollapsed ? "mobile-fmt-collapsed" : ""}" id="libFmtChips">
             <button class="chip ${this.formatFilter === "all" ? "active" : ""}" data-fmt="all" type="button">${this.esc(this.t("filter_all"))}</button>
             ${formatsPresent.map((f) => `<button class="chip ${this.formatFilter === f ? "active" : ""}" data-fmt="${f}" type="button">${f.toUpperCase()}</button>`).join("")}
           </div>`
@@ -1098,7 +1313,9 @@
                 <div class="book-cover-wrap">
                   ${this.coverHtml(b)}
                   <span class="fmt-badge">${b.format}</span>
+                  <button class="fav-star-btn ${b.favorite ? "active" : ""}" data-fav-id="${b.id}" type="button" aria-label="${this.esc(this.t("nav_favorites"))}" title="${this.esc(this.t("nav_favorites"))}">${b.favorite ? "&#9733;" : "&#9734;"}</button>
                   <input type="checkbox" class="sel-check row-sel" data-sel-id="${b.id}" ${this.selectedIds.has(b.id) ? "checked" : ""} aria-label="${this.esc(this.t("select_all"))}"/>
+                  <button class="book-menu-btn shelf-menu-btn" data-menu-id="${b.id}" type="button" aria-label="${this.esc(this.t("col_actions"))}" title="${this.esc(this.t("col_actions"))}">...</button>
                   ${b.missing_file ? `<span class="missing-badge shelf-missing-badge" title="${this.esc(this.t("err_book_file_missing"))}">!</span>` : ""}
                 </div>
               </div>`
@@ -1230,8 +1447,13 @@
             .join("")}
         </select>
         <button class="sort-dir-btn" id="btnSortDir" type="button" title="${this.esc(this.t(activeDir === "asc" ? "sort_asc" : "sort_desc"))}">${activeDir === "asc" ? "&#8593;" : "&#8595;"}</button>
-        ${allBooks.length > 0 ? `<button class="btn-3d btn-sm btn-ghost sel-all-btn" id="btnSelectAllToggle" type="button">${this.esc(this.t(allBooks.every((b) => this.selectedIds.has(b.id)) ? "deselect_all" : "select_all"))}</button>` : ""}
+        ${!isLandscapeSplit && formatsPresent.length > 1 ? `<button class="btn-3d btn-sm btn-ghost mobile-fmt-toggle-btn ${this._mobileFmtOpen || this.formatFilter !== "all" ? "active" : ""}" id="btnToggleFmtFilters" type="button">${this.esc(this.t("filter_formats_btn"))}${this.formatFilter !== "all" ? ` (${this.esc(this.formatFilter.toUpperCase())})` : ""}</button>` : ""}
+        ${allBooks.length > 0 && this.selectedIds.size === 0 && view !== "table" ? `<button class="btn-3d btn-sm btn-ghost sel-all-btn" id="btnSelectAllToggle" type="button">${this.esc(this.t("select_all"))}</button>` : ""}
         ${this.nav === "trash" && allBooks.length > 0 ? `<button class="btn-3d btn-sm btn-danger sel-all-btn" id="btnEmptyTrash" type="button">${this.esc(this.t("empty_trash"))}</button>` : ""}
+        <button class="btn-3d btn-sm btn-ghost lib-sanctuary-cta" id="btnSanctuaryMode" type="button" title="${this.esc(this.t("nav_sanctuary"))} (Ctrl+6)">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-amber)" fill-opacity="0.16" stroke="var(--ico-orange)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-amber)"/><rect x="5.5" y="5.2" width="3" height="6.8" rx="0.6" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/><rect x="9.8" y="6.2" width="3" height="5.8" rx="0.6" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-sky)"/><path d="M14.4 5.8l2.6 5.8" stroke="var(--ico-emerald)" stroke-width="2.1"/><rect x="5.5" y="13.8" width="3.2" height="5.2" rx="0.6" fill="var(--ico-cyan)" fill-opacity="0.32" stroke="var(--ico-cyan)"/><rect x="10.2" y="14.5" width="3.2" height="4.5" rx="0.6" fill="var(--ico-rose)" fill-opacity="0.32" stroke="var(--ico-rose)"/><circle cx="17.2" cy="16.4" r="1.7" fill="var(--ico-amber)" fill-opacity="0.45" stroke="var(--ico-amber)"/></svg>
+          <span>${this.esc(this.t("nav_sanctuary_cta"))}</span>
+        </button>
         ${isLandscapeSplit ? "" : viewToggleHtml}
       </div>`;
 
@@ -1378,14 +1600,57 @@
       const lm = document.getElementById("btnLoadMoreBooks");
       if (lm) lm.onclick = () => { this._renderLimit += CHUNK_STEP; this.renderLibrary(root); };
 
+      const sancToolbarBtn = document.getElementById("btnSanctuaryMode");
+      if (sancToolbarBtn) sancToolbarBtn.onclick = () => this.openSanctuary();
+      const fmtToggleBtn = document.getElementById("btnToggleFmtFilters");
+      if (fmtToggleBtn) fmtToggleBtn.onclick = () => {
+        this._mobileFmtOpen = !this._mobileFmtOpen;
+        const strip = document.getElementById("libFmtChips");
+        if (strip) strip.classList.toggle("mobile-fmt-collapsed", !this._mobileFmtOpen && this.formatFilter === "all");
+        fmtToggleBtn.classList.toggle("active", this._mobileFmtOpen || this.formatFilter !== "all");
+      };
+
+      const applySelectionUpdate = (hadSelectedBefore) => {
+        const hasSelectedNow = this.selectedIds.size > 0;
+        if (hadSelectedBefore !== hasSelectedNow) {
+          this.renderLibrary(root);
+          return;
+        }
+        this.selectionMode = hasSelectedNow;
+        root.classList.toggle("selection-mode", this.selectionMode);
+        root.querySelectorAll("[data-open-id]").forEach((el) => {
+          const isSel = this.selectedIds.has(el.dataset.openId);
+          el.classList.toggle("selected", isSel);
+        });
+        root.querySelectorAll(".row-sel").forEach((c) => {
+          c.checked = this.selectedIds.has(c.dataset.selId);
+        });
+        const allSelNow = allBooks.length > 0 && allBooks.every((b) => this.selectedIds.has(b.id));
+        const tsaNow = document.getElementById("tblSelectAll");
+        if (tsaNow) tsaNow.checked = allSelNow;
+        const bCount = root.querySelector(".batch-bar .batch-group strong");
+        if (bCount) bCount.textContent = `${this.t("batch_selected")}: ${this.selectedIds.size} / ${allBooks.length}`;
+        const bsaNow = document.getElementById("btnBatchSelectAll");
+        if (bsaNow) bsaNow.textContent = `${this.t(allSelNow ? "deselect_all" : "select_all")} (${allBooks.length})`;
+        const bfavNow = document.getElementById("btnBatchFav");
+        if (bfavNow) {
+          const allFav = Array.from(this.selectedIds).every((id) => {
+            const b = (this.state.books || []).find((x) => x.id === id);
+            return b && b.favorite;
+          });
+          bfavNow.textContent = this.t(allFav ? "batch_unfavorite" : "batch_favorite");
+        }
+      };
+
       const toggleSelectAll = () => {
+        const had = this.selectedIds.size > 0;
         const allSel = allBooks.length > 0 && allBooks.every((b) => this.selectedIds.has(b.id));
         if (allSel) {
           for (const b of allBooks) this.selectedIds.delete(b.id);
         } else {
           for (const b of allBooks) this.selectedIds.add(b.id);
         }
-        this.renderLibrary(root);
+        applySelectionUpdate(had);
       };
       const sat = document.getElementById("btnSelectAllToggle");
       if (sat) sat.onclick = toggleSelectAll;
@@ -1395,11 +1660,12 @@
       if (bsa) bsa.onclick = toggleSelectAll;
       const bInv = document.getElementById("btnBatchInvert");
       if (bInv) bInv.onclick = () => {
+        const had = this.selectedIds.size > 0;
         for (const b of allBooks) {
           if (this.selectedIds.has(b.id)) this.selectedIds.delete(b.id);
           else this.selectedIds.add(b.id);
         }
-        this.renderLibrary(root);
+        applySelectionUpdate(had);
       };
       const sdBtn = document.getElementById("btnSortDir");
       if (sdBtn) sdBtn.onclick = () => {
@@ -1477,6 +1743,7 @@
       root.querySelectorAll(".row-sel").forEach((chk) => {
         chk.onclick = (e) => {
           e.stopPropagation();
+          const had = this.selectedIds.size > 0;
           const id = chk.dataset.selId;
           if (e.shiftKey && this.lastSelectedBookId && this.lastSelectedBookId !== id) {
             for (const rid of getRangeIds(id)) {
@@ -1488,7 +1755,7 @@
             else this.selectedIds.delete(id);
           }
           this.lastSelectedBookId = id;
-          this.renderLibrary(root);
+          applySelectionUpdate(had);
         };
       });
       root.querySelectorAll("[data-fav-id]").forEach((btn) => {
@@ -1516,18 +1783,20 @@
           if (e.shiftKey) {
             e.preventDefault();
             e.stopPropagation();
+            const had = this.selectedIds.size > 0;
             for (const rid of getRangeIds(id)) this.selectedIds.add(rid);
             this.lastSelectedBookId = id;
-            this.renderLibrary(root);
+            applySelectionUpdate(had);
             return;
           }
           if (e.ctrlKey || e.metaKey || e.altKey) {
             e.preventDefault();
             e.stopPropagation();
+            const had = this.selectedIds.size > 0;
             if (this.selectedIds.has(id)) this.selectedIds.delete(id);
             else this.selectedIds.add(id);
             this.lastSelectedBookId = id;
-            this.renderLibrary(root);
+            applySelectionUpdate(had);
             return;
           }
           window.STORM_READER.openBook(b);
@@ -1702,7 +1971,7 @@
         { nav: "folders", label: "nav_folders", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="8" y1="13" x2="16" y2="13" stroke="var(--ico-orange)"/></svg>` },
         { nav: "quotes", label: "nav_quotes", cnt: (this.state.annotations || []).length, svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" fill="var(--ico-teal)" fill-opacity="0.24" stroke="var(--ico-teal)"/><line x1="8" y1="8.5" x2="16" y2="8.5" stroke="var(--ico-cyan)"/><line x1="8" y1="12" x2="13" y2="12" stroke="var(--ico-sky)"/></svg>` },
         { nav: "stats", label: "nav_stats", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7" rx="1" fill="var(--ico-cyan)" fill-opacity="0.26" stroke="var(--ico-cyan)"/><rect x="10" y="4" width="4" height="16" rx="1" fill="var(--ico-emerald)" fill-opacity="0.26" stroke="var(--ico-emerald)"/><rect x="16" y="9" width="4" height="11" rx="1" fill="var(--ico-lime)" fill-opacity="0.26" stroke="var(--ico-lime)"/></svg>` },
-        { nav: "sanctuary", label: "nav_sanctuary", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="4" height="15" rx="0.8" fill="var(--ico-violet)" fill-opacity="0.26" stroke="var(--ico-violet)"/><rect x="10" y="6" width="4" height="13" rx="0.8" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/><rect x="16" y="3.5" width="4" height="15.5" rx="0.8" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><line x1="2" y1="20" x2="22" y2="20" stroke="var(--ico-orange)" stroke-width="2.2"/></svg>` },
+        { nav: "sanctuary", label: "nav_sanctuary", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-amber)" fill-opacity="0.16" stroke="var(--ico-orange)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-amber)"/><rect x="5.5" y="5.2" width="3" height="6.8" rx="0.6" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/><rect x="9.8" y="6.2" width="3" height="5.8" rx="0.6" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-sky)"/><path d="M14.4 5.8l2.6 5.8" stroke="var(--ico-emerald)" stroke-width="2.1"/><rect x="5.5" y="13.8" width="3.2" height="5.2" rx="0.6" fill="var(--ico-cyan)" fill-opacity="0.32" stroke="var(--ico-cyan)"/><rect x="10.2" y="14.5" width="3.2" height="4.5" rx="0.6" fill="var(--ico-rose)" fill-opacity="0.32" stroke="var(--ico-rose)"/><circle cx="17.2" cy="16.4" r="1.7" fill="var(--ico-amber)" fill-opacity="0.45" stroke="var(--ico-amber)"/></svg>` },
         { nav: "guide", label: "nav_guide", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" fill="var(--ico-teal)" fill-opacity="0.24" stroke="var(--ico-teal)"/></svg>` },
       ];
       const mmSettingsSvg = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.34" stroke="var(--ico-cyan)"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="var(--ico-violet)" fill-opacity="0.18" stroke="var(--ico-violet)"/></svg>`;
@@ -2164,7 +2433,6 @@
       if (sdm) sdm.onclick = () => { this.closeModal(); this.ipc("scan_device_books"); };
       document.getElementById("btnScanGo").onclick = () => {
         this.state.settings.scan_recursive_default = recursive;
-        this.ipc("update_settings", Object.assign({}, this.state.settings, { explicit_appearance: false }));
         this.closeModal();
         this.ipc("pick_folder", { watch: addWatch, recursive });
       };
@@ -2172,16 +2440,20 @@
 
     openCommandPalette() {
       const actions = [
+        { label: this.t("nav_sanctuary"), meta: "Ctrl+6", run: () => this.openSanctuary() },
+        { label: this.t("hk_f11"), meta: "F11", run: () => this.toggleFullscreen() },
+        { label: this.t("hotkeys_title"), meta: "F1 / ?", run: () => this.openHotkeyMapModal() },
         { label: this.t("add_books"), meta: "Ctrl+O", run: () => this.ipc("pick_books") },
-        { label: this.t("sync_folders_btn"), meta: this.t("nav_folders"), run: () => this.syncAllWatchFolders() },
+        { label: this.t("sync_folders_btn"), meta: "F5", run: () => this.syncAllWatchFolders() },
         { label: this.t("scan_modal_title"), meta: this.t("nav_folders"), run: () => this.openScanFolderModal(true) },
-        { label: this.t("nav_reading"), meta: "", run: () => { this.nav = "reading"; this.render(); } },
-        { label: this.t("nav_all"), meta: "", run: () => { this.nav = "all"; this.render(); } },
-        { label: this.t("nav_favorites"), meta: "", run: () => { this.nav = "favorites"; this.render(); } },
+        { label: this.t("nav_reading"), meta: "Ctrl+1", run: () => { this.nav = "reading"; this.render(); } },
+        { label: this.t("nav_all"), meta: "Ctrl+2", run: () => { this.nav = "all"; this.render(); } },
+        { label: this.t("nav_favorites"), meta: "Ctrl+3", run: () => { this.nav = "favorites"; this.render(); } },
+        { label: this.t("nav_folders"), meta: "Ctrl+4", run: () => { this.nav = "folders"; this.render(); } },
         { label: this.t("nav_stats"), meta: "", run: () => { this.nav = "stats"; this.render(); } },
-        { label: this.t("nav_publish"), meta: "SelfPub", run: () => { this.nav = "publish"; this.render(); } },
-        { label: this.t("nav_guide"), meta: "F1", run: () => { this.nav = "guide"; this.render(); } },
-        { label: this.t("settings_title"), meta: "", run: () => this.openSettingsModal() },
+        { label: this.t("nav_publish"), meta: "Ctrl+5", run: () => { this.nav = "publish"; this.render(); } },
+        { label: this.t("nav_guide"), meta: "", run: () => { this.nav = "guide"; this.render(); } },
+        { label: this.t("settings_title"), meta: "Ctrl+,", run: () => this.openSettingsModal() },
         { label: this.t("new_collection"), meta: "", run: () => this.openCollectionModal(null) },
         { label: this.t("btn_export_csv"), meta: "CSV", run: () => this.ipc("export_catalog", { format: "csv" }) },
         { label: this.t("btn_export_json"), meta: "JSON", run: () => this.ipc("export_catalog", { format: "json" }) },
@@ -3030,8 +3302,8 @@
       if (box) box.innerHTML = this.renderTargetStatusHtml(pid);
       const notice = document.getElementById("pubStep3LockNotice");
       if (notice) {
-        const mmOnly = this.getSelfPubTitleComparison(pid).mismatch ? this.renderTitleMismatchHtml(pid) : "";
-        notice.innerHTML = (lock ? this.renderTargetStatusHtml(pid) : mmOnly);
+        const mmOnly = (!lock && this.getSelfPubTitleComparison(pid).mismatch) ? this.renderTitleMismatchHtml(pid) : "";
+        notice.innerHTML = mmOnly;
       }
       const canRun = !busy && sp.authenticated && Boolean(pid) && Boolean(this.pub.bookId) && !lock;
       const pushBtn = document.getElementById("btnPubPush");
@@ -3176,7 +3448,7 @@
               ${pv ? pv.chapters.filter((c) => !c.is_cover && !c.is_annotation).map((c) => `<option value="${c.index}" ${o.insert_trial_end_after_chapter === c.index ? "selected" : ""}>${this.esc(c.title)}</option>`).join("") : ""}
             </select>
           </div>
-          <div id="pubStep3LockNotice">${targetLock ? this.renderTargetStatusHtml(parsedId) : (this.getSelfPubTitleComparison(parsedId).mismatch ? this.renderTitleMismatchHtml(parsedId) : "")}</div>
+          <div id="pubStep3LockNotice">${!targetLock && this.getSelfPubTitleComparison(parsedId).mismatch ? this.renderTitleMismatchHtml(parsedId) : ""}</div>
           <div class="pub-warn">${this.esc(this.t("pub_overwrite_warn"))}</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn-3d btn-primary" id="btnPubPush" type="button" ${busy || !sp.authenticated || !parsedId || !this.pub.bookId || Boolean(targetLock) ? "disabled" : ""}>
@@ -3278,7 +3550,12 @@
         }
         this.updatePubTargetUi();
       };
-      document.getElementById("pubRemoteState").onchange = (e) => { this.pub.remoteState = e.target.value; };
+      document.getElementById("pubRemoteState").onchange = (e) => {
+        this.pub.remoteState = e.target.value;
+        if (this.state.selfpub && this.state.selfpub.authenticated) {
+          this.ipc("selfpub_list_books", { state: this.pub.remoteState });
+        }
+      };
       document.getElementById("btnPubLoadRemote").onclick = () => this.ipc("selfpub_list_books", { state: this.pub.remoteState });
       document.getElementById("btnPubCreateNew").onclick = () => {
         const b = this.state.books.find((x) => x.id === this.pub.bookId);
@@ -3322,13 +3599,9 @@
           const kind = chk.dataset.pubChKind || "body";
           if (kind === "cover") {
             this.pub.opts.sync_cover = chk.checked;
-            const sc = document.getElementById("optSyncCover");
-            if (sc) sc.checked = chk.checked;
             root.querySelectorAll('[data-pub-ch-kind="cover"]').forEach((c) => { c.checked = chk.checked; });
           } else if (kind === "annotation") {
             this.pub.opts.sync_annotation = chk.checked;
-            const sa = document.getElementById("optSyncAnn");
-            if (sa) sa.checked = chk.checked;
             root.querySelectorAll('[data-pub-ch-kind="annotation"]').forEach((c) => { c.checked = chk.checked; });
           } else {
             const allChecked = Array.from(root.querySelectorAll('[data-pub-ch][data-pub-ch-kind="body"]'))
@@ -3343,11 +3616,6 @@
         const el = document.getElementById(id);
         if (el) el.onchange = () => {
           this.pub.opts[key] = el.checked;
-          if (key === "sync_cover") {
-            root.querySelectorAll('[data-pub-ch-kind="cover"]').forEach((c) => { c.checked = el.checked; });
-          } else if (key === "sync_annotation") {
-            root.querySelectorAll('[data-pub-ch-kind="annotation"]').forEach((c) => { c.checked = el.checked; });
-          }
           if (rerenderPv) this.requestSelfPubPreview();
         };
       };
@@ -3356,8 +3624,6 @@
       syncOpt("optFootnotes", "include_footnotes", false);
       syncOpt("optHyphens", "normalize_hyphens", false);
       syncOpt("optTitle", "update_title_block", false);
-      syncOpt("optSyncCover", "sync_cover", false);
-      syncOpt("optSyncAnn", "sync_annotation", false);
       syncOpt("optSyncGt", "sync_genres_tags", false);
       syncOpt("optSyncFlags", "sync_ratings_flags", false);
       document.getElementById("optTrialEnd").onchange = (e) => {
@@ -3617,10 +3883,6 @@
               }).join("")}
             </div>` : ""}
           <div class="bm-danger-zone">
-            ${b.status === "reading" ? `<button class="bm-item warn" data-act="remove_reading" type="button">
-              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-rose)" fill-opacity="0.22" stroke="var(--ico-rose)"/><line x1="8" y1="12" x2="16" y2="12" stroke="var(--ico-amber)"/></svg>
-              <span>${this.esc(this.t("bm_remove_from_reading"))}</span>
-            </button>` : ""}
             ${b.status === "trash"
               ? `<button class="bm-item" data-act="restore" type="button"><span>${this.esc(this.t("batch_restore"))}</span></button>
                  <button class="bm-item danger" data-act="perm_del" type="button"><span>${this.esc(this.t("batch_perm_delete"))}</span></button>`
@@ -3936,7 +4198,7 @@
         </div>`, "modal-lg");
 
       document.getElementById("mCancel").onclick = () => this.closeModal();
-      document.getElementById("bdCoverBtn").onclick = () => this.ipc("pick_book_cover", { id: b.id });
+      document.getElementById("bdCoverBtn").onclick = () => { this._forceCoverReload = true; this.ipc("pick_book_cover", { id: b.id }); };
       document.querySelectorAll("#bdStars .star-btn").forEach((s) => {
         s.onclick = () => {
           rating = Number(s.dataset.st);
@@ -4115,35 +4377,21 @@
               <span class="preview-state-badge" id="previewStateBadge">STORM DAY</span>
             </div>
             <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="${this.esc(normalizeThemeId(s.theme || "day"))}">
-              <div class="ap-titlebar">
-                <div class="ap-tb-left">
-                  <span class="ap-logo-dot"></span>
-                  <span>STORM READER</span>
-                  <span class="ap-live-pill tabular">${(this.state.books || []).filter((b) => b.status !== "trash").length}</span>
-                </div>
-                <div class="ap-win-dots"><span></span><span></span><span></span></div>
-              </div>
-              <div class="ap-body">
-                <div class="ap-sidebar">
-                  <span class="ap-nav active"><span class="ap-nav-dot"></span><span>${this.esc(this.t("nav_all"))}</span></span>
-                  <span class="ap-nav"><span class="ap-nav-dot"></span><span>${this.esc(this.t("nav_reading"))}</span></span>
-                </div>
-                <div class="ap-main">
-                  <div class="ap-main-top">
-                    <div style="min-width:0">
-                      <div class="ap-eyebrow">${this.esc(this.t("continue_reading"))}</div>
-                      <div class="ap-book-title">STORM READER</div>
-                    </div>
-                    <span class="ap-font-sample" id="previewFontSample">Century Gothic</span>
+              <div class="ap-specimen">
+                <div class="ap-main-top">
+                  <div style="min-width:0">
+                    <div class="ap-eyebrow">${this.esc(this.t("continue_reading"))}</div>
+                    <div class="ap-book-title">STORM READER</div>
                   </div>
-                  <div class="ap-bar-track"><div class="ap-bar-fill"></div></div>
-                  <div class="ap-actions">
-                    <div class="ap-btn-group">
-                      <span class="ap-btn-primary">${this.esc(this.t("preview_sample_read"))}</span>
-                      <span class="ap-btn-ghost">${this.esc(this.t("preview_sample_details"))}</span>
-                    </div>
-                    <span class="ap-meta tabular">EPUB - 68%</span>
+                  <span class="ap-font-sample" id="previewFontSample">Century Gothic</span>
+                </div>
+                <div class="ap-bar-track"><div class="ap-bar-fill"></div></div>
+                <div class="ap-actions">
+                  <div class="ap-btn-group">
+                    <span class="ap-btn-primary">${this.esc(this.t("preview_sample_read"))}</span>
+                    <span class="ap-btn-ghost">${this.esc(this.t("preview_sample_details"))}</span>
                   </div>
+                  <span class="ap-meta tabular">EPUB - 68%</span>
                 </div>
               </div>
             </div>
@@ -4221,7 +4469,7 @@
               ${isAnd ? "" : `<label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_always_on_top"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_always_on_top_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setAlwaysOnTop" ${s.always_on_top ? "checked" : ""}/></label>`}
               <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_autoupdate"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_autoupdate_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setAutoUpd" ${s.auto_check_updates ? "checked" : ""}/></label>
             </div>
-            ${isAnd ? "" : `<div class="sys-btn-row"><button class="btn-3d btn-ghost" id="btnOpenDataDir" type="button">${ICO.folder}<span>${this.esc(this.t("open_data_folder"))}</span></button></div>`}
+            ${isAnd ? "" : `<div class="sys-btn-row"><button class="btn-3d btn-ghost" id="btnOpenDataDir" type="button">${ICO.folder}<span>${this.esc(this.t("open_data_folder"))}</span></button><button class="btn-3d btn-ghost" id="btnOpenHotkeysSys" type="button">${ICO.sliders}<span>${this.esc(this.t("hotkeys_btn"))}</span></button></div>`}
             <div class="sys-path-line"><span class="hv-field-label">${this.esc(this.t("data_folder"))}:</span> <code>${this.esc(this.state.data_dir)}</code> ${this.state.is_portable ? "(" + this.esc(this.t("portable_mode")) + ")" : ""}</div>
           </div>
           <div class="settings-section-card">
@@ -4281,13 +4529,14 @@
               <p id="aboutDesc" class="about-desc">${this.esc(this.t("about_desc"))}</p>
               <div class="about-head-actions">
                 <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button">${ICO.downloadBtn}<span>${this.esc(this.t("check_updates"))}</span></button>
+                <button class="btn-3d btn-ghost btn-sm" id="btnOpenHotkeysAbout" type="button">${ICO.sliders}<span>${this.esc(this.t("hotkeys_btn"))}</span></button>
                 <button class="btn-3d btn-ghost btn-sm" data-about-url="https://stormgamesworld.ru/programs?repo=STORM_READER" type="button">${ICO.globe}<span>STORM GAMES WORLD</span></button>
                 <button class="btn-3d btn-ghost btn-sm" data-about-url="https://github.com/ReiKatari/STORM_READER" type="button">${ICO.extLink}<span>GitHub</span></button>
               </div>
             </div>
           </div>
           <div id="aboutSysCard" class="about-sys-grid">
-            <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_version"))}</span><strong class="about-sys-val mono tabular">${this.esc(cleanVer)}</strong></div>
+            <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_design"))}</span><strong class="about-sys-val">HYPERION 2026</strong></div>
             <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_platform"))}</span><strong class="about-sys-val">${this.esc(platLabel)}</strong></div>
             <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_engine"))}</span><strong class="about-sys-val">${this.esc(engineLabel)}</strong></div>
             <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_mode"))}</span><strong class="about-sys-val">${this.esc(modeLabel)}</strong></div>
@@ -4521,6 +4770,10 @@
       if (cua) cua.onclick = () => { this._manualUpdateCheck = true; this.ipc("check_updates"); };
       const odd = document.getElementById("btnOpenDataDir");
       if (odd) odd.onclick = () => this.ipc("show_in_explorer", { path: this.state.data_dir });
+      const hkSys = document.getElementById("btnOpenHotkeysSys");
+      if (hkSys) hkSys.onclick = () => this.openHotkeyMapModal();
+      const hkAbout = document.getElementById("btnOpenHotkeysAbout");
+      if (hkAbout) hkAbout.onclick = () => this.openHotkeyMapModal();
       const ba = document.getElementById("btnSetAssoc");
       if (ba) ba.onclick = () => this.ipc("associate_book_formats");
       const eb = document.getElementById("btnExpBak");
@@ -4791,12 +5044,20 @@
       };
       this.initSidebarResizer();
       document.getElementById("btnToggleSidebar").onclick = () => {
-        this.state.settings.sidebar_collapsed = !this.state.settings.sidebar_collapsed;
-        this.ipc("update_settings", this.state.settings);
-        this.applyTheme();
+        const isNarrow = Boolean(this.state.settings.sidebar_collapsed || this.state.settings.icon_only_nav);
+        if (isNarrow) {
+          this.state.settings.sidebar_collapsed = false;
+          this.state.settings.icon_only_nav = false;
+        } else {
+          this.state.settings.sidebar_collapsed = true;
+        }
+        this.ipc("update_settings", Object.assign({}, this.state.settings, { explicit_appearance: false }));
+        this.applyTheme(true);
       };
       const sancBtn = document.getElementById("btnSanctuaryMode");
       if (sancBtn) sancBtn.onclick = () => this.toggleSanctuary();
+      const titleSancBtn = document.getElementById("btnTitleSanctuary");
+      if (titleSancBtn) titleSancBtn.onclick = () => this.toggleSanctuary();
       document.getElementById("btnCompactMode").onclick = () => this.ipc("win_compact");
       const cmdBtn = document.getElementById("btnCmdPalette");
       if (cmdBtn) cmdBtn.onclick = () => this.openCommandPalette();
@@ -4871,16 +5132,34 @@
         });
       }
 
+      // Law 77 (DEF-021): Centralized RU/EN e.code Keyboard Dispatcher & Global F11 Fullscreen
+      document.addEventListener("fullscreenchange", () => {
+        if (!window.ipc) {
+          window.__stormOnFullscreenState && window.__stormOnFullscreenState(Boolean(document.fullscreenElement));
+        }
+      });
+
       document.addEventListener("keydown", (e) => {
-        if (e.ctrlKey && e.key.toLowerCase() === "q") {
+        const code = e.code || "";
+        const mod = e.ctrlKey || e.metaKey;
+        const typing = this.isTypingTarget(document.activeElement);
+        const readerOpen = !document.getElementById("readerShell").classList.contains("hidden");
+        const modalOpen = !document.getElementById("modalBackdrop").classList.contains("hidden");
+        const sancBookOpen = Boolean(window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive());
+        const sancOpen = Boolean(window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive());
+
+        // 1. Universal F11 Fullscreen Toggle/Restore (works everywhere)
+        if (code === "F11" || e.key === "F11") {
           e.preventDefault();
-          this.openExitConfirmModal();
+          this.toggleFullscreen();
           return;
         }
-        if (e.key === "Escape") {
+
+        // 2. Strict LIFO Escape stack (popovers -> modals -> 3D -> reader -> selection -> fullscreen)
+        if (code === "Escape" || e.key === "Escape") {
           const sp = document.getElementById("stormSelectPortal");
           if (sp) { window.stormCloseSelectMenu && window.stormCloseSelectMenu(); return; }
-          if (!document.getElementById("modalBackdrop").classList.contains("hidden")) {
+          if (modalOpen) {
             this.closeModal();
             return;
           }
@@ -4893,7 +5172,17 @@
             fpEsc.classList.add("hidden");
             return;
           }
-          if (window.STORM_SANCTUARY_BOOK && window.STORM_SANCTUARY_BOOK.isActive()) {
+          if (this.pub && (this.pub.genreOpen || this.pub.tagOpen)) {
+            this.pub.genreOpen = false;
+            this.pub.tagOpen = false;
+            const wrap = document.getElementById("spAutoMetaWrap");
+            if (wrap) {
+              wrap.innerHTML = this.renderAutoMetaHtml(this.pub.autoMeta);
+              this.bindAutoMetaEvents(wrap);
+            }
+            return;
+          }
+          if (sancBookOpen) {
             if (typeof window.STORM_SANCTUARY_BOOK.handleEscape === "function") {
               window.STORM_SANCTUARY_BOOK.handleEscape();
             } else {
@@ -4902,7 +5191,7 @@
             }
             return;
           }
-          if (window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive() && document.getElementById("readerShell").classList.contains("hidden")) {
+          if (sancOpen && !readerOpen) {
             if (typeof window.STORM_SANCTUARY.handleEscape === "function") {
               window.STORM_SANCTUARY.handleEscape();
             } else {
@@ -4926,33 +5215,202 @@
             window.STORM_READER.setZen(false);
             return;
           }
-          if (this.selectedIds.size > 0 && document.getElementById("readerShell").classList.contains("hidden")) {
+          if (this.selectedIds.size > 0 && !readerOpen) {
             this.selectedIds.clear();
             this.lastSelectedBookId = null;
             this.render();
             return;
           }
-        }
-        if (e.key === "F1") {
-          e.preventDefault();
-          if (window.STORM_READER) window.STORM_READER.closeShell();
-          this.nav = "guide";
-          this.render();
+          if (this.isFullscreen) {
+            e.preventDefault();
+            this.setFullscreen(false);
+            return;
+          }
           return;
         }
-        const inInput = ["INPUT", "TEXTAREA", "SELECT"].includes((document.activeElement && document.activeElement.tagName) || "");
-        const readerOpen = !document.getElementById("readerShell").classList.contains("hidden");
-        const modalOpen = !document.getElementById("modalBackdrop").classList.contains("hidden");
-        if (e.ctrlKey && e.key.toLowerCase() === "k") {
+
+        // 3. Ctrl+Q Quit
+        if (mod && !e.altKey && code === "KeyQ") {
+          e.preventDefault();
+          this.openExitConfirmModal();
+          return;
+        }
+
+        // 4. F1 or ? -> Hotkey Map Modal
+        if (code === "F1" || e.key === "F1" || (!typing && !modalOpen && !mod && !e.altKey && (e.key === "?" || (e.shiftKey && code === "Slash")))) {
+          e.preventDefault();
+          this.openHotkeyMapModal();
+          return;
+        }
+
+        // 5. Ctrl+K or / -> Command Palette
+        if ((mod && !e.altKey && code === "KeyK") || (!typing && !modalOpen && !mod && !e.altKey && !e.shiftKey && code === "Slash")) {
           e.preventDefault();
           this.openCommandPalette();
           return;
         }
-        if (e.ctrlKey && e.key.toLowerCase() === "o") {
+
+        // 6. Ctrl+F -> Search in Reader or Library
+        if (mod && !e.altKey && code === "KeyF") {
+          e.preventDefault();
+          if (readerOpen && window.STORM_READER) {
+            if (window.STORM_READER.drawerMode !== "search") window.STORM_READER.toggleDrawer("search");
+            setTimeout(() => {
+              const rInp = document.getElementById("rSearchInp");
+              if (rInp) { rInp.focus(); rInp.select(); }
+            }, 30);
+          } else if (!modalOpen) {
+            const focusSearch = () => {
+              const inp = document.getElementById("libSearch");
+              if (inp) { inp.focus(); inp.select(); }
+            };
+            if (!document.getElementById("libSearch")) {
+              this.nav = "all";
+              this.render();
+            }
+            setTimeout(focusSearch, 20);
+          }
+          return;
+        }
+
+        // 7. Ctrl+, -> Settings
+        if (mod && !e.altKey && code === "Comma") {
+          e.preventDefault();
+          this.openSettingsModal();
+          return;
+        }
+
+        // 8. Ctrl+B -> Toggle Sidebar (or TOC drawer in Reader)
+        if (mod && !e.altKey && code === "KeyB") {
+          e.preventDefault();
+          if (readerOpen && window.STORM_READER) {
+            window.STORM_READER.toggleDrawer(window.STORM_READER.drawerMode === "toc" ? null : "toc");
+          } else {
+            const isNarrow = Boolean(this.state.settings.sidebar_collapsed || this.state.settings.icon_only_nav);
+            if (isNarrow) {
+              this.state.settings.sidebar_collapsed = false;
+              this.state.settings.icon_only_nav = false;
+            } else {
+              this.state.settings.sidebar_collapsed = true;
+            }
+            this.ipc("update_settings", Object.assign({}, this.state.settings, { explicit_appearance: false }));
+            this.applyTheme(true);
+          }
+          return;
+        }
+
+        // 9. F5 / Ctrl+R -> Controlled Library Refresh (no WebView reload)
+        if (code === "F5" || (mod && !e.altKey && code === "KeyR")) {
+          e.preventDefault();
+          this._forceCoverReload = true;
+          const wf = (this.state.settings && this.state.settings.watch_folders) || [];
+          if (wf.length > 0) {
+            this.syncAllWatchFolders();
+          } else {
+            this.ipc("ui_ready");
+            window.__stormToast && window.__stormToast("info", this.t("toast_refreshed"));
+          }
+          return;
+        }
+
+        // 10. Ctrl+S -> Context Save (3D sketches, Sanctuary layout, open modal form, or settings)
+        if (mod && !e.altKey && code === "KeyS") {
+          e.preventDefault();
+          if (sancBookOpen && typeof window.STORM_SANCTUARY_BOOK.flushSketchesNow === "function") {
+            window.STORM_SANCTUARY_BOOK.flushSketchesNow();
+            window.__stormToast && window.__stormToast("ok", this.t("toast_saved"));
+          } else if (sancOpen) {
+            this.updateSanctuarySettings({}, false);
+            window.__stormToast && window.__stormToast("ok", this.t("toast_saved"));
+          } else if (modalOpen) {
+            const saveBtn = document.querySelector("#modalCard #bdSave, #modalCard #mSave, #modalCard #colSave, #modalCard #qSave, #modalCard .modal-foot .btn-primary");
+            if (saveBtn) saveBtn.click();
+          } else {
+            this.ipc("update_settings", this.state.settings);
+            window.__stormToast && window.__stormToast("ok", this.t("toast_saved"));
+          }
+          return;
+        }
+
+        // 11. Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z -> Undo / Redo in 3D Ink
+        if (mod && !e.altKey && !typing && (code === "KeyZ" || code === "KeyY")) {
+          if (sancBookOpen) {
+            e.preventDefault();
+            if (code === "KeyY" || e.shiftKey) {
+              window.STORM_SANCTUARY_BOOK.redoSketch && window.STORM_SANCTUARY_BOOK.redoSketch();
+            } else {
+              window.STORM_SANCTUARY_BOOK.undoSketch && window.STORM_SANCTUARY_BOOK.undoSketch();
+            }
+            return;
+          }
+        }
+
+        // 12. Ctrl++ / Ctrl+- / Ctrl+0 -> Zoom UI or Reader Font Size
+        if (mod && !e.altKey && (code === "Equal" || code === "NumpadAdd" || code === "Minus" || code === "NumpadSubtract" || code === "Digit0" || code === "Numpad0")) {
+          e.preventDefault();
+          const isReset = code === "Digit0" || code === "Numpad0";
+          const isPlus = code === "Equal" || code === "NumpadAdd";
+          if (readerOpen && window.STORM_READER) {
+            const cur = Number((this.state.settings.reader && this.state.settings.reader.font_size) || 18);
+            const nextSize = isReset ? 18 : Math.max(12, Math.min(36, cur + (isPlus ? 2 : -2)));
+            window.STORM_READER.patchReader({ font_size: nextSize }, true, true);
+          } else {
+            const steps = [0.75, 0.85, 1.0, 1.15, 1.25, 1.5, 1.75, 2.0];
+            if (isReset) {
+              this.state.settings.ui_scale = 0;
+            } else {
+              const cur = (!this.state.settings.ui_scale || this.state.settings.ui_scale <= 0.01) ? 1.0 : Number(this.state.settings.ui_scale);
+              let idx = steps.reduce((best, v, i) => Math.abs(v - cur) < Math.abs(steps[best] - cur) ? i : best, 2);
+              idx = Math.max(0, Math.min(steps.length - 1, idx + (isPlus ? 1 : -1)));
+              this.state.settings.ui_scale = steps[idx];
+            }
+            this.ipc("update_settings", this.state.settings);
+            this.applyTheme(true);
+          }
+          return;
+        }
+
+        // 13. Ctrl+1..6 -> Main sections & 3D Bookshelf Sanctuary
+        if (mod && !e.altKey && !e.shiftKey && /^Digit[1-6]$/.test(code)) {
+          e.preventDefault();
+          const n = Number(code.slice(5));
+          if (modalOpen) this.closeModal();
+          if (n === 6) {
+            if (readerOpen && window.STORM_READER) window.STORM_READER.closeShell();
+            this.openSanctuary();
+            return;
+          }
+          const navMap = { 1: "reading", 2: "all", 3: "favorites", 4: "folders", 5: "publish" };
+          if (sancBookOpen && window.STORM_SANCTUARY_BOOK) window.STORM_SANCTUARY_BOOK.unmount();
+          if (sancOpen) this.closeSanctuary();
+          if (readerOpen && window.STORM_READER) window.STORM_READER.closeShell();
+          this.clearSeriesSortOverride();
+          this.nav = navMap[n];
+          this.selectedIds.clear();
+          this._renderLimit = INITIAL_CHUNK;
+          this.render();
+          return;
+        }
+
+        // 14. Alt+1..5 -> Switch Navigation Structures s1..s5
+        if (e.altKey && !mod && !e.shiftKey && /^Digit[1-5]$/.test(code)) {
+          e.preventDefault();
+          const nextStruct = "s" + code.slice(5);
+          this.state.settings.nav_structure = nextStruct;
+          this.ipc("update_settings", Object.assign({}, this.state.settings, { explicit_appearance: true }));
+          this.applyTheme(true);
+          return;
+        }
+
+        // 15. Ctrl+O -> Add Books
+        if (mod && !e.altKey && code === "KeyO") {
           e.preventDefault();
           this.ipc("pick_books");
+          return;
         }
-        if (!inInput && !modalOpen && !readerOpen && e.ctrlKey && e.key.toLowerCase() === "a") {
+
+        // 16. Ctrl+A -> Select All in Library
+        if (!typing && !modalOpen && !readerOpen && !sancOpen && mod && !e.altKey && code === "KeyA") {
           if (!["authors", "series", "folders", "quotes", "stats", "publish", "guide"].includes(this.nav)) {
             e.preventDefault();
             for (const b of this.filteredBooks()) this.selectedIds.add(b.id);
@@ -4960,7 +5418,9 @@
             return;
           }
         }
-        if (!inInput && !modalOpen && !readerOpen && !(window.STORM_SANCTUARY && window.STORM_SANCTUARY.isActive()) && e.key === "Delete" && this.selectedIds.size > 0) {
+
+        // 17. Delete -> Trash / Permanently Delete Selected Books
+        if (!typing && !modalOpen && !readerOpen && !sancOpen && (code === "Delete" || e.key === "Delete") && this.selectedIds.size > 0) {
           if (!["collections", "menu", "authors", "series", "folders", "quotes", "stats", "publish", "guide"].includes(this.nav)) {
             e.preventDefault();
             const ids = Array.from(this.selectedIds);
@@ -4978,31 +5438,29 @@
             return;
           }
         }
-        if (readerOpen && window.STORM_READER && !document.getElementById("rsvpOverlay").classList.contains("hidden") && e.key === " ") {
+
+        // 18. Reader & Guide navigation
+        if (readerOpen && window.STORM_READER && !document.getElementById("rsvpOverlay").classList.contains("hidden") && (code === "Space" || e.key === " ")) {
           e.preventDefault();
           window.STORM_READER.toggleRsvpPlay();
           return;
         }
-        if (e.key === "F11" && readerOpen) {
-          e.preventDefault();
-          window.STORM_READER.setZen(!window.STORM_READER.zenMode);
-        }
-        if (!inInput && !modalOpen && readerOpen) {
-          if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") {
+        if (!typing && !modalOpen && readerOpen) {
+          if (code === "ArrowRight" || code === "PageDown" || code === "Space") {
             e.preventDefault();
             window.STORM_READER.nextPage();
-          } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+          } else if (code === "ArrowLeft" || code === "PageUp") {
             e.preventDefault();
             window.STORM_READER.prevPage();
-          } else if (e.ctrlKey && e.key.toLowerCase() === "d") {
+          } else if (mod && code === "KeyD") {
             e.preventDefault();
             window.STORM_READER.addBookmark();
           }
-        } else if (!inInput && !modalOpen && !readerOpen && this.nav === "guide" && window.STORM_GUIDE) {
-          if (e.key === "ArrowRight") {
+        } else if (!typing && !modalOpen && !readerOpen && !sancOpen && this.nav === "guide" && window.STORM_GUIDE) {
+          if (code === "ArrowRight") {
             e.preventDefault();
             window.STORM_GUIDE.step(1, this);
-          } else if (e.key === "ArrowLeft") {
+          } else if (code === "ArrowLeft") {
             e.preventDefault();
             window.STORM_GUIDE.step(-1, this);
           }
@@ -5361,10 +5819,29 @@
   window.STORM_APP = APP;
 
   // Backend callbacks
+  window.__stormOnFullscreenState = function (on) {
+    const fs = Boolean(on);
+    APP.isFullscreen = fs;
+    document.documentElement.dataset.stormFullscreen = fs ? "1" : "0";
+    document.body.classList.toggle("storm-fullscreen", fs);
+    const zenBtn = document.getElementById("btnReaderZen");
+    if (zenBtn) {
+      zenBtn.classList.toggle("active", fs || Boolean(window.STORM_READER && window.STORM_READER.zenMode));
+      zenBtn.setAttribute("aria-pressed", fs ? "true" : "false");
+    }
+    if (typeof APP.syncSnapMaxRect === "function") APP.syncSnapMaxRect();
+  };
+
   window.__stormOnState = function (payload) {
     APP._stateReceived = true;
     APP.state = payload;
-    APP._coverEpoch += 1;
+    const books = (payload && Array.isArray(payload.books)) ? payload.books : [];
+    const coverSig = `${books.length}|` + books.map((b) => `${b.id}:${b.has_cover ? 1 : 0}:${b.file_size || 0}`).join(",");
+    if (APP._forceCoverReload || (APP._lastCoverSig !== null && APP._lastCoverSig !== coverSig)) {
+      APP._coverEpoch += 1;
+      APP._forceCoverReload = false;
+    }
+    APP._lastCoverSig = coverSig;
     APP.prepareSearchIndex();
     APP.render();
     if (window.STORM_READER && window.STORM_READER.drawerMode === "bookmarks") {

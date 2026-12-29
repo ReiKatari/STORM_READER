@@ -8,10 +8,15 @@ use regex::Regex;
 use zip::ZipArchive;
 
 use crate::formats::{
-    count_words, fallback_title_from_path, read_zip_entry_bytes, resolve_relative_zip_path,
-    sanitize_html, strip_html_tags,
+    count_words, fallback_title_from_path, html_escape, html_has_visible_content,
+    read_zip_entry_bytes, resolve_relative_zip_path, sanitize_html, strip_html_tags,
 };
 use crate::models::{estimate_pages, BookChapter, BookContent, ParsedMeta, TocEntry};
+
+struct SpineItem {
+    idref: String,
+    linear: bool,
+}
 
 struct OpfData {
     opf_path: String,
@@ -25,7 +30,7 @@ struct OpfData {
     description: Option<String>,
     genres: Vec<String>,
     manifest: BTreeMap<String, (String, String, String)>, // id -> (href, media_type, properties)
-    spine: Vec<String>,
+    spine: Vec<SpineItem>,
     cover_id: Option<String>,
     ncx_id: Option<String>,
     nav_href: Option<String>,
@@ -124,6 +129,47 @@ fn parse_opf(path: &Path) -> Result<OpfData, String> {
                             }
                         }
                     }
+                } else if local == "item" {
+                    let mut id = String::new();
+                    let mut href = String::new();
+                    let mut media = String::new();
+                    let mut props = String::new();
+                    for attr in e.attributes().flatten() {
+                        let k = String::from_utf8_lossy(attr.key.as_ref()).to_ascii_lowercase();
+                        let v = attr.unescape_value().map(|x| x.into_owned()).unwrap_or_default();
+                        match k.as_str() {
+                            "id" => id = v,
+                            "href" => href = v,
+                            "media-type" => media = v,
+                            "properties" => props = v,
+                            _ => {}
+                        }
+                    }
+                    if !id.is_empty() && !href.is_empty() {
+                        if props.split_whitespace().any(|p| p == "cover-image") {
+                            data.cover_id = Some(id.clone());
+                        }
+                        if props.split_whitespace().any(|p| p == "nav") {
+                            data.nav_href = Some(href.clone());
+                        }
+                        data.manifest.insert(id, (href, media, props));
+                    }
+                } else if local == "itemref" {
+                    let mut idref = String::new();
+                    let mut linear = true;
+                    for attr in e.attributes().flatten() {
+                        let k = String::from_utf8_lossy(attr.key.as_ref()).to_ascii_lowercase();
+                        if let Ok(v) = attr.unescape_value() {
+                            if k == "idref" {
+                                idref = v.into_owned();
+                            } else if k == "linear" && v.trim().eq_ignore_ascii_case("no") {
+                                linear = false;
+                            }
+                        }
+                    }
+                    if !idref.is_empty() {
+                        data.spine.push(SpineItem { idref, linear });
+                    }
                 }
             }
             Ok(Event::Empty(e)) => {
@@ -154,12 +200,20 @@ fn parse_opf(path: &Path) -> Result<OpfData, String> {
                         data.manifest.insert(id, (href, media, props));
                     }
                 } else if local == "itemref" {
+                    let mut idref = String::new();
+                    let mut linear = true;
                     for attr in e.attributes().flatten() {
-                        if attr.key.as_ref() == b"idref" {
-                            if let Ok(v) = attr.unescape_value() {
-                                data.spine.push(v.into_owned());
+                        let k = String::from_utf8_lossy(attr.key.as_ref()).to_ascii_lowercase();
+                        if let Ok(v) = attr.unescape_value() {
+                            if k == "idref" {
+                                idref = v.into_owned();
+                            } else if k == "linear" && v.trim().eq_ignore_ascii_case("no") {
+                                linear = false;
                             }
                         }
+                    }
+                    if !idref.is_empty() {
+                        data.spine.push(SpineItem { idref, linear });
                     }
                 } else if local == "meta" {
                     let mut m_name = String::new();
@@ -261,8 +315,8 @@ pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
     let mut words = 0usize;
     if let Ok(file) = fs::File::open(path) {
         if let Ok(mut za) = ZipArchive::new(file) {
-            for idref in &opf.spine {
-                if let Some((href, _, _)) = opf.manifest.get(idref) {
+            for item in &opf.spine {
+                if let Some((href, _, _)) = opf.manifest.get(&item.idref) {
                     let full = resolve_relative_zip_path(&opf.opf_path, href);
                     if let Ok(entry) = za.by_name(&full) {
                         if let Some(buf) = crate::formats::read_bounded(entry, crate::formats::MAX_ZIP_ENTRY_BYTES) {
@@ -509,36 +563,99 @@ fn extract_body_html(raw: &str) -> String {
     }
 }
 
+fn is_external_or_special_url(val: &str, include_mailto: bool) -> bool {
+    let lower = val.to_ascii_lowercase();
+    val.is_empty()
+        || lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("//")
+        || lower.starts_with("data:")
+        || lower.starts_with('#')
+        || lower.starts_with("/api/")
+        || lower.starts_with("javascript:")
+        || lower.starts_with("vbscript:")
+        || lower.starts_with("livescript:")
+        || (include_mailto && (lower.starts_with("mailto:") || lower.starts_with("tel:")))
+}
+
 fn rewrite_epub_urls(html: &str, book_id: &str, chapter_path: &str) -> String {
+    static RE_IMG_TAG: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE_IMG_HREF: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     static RE_ATTR: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     static RE_HREF: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    let re_attr = RE_ATTR.get_or_init(|| Regex::new(r#"(?i)(src|xlink:href)\s*=\s*["']([^"']+)["']"#).expect("valid attr regex"));
-    let rewritten = re_attr.replace_all(html, |caps: &regex::Captures| {
-        let attr = &caps[1];
-        let val = caps[2].trim();
-        if val.starts_with("http://")
-            || val.starts_with("https://")
-            || val.starts_with("data:")
-            || val.starts_with('#')
-            || val.starts_with("/api/")
-        {
+
+    let re_img_tag = RE_IMG_TAG.get_or_init(|| {
+        Regex::new(r"(?is)<(?:[a-z0-9_-]+:)?image\b[^>]*>").expect("valid svg image tag regex")
+    });
+    let re_img_href = RE_IMG_HREF.get_or_init(|| {
+        Regex::new(r#"(?i)(^|[\s/])(xlink:href|href)\s*=\s*(?:"([^"]*)"|'([^']*)')"#)
+            .expect("valid svg image href regex")
+    });
+    let re_attr = RE_ATTR.get_or_init(|| {
+        Regex::new(r#"(?i)(^|[\s/])(src|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)')"#)
+            .expect("valid attr regex")
+    });
+    let re_href = RE_HREF.get_or_init(|| {
+        Regex::new(r#"(?i)(^|[\s/])href\s*=\s*(?:"([^"]*)"|'([^']*)')"#)
+            .expect("valid href regex")
+    });
+
+    // 1. Rewrite SVG2 <image href="..."> and SVG1 <image xlink:href="..."> without touching <a href>
+    let after_svg_img = re_img_tag.replace_all(html, |tag_caps: &regex::Captures| {
+        let tag = &tag_caps[0];
+        re_img_href
+            .replace_all(tag, |caps: &regex::Captures| {
+                let lead = &caps[1];
+                let attr = &caps[2];
+                let val = caps
+                    .get(3)
+                    .or_else(|| caps.get(4))
+                    .map(|m| m.as_str())
+                    .unwrap_or("")
+                    .trim();
+                if is_external_or_special_url(val, false) {
+                    return caps[0].to_string();
+                }
+                let resolved = resolve_relative_zip_path(chapter_path, val);
+                format!(
+                    r#"{lead}{attr}="/api/book/{book_id}/res/{}""#,
+                    html_escape(&resolved)
+                )
+            })
+            .into_owned()
+    });
+
+    // 2. Rewrite remaining src and xlink:href attributes
+    let rewritten = re_attr.replace_all(&after_svg_img, |caps: &regex::Captures| {
+        let lead = &caps[1];
+        let attr = &caps[2];
+        let val = caps
+            .get(3)
+            .or_else(|| caps.get(4))
+            .map(|m| m.as_str())
+            .unwrap_or("")
+            .trim();
+        if is_external_or_special_url(val, false) {
             return caps[0].to_string();
         }
         let resolved = resolve_relative_zip_path(chapter_path, val);
-        format!(r#"{attr}="/api/book/{book_id}/res/{resolved}""#)
+        format!(
+            r#"{lead}{attr}="/api/book/{book_id}/res/{}""#,
+            html_escape(&resolved)
+        )
     });
-    // Rewrite internal SVG <image href="..."> or <img src> handled above
-    let re_href = RE_HREF.get_or_init(|| Regex::new(r#"(?i)\bhref\s*=\s*["']([^"']+)["']"#).expect("valid href regex"));
+
+    // 3. Rewrite internal document links (<a href="...">); <image href="/api/..."> is already skipped
     re_href
         .replace_all(&rewritten, |caps: &regex::Captures| {
-            let val = caps[1].trim();
-            if val.starts_with("http://")
-                || val.starts_with("https://")
-                || val.starts_with("mailto:")
-                || val.starts_with("data:")
-                || val.starts_with('#')
-                || val.starts_with("/api/")
-            {
+            let lead = &caps[1];
+            let val = caps
+                .get(2)
+                .or_else(|| caps.get(3))
+                .map(|m| m.as_str())
+                .unwrap_or("")
+                .trim();
+            if is_external_or_special_url(val, true) {
                 return caps[0].to_string();
             }
             let (file_part, anchor) = match val.split_once('#') {
@@ -550,89 +667,83 @@ fn rewrite_epub_urls(html: &str, book_id: &str, chapter_path: &str) -> String {
                 Some(a) => format!("{resolved}#{a}"),
                 None => resolved,
             };
-            format!(r##"href="#" data-epub-href="{target}""##)
+            format!(r##"{lead}href="#" data-epub-href="{}""##, html_escape(&target))
         })
         .into_owned()
 }
 
-pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
-    let opf = parse_opf(path)?;
-    let nav_entries = parse_nav_toc(path, &opf);
-    let ncx_entries = parse_ncx_toc(path, &opf);
-    let toc_entries = if !nav_entries.is_empty() && (nav_entries.len() >= ncx_entries.len() || ncx_entries.len() <= 1) {
-        nav_entries
-    } else {
-        ncx_entries
+fn is_frontmatter_cover_or_annotation(idref: &str, href: &str) -> bool {
+    let id_l = idref.to_ascii_lowercase();
+    let href_l = href.to_ascii_lowercase();
+    let stem = href_l
+        .rsplit('/')
+        .next()
+        .unwrap_or(&href_l)
+        .split('.')
+        .next()
+        .unwrap_or("");
+    let has_kw = |s: &str| {
+        s.contains("cover")
+            || s.contains("oblozhka")
+            || s.contains("annot")
+            || s.contains("synopsis")
+            || s.contains("titlepage")
+            || s.contains("title-page")
+            || s.contains("title_page")
     };
-    let opf_title_norm = opf
-        .title
-        .as_deref()
-        .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase())
-        .unwrap_or_default();
+    has_kw(&id_l) || has_kw(&href_l) || id_l == "title" || stem == "title"
+}
 
-    let mut chapters = Vec::new();
-    let mut href_to_idx: BTreeMap<String, usize> = BTreeMap::new();
-    let mut total_words = 0usize;
-
-    for (idx, idref) in opf.spine.iter().enumerate() {
-        let Some((href, _, _)) = opf.manifest.get(idref) else {
-            continue;
-        };
-        let full = resolve_relative_zip_path(&opf.opf_path, href);
-        let Some(bytes) = read_zip_entry_bytes(path, &full) else {
-            continue;
-        };
-        let raw = String::from_utf8_lossy(&bytes).into_owned();
-        let body = extract_body_html(&raw);
-        let clean = sanitize_html(&body);
-        let html = rewrite_epub_urls(&clean, book_id, &full);
-        let wc = count_words(&strip_html_tags(&html));
-        total_words += wc;
-
-        let chapter_idx = chapters.len();
-        href_to_idx.insert(full.clone(), chapter_idx);
-        href_to_idx.insert(full.to_ascii_lowercase(), chapter_idx);
-
-        // Guess chapter title from first h1/h2/h3, <head><title>, or fallback
-        static RE_H: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-        let re_h = RE_H.get_or_init(|| Regex::new(r"(?is)<h[1-3][^>]*>(.*?)</h[1-3]>").expect("valid h regex"));
-        let head_title = extract_head_title(&raw);
-        let heading_title = re_h
-            .captures(&html)
-            .and_then(|c| c.get(1))
-            .map(|m| {
-                strip_html_tags(m.as_str())
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .filter(|s| !s.is_empty());
-        let title = match (&heading_title, &head_title) {
-            (Some(ht), Some(head_t))
-                if is_explicit_frontmatter_head_title(head_t)
-                    && !opf_title_norm.is_empty()
-                    && ht.to_lowercase() == opf_title_norm =>
-            {
-                head_t.clone()
-            }
-            (Some(ht), _) => ht.clone(),
-            (None, Some(head_t)) => head_t.clone(),
-            (None, None) => format!("Chapter {}", idx + 1),
-        };
-
-        chapters.push(BookChapter {
-            index: chapter_idx,
-            id: idref.clone(),
-            title,
-            href: full,
-            html,
-            word_count: wc,
-        });
+fn prefers_russian_labels(opf: &OpfData) -> bool {
+    if let Some(ref lang) = opf.language {
+        let l = lang.trim().to_ascii_lowercase();
+        if l == "ru" || l.starts_with("ru-") || l.starts_with("ru_") || l == "rus" {
+            return true;
+        }
     }
+    if let Some(ref title) = opf.title {
+        if title.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)) {
+            return true;
+        }
+    }
+    false
+}
 
-    // Build TOC from EPUB 3 nav.xhtml or NCX if present, updating chapter titles when matched
-    let mut toc = Vec::new();
-    for (label, target, level) in toc_entries {
+fn is_cover_only_chapter(
+    idref: &str,
+    href: &str,
+    html: &str,
+    wc: usize,
+    chapter_idx: usize,
+) -> bool {
+    if wc > 0 || !html.to_ascii_lowercase().contains("<img") {
+        return false;
+    }
+    chapter_idx == 0
+        || idref.to_ascii_lowercase().contains("cover")
+        || href.to_ascii_lowercase().contains("cover")
+        || html.contains("epub-cover-img")
+}
+
+fn is_generic_or_filename_title(s: &str, opf_title_norm: &str) -> bool {
+    let t = s.trim();
+    let tl = t.to_lowercase();
+    t.is_empty()
+        || tl == "untitled"
+        || tl == "unknown"
+        || tl == "coverpage"
+        || tl.ends_with(".xhtml")
+        || tl.ends_with(".html")
+        || tl.ends_with(".htm")
+        || (!opf_title_norm.is_empty() && tl == opf_title_norm)
+}
+
+fn resolve_raw_toc_entries(
+    raw: Vec<(String, String, usize)>,
+    href_to_idx: &BTreeMap<String, usize>,
+) -> Vec<TocEntry> {
+    let mut out = Vec::new();
+    for (label, target, level) in raw {
         let (file_part, anchor) = match target.split_once('#') {
             Some((f, a)) => (f, a.to_string()),
             None => (target.as_str(), String::new()),
@@ -641,16 +752,194 @@ pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
             .get(file_part)
             .or_else(|| href_to_idx.get(&file_part.to_ascii_lowercase()))
         {
-            if anchor.is_empty() && level == 0 {
-                chapters[ch_idx].title = label.clone();
-            }
-            toc.push(TocEntry {
+            out.push(TocEntry {
                 title: label,
                 chapter_index: ch_idx,
                 href: file_part.to_string(),
                 anchor,
                 level,
             });
+        }
+    }
+    out
+}
+
+fn normalize_toc_label(s: &str) -> String {
+    s.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn merge_nav_and_ncx_toc(nav_toc: Vec<TocEntry>, ncx_toc: Vec<TocEntry>) -> Vec<TocEntry> {
+    if nav_toc.is_empty() {
+        return ncx_toc;
+    }
+    if ncx_toc.is_empty() {
+        return nav_toc;
+    }
+    let (mut merged, supplement, supplement_is_nav) = if ncx_toc.len() > nav_toc.len() {
+        (ncx_toc, nav_toc, true)
+    } else {
+        (nav_toc, ncx_toc, false)
+    };
+    for cand in supplement {
+        let cand_label_norm = normalize_toc_label(&cand.title);
+        if let Some(existing) = merged.iter_mut().find(|e| {
+            e.chapter_index == cand.chapter_index
+                && (e.anchor.eq_ignore_ascii_case(&cand.anchor)
+                    || normalize_toc_label(&e.title) == cand_label_norm)
+        }) {
+            if supplement_is_nav
+                && !cand.title.trim().is_empty()
+                && existing.anchor.eq_ignore_ascii_case(&cand.anchor)
+            {
+                existing.title = cand.title;
+            }
+            continue;
+        }
+        let insert_pos = if cand.anchor.is_empty() {
+            merged
+                .iter()
+                .position(|e| e.chapter_index >= cand.chapter_index)
+                .unwrap_or(merged.len())
+        } else {
+            merged
+                .iter()
+                .position(|e| e.chapter_index > cand.chapter_index)
+                .unwrap_or(merged.len())
+        };
+        merged.insert(insert_pos, cand);
+    }
+    merged
+}
+
+pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
+    let opf = parse_opf(path)?;
+    let nav_entries = parse_nav_toc(path, &opf);
+    let ncx_entries = parse_ncx_toc(path, &opf);
+    let opf_title_norm = opf
+        .title
+        .as_deref()
+        .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase())
+        .unwrap_or_default();
+    let ru_labels = prefers_russian_labels(&opf);
+    let has_linear = opf.spine.iter().any(|item| item.linear);
+
+    let mut chapters = Vec::new();
+    let mut href_to_idx: BTreeMap<String, usize> = BTreeMap::new();
+    let mut total_words = 0usize;
+
+    let mut primary_spine: Vec<&SpineItem> = Vec::new();
+    let mut deferred_nonlinear: Vec<&SpineItem> = Vec::new();
+    for item in &opf.spine {
+        let Some((href, _, _)) = opf.manifest.get(&item.idref) else {
+            continue;
+        };
+        if item.linear || !has_linear || is_frontmatter_cover_or_annotation(&item.idref, href) {
+            primary_spine.push(item);
+        } else {
+            deferred_nonlinear.push(item);
+        }
+    }
+
+    static RE_H: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re_h =
+        RE_H.get_or_init(|| Regex::new(r"(?is)<h[1-3][^>]*>(.*?)</h[1-3]>").expect("valid h regex"));
+
+    let mut process_spine = |items: &[&SpineItem]| {
+        for item in items {
+            let Some((href, _, _)) = opf.manifest.get(&item.idref) else {
+                continue;
+            };
+            let full = resolve_relative_zip_path(&opf.opf_path, href);
+            let Some(bytes) = read_zip_entry_bytes(path, &full) else {
+                continue;
+            };
+            let raw = String::from_utf8_lossy(&bytes).into_owned();
+            let body = extract_body_html(&raw);
+            let clean = sanitize_html(&body);
+            let html = rewrite_epub_urls(&clean, book_id, &full);
+            if !html_has_visible_content(&html) {
+                continue;
+            }
+            let wc = count_words(&strip_html_tags(&html));
+            total_words += wc;
+
+            let chapter_idx = chapters.len();
+            href_to_idx.insert(full.clone(), chapter_idx);
+            href_to_idx.insert(full.to_ascii_lowercase(), chapter_idx);
+
+            let head_title = extract_head_title(&raw);
+            let heading_title = re_h
+                .captures(&html)
+                .and_then(|c| c.get(1))
+                .map(|m| {
+                    strip_html_tags(m.as_str())
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .filter(|s| !s.is_empty());
+
+            let title = if heading_title.is_none()
+                && is_cover_only_chapter(&item.idref, &full, &html, wc, chapter_idx)
+            {
+                let default_cover = if ru_labels { "Обложка" } else { "Cover" };
+                match &head_title {
+                    Some(ht) if !is_generic_or_filename_title(ht, &opf_title_norm) => {
+                        if ht.eq_ignore_ascii_case("cover") {
+                            default_cover.to_string()
+                        } else {
+                            ht.clone()
+                        }
+                    }
+                    _ => default_cover.to_string(),
+                }
+            } else {
+                match (&heading_title, &head_title) {
+                    (Some(ht), Some(head_t))
+                        if is_explicit_frontmatter_head_title(head_t)
+                            && !opf_title_norm.is_empty()
+                            && ht.to_lowercase() == opf_title_norm =>
+                    {
+                        head_t.clone()
+                    }
+                    (Some(ht), _) => ht.clone(),
+                    (None, Some(head_t)) if !is_generic_or_filename_title(head_t, &opf_title_norm) => {
+                        head_t.clone()
+                    }
+                    _ => format!("Chapter {}", chapter_idx + 1),
+                }
+            };
+
+            chapters.push(BookChapter {
+                index: chapter_idx,
+                id: item.idref.clone(),
+                title,
+                href: full,
+                html,
+                word_count: wc,
+            });
+        }
+        chapters.len()
+    };
+
+    let loaded = process_spine(&primary_spine);
+    if loaded == 0 && !deferred_nonlinear.is_empty() {
+        let _ = process_spine(&deferred_nonlinear);
+    }
+
+    // Merge EPUB 3 nav.xhtml and NCX TOC entries cleanly against kept chapters
+    let nav_toc = resolve_raw_toc_entries(nav_entries, &href_to_idx);
+    let ncx_toc = resolve_raw_toc_entries(ncx_entries, &href_to_idx);
+    let mut toc = merge_nav_and_ncx_toc(nav_toc, ncx_toc);
+
+    let mut titled_from_toc = vec![false; chapters.len()];
+    for entry in &toc {
+        if entry.anchor.is_empty() && entry.level == 0 && !titled_from_toc[entry.chapter_index] {
+            chapters[entry.chapter_index].title = entry.title.clone();
+            titled_from_toc[entry.chapter_index] = true;
         }
     }
     if toc.is_empty() {
@@ -780,5 +1069,235 @@ mod tests {
         assert_eq!(content.chapters[1].title, "Аннотация");
         assert_eq!(content.chapters[2].title, "Глава 1. Начало");
         assert_eq!(content.toc.len(), 3);
+    }
+
+    #[test]
+    fn svg_image_xlink_and_svg2_href_survive_rewrite_and_sanitize() {
+        let raw = r#"<svg viewBox="0 0 600 900"><image xlink:href="cover.jpg"/></svg><svg><image href="images/cover.png"/><image href='images/cover2.png'/></svg><a href="ch2.xhtml#sec1">Next</a>"#;
+
+        // Order 1: rewrite_epub_urls -> sanitize_html
+        let rw_first = rewrite_epub_urls(raw, "b1", "OEBPS/cover.xhtml");
+        assert!(
+            rw_first.contains(r#"xlink:href="/api/book/b1/res/OEBPS/cover.jpg""#),
+            "xlink rewrite failed: {rw_first}"
+        );
+        assert!(
+            rw_first.contains(r#"href="/api/book/b1/res/OEBPS/images/cover.png""#),
+            "svg2 double-quoted href rewrite failed: {rw_first}"
+        );
+        assert!(
+            rw_first.contains(r#"href="/api/book/b1/res/OEBPS/images/cover2.png""#),
+            "svg2 single-quoted href rewrite failed: {rw_first}"
+        );
+        assert!(
+            rw_first.contains(r##"<a href="#" data-epub-href="OEBPS/ch2.xhtml#sec1">Next</a>"##),
+            "anchor href rewrite broken: {rw_first}"
+        );
+        let after_san1 = sanitize_html(&rw_first);
+        assert!(
+            after_san1.contains(r#"<figure class="epub-cover-figure"><img class="epub-cover-img" src="/api/book/b1/res/OEBPS/cover.jpg" alt=""/></figure>"#),
+            "order1 xlink cover lost: {after_san1}"
+        );
+        assert!(
+            after_san1.contains(r#"<figure class="epub-cover-figure"><img class="epub-cover-img" src="/api/book/b1/res/OEBPS/images/cover.png" alt=""/></figure>"#),
+            "order1 svg2 cover lost: {after_san1}"
+        );
+        assert!(
+            after_san1.contains(r#"<figure class="epub-cover-figure"><img class="epub-cover-img" src="/api/book/b1/res/OEBPS/images/cover2.png" alt=""/></figure>"#),
+            "order1 svg2 single-quoted cover lost: {after_san1}"
+        );
+        assert!(!after_san1.to_ascii_lowercase().contains("<svg"));
+
+        // Order 2: sanitize_html -> rewrite_epub_urls (load_content pipeline)
+        let san_first = sanitize_html(raw);
+        let after_rw2 = rewrite_epub_urls(&san_first, "b1", "OEBPS/cover.xhtml");
+        assert!(
+            after_rw2.contains(r#"<figure class="epub-cover-figure"><img class="epub-cover-img" src="/api/book/b1/res/OEBPS/cover.jpg" alt=""/></figure>"#),
+            "order2 xlink cover lost: {after_rw2}"
+        );
+        assert!(
+            after_rw2.contains(r#"<figure class="epub-cover-figure"><img class="epub-cover-img" src="/api/book/b1/res/OEBPS/images/cover.png" alt=""/></figure>"#),
+            "order2 svg2 cover lost: {after_rw2}"
+        );
+        assert!(
+            after_rw2.contains(r##"<a href="#" data-epub-href="OEBPS/ch2.xhtml#sec1">Next</a>"##),
+            "order2 anchor broken: {after_rw2}"
+        );
+    }
+
+    #[test]
+    fn epub_filters_empty_and_nonlinear_spine_and_merges_nav_ncx_toc() {
+        let tmp = std::env::temp_dir().join(format!(
+            "storm_reader_epub_r23_test_{}.epub",
+            std::process::id()
+        ));
+        {
+            let file = fs::File::create(&tmp).unwrap();
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = SimpleFileOptions::default();
+
+            zw.start_file("META-INF/container.xml", opts).unwrap();
+            zw.write_all(
+                br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#,
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/content.opf", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Test Novel</dc:title>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>
+    <item id="blank" href="blank.xhtml" media-type="application/xhtml+xml"/>
+    <item id="aux" href="aux_notes.xhtml" media-type="application/xhtml+xml"/>
+    <item id="annot" href="annotation.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine toc="ncx">
+    <itemref idref="cover" linear="no"/>
+    <itemref idref="blank"/>
+    <itemref idref="aux" linear="no"/>
+    <itemref idref="annot"/>
+    <itemref idref="ch1"/>
+  </spine>
+</package>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/nav.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><body><nav epub:type="toc"><ol><li><a href="cover.xhtml">Cover</a></li><li><a href="annotation.xhtml">Synopsis</a></li><li><a href="ch1.xhtml">Chapter One</a></li></ol></nav></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/toc.ncx", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><ncx><navMap><navPoint id="b0"><navLabel><text>Blank Page</text></navLabel><content src="blank.xhtml"/></navPoint><navPoint id="n1"><navLabel><text>Chapter One</text></navLabel><content src="ch1.xhtml"/><navPoint id="n1a"><navLabel><text>Part A</text></navLabel><content src="ch1.xhtml#a"/></navPoint><navPoint id="n1b"><navLabel><text>Part B</text></navLabel><content src="ch1.xhtml#b"/></navPoint></navPoint></navMap></ncx>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/cover.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><body><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 900"><image href="images/cover.png" width="600" height="900"/></svg></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/blank.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><body><div style="page-break-before: always; height: 100vh"><p class="caption-spacer">&nbsp;</p></div></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/aux_notes.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><body><p>Hidden nonlinear appendix</p></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/annotation.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><body><p>Book annotation summary.</p></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.start_file("OEBPS/ch1.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><body><h1>Chapter One</h1><h2 id="a">Part A</h2><p>Alpha text.</p><h2 id="b">Part B</h2><p>Beta text.</p></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+
+            zw.finish().unwrap();
+        }
+
+        let content = load_content("r23-book", &tmp).unwrap();
+        let _ = fs::remove_file(&tmp);
+
+        // Blank spine item and nonlinear aux_notes are both excluded; cover linear="no" survives
+        assert_eq!(content.chapters.len(), 3);
+        assert_eq!(content.chapters[0].index, 0);
+        assert_eq!(content.chapters[0].title, "Cover");
+        assert!(
+            content.chapters[0].html.contains(
+                r#"<figure class="epub-cover-figure"><img class="epub-cover-img" src="/api/book/r23-book/res/OEBPS/images/cover.png" alt=""/></figure>"#
+            ),
+            "cover html={}",
+            content.chapters[0].html
+        );
+        assert_eq!(content.chapters[1].index, 1);
+        assert_eq!(content.chapters[1].title, "Synopsis");
+        assert_eq!(content.chapters[2].index, 2);
+        assert_eq!(content.chapters[2].title, "Chapter One");
+
+        // Merged TOC keeps NAV frontmatter + NCX subsections with remapped indices and drops Blank Page
+        let toc_titles: Vec<&str> = content.toc.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(
+            toc_titles,
+            vec!["Cover", "Synopsis", "Chapter One", "Part A", "Part B"]
+        );
+        assert_eq!(content.toc[0].chapter_index, 0);
+        assert_eq!(content.toc[1].chapter_index, 1);
+        assert_eq!(content.toc[2].chapter_index, 2);
+        assert_eq!(content.toc[3].chapter_index, 2);
+        assert_eq!(content.toc[3].anchor, "a");
+        assert_eq!(content.toc[4].chapter_index, 2);
+        assert_eq!(content.toc[4].anchor, "b");
+    }
+
+    #[test]
+    fn epub_cover_chapter_without_toc_or_head_title_is_not_chapter_1() {
+        let tmp = std::env::temp_dir().join(format!(
+            "storm_reader_epub_cover_title_{}.epub",
+            std::process::id()
+        ));
+        {
+            let file = fs::File::create(&tmp).unwrap();
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = SimpleFileOptions::default();
+
+            zw.start_file("META-INF/container.xml", opts).unwrap();
+            zw.write_all(
+                br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#,
+            )
+            .unwrap();
+            zw.start_file("OEBPS/content.opf", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/opf" version="2.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Космический ветер</dc:title><dc:language>ru</dc:language></metadata><manifest><item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="cover"/><itemref idref="ch1"/></spine></package>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+            zw.start_file("OEBPS/cover.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><body><svg viewBox="0 0 600 900"><image xlink:href="cover.jpg"/></svg></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+            zw.start_file("OEBPS/ch1.xhtml", opts).unwrap();
+            zw.write_all(
+                r#"<?xml version="1.0" encoding="utf-8"?><html><body><h1>Глава 1</h1><p>Текст.</p></body></html>"#
+                    .as_bytes(),
+            )
+            .unwrap();
+            zw.finish().unwrap();
+        }
+
+        let content = load_content("ru-cover", &tmp).unwrap();
+        let _ = fs::remove_file(&tmp);
+        assert_eq!(content.chapters.len(), 2);
+        assert_eq!(content.chapters[0].title, "Обложка");
+        assert_eq!(content.chapters[1].title, "Глава 1");
     }
 }

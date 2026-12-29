@@ -121,10 +121,18 @@ struct ThreadCtx {
     proxy: EventLoopProxy<UserEvent>,
     shared: Arc<Mutex<TraySharedState>>,
     nid: NOTIFYICONDATAW,
+    icon_active: bool,
     menu_hwnd: HWND,
     hovered_idx: i32,
     tracking_mouse: bool,
     current_dpi: u32,
+}
+
+unsafe fn remove_tray_icon(ctx: &mut ThreadCtx) {
+    if ctx.icon_active {
+        ctx.icon_active = false;
+        Shell_NotifyIconW(NIM_DELETE, &ctx.nid);
+    }
 }
 
 #[inline]
@@ -318,6 +326,7 @@ pub fn spawn_tray(
                 proxy,
                 shared: shared_clone,
                 nid,
+                icon_active: false,
                 menu_hwnd,
                 hovered_idx: -1,
                 tracking_mouse: false,
@@ -327,7 +336,9 @@ pub fn spawn_tray(
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, ctx_ptr as isize);
             SetWindowLongPtrW(menu_hwnd, GWLP_USERDATA, ctx_ptr as isize);
 
-            Shell_NotifyIconW(NIM_ADD, &(*ctx_ptr).nid);
+            if Shell_NotifyIconW(NIM_ADD, &(*ctx_ptr).nid) != 0 {
+                (*ctx_ptr).icon_active = true;
+            }
             let _ = tx.send(hwnd as isize);
 
             let mut msg: MSG = std::mem::zeroed();
@@ -336,7 +347,7 @@ pub fn spawn_tray(
                 DispatchMessageW(&msg);
             }
 
-            Shell_NotifyIconW(NIM_DELETE, &(*ctx_ptr).nid);
+            remove_tray_icon(&mut *ctx_ptr);
             let _ = Box::from_raw(ctx_ptr);
         });
     let hwnd = rx.recv().unwrap_or(0);
@@ -475,7 +486,7 @@ unsafe extern "system" fn tray_wnd_proc(
         WM_EXIT_TRAY_THREAD => {
             if !ctx_ptr.is_null() {
                 let ctx = &mut *ctx_ptr;
-                Shell_NotifyIconW(NIM_DELETE, &ctx.nid);
+                remove_tray_icon(ctx);
                 DestroyWindow(ctx.menu_hwnd);
             }
             DestroyWindow(hwnd);
@@ -483,6 +494,9 @@ unsafe extern "system" fn tray_wnd_proc(
             0
         }
         WM_DESTROY => {
+            if !ctx_ptr.is_null() {
+                remove_tray_icon(&mut *ctx_ptr);
+            }
             PostQuitMessage(0);
             0
         }

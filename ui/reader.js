@@ -144,6 +144,7 @@
           throw new Error(errMsg || this.t("err_load_book"));
         }
         const content = await resp.json();
+        this.normalizeReflowContent(content, book);
         const tab = {
           bookId: book.id,
           book: book,
@@ -217,7 +218,7 @@
       this.stopAutoScroll();
       this.stopTts();
       this.closeRsvp();
-      this.setZen(false);
+      if (this.zenMode) this.setZen(false);
       this.syncKeepScreenOn(false);
       document.body.classList.remove("reader-active");
       const shell = document.getElementById("readerShell");
@@ -413,6 +414,155 @@
       if (this.drawerMode) this.renderDrawer();
     },
 
+    normalizeReflowContent(content, book) {
+      if (!content || content.mode !== "reflow" || content._stormNormalized) return;
+      content._stormNormalized = true;
+
+      const rawChapters = Array.isArray(content.chapters) ? content.chapters : [];
+      const chapterHasContent = (ch) => {
+        if (!ch || typeof ch.html !== "string") return false;
+        const tpl = document.createElement("template");
+        tpl.innerHTML = ch.html;
+        if (tpl.content.querySelector("img, svg, picture, canvas, video, table")) return true;
+        const vis = (tpl.content.textContent || "").replace(/[\u00a0\u200b\u200c\u200d\ufeff\s]+/g, "");
+        return vis.length > 0;
+      };
+
+      const kept = [];
+      const rawToKept = new Array(rawChapters.length).fill(0);
+      for (let i = 0; i < rawChapters.length; i++) {
+        if (chapterHasContent(rawChapters[i])) {
+          rawToKept[i] = kept.length;
+          kept.push(rawChapters[i]);
+        } else {
+          rawToKept[i] = -1;
+        }
+      }
+      if (kept.length === 0 && rawChapters.length > 0) {
+        for (let i = 0; i < rawChapters.length; i++) {
+          kept.push(rawChapters[i]);
+          rawToKept[i] = i;
+        }
+      } else if (kept.length > 0) {
+        let nextValid = kept.length - 1;
+        for (let i = rawToKept.length - 1; i >= 0; i--) {
+          if (rawToKept[i] >= 0) nextValid = rawToKept[i];
+          else rawToKept[i] = nextValid;
+        }
+      }
+
+      const chapterIsCover = (ch) => {
+        if (!ch || typeof ch.html !== "string") return false;
+        if (/epub-cover-img|epub-cover-figure/i.test(ch.html)) return true;
+        const tpl = document.createElement("template");
+        tpl.innerHTML = ch.html;
+        const imgs = tpl.content.querySelectorAll("img");
+        if (!imgs.length) return false;
+        for (const img of imgs) {
+          const sig = `${img.className || ""} ${img.id || ""} ${img.getAttribute("alt") || ""} ${img.getAttribute("src") || ""}`;
+          if (/cover|облож/i.test(sig)) return true;
+        }
+        const visLen = (tpl.content.textContent || "").replace(/\s+/g, "").length;
+        return imgs.length === 1 && visLen < 80;
+      };
+
+      const chapterIsAnnotation = (ch) => {
+        if (!ch) return false;
+        const title = String(ch.title || "").trim().toLowerCase();
+        if (/^(annotation|аннотация|описание|анотація|анатацыя|beschreibung|sinopsis|résumé|resume|descrizione|sinopse|あらすじ|简介)$/i.test(title)) {
+          return true;
+        }
+        const html = String(ch.html || "");
+        return /book-annotation-page|fb2-annotation/i.test(html);
+      };
+
+      const hasCoverImgInCh0 = kept.length > 0 && chapterIsCover(kept[0]);
+      const bookHasCover = Boolean((book && book.has_cover) || content.has_cover);
+      const prependCover = bookHasCover && !hasCoverImgInCh0;
+
+      const rawDesc = String((content && content.description) || (book && book.description) || "").trim();
+      const hasExistingAnn = kept.some((c) => chapterIsAnnotation(c));
+      const insertAnnotation = rawDesc.length > 0 && !hasExistingAnn;
+
+      const finalChapters = [];
+      const keptToFinal = new Array(kept.length).fill(0);
+      const addedToc = [];
+
+      if (prependCover && book && book.id) {
+        const covTitle = this.t("cover_page") || "Обложка";
+        const epoch = (window.STORM_APP && window.STORM_APP._coverEpoch) || 1;
+        finalChapters.push({
+          __virtual: "cover",
+          title: covTitle,
+          href: "__storm_virtual_cover__",
+          html: `<figure class="epub-cover-figure"><img class="epub-cover-img" src="/api/cover-hd/${encodeURIComponent(book.id)}?v=${epoch}" alt="${this.esc((book && book.title) || content.title || "")}"/></figure>`,
+        });
+        addedToc.push({ title: covTitle, chapter_index: 0, href: "__storm_virtual_cover__", anchor: "", level: 0 });
+      }
+
+      const buildAnnotationChapter = () => {
+        const annTitle = this.t("annotation_page") || "Аннотация";
+        const bookTitle = (book && book.title) || content.title || "";
+        const authorsArr = (content.authors && content.authors.length ? content.authors : ((book && book.authors) || []));
+        const authorsStr = authorsArr.filter(Boolean).join(", ");
+        const paras = rawDesc
+          .split(/\r?\n\s*\r?\n+/)
+          .map((p) => p.trim())
+          .filter(Boolean)
+          .map((p) => `<p>${this.esc(p).replace(/\r?\n/g, "<br/>")}</p>`)
+          .join("");
+        return {
+          __virtual: "annotation",
+          title: annTitle,
+          href: "__storm_virtual_annotation__",
+          html: `<section class="book-annotation-page"><h2 class="book-annotation-title">${this.esc(bookTitle)}</h2>${authorsStr ? `<div class="book-annotation-author">${this.esc(authorsStr)}</div>` : ""}<div class="book-annotation-label">${this.esc(annTitle)}</div><div class="book-annotation-body">${paras}</div></section>`,
+        };
+      };
+
+      if (insertAnnotation && !prependCover && hasCoverImgInCh0 && kept.length > 0) {
+        keptToFinal[0] = finalChapters.length;
+        finalChapters.push(kept[0]);
+        const annIdx = finalChapters.length;
+        const annCh = buildAnnotationChapter();
+        finalChapters.push(annCh);
+        addedToc.push({ title: annCh.title, chapter_index: annIdx, href: annCh.href, anchor: "", level: 0 });
+        for (let k = 1; k < kept.length; k++) {
+          keptToFinal[k] = finalChapters.length;
+          finalChapters.push(kept[k]);
+        }
+      } else {
+        if (insertAnnotation) {
+          const annIdx = finalChapters.length;
+          const annCh = buildAnnotationChapter();
+          finalChapters.push(annCh);
+          addedToc.push({ title: annCh.title, chapter_index: annIdx, href: annCh.href, anchor: "", level: 0 });
+        }
+        for (let k = 0; k < kept.length; k++) {
+          keptToFinal[k] = finalChapters.length;
+          finalChapters.push(kept[k]);
+        }
+      }
+
+      const rawToNorm = rawToKept.map((k) => (k >= 0 && k < keptToFinal.length ? keptToFinal[k] : 0));
+      content._rawToNormalizedIdx = rawToNorm;
+      content.chapters = finalChapters;
+
+      const rawToc = Array.isArray(content.toc) ? content.toc : [];
+      const remappedToc = rawToc.map((e) => {
+        const oldIdx = Math.max(0, Math.min(rawToNorm.length - 1, Number(e.chapter_index) || 0));
+        const mappedIdx = rawToNorm.length ? rawToNorm[oldIdx] : Number(e.chapter_index) || 0;
+        return Object.assign({}, e, { chapter_index: mappedIdx });
+      });
+      const existingTocIdx = new Set(remappedToc.map((e) => e.chapter_index));
+      const mergedToc = [];
+      for (const vt of addedToc) {
+        if (!existingTocIdx.has(vt.chapter_index)) mergedToc.push(vt);
+      }
+      for (const e of remappedToc) mergedToc.push(e);
+      mergedToc.sort((a, b) => (Number(a.chapter_index) || 0) - (Number(b.chapter_index) || 0));
+      content.toc = mergedToc;
+    },
+
     renderReflow(tab) {
       const root = document.getElementById("readerCanvasRoot");
       const rs = this.getSettings();
@@ -440,6 +590,7 @@
         });
       } else {
         root.innerHTML = `<div class="reader-content-paged" id="rPagedBox"><div class="reader-cols-clip"><div class="reader-columns reader-prose ${mode === "spread" ? "spread-2" : ""}" id="rCols">${htmlWithHighlights}</div></div></div>`;
+        this.bindColumnImageRecalc(tab, mode === "spread" ? 2 : 1);
         this.recalcColumns(tab, mode === "spread" ? 2 : 1);
       }
 
@@ -493,21 +644,57 @@
       }
     },
 
+    bindColumnImageRecalc(tab, colsCount) {
+      const cols = document.getElementById("rCols");
+      if (!cols) return;
+      const trigger = () => {
+        if (this.getActive() !== tab) return;
+        const rs = this.getSettings();
+        if (this._autoScrollTempScroll || rs.layout_mode === "scroll") return;
+        if (this._imgRecalcTimer) clearTimeout(this._imgRecalcTimer);
+        this._imgRecalcTimer = setTimeout(() => {
+          this._imgRecalcTimer = 0;
+          if (this.getActive() === tab) {
+            this.recalcColumns(tab, rs.layout_mode === "spread" ? 2 : (colsCount || 1));
+          }
+        }, 30);
+      };
+      cols.querySelectorAll("img").forEach((img) => {
+        if (img.dataset.recalcBound === "1") return;
+        img.dataset.recalcBound = "1";
+        img.addEventListener("load", trigger, { once: true });
+        img.addEventListener("error", trigger, { once: true });
+        if (img.complete) {
+          if (typeof img.decode === "function") {
+            img.decode().then(trigger).catch(trigger);
+          } else {
+            trigger();
+          }
+        }
+      });
+    },
+
     recalcColumns(tab, colsCount) {
       const box = document.getElementById("rPagedBox");
       const cols = document.getElementById("rCols");
       if (!box || !cols) return;
+      this.bindColumnImageRecalc(tab, colsCount);
       const cs = getComputedStyle(box);
-      const innerW = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      const gap = 56;
-      const colW = colsCount === 2 ? Math.max(220, Math.floor((innerW - gap) / 2)) : Math.max(260, Math.floor(innerW));
+      const rawInnerW = box.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+      const innerW = Math.max(120, Math.floor(rawInnerW));
+      const effCols = (colsCount === 2 && innerW >= 460) ? 2 : 1;
+      const gap = effCols === 2 ? 48 : (innerW < 420 ? 24 : 56);
+      let colW = effCols === 2
+        ? Math.max(180, Math.floor((innerW - gap) / 2))
+        : Math.max(180, innerW);
+      if (colW > innerW) colW = innerW;
       cols.style.columnWidth = colW + "px";
       cols.style.columnGap = gap + "px";
 
       requestAnimationFrame(() => {
-        const stride = innerW + gap;
+        const stride = Math.max(1, innerW + gap);
         const totalW = cols.scrollWidth;
-        tab.totalChPages = Math.max(1, Math.ceil((totalW + gap) / Math.max(1, stride)));
+        tab.totalChPages = Math.max(1, Math.ceil((Math.max(0, totalW - 4) + gap) / stride));
         if (tab.pageIdx >= tab.totalChPages) tab.pageIdx = Math.max(0, tab.totalChPages - 1);
         const dirSign = document.documentElement.dir === "rtl" ? 1 : -1;
         cols.style.transform = `translateX(${dirSign * tab.pageIdx * stride}px)`;
@@ -1485,7 +1672,9 @@
         });
         drawer.querySelectorAll("[data-hit-ch]").forEach((b) => {
           b.addEventListener("click", () => {
-            tab.chapterIdx = Number(b.dataset.hitCh);
+            const rawIdx = Number(b.dataset.hitCh);
+            const map = tab.content && tab.content._rawToNormalizedIdx;
+            tab.chapterIdx = (Array.isArray(map) && map[rawIdx] != null) ? map[rawIdx] : rawIdx;
             tab.pageIdx = 0;
             this.renderActive();
           });
@@ -2394,6 +2583,7 @@
         { id: "tts", label: "reader_tts", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-cyan)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/></svg>` },
         { id: "autoscroll", label: "reader_autoscroll", active: Boolean(this.autoScrollRaf), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="18" rx="4" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="M12 7v9m0 0-3-3m3 3 3-3" stroke="var(--ico-lime)"/></svg>` },
         { id: "settings", label: "reader_settings", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3" stroke="var(--ico-rose)"/><rect x="10.2" y="4" width="3.6" height="16" rx="1" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="8" y1="20" x2="16" y2="20" stroke="var(--ico-rose)"/></svg>` },
+        { id: "sanctuary3d", label: "sanc_open_3d", svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.5 20.5 7.2 12 11.8 3.5 7.2" fill="var(--ico-violet)" fill-opacity="0.28" stroke="var(--ico-violet)"/><polygon points="3.5 7.2 12 11.8 12 21.5 3.5 16.8" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><polygon points="20.5 7.2 12 11.8 12 21.5 20.5 16.8" fill="var(--ico-cyan)" fill-opacity="0.26" stroke="var(--ico-cyan)"/></svg>` },
         { id: "zen", label: "reader_fullscreen", active: Boolean(this.zenMode), svg: `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9" stroke="var(--ico-teal)"/><line x1="21" y1="3" x2="14" y2="10" stroke="var(--ico-teal)"/><polyline points="9 21 3 21 3 15" stroke="var(--ico-indigo)"/><line x1="3" y1="21" x2="10" y2="14" stroke="var(--ico-indigo)"/></svg>` },
       ];
       app.openModal(`<div class="modal-head"><h3>${this.esc(this.t("reader_tools_all"))}</h3></div>
@@ -2422,6 +2612,13 @@
           else if (id === "soundscape") this.openSoundscapeModal();
           else if (id === "xray") this.openXrayModal();
           else if (id === "autoscroll") this.toggleAutoScroll();
+          else if (id === "sanctuary3d") {
+            const tab = this.getActive();
+            if (tab && tab.book && app.openSanctuaryBook) {
+              this.closeShell();
+              app.openSanctuaryBook(tab.book);
+            }
+          }
           else if (id === "zen") this.setZen(!this.zenMode);
         };
       });
@@ -2753,20 +2950,51 @@
         }
       });
 
-      // Selection Highlight -> Centered Modal (Law 55, mouse + touch pointerup)
+      // Selection Highlight -> Centered Modal (Law 55; touch uses debounced selectionchange so native Android handles work)
       const vp = document.getElementById("readerViewport");
       let _selTimer = 0;
-      const triggerSelectionCheck = () => {
-        clearTimeout(_selTimer);
-        _selTimer = setTimeout(() => {
-          const sel = window.getSelection();
-          const text = sel ? sel.toString().trim() : "";
-          if (text.length < 3 || !this.getActive()) return;
-          if (!vp.contains(sel.anchorNode)) return;
-          this.openSelectionModal(text);
-        }, 120);
+      let _touchSelTimer = 0;
+      let _lastPointerType = "mouse";
+      let _lastShownSel = "";
+      const isCoarseTouch = () => {
+        const isAnd = Boolean(window.STORM_APP && window.STORM_APP.isAndroid && window.STORM_APP.isAndroid());
+        const coarse = Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+        return _lastPointerType === "touch" || _lastPointerType === "pen" || isAnd || coarse;
       };
-      vp.addEventListener("pointerup", triggerSelectionCheck);
+      const maybeOpenSelection = () => {
+        const mb = document.getElementById("modalBackdrop");
+        if (mb && !mb.classList.contains("hidden")) return;
+        const shell = document.getElementById("readerShell");
+        if (!shell || shell.classList.contains("hidden") || !this.getActive()) return;
+        const sel = window.getSelection();
+        const text = sel ? sel.toString().trim() : "";
+        if (text.length < 3) {
+          _lastShownSel = "";
+          return;
+        }
+        if (!sel.anchorNode || !vp.contains(sel.anchorNode)) return;
+        if (text === _lastShownSel) return;
+        _lastShownSel = text;
+        this.openSelectionModal(text);
+      };
+      vp.addEventListener("pointerdown", (ev) => {
+        if (ev && ev.pointerType) _lastPointerType = ev.pointerType;
+        clearTimeout(_selTimer);
+        clearTimeout(_touchSelTimer);
+      });
+      vp.addEventListener("pointerup", (ev) => {
+        if (ev && ev.pointerType) _lastPointerType = ev.pointerType;
+        if (isCoarseTouch()) return;
+        clearTimeout(_selTimer);
+        _selTimer = setTimeout(maybeOpenSelection, 140);
+      });
+      document.addEventListener("selectionchange", () => {
+        if (!isCoarseTouch()) return;
+        const shell = document.getElementById("readerShell");
+        if (!shell || shell.classList.contains("hidden") || !this.getActive()) return;
+        clearTimeout(_touchSelTimer);
+        _touchSelTimer = setTimeout(maybeOpenSelection, 420);
+      });
 
       // Reading Ruler follows pointer inside reader viewport
       vp.addEventListener("mousemove", (e) => {

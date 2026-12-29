@@ -573,12 +573,16 @@ namespace StormReader.Installer
             Invalidate();
         }
 
-        private static GraphicsPath CreatePillPath(RectangleF r)
+        private static GraphicsPath CreateRoundedTrackPath(RectangleF r, float radius = 6f)
         {
             var path = new GraphicsPath();
-            float d = Math.Max(2f, Math.Min(r.Height, r.Width));
-            path.AddArc(r.X, r.Y, d, d, 90, 180);
-            path.AddArc(r.Right - d, r.Y, d, d, 270, 180);
+            float maxRad = Math.Max(1f, Math.Min(r.Width, r.Height) * 0.44f);
+            float rad = Math.Min(radius, maxRad);
+            float d = rad * 2f;
+            path.AddArc(r.X, r.Y, d, d, 180f, 90f);
+            path.AddArc(r.Right - d, r.Y, d, d, 270f, 90f);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0f, 90f);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90f, 90f);
             path.CloseFigure();
             return path;
         }
@@ -614,11 +618,11 @@ namespace StormReader.Installer
             if (Width < 8 || Height < 6) return;
 
             RectangleF trackRect = new RectangleF(0.5f, 1.0f, Width - 1.5f, Height - 2.5f);
-            using var pillPath = CreatePillPath(trackRect);
+            using var trackPath = CreateRoundedTrackPath(trackRect, 6f);
 
-            // Subtle outer ambient shadow under the capsule
+            // Subtle outer ambient shadow under the rounded track
             RectangleF shadowRect = new RectangleF(trackRect.X + 0.5f, trackRect.Y + 1.0f, trackRect.Width - 1f, trackRect.Height);
-            using (var shadowPath = CreatePillPath(shadowRect))
+            using (var shadowPath = CreateRoundedTrackPath(shadowRect, 6f))
             using (var shadowBrush = new SolidBrush(_isDayTheme ? Color.FromArgb(20, 15, 23, 42) : Color.FromArgb(95, 0, 0, 0)))
             {
                 g.FillPath(shadowBrush, shadowPath);
@@ -629,12 +633,12 @@ namespace StormReader.Installer
             Color trackBot = _isDayTheme ? Color.FromArgb(232, 238, 246) : ScaleColor(_trackBackColor, 1.18f);
             using (var trackBrush = new LinearGradientBrush(trackRect, trackTop, trackBot, LinearGradientMode.Vertical))
             {
-                g.FillPath(trackBrush, pillPath);
+                g.FillPath(trackBrush, trackPath);
             }
 
             // Subtle diagonal storm-cloud ambient bands on track
             var savedTrackState = g.Save();
-            g.SetClip(pillPath, CombineMode.Intersect);
+            g.SetClip(trackPath, CombineMode.Intersect);
             float stripeOffset = (_phase * 14f) % 44f;
             using (var trackCloudBrush = new SolidBrush(Color.FromArgb(_isDayTheme ? 18 : 22, _accentColor)))
             {
@@ -662,7 +666,7 @@ namespace StormReader.Installer
                 RectangleF fillRect = new RectangleF(fillX, trackRect.Y, fillW, trackRect.Height);
 
                 var savedFillState = g.Save();
-                g.SetClip(pillPath, CombineMode.Intersect);
+                g.SetClip(trackPath, CombineMode.Intersect);
                 g.SetClip(fillRect, CombineMode.Intersect);
 
                 // Layer 1: Aurora storm base gradient synced with active AccentColor
@@ -805,13 +809,13 @@ namespace StormReader.Installer
                 g.Restore(savedFillState);
             }
 
-            // Crisp outer capsule border
+            // Crisp outer 6px HYPERION rounded track border
             Color borderColor = _isCompleted
                 ? Color.FromArgb(_isDayTheme ? 180 : 210, _isDayTheme ? Color.FromArgb(16, 185, 129) : Color.FromArgb(52, 211, 153))
                 : (_isDayTheme ? BlendColor(Color.FromArgb(148, 163, 184), _accentColor, 0.35f) : Color.FromArgb(140, _accentColor));
             using (var borderPen = new Pen(borderColor, 1.15f))
             {
-                g.DrawPath(borderPen, pillPath);
+                g.DrawPath(borderPen, trackPath);
             }
         }
     }
@@ -859,6 +863,25 @@ namespace StormReader.Installer
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PAINTSTRUCT
+        {
+            public IntPtr hdc;
+            public int fErase;
+            public RECT rcPaint;
+            public int fRestore;
+            public int fIncUpdate;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+            public byte[]? rgbReserved;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr BeginPaint(IntPtr hWnd, out PAINTSTRUCT lpPaint);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool EndPaint(IntPtr hWnd, ref PAINTSTRUCT lpPaint);
+
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, [MarshalAs(UnmanagedType.Bool)] bool bErase);
@@ -893,6 +916,7 @@ namespace StormReader.Installer
         private readonly System.Windows.Forms.Timer _hoverTimer;
 
         private const int WM_PAINT_MSG = 0x000F;
+        private const int WM_ERASEBKGND_MSG = 0x0014;
         private const int WM_PRINT_MSG = 0x0317;
         private const int WM_PRINTCLIENT_MSG = 0x0318;
 
@@ -1259,18 +1283,41 @@ namespace StormReader.Installer
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == WM_ERASEBKGND_MSG)
+            {
+                m.Result = (IntPtr)1;
+                return;
+            }
+            if (m.Msg == WM_PAINT_MSG && Width > 2 && Height > 2)
+            {
+                IntPtr hdc = BeginPaint(Handle, out PAINTSTRUCT ps);
+                if (hdc != IntPtr.Zero)
+                {
+                    try
+                    {
+                        using var screenG = Graphics.FromHdc(hdc);
+                        using var buffer = BufferedGraphicsManager.Current.Allocate(screenG, new Rectangle(0, 0, Width, Height));
+                        PaintClosedFace(buffer.Graphics);
+                        buffer.Render(screenG);
+                    }
+                    finally
+                    {
+                        EndPaint(Handle, ref ps);
+                    }
+                }
+                m.Result = IntPtr.Zero;
+                return;
+            }
+            if ((m.Msg == WM_PRINT_MSG || m.Msg == WM_PRINTCLIENT_MSG) && m.WParam != IntPtr.Zero && Width > 2 && Height > 2)
+            {
+                using var screenG = Graphics.FromHdc(m.WParam);
+                using var buffer = BufferedGraphicsManager.Current.Allocate(screenG, new Rectangle(0, 0, Width, Height));
+                PaintClosedFace(buffer.Graphics);
+                buffer.Render(screenG);
+                m.Result = (IntPtr)1;
+                return;
+            }
             base.WndProc(ref m);
-            if (Width <= 2 || Height <= 2) return;
-            if (m.Msg == WM_PAINT_MSG)
-            {
-                using var g = Graphics.FromHwnd(Handle);
-                PaintClosedFace(g);
-            }
-            else if ((m.Msg == WM_PRINT_MSG || m.Msg == WM_PRINTCLIENT_MSG) && m.WParam != IntPtr.Zero)
-            {
-                using var g = Graphics.FromHdc(m.WParam);
-                PaintClosedFace(g);
-            }
         }
 
         private void PaintClosedFace(Graphics g)
@@ -1482,7 +1529,7 @@ namespace StormReader.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM READER";
-        private const string AppVersion = "1.0.22";
+        private const string AppVersion = "1.0.23";
         private const string AppFolderName = "STORM READER";
         private const string ExeName = "STORM READER.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1533,6 +1580,11 @@ namespace StormReader.Installer
         private bool isInstalling = false;
         private bool isCompleted = false;
         private bool isDayTheme = true;
+        private bool _isFullscreen = false;
+        private FormBorderStyle _preFsBorderStyle = FormBorderStyle.FixedDialog;
+        private FormWindowState _preFsWindowState = FormWindowState.Normal;
+        private Rectangle _preFsBounds = Rectangle.Empty;
+        private static readonly Color DarkSubtitleSecondaryColor = Color.FromArgb(216, 224, 238);
         private Color currentHeaderBg = Color.FromArgb(237, 242, 248);
         private Color currentForeColor = Color.Black;
         private Color currentAccent = Color.FromArgb(139, 92, 246);
@@ -2709,6 +2761,7 @@ namespace StormReader.Installer
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
+            this.KeyPreview = true;
             this.AllowDrop = true;
             this.BackColor = Color.FromArgb(248, 250, 253);
             this.ForeColor = Color.Black;
@@ -2747,7 +2800,7 @@ namespace StormReader.Installer
             {
                 Text = $"Setup Wizard - {AppVersion}",
                 Font = new Font("Century Gothic", 9.0f, FontStyle.Regular),
-                ForeColor = Color.FromArgb(167, 139, 250),
+                ForeColor = Color.Black,
                 AutoSize = true,
                 UseMnemonic = false,
                 Location = new Point(90, 48)
@@ -3030,7 +3083,7 @@ namespace StormReader.Installer
             bottomPanel.BackColor = hdr;
             lblTitle.ForeColor = fg; lblModeTitle.ForeColor = fg; lblPathTitle.ForeColor = fg; lblOptionsTitle.ForeColor = fg;
             lblDropHint.ForeColor = isDayTheme ? Color.Black : Color.FromArgb(125, 211, 252);
-            lblSubtitle.ForeColor = isDayTheme ? Color.Black : currentAccent;
+            lblSubtitle.ForeColor = isDayTheme ? Color.Black : DarkSubtitleSecondaryColor;
             txtInstallPath.BackColor = bg;
             txtInstallPath.InputBackColor = inputBg;
             txtInstallPath.IsDayTheme = isDayTheme;
@@ -3083,7 +3136,7 @@ namespace StormReader.Installer
             else
             {
                 lblStatus.ForeColor = fg;
-                lblPercent.ForeColor = isDayTheme ? Color.Black : currentAccent;
+                lblPercent.ForeColor = isDayTheme ? Color.Black : HighContrastDarkAccent(currentAccent);
             }
 
             btnBrowse.BackColor = bg;
@@ -3172,8 +3225,8 @@ namespace StormReader.Installer
             progressBar.Invalidate();
             if (!isDayTheme)
             {
-                lblSubtitle.ForeColor = currentAccent;
-                if (!isCompleted) lblPercent.ForeColor = currentAccent;
+                lblSubtitle.ForeColor = DarkSubtitleSecondaryColor;
+                if (!isCompleted) lblPercent.ForeColor = HighContrastDarkAccent(currentAccent);
             }
             foreach (var rb in new[] { rbStandard, rbPortable })
             {
@@ -3221,6 +3274,119 @@ namespace StormReader.Installer
                 txtInstallPath.Text = Path.Combine(fbd.SelectedPath, AppFolderName);
         }
 
+        private static Color HighContrastDarkAccent(Color accent)
+        {
+            return Color.FromArgb(
+                255,
+                Math.Clamp((int)Math.Round(accent.R + (255 - accent.R) * 0.55f), 0, 255),
+                Math.Clamp((int)Math.Round(accent.G + (255 - accent.G) * 0.55f), 0, 255),
+                Math.Clamp((int)Math.Round(accent.B + (255 - accent.B) * 0.55f), 0, 255));
+        }
+
+        private bool AnyComboDroppedDown()
+            => (cmbLang != null && cmbLang.DroppedDown)
+            || (cmbTheme != null && cmbTheme.DroppedDown)
+            || (cmbAccent != null && cmbAccent.DroppedDown)
+            || (cmbFont != null && cmbFont.DroppedDown);
+
+        private void LayoutPanelsForBounds()
+        {
+            if (headerPanel == null || bodyPanel == null || bottomPanel == null) return;
+            int cw = Math.Max(840, this.ClientSize.Width);
+            headerPanel.Width = cw;
+            if (cmbLang != null) cmbLang.Left = cw - 408;
+            if (cmbTheme != null) cmbTheme.Left = cw - 208;
+            if (cmbAccent != null) cmbAccent.Left = cw - 408;
+            if (cmbFont != null) cmbFont.Left = cw - 208;
+            bodyPanel.Left = Math.Max(22, (cw - bodyPanel.Width) / 2);
+            if (btnCancel != null) btnCancel.Left = cw - 324;
+            if (btnInstall != null) btnInstall.Left = cw - 182;
+            headerPanel.Invalidate();
+        }
+
+        private void ToggleFullscreen()
+        {
+            if (!_isFullscreen)
+            {
+                _preFsBorderStyle = this.FormBorderStyle;
+                _preFsWindowState = this.WindowState;
+                _preFsBounds = this.WindowState == FormWindowState.Normal ? this.Bounds : this.RestoreBounds;
+                _isFullscreen = true;
+                this.SuspendLayout();
+                try
+                {
+                    this.WindowState = FormWindowState.Normal;
+                    this.FormBorderStyle = FormBorderStyle.None;
+                    this.Bounds = Screen.FromControl(this).Bounds;
+                }
+                finally
+                {
+                    this.ResumeLayout(true);
+                }
+            }
+            else
+            {
+                _isFullscreen = false;
+                this.SuspendLayout();
+                try
+                {
+                    this.FormBorderStyle = _preFsBorderStyle;
+                    this.WindowState = _preFsWindowState;
+                    if (_preFsWindowState == FormWindowState.Normal && !_preFsBounds.IsEmpty)
+                    {
+                        this.Bounds = _preFsBounds;
+                    }
+                }
+                finally
+                {
+                    this.ResumeLayout(true);
+                }
+                if (IsHandleCreated)
+                {
+                    ApplyDwmWindowChrome(currentHeaderBg, currentForeColor, currentAccent, isDayTheme);
+                }
+            }
+            LayoutPanelsForBounds();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            LayoutPanelsForBounds();
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.F11)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                ToggleFullscreen();
+                return;
+            }
+            if (e.KeyCode == Keys.Escape)
+            {
+                if (AnyComboDroppedDown())
+                {
+                    base.OnKeyDown(e);
+                    return;
+                }
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                if (_isFullscreen)
+                {
+                    ToggleFullscreen();
+                    return;
+                }
+                if (!isInstalling || isCompleted)
+                {
+                    this.Close();
+                }
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (isInstalling && !isCompleted)
@@ -3245,7 +3411,7 @@ namespace StormReader.Installer
             progressBar.ResetInstant(0);
             progressBar.Visible = true;
             lblPercent.Text = "0%";
-            lblPercent.ForeColor = isDayTheme ? Color.Black : currentAccent;
+            lblPercent.ForeColor = isDayTheme ? Color.Black : HighContrastDarkAccent(currentAccent);
             lblPercent.Visible = true;
             lblStatus.Visible = true;
             lblStatus.ForeColor = isDayTheme ? Color.Black : Color.White;

@@ -11,8 +11,8 @@ use regex::Regex;
 use zip::ZipArchive;
 
 use crate::formats::{
-    count_words, decode_text_auto, fallback_title_from_path, html_escape, read_bounded,
-    strip_html_tags, MAX_ZIP_ENTRY_BYTES,
+    count_words, decode_text_auto, fallback_title_from_path, html_escape, html_has_visible_content,
+    read_bounded, strip_html_tags, MAX_ZIP_ENTRY_BYTES,
 };
 use crate::models::{estimate_pages, BookChapter, BookContent, ParsedMeta, TocEntry};
 
@@ -266,6 +266,178 @@ pub fn parse_metadata(path: &Path) -> Result<ParsedMeta, String> {
     })
 }
 
+fn extract_title_info(xml: &str) -> String {
+    extract_tag_inner(xml, "description")
+        .and_then(|desc| extract_tag_inner(&desc, "title-info"))
+        .or_else(|| extract_tag_inner(xml, "title-info"))
+        .unwrap_or_default()
+}
+
+fn extract_cover_binary_id(xml: &str, title_info: &str) -> Option<String> {
+    static RE_COVER_HREF: OnceLock<Regex> = OnceLock::new();
+    let cov_block = extract_tag_inner(title_info, "coverpage")?;
+    let re_href = RE_COVER_HREF.get_or_init(|| {
+        Regex::new(r#"(?i)(?:[a-z0-9_-]+:)?href\s*=\s*(?:"([^"]+)"|'([^']+)')"#)
+            .expect("valid fb2 cover href regex")
+    });
+    for cap in re_href.captures_iter(&cov_block) {
+        let raw_id = cap
+            .get(1)
+            .or_else(|| cap.get(2))
+            .map(|m| m.as_str())
+            .unwrap_or("")
+            .trim()
+            .trim_start_matches('#');
+        if raw_id.is_empty() {
+            continue;
+        }
+        if let Some((_, bytes)) = extract_binary_by_id(xml, raw_id) {
+            if !bytes.is_empty() {
+                return Some(raw_id.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn convert_fb2_annotation_to_html(annotation_inner: &str, book_id: &str) -> Option<String> {
+    let wrapped = format!("<annotation>{annotation_inner}</annotation>");
+    let mut reader = Reader::from_str(&wrapped);
+    reader.config_mut().trim_text(false);
+    let mut buf = Vec::new();
+    let mut out = String::new();
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).to_ascii_lowercase();
+                match local.as_str() {
+                    "subtitle" => out.push_str("<h3>"),
+                    "p" | "v" => out.push_str("<p>"),
+                    "epigraph" => out.push_str(r#"<blockquote class="fb2-epigraph">"#),
+                    "cite" => out.push_str("<blockquote>"),
+                    "poem" => out.push_str(r#"<div class="fb2-poem">"#),
+                    "stanza" => out.push_str(r#"<div class="fb2-stanza">"#),
+                    "emphasis" => out.push_str("<em>"),
+                    "strong" => out.push_str("<strong>"),
+                    "strikethrough" => out.push_str("<del>"),
+                    "sup" => out.push_str("<sup>"),
+                    "sub" => out.push_str("<sub>"),
+                    "code" => out.push_str("<code>"),
+                    "table" => out.push_str("<table>"),
+                    "tr" => out.push_str("<tr>"),
+                    "td" => out.push_str("<td>"),
+                    "th" => out.push_str("<th>"),
+                    "image" => {
+                        let mut href = String::new();
+                        for a in e.attributes().flatten() {
+                            let k = String::from_utf8_lossy(a.key.as_ref()).to_ascii_lowercase();
+                            if k.ends_with("href") {
+                                href = a.unescape_value().map(|x| x.into_owned()).unwrap_or_default();
+                            }
+                        }
+                        let id = href.trim_start_matches('#');
+                        if !id.is_empty() {
+                            out.push_str(&format!(
+                                r#"<figure class="book-figure"><img src="/api/book/{book_id}/res/{}" alt=""/></figure>"#,
+                                html_escape(id)
+                            ));
+                        }
+                    }
+                    "a" => {
+                        let mut href = String::new();
+                        for a in e.attributes().flatten() {
+                            let k = String::from_utf8_lossy(a.key.as_ref()).to_ascii_lowercase();
+                            if k.ends_with("href") {
+                                href = a.unescape_value().map(|x| x.into_owned()).unwrap_or_default();
+                            }
+                        }
+                        let hl: String = href
+                            .chars()
+                            .filter(|c| !c.is_whitespace() && !c.is_control())
+                            .collect::<String>()
+                            .to_ascii_lowercase();
+                        if hl.starts_with("javascript:")
+                            || hl.starts_with("vbscript:")
+                            || hl.starts_with("data:text/html")
+                            || hl.starts_with("data:image/svg")
+                        {
+                            out.push_str(r##"<a href="#">"##);
+                        } else {
+                            out.push_str(&format!(r#"<a href="{}">"#, html_escape(&href)));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).to_ascii_lowercase();
+                match local.as_str() {
+                    "empty-line" => out.push_str(r#"<div class="empty-line"></div>"#),
+                    "image" => {
+                        let mut href = String::new();
+                        for a in e.attributes().flatten() {
+                            let k = String::from_utf8_lossy(a.key.as_ref()).to_ascii_lowercase();
+                            if k.ends_with("href") {
+                                href = a.unescape_value().map(|x| x.into_owned()).unwrap_or_default();
+                            }
+                        }
+                        let id = href.trim_start_matches('#');
+                        if !id.is_empty() {
+                            out.push_str(&format!(
+                                r#"<figure class="book-figure"><img src="/api/book/{book_id}/res/{}" alt=""/></figure>"#,
+                                html_escape(id)
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Text(e)) => {
+                let text = e.unescape().map(|x| x.into_owned()).unwrap_or_default();
+                out.push_str(&html_escape(&text));
+            }
+            Ok(Event::End(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).to_ascii_lowercase();
+                match local.as_str() {
+                    "subtitle" => out.push_str("</h3>"),
+                    "p" | "v" => out.push_str("</p>"),
+                    "epigraph" | "cite" => out.push_str("</blockquote>"),
+                    "poem" | "stanza" => out.push_str("</div>"),
+                    "emphasis" => out.push_str("</em>"),
+                    "strong" => out.push_str("</strong>"),
+                    "strikethrough" => out.push_str("</del>"),
+                    "sup" => out.push_str("</sup>"),
+                    "sub" => out.push_str("</sub>"),
+                    "code" => out.push_str("</code>"),
+                    "table" => out.push_str("</table>"),
+                    "tr" => out.push_str("</tr>"),
+                    "td" => out.push_str("</td>"),
+                    "th" => out.push_str("</th>"),
+                    "a" => out.push_str("</a>"),
+                    _ => {}
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+
+    let trimmed = out.trim();
+    if !html_has_visible_content(trimmed) {
+        return None;
+    }
+    let plain = strip_html_tags(trimmed);
+    if plain.trim().to_lowercase().starts_with("аннотация") {
+        Some(format!(r#"<section class="book-annotation-page">{trimmed}</section>"#))
+    } else {
+        Some(format!(
+            r#"<section class="book-annotation-page"><h1>Аннотация</h1>{trimmed}</section>"#
+        ))
+    }
+}
+
 fn convert_fb2_nodes_to_html(xml: &str, book_id: &str) -> (Vec<BookChapter>, Vec<TocEntry>, BTreeMap<String, String>) {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(false);
@@ -275,9 +447,56 @@ fn convert_fb2_nodes_to_html(xml: &str, book_id: &str) -> (Vec<BookChapter>, Vec
     let mut toc: Vec<TocEntry> = Vec::new();
     let mut footnotes: BTreeMap<String, String> = BTreeMap::new();
 
+    // Emit leading Cover and Annotation chapters from <description><title-info>
+    let title_info = extract_title_info(xml);
+    if let Some(cid) = extract_cover_binary_id(xml, &title_info) {
+        let idx = chapters.len();
+        let html = format!(
+            r#"<figure class="epub-cover-figure"><img class="epub-cover-img" src="/api/book/{book_id}/res/{}" alt=""/></figure>"#,
+            html_escape(&cid)
+        );
+        chapters.push(BookChapter {
+            index: idx,
+            id: "fb2-cover".to_string(),
+            title: "Обложка".to_string(),
+            href: "fb2-cover".to_string(),
+            html,
+            word_count: 0,
+        });
+        toc.push(TocEntry {
+            title: "Обложка".to_string(),
+            chapter_index: idx,
+            href: "fb2-cover".to_string(),
+            anchor: String::new(),
+            level: 0,
+        });
+    }
+    if let Some(ann_raw) = extract_tag_inner(&title_info, "annotation") {
+        if let Some(ann_html) = convert_fb2_annotation_to_html(&ann_raw, book_id) {
+            let idx = chapters.len();
+            let wc = count_words(&strip_html_tags(&ann_html));
+            chapters.push(BookChapter {
+                index: idx,
+                id: "fb2-annotation".to_string(),
+                title: "Аннотация".to_string(),
+                href: "fb2-annotation".to_string(),
+                html: ann_html,
+                word_count: wc,
+            });
+            toc.push(TocEntry {
+                title: "Аннотация".to_string(),
+                chapter_index: idx,
+                href: "fb2-annotation".to_string(),
+                anchor: String::new(),
+                level: 0,
+            });
+        }
+    }
+
     let mut in_body = false;
     let mut in_notes_body = false;
     let mut section_depth = 0usize;
+    let mut body_section_num = 0usize;
     let mut cur_html = String::new();
     let mut cur_title = String::new();
     let mut cur_note_id = String::new();
@@ -288,17 +507,19 @@ fn convert_fb2_nodes_to_html(xml: &str, book_id: &str) -> (Vec<BookChapter>, Vec
 
     let flush_chapter = |chapters: &mut Vec<BookChapter>,
                          toc: &mut Vec<TocEntry>,
+                         body_section_num: &mut usize,
                          cur_html: &mut String,
                          cur_title: &mut String| {
         let trimmed = cur_html.trim();
-        if trimmed.is_empty() {
+        if !html_has_visible_content(trimmed) {
             cur_html.clear();
             cur_title.clear();
             return;
         }
+        *body_section_num += 1;
         let idx = chapters.len();
         let title = if cur_title.trim().is_empty() {
-            format!("Section {}", idx + 1)
+            format!("Section {}", *body_section_num)
         } else {
             cur_title.trim().to_string()
         };
@@ -361,7 +582,7 @@ fn convert_fb2_nodes_to_html(xml: &str, book_id: &str) -> (Vec<BookChapter>, Vec
                     "section" => {
                         section_depth += 1;
                         if section_depth == 1 && !cur_html.trim().is_empty() {
-                            flush_chapter(&mut chapters, &mut toc, &mut cur_html, &mut cur_title);
+                            flush_chapter(&mut chapters, &mut toc, &mut body_section_num, &mut cur_html, &mut cur_title);
                         }
                     }
                     "title" => {
@@ -407,6 +628,22 @@ fn convert_fb2_nodes_to_html(xml: &str, book_id: &str) -> (Vec<BookChapter>, Vec
                             } else {
                                 cur_html.push_str(&format!(r#"<a href="{}">"#, html_escape(&href)));
                             }
+                        }
+                    }
+                    "image" => {
+                        let mut href = String::new();
+                        for a in e.attributes().flatten() {
+                            let k = String::from_utf8_lossy(a.key.as_ref()).to_ascii_lowercase();
+                            if k.ends_with("href") {
+                                href = a.unescape_value().map(|x| x.into_owned()).unwrap_or_default();
+                            }
+                        }
+                        let id = href.trim_start_matches('#');
+                        if !id.is_empty() {
+                            cur_html.push_str(&format!(
+                                r#"<figure class="book-figure"><img src="/api/book/{book_id}/res/{}" alt=""/></figure>"#,
+                                html_escape(id)
+                            ));
                         }
                     }
                     _ => {}
@@ -459,7 +696,7 @@ fn convert_fb2_nodes_to_html(xml: &str, book_id: &str) -> (Vec<BookChapter>, Vec
                 let local = String::from_utf8_lossy(e.local_name().as_ref()).to_ascii_lowercase();
                 if local == "body" {
                     if in_body && !in_notes_body {
-                        flush_chapter(&mut chapters, &mut toc, &mut cur_html, &mut cur_title);
+                        flush_chapter(&mut chapters, &mut toc, &mut body_section_num, &mut cur_html, &mut cur_title);
                     }
                     in_body = false;
                     in_notes_body = false;
@@ -486,7 +723,7 @@ fn convert_fb2_nodes_to_html(xml: &str, book_id: &str) -> (Vec<BookChapter>, Vec
                 match local.as_str() {
                     "section" => {
                         if section_depth == 1 {
-                            flush_chapter(&mut chapters, &mut toc, &mut cur_html, &mut cur_title);
+                            flush_chapter(&mut chapters, &mut toc, &mut body_section_num, &mut cur_html, &mut cur_title);
                         }
                         section_depth = section_depth.saturating_sub(1);
                     }
@@ -547,4 +784,94 @@ pub fn load_content(book_id: &str, path: &Path) -> Result<BookContent, String> {
         raw_url: None,
         description: meta.description,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fb2_emits_cover_and_annotation_chapters_and_drops_empty_body_sections() {
+        let tmp = std::env::temp_dir().join(format!(
+            "storm_reader_fb2_cover_annot_{}.fb2",
+            std::process::id()
+        ));
+        let fb2_xml = r##"<?xml version="1.0" encoding="utf-8"?>
+<FictionBook xmlns:l="http://www.w3.org/1999/xlink">
+  <description><title-info>
+    <author><first-name>Анна</first-name><last-name>Шторм</last-name></author>
+    <book-title>Северный ветер</book-title>
+    <annotation><p>Увлекательная история о путешествии на север.</p></annotation>
+    <coverpage><image l:href="#cover.jpg"/></coverpage>
+    <lang>ru</lang>
+  </title-info></description>
+  <body>
+    <section><empty-line/><p>   </p><p>&#160;</p></section>
+    <section><title><p>Глава 1</p></title><p>Первый абзац романа.</p></section>
+    <section><image l:href="#cover.jpg"/></section>
+  </body>
+  <binary id="cover.jpg" content-type="image/jpeg">/9j/4AAQSkZJRgABAQAAAQABAAD/</binary>
+</FictionBook>"##;
+        fs::write(&tmp, fb2_xml.as_bytes()).unwrap();
+        let content = load_content("fb-r23", &tmp).unwrap();
+        let _ = fs::remove_file(&tmp);
+
+        assert_eq!(content.chapters.len(), 4);
+        assert_eq!(content.chapters[0].index, 0);
+        assert_eq!(content.chapters[0].title, "Обложка");
+        assert!(
+            content.chapters[0].html.contains(
+                r#"<figure class="epub-cover-figure"><img class="epub-cover-img" src="/api/book/fb-r23/res/cover.jpg" alt=""/></figure>"#
+            ),
+            "cover html={}",
+            content.chapters[0].html
+        );
+        assert_eq!(content.chapters[1].index, 1);
+        assert_eq!(content.chapters[1].title, "Аннотация");
+        assert!(content.chapters[1].html.starts_with(r#"<section class="book-annotation-page">"#));
+        assert!(content.chapters[1].html.contains("Увлекательная история о путешествии на север."));
+        assert_eq!(content.chapters[2].index, 2);
+        assert_eq!(content.chapters[2].title, "Глава 1");
+        assert!(content.chapters[2].html.contains("Первый абзац романа."));
+        assert_eq!(content.chapters[3].index, 3);
+        assert!(content.chapters[3].html.contains("<img"));
+
+        assert_eq!(content.toc.len(), 4);
+        assert_eq!(content.toc[0].title, "Обложка");
+        assert_eq!(content.toc[0].chapter_index, 0);
+        assert_eq!(content.toc[1].title, "Аннотация");
+        assert_eq!(content.toc[1].chapter_index, 1);
+        assert_eq!(content.toc[2].title, "Глава 1");
+        assert_eq!(content.toc[2].chapter_index, 2);
+        assert_eq!(content.toc[3].chapter_index, 3);
+    }
+
+    #[test]
+    fn fb2_without_cover_binary_places_annotation_at_index_zero() {
+        let tmp = std::env::temp_dir().join(format!(
+            "storm_reader_fb2_annot_only_{}.fb2",
+            std::process::id()
+        ));
+        let fb2_xml = r##"<?xml version="1.0" encoding="utf-8"?>
+<FictionBook xmlns:l="http://www.w3.org/1999/xlink">
+  <description><title-info>
+    <book-title>No Cover Book</book-title>
+    <annotation><p>Annotation summary text.</p></annotation>
+    <coverpage><image l:href="#missing.jpg"/></coverpage>
+  </title-info></description>
+  <body>
+    <section><title><p>Chapter 1</p></title><p>Body text.</p></section>
+  </body>
+</FictionBook>"##;
+        fs::write(&tmp, fb2_xml.as_bytes()).unwrap();
+        let content = load_content("fb-nocov", &tmp).unwrap();
+        let _ = fs::remove_file(&tmp);
+
+        assert_eq!(content.chapters.len(), 2);
+        assert_eq!(content.chapters[0].index, 0);
+        assert_eq!(content.chapters[0].title, "Аннотация");
+        assert!(content.chapters[0].html.contains("Annotation summary text."));
+        assert_eq!(content.chapters[1].index, 1);
+        assert_eq!(content.chapters[1].title, "Chapter 1");
+    }
 }

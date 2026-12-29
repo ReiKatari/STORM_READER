@@ -488,7 +488,7 @@ void main() {
 `;
 
 // Outdoor weather plane behind real 3D recessed beveled leaded wood muntins!
-// Soft bokeh raindrops, sliding wet streaks, falling snow, angled hail pellets, lightning flashes, golden sunlit garden.
+// Multi-layer depth parallax, atmospheric clouds/mist/stars/sunbeams, lightning glow.
 const OUTDOOR_WIN_FRAG = `
 uniform sampler2D uMap;
 uniform float uHasMap;
@@ -496,6 +496,7 @@ uniform float uTime;
 uniform float uMode; // 0 warm/sun, 1 rain, 2 storm, 3 snow, 4 night, 5 hail
 uniform float uIntensity;
 uniform float uLightning;
+uniform vec2 uParallax;
 varying vec2 vUv;
 
 float hash21(vec2 p) {
@@ -504,96 +505,268 @@ float hash21(vec2 p) {
   return fract(p.x * p.y);
 }
 
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.52;
+  for (int i = 0; i < 4; i++) {
+    v += a * vnoise(p);
+    p = p * 2.03 + vec2(11.3, 7.1);
+    a *= 0.5;
+  }
+  return v;
+}
+
 void main() {
-  vec3 fallbackSky = mix(vec3(0.24, 0.30, 0.38), vec3(0.56, 0.64, 0.72), vUv.y);
-  vec3 bg = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : fallbackSky;
+  // Deep depth-parallax UV sampling safely inset inside high-res 832x1248 vista
+  vec2 pUv = clamp((vUv - 0.5) * 0.90 + 0.5 + uParallax, 0.004, 0.996);
+  vec3 fallbackSky = mix(vec3(0.24, 0.30, 0.38), vec3(0.56, 0.64, 0.72), pUv.y);
+  vec3 bg = uHasMap > 0.5 ? texture2D(uMap, pUv).rgb : fallbackSky;
 
   // Atmospheric grade per weather mode
-  if (uMode > 1.5 && uMode < 2.5) bg *= vec3(0.46, 0.52, 0.64);
-  else if (uMode > 0.5 && uMode < 1.5) bg *= vec3(0.68, 0.76, 0.86);
+  if (uMode > 1.5 && uMode < 2.5) bg *= vec3(0.46, 0.52, 0.65);
+  else if (uMode > 0.5 && uMode < 1.5) bg *= vec3(0.70, 0.78, 0.88);
   else if (uMode > 2.5 && uMode < 3.5) bg *= vec3(0.92, 0.96, 1.04);
-  else if (uMode > 3.5 && uMode < 4.5) bg *= vec3(0.20, 0.27, 0.46);
-  else if (uMode > 4.5) bg *= vec3(0.54, 0.62, 0.74);
-  else bg = mix(bg, bg * vec3(1.10, 1.03, 0.92), 0.55);
+  else if (uMode > 3.5 && uMode < 4.5) bg *= vec3(0.21, 0.28, 0.48);
+  else if (uMode > 4.5) bg *= vec3(0.56, 0.64, 0.76);
+  else bg = mix(bg, bg * vec3(1.09, 1.03, 0.93), 0.52);
 
-  if (uMode > 0.5 && uMode < 2.5) {
-    // Distant falling rain streaks
-    vec2 ruv = vUv * vec2(28.0, 6.2);
-    ruv.x += ruv.y * 0.24;
-    ruv.y += uTime * (uMode > 1.5 ? 6.8 : 4.1);
-    float id = hash21(floor(ruv));
-    vec2 f = fract(ruv);
-    float streak = smoothstep(0.085, 0.0, abs(f.x - id)) * smoothstep(0.0, 0.35, f.y) * smoothstep(1.0, 0.52, f.y);
-    bg += vec3(0.76, 0.86, 1.0) * streak * uIntensity * 0.44;
+  // Mid-depth drifting exterior clouds / valley mist / warm sunbeams (differential parallax 1.55x)
+  vec2 cUv = (vUv - 0.5) * 0.88 + 0.5 + uParallax * 1.55;
+  float cloudSpeed = (uMode > 1.5 && uMode < 2.5) ? 0.055 : (uMode > 4.5 ? 0.048 : 0.018);
+  float c1 = fbm(vec2(cUv.x * 3.4 + uTime * cloudSpeed, cUv.y * 2.2));
+  float c2 = fbm(vec2(cUv.x * 5.8 - uTime * cloudSpeed * 0.7, cUv.y * 3.6 + 4.1));
+  float skyMask = smoothstep(0.30, 0.82, cUv.y);
 
-    // Soft bokeh raindrops clinging and sliding slowly down wet outer glass
-    for (int layer = 0; layer < 2; layer++) {
-      float scX = layer == 0 ? 11.0 : 18.0;
-      float scY = layer == 0 ? 7.0 : 11.0;
-      vec2 g = vUv * vec2(scX, scY);
-      g.y += uTime * (layer == 0 ? 0.14 : 0.26);
-      vec2 cid = floor(g);
-      float rnd = hash21(cid + float(layer) * 41.3);
-      if (rnd > (layer == 0 ? 0.52 : 0.58)) {
-        vec2 lf = fract(g) - vec2(0.5);
-        vec2 off = vec2(hash21(cid + 7.1) - 0.5, hash21(cid + 19.3) - 0.5) * 0.48;
-        vec2 d = (lf - off) * vec2(1.0, 0.82);
-        float rad = mix(0.09, 0.19, fract(rnd * 11.7));
-        float dist = length(d);
-        float bead = smoothstep(rad, rad * 0.38, dist);
-        float spec = smoothstep(rad * 0.52, rad * 0.10, length(d - vec2(-rad * 0.25, rad * 0.26)));
-        vec3 refCol = bg * 1.18 + vec3(0.14, 0.18, 0.22);
-        bg = mix(bg, refCol, bead * 0.48 * uIntensity);
-        bg += vec3(0.84, 0.91, 1.0) * spec * 0.52 * uIntensity;
-      }
+  if (uMode < 0.5) {
+    // Golden sunlit exterior mist + diagonal soft sunbeams
+    float beam = sin((cUv.x * 4.2 - cUv.y * 2.8) + uTime * 0.14) * 0.5 + 0.5;
+    beam = pow(beam, 3.0) * smoothstep(0.18, 0.92, cUv.y) * smoothstep(0.98, 0.12, cUv.x);
+    bg += vec3(1.0, 0.91, 0.72) * (beam * 0.13 + c1 * skyMask * 0.06);
+  } else if (uMode > 3.5 && uMode < 4.5) {
+    // Twinkling stars + cool moonlit cloud veil
+    vec2 sg = cUv * vec2(52.0, 34.0);
+    vec2 sid = floor(sg);
+    float sr = hash21(sid + 13.7);
+    if (sr > 0.965) {
+      float sd = length(fract(sg) - 0.5);
+      float tw = 0.58 + 0.42 * sin(uTime * (1.8 + fract(sr * 19.3) * 2.8) + sr * 40.0);
+      float star = smoothstep(0.16, 0.02, sd) * tw * smoothstep(0.45, 0.80, cUv.y);
+      bg += vec3(0.86, 0.92, 1.0) * star * 0.75;
     }
-  } else if (uMode > 2.5 && uMode < 3.5) {
-    // Soft snow flakes
-    for (int k = 0; k < 2; k++) {
-      float sc = k == 0 ? 16.0 : 28.0;
-      vec2 suv = vUv * sc;
-      suv.x += sin(uTime * 0.55 + float(k) * 2.0 + suv.y * 0.4) * 0.38;
-      suv.y += uTime * (k == 0 ? 1.55 : 0.95);
-      float id = hash21(floor(suv) + float(k) * 19.0);
-      if (id > 0.46) {
-        vec2 f = fract(suv) - vec2(0.5);
-        float fl = smoothstep(0.20, 0.04, length(f));
-        bg += vec3(0.95, 0.98, 1.0) * fl * uIntensity * 0.72;
-      }
-    }
-  } else if (uMode > 4.5) {
-    // Angled multi-layer hail ice pellets
-    for (int k = 0; k < 2; k++) {
-      vec2 huv = vUv * vec2(k == 0 ? 18.0 : 28.0, k == 0 ? 10.0 : 15.0);
-      huv.x += huv.y * 0.25;
-      huv.y += uTime * (k == 0 ? 7.4 : 5.2);
-      vec2 cid = floor(huv);
-      float r1 = hash21(cid + float(k) * 31.7);
-      float r2 = hash21(cid * 1.7 + float(k) * 11.3);
-      if (r1 > (k == 0 ? 0.54 : 0.62)) {
-        vec2 f = fract(huv) - vec2(0.5);
-        vec2 off = vec2(r2 - 0.5, fract(r1 * 7.3) - 0.5) * 0.62;
-        vec2 d = (f - off) * vec2(1.9, 0.72);
-        float sz = mix(0.07, 0.16, fract(r1 * 13.1));
-        float pel = smoothstep(sz, sz * 0.22, length(d));
-        float tail = smoothstep(0.04, 0.0, abs(d.x)) * smoothstep(0.45, 0.0, abs(d.y - 0.16));
-        bg += (k == 0 ? vec3(0.92, 0.97, 1.0) : vec3(0.76, 0.86, 0.96)) * (pel * 0.88 + tail * 0.24) * uIntensity;
-      }
-    }
+    float moonD = length((cUv - vec2(0.72, 0.78)) * vec2(1.4, 1.0));
+    bg += vec3(0.55, 0.70, 0.98) * exp(-moonD * moonD * 18.0) * 0.32;
+    bg += vec3(0.28, 0.36, 0.56) * smoothstep(0.46, 0.84, c1) * skyMask * 0.16;
+  } else {
+    // Wet / stormy / snowy drifting atmospheric clouds & low horizon mist
+    vec3 cloudCol = (uMode > 2.5 && uMode < 3.5) ? vec3(0.86, 0.91, 0.98) : vec3(0.52, 0.60, 0.70);
+    float cloudAmt = smoothstep(0.42, 0.82, c1 * 0.65 + c2 * 0.35) * skyMask * (0.20 + 0.18 * uIntensity);
+    bg = mix(bg, cloudCol, cloudAmt);
+    float lowMist = smoothstep(0.42, 0.02, cUv.y) * (0.14 + 0.16 * uIntensity) * (0.65 + 0.35 * c2);
+    bg = mix(bg, cloudCol * 0.92, lowMist);
   }
 
-  // Subtle condensation mist near bottom glass edges during cold/wet weather
-  if (uMode > 0.5) {
-    float mist = smoothstep(0.22, 0.0, vUv.y) * 0.28 * uIntensity;
-    bg = mix(bg, vec3(0.68, 0.74, 0.82), mist);
-  }
-
-  // Lightning flash
+  // Distant volumetric lightning cloud illumination
   if (uLightning > 0.01) {
-    bg = mix(bg, vec3(0.92, 0.95, 1.0), clamp(uLightning * 0.78, 0.0, 0.85));
+    float lCloud = smoothstep(0.32, 0.78, c1) * smoothstep(0.25, 0.85, cUv.y);
+    bg = mix(bg, vec3(0.90, 0.95, 1.0), clamp(uLightning * (0.45 + 0.42 * lCloud), 0.0, 0.86));
   }
 
   gl_FragColor = vec4(clamp(bg, 0.0, 1.0), 1.0);
+}
+`;
+
+// Subtle recessed window glass pane overlay: sliding wet droplets, snow frost vignette, subtle reflection
+const BOOK_GLASS_FRAG = `
+uniform float uTime;
+uniform float uMode;
+uniform float uIntensity;
+uniform float uLightning;
+varying vec2 vUv;
+
+float gHash(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.5);
+  return fract(p.x * p.y);
+}
+
+void main() {
+  vec3 col = vec3(0.85, 0.92, 1.0);
+  float alpha = 0.0;
+
+  // Soft diagonal window pane glass sheen
+  float diag = smoothstep(0.42, 0.0, abs((vUv.x - 0.32) - (1.0 - vUv.y) * 0.45));
+  alpha += diag * 0.032;
+
+  if ((uMode > 0.5 && uMode < 2.5) || uMode > 4.5) {
+    // Realistic sliding raindrops & micro-beads clinging to outer glass
+    for (int layer = 0; layer < 2; layer++) {
+      float sx = layer == 0 ? 12.0 : 20.0;
+      float sy = layer == 0 ? 7.5 : 13.0;
+      vec2 g = vUv * vec2(sx, sy);
+      g.y += uTime * (layer == 0 ? 0.16 : 0.28);
+      vec2 cid = floor(g);
+      float rnd = gHash(cid + float(layer) * 37.3);
+      if (rnd > (layer == 0 ? 0.56 : 0.62)) {
+        vec2 lf = fract(g) - 0.5;
+        vec2 off = vec2(gHash(cid + 5.1) - 0.5, gHash(cid + 17.7) - 0.5) * 0.46;
+        vec2 d = (lf - off) * vec2(1.0, 0.78);
+        float rad = mix(0.08, 0.17, fract(rnd * 13.3));
+        float dist = length(d);
+        float bead = smoothstep(rad, rad * 0.35, dist);
+        float spec = smoothstep(rad * 0.48, rad * 0.08, length(d - vec2(-rad * 0.26, rad * 0.28)));
+        float trail = smoothstep(rad * 0.42, 0.0, abs(d.x)) * smoothstep(0.0, 0.42, -d.y) * smoothstep(0.55, 0.05, -d.y) * 0.22;
+        alpha += (bead * 0.14 + spec * 0.34 + trail) * uIntensity;
+        col = mix(col, vec3(0.92, 0.96, 1.0), spec);
+      }
+    }
+    float wetEdge = smoothstep(0.24, 0.0, vUv.y) * 0.16 * uIntensity;
+    alpha += wetEdge;
+  } else if (uMode > 2.5 && uMode < 3.5) {
+    // Crisp winter frost vignette framing glass corners
+    float edgeX = min(vUv.x, 1.0 - vUv.x);
+    float edgeY = min(vUv.y, 1.0 - vUv.y);
+    float rim = smoothstep(0.22, 0.0, min(edgeX, edgeY));
+    float crystal = gHash(floor(vUv * vec2(96.0, 64.0)));
+    alpha += rim * (0.20 + 0.16 * crystal) * (0.55 + 0.45 * uIntensity);
+    col = vec3(0.90, 0.96, 1.0);
+  }
+
+  if (uLightning > 0.01) {
+    alpha += uLightning * 0.08;
+    col = vec3(0.94, 0.97, 1.0);
+  }
+
+  gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.55));
+}
+`;
+
+// GPU-driven 3D outdoor rain streaks (strictly outside window glass pane)
+const BOOK_RAIN_VERT = `
+attribute vec3 aOffset;
+attribute float aSpeed;
+attribute float aSeed;
+uniform float uTime;
+uniform float uWind;
+uniform float uHeight;
+varying float vAlpha;
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  float t = fract(aSeed + uTime * aSpeed);
+  vec3 pos = aOffset;
+  pos.y = (0.5 - t) * uHeight;
+  pos.x += (t - 0.5) * uWind * uHeight;
+  float tilt = atan(uWind, 1.0);
+  float c = cos(tilt);
+  float s = sin(tilt);
+  vec2 r = vec2(position.x * c - position.y * s, position.x * s + position.y * c);
+  vec3 worldPos = pos + vec3(r.x, r.y, 0.0);
+  vAlpha = smoothstep(0.0, 0.10, t) * smoothstep(1.0, 0.88, t);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(worldPos, 1.0);
+}
+`;
+
+const BOOK_RAIN_FRAG = `
+uniform float uOpacity;
+uniform float uLightning;
+varying float vAlpha;
+varying vec2 vUv;
+void main() {
+  float core = smoothstep(0.5, 0.05, abs(vUv.x - 0.5));
+  float taper = smoothstep(0.0, 0.30, vUv.y) * smoothstep(1.0, 0.62, vUv.y);
+  vec3 col = mix(vec3(0.76, 0.87, 0.98), vec3(0.96, 0.98, 1.0), uLightning * 0.7);
+  gl_FragColor = vec4(col, core * taper * vAlpha * uOpacity);
+}
+`;
+
+// GPU-driven 3D depth-sorted drifting snowflakes
+const BOOK_SNOW_VERT = `
+attribute float aSize;
+attribute float aSpeed;
+attribute float aPhase;
+uniform float uTime;
+uniform float uPixelRatio;
+uniform float uHeight;
+varying float vAlpha;
+varying float vDepth;
+void main() {
+  float t = fract(aPhase + uTime * aSpeed);
+  vec3 p = position;
+  p.y = (0.5 - t) * uHeight;
+  p.x += sin(uTime * 0.95 + aPhase * 12.5 + p.y * 1.1) * 0.16;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vDepth = clamp((-mv.z - 2.4) / 3.2, 0.0, 1.0);
+  vAlpha = smoothstep(0.0, 0.12, t) * smoothstep(1.0, 0.86, t) * mix(0.95, 0.48, vDepth);
+  gl_PointSize = aSize * uPixelRatio * (5.2 / max(1.5, -mv.z));
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const BOOK_SNOW_FRAG = `
+uniform float uOpacity;
+varying float vAlpha;
+varying float vDepth;
+void main() {
+  float d = length(gl_PointCoord - 0.5);
+  float soft = smoothstep(0.5, 0.10, d);
+  float core = smoothstep(0.28, 0.0, d);
+  vec3 col = mix(vec3(0.96, 0.99, 1.0), vec3(0.80, 0.89, 0.98), vDepth * 0.5);
+  gl_FragColor = vec4(col, (soft * 0.68 + core * 0.32) * vAlpha * uOpacity);
+}
+`;
+
+// GPU-driven 3D glossy faceted tumbling hailstones (IcosahedronGeometry, zero blocky flat squares)
+const BOOK_HAIL_VERT = `
+attribute vec3 aOffset;
+attribute float aSpeed;
+attribute float aSeed;
+attribute float aScale;
+uniform float uTime;
+uniform float uWind;
+uniform float uHeight;
+varying vec3 vNormal;
+varying float vAlpha;
+void main() {
+  float t = fract(aSeed + uTime * aSpeed);
+  float a = uTime * (4.2 + aSeed * 5.0) + aSeed * 19.0;
+  float ca = cos(a), sa = sin(a);
+  float cb = cos(a * 0.73), sb = sin(a * 0.73);
+  vec3 p = position * aScale;
+  p = vec3(p.x * ca - p.z * sa, p.y, p.x * sa + p.z * ca);
+  p = vec3(p.x, p.y * cb - p.z * sb, p.y * sb + p.z * cb);
+  vec3 n = normal;
+  n = vec3(n.x * ca - n.z * sa, n.y, n.x * sa + n.z * ca);
+  n = vec3(n.x, n.y * cb - n.z * sb, n.y * sb + n.z * cb);
+  vec3 cPos = aOffset;
+  cPos.y = (0.5 - t) * uHeight;
+  cPos.x += (t - 0.5) * uWind * uHeight;
+  vNormal = normalize(normalMatrix * n);
+  vAlpha = smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.90, t);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(cPos + p, 1.0);
+}
+`;
+
+const BOOK_HAIL_FRAG = `
+uniform float uOpacity;
+varying vec3 vNormal;
+varying float vAlpha;
+void main() {
+  vec3 lDir = normalize(vec3(-0.4, 0.75, 0.55));
+  float diff = max(0.0, dot(normalize(vNormal), lDir));
+  float spec = pow(max(0.0, dot(reflect(-lDir, normalize(vNormal)), vec3(0.0, 0.0, 1.0))), 18.0);
+  vec3 col = mix(vec3(0.58, 0.72, 0.86), vec3(0.95, 0.99, 1.0), diff * 0.78 + 0.22) + vec3(0.95, 0.98, 1.0) * spec * 0.85;
+  gl_FragColor = vec4(col, vAlpha * uOpacity);
 }
 `;
 
@@ -1461,11 +1634,26 @@ class SanctuaryBookEngine {
     this.readyPromise = Promise.resolve();
     this.onBackToShelf = null;
 
-    // Reusable scratch vectors
+    // Reusable scratch vectors & colors (zero per-frame heap allocations)
     this._tmpCamPos = new THREE.Vector3();
     this._tmpCamLook = new THREE.Vector3();
     this._tmpLookCur = new THREE.Vector3().copy(BASE_CAM_LOOK);
     this._tmpOffset = new THREE.Vector3();
+    this._tmpLightningCol = new THREE.Color(0xdbeafe);
+    this._hearthMix = 1.0;
+    this._lastTurnT = null;
+    this._lastOutdoorParticleMode = null;
+    this.windowHitPlane = null;
+    this.outdoorGlassMesh = null;
+    this.outdoorGlassMat = null;
+    this.outdoorParticles = null;
+    this.outdoorParticlesMat = null;
+    this.tooltipEl = null;
+    this._dprCap = 1.5;
+    this._curDpr = 1.5;
+    this._avgFrameMs = 16.0;
+    this._lastFrameTs = 0;
+    this._dprCheckCount = 0;
   }
 
   _trackGeo(g) { if (g) this.disposedGeos.add(g); return g; }
@@ -1477,6 +1665,102 @@ class SanctuaryBookEngine {
 
   t(key) {
     return this.app ? this.app.t(key) : key;
+  }
+
+  tf(key, fallback) {
+    const v = this.t(key);
+    return (!v || v === key) ? fallback : v;
+  }
+
+  _showTooltip(title, hint, clientX, clientY) {
+    if (!this.tooltipEl || !this.container) return;
+    const rect = this.container.getBoundingClientRect();
+    const x = Math.min(Math.max(14, clientX - rect.left + 16), Math.max(14, rect.width - 250));
+    const y = Math.min(Math.max(14, clientY - rect.top - 12), Math.max(14, rect.height - 64));
+    this.tooltipEl.innerHTML = `<strong>${this.esc(title)}</strong>${hint ? `<span class="sanc-tt-hint">${this.esc(hint)}</span>` : ""}`;
+    this.tooltipEl.style.left = `${x}px`;
+    this.tooltipEl.style.top = `${y}px`;
+    this.tooltipEl.classList.remove("hidden");
+  }
+
+  _hideTooltip() {
+    if (this.tooltipEl) this.tooltipEl.classList.add("hidden");
+  }
+
+  _getPropTooltipInfo(propId) {
+    const ps = this.settings.prop_states || {};
+    const dragHint = this.tf("sanc_prop_drag_hint", "перетянуть - переставить");
+    if (propId === "candle") {
+      const lit = ps.candle_lit !== false;
+      return {
+        title: `${this.tf("sanc_prop_candle", "Свеча")} (${lit ? this.tf("sanc_state_lit", "горит") : this.tf("sanc_state_out", "погашена")})`,
+        hint: `${lit ? this.tf("sanc_click_snuff", "Клик - задуть") : this.tf("sanc_click_light", "Клик - зажечь")}, ${dragHint}`,
+      };
+    }
+    if (propId === "lampada") {
+      const lit = ps.lampada_lit !== false;
+      return {
+        title: `${this.tf("sanc_prop_lampada", "Лампада")} (${lit ? this.tf("sanc_state_lit", "горит") : this.tf("sanc_state_out", "погашена")})`,
+        hint: `${lit ? this.tf("sanc_click_snuff", "Клик - погасить") : this.tf("sanc_click_light", "Клик - зажечь")}, ${dragHint}`,
+      };
+    }
+    if (propId === "lamp") {
+      const on = this.settings.light_lamp !== false && ps.lamp_on !== false;
+      return {
+        title: `${this.tf("sanc_prop_lamp", "Настольная лампа")} (${on ? this.tf("sanc_state_on", "вкл.") : this.tf("sanc_state_off", "выкл.")})`,
+        hint: `${on ? this.tf("sanc_click_off", "Клик - выключить") : this.tf("sanc_click_on", "Клик - включить")}, ${dragHint}`,
+      };
+    }
+    if (propId === "coffee") {
+      const hot = ps.coffee_steam !== false;
+      return {
+        title: this.tf("sanc_prop_coffee", "Чашка кофе"),
+        hint: `${hot ? this.tf("sanc_click_cool", "Клик - убрать пар") : this.tf("sanc_click_warm", "Клик - подогреть")}, ${dragHint}`,
+      };
+    }
+    if (propId === "tea") {
+      const hot = ps.tea_steam !== false;
+      return {
+        title: this.tf("sanc_prop_tea", "Чашка чая"),
+        hint: `${hot ? this.tf("sanc_click_cool", "Клик - убрать пар") : this.tf("sanc_click_warm", "Клик - подогреть")}, ${dragHint}`,
+      };
+    }
+    if (propId === "hourglass") {
+      return {
+        title: this.tf("sanc_prop_hourglass", "Песочные часы"),
+        hint: `${this.tf("sanc_click_flip", "Клик - перевернуть")}, ${dragHint}`,
+      };
+    }
+    if (propId === "pocket_watch") {
+      const open = ps.watch_open !== false;
+      return {
+        title: this.tf("sanc_prop_watch", "Карманные часы"),
+        hint: `${open ? this.tf("sanc_click_close_lid", "Клик - закрыть крышку") : this.tf("sanc_click_open_lid", "Клик - открыть крышку")}, ${dragHint}`,
+      };
+    }
+    if (propId === "spectacles") {
+      const folded = Boolean(ps.glasses_folded);
+      return {
+        title: this.tf("sanc_prop_glasses", "Очки"),
+        hint: `${folded ? this.tf("sanc_click_unfold", "Клик - разложить") : this.tf("sanc_click_fold", "Клик - сложить")}, ${dragHint}`,
+      };
+    }
+    if (propId === "inkwell") {
+      return {
+        title: this.tf("sanc_prop_inkwell", "Чернильница с пером"),
+        hint: `${this.tf("sanc_click_dip", "Клик - обмакнуть перо")}, ${dragHint}`,
+      };
+    }
+    if (propId && propId.startsWith("plant_")) {
+      return {
+        title: this.tf("sanc_prop_plant", "Комнатное растение"),
+        hint: `${this.tf("sanc_click_water", "Клик - полить")}, ${dragHint}`,
+      };
+    }
+    return {
+      title: this.tf("sanc_prop_item", "Предмет"),
+      hint: dragHint,
+    };
   }
 
   esc(s) {
@@ -1585,10 +1869,12 @@ class SanctuaryBookEngine {
 
     container.innerHTML = `<div class="sanc-book-canvas" id="sancBookHost" style="touch-action:none"></div>
       <div class="sanc-mag-lens hidden" id="sancMagLens"><canvas width="210" height="210"></canvas></div>
+      <div class="sanc-tooltip hidden" id="sancBookTooltip"></div>
       <div class="sanctuary-hud-layer" id="sancBookHud"></div>`;
     this.host = container.querySelector("#sancBookHost");
     if (this.host) this.host.style.touchAction = "none";
     this.hudLayer = container.querySelector("#sancBookHud");
+    this.tooltipEl = container.querySelector("#sancBookTooltip");
     this.magEl = container.querySelector("#sancMagLens");
     this.magCanvas = this.magEl ? this.magEl.querySelector("canvas") : null;
 
@@ -1603,10 +1889,15 @@ class SanctuaryBookEngine {
       return;
     }
 
-    const isMobile = Boolean((app && app.isAndroid && app.isAndroid()) || window.innerWidth <= 820);
     const w = Math.max(320, (this.host && this.host.clientWidth) || container.clientWidth || window.innerWidth);
     const h = Math.max(240, (this.host && this.host.clientHeight) || container.clientHeight || window.innerHeight - 40);
-    this.renderer.setPixelRatio(Math.min(isMobile ? 1.5 : 2, window.devicePixelRatio || 1));
+    this._dprCap = Math.min(window.devicePixelRatio || 1, 1.5);
+    this._curDpr = this._dprCap;
+    this._avgFrameMs = 16.0;
+    this._lastFrameTs = 0;
+    this._dprCheckCount = 0;
+    this._hearthMix = this.settings.light_fire !== false ? 1.0 : 0.0;
+    this.renderer.setPixelRatio(this._curDpr);
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.touchAction = "none";
     this.renderer.shadowMap.enabled = true;
@@ -3080,12 +3371,13 @@ class SanctuaryBookEngine {
   _getPetSurfacePlacement(surfaceId, speciesOverride) {
     const id = surfaceId || this.getSurfDef().id;
     const sp = speciesOverride || this.settings.pet_species || "cat";
+    const standH = Number(this.deskPerch && this.deskPerch.userData && this.deskPerch.userData.perchBarY) || 0.78;
     if (id === "on_bed") {
       return {
         petX: 1.58, petY: 0.0, petZ: -1.16, petSize: 1.15,
         perchX: 3.10, perchY: 0.22, perchZ: -0.58,
         perches: [
-          { id: "nightstand_stand", x: 3.10, barY: 0.84, z: -0.58 },
+          { id: "nightstand_stand", x: 3.10, barY: 0.22 + standH, z: -0.58 },
           { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
           { id: "nightstand_left", x: -3.10, barY: 0.34, z: -0.75 },
           { id: "bed_corner", x: 1.75, barY: 0.12, z: -1.18 },
@@ -3098,7 +3390,7 @@ class SanctuaryBookEngine {
           petX: 1.88, petY: -0.34, petZ: 0.96, petSize: 1.15,
           perchX: 3.10, perchY: 0.0, perchZ: -0.58,
           perches: [
-            { id: "hand_table_r", x: 3.10, barY: 0.62, z: -0.58 },
+            { id: "hand_table_r", x: 3.10, barY: standH, z: -0.58 },
             { id: "hand_table_l", x: -3.10, barY: 0.32, z: -0.68 },
             { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
           ],
@@ -3108,7 +3400,7 @@ class SanctuaryBookEngine {
         petX: 4.05, petY: -0.42, petZ: -2.36, petSize: 1.48,
         perchX: 3.10, perchY: 0.0, perchZ: -0.58,
         perches: [
-          { id: "hand_table_r", x: 3.10, barY: 0.62, z: -0.58 },
+          { id: "hand_table_r", x: 3.10, barY: standH, z: -0.58 },
           { id: "hand_table_l", x: -3.10, barY: 0.32, z: -0.68 },
           { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
         ],
@@ -3120,7 +3412,7 @@ class SanctuaryBookEngine {
         petX: 3.92, petY: -1.60, petZ: -1.18, petSize: 1.55,
         perchX: 1.92, perchY: 0.0, perchZ: -0.90,
         perches: [
-          { id: "table_perch", x: 1.92, barY: 0.62, z: -0.90 },
+          { id: "table_perch", x: 1.92, barY: standH, z: -0.90 },
           { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
           { id: "table_left", x: -1.92, barY: 0.14, z: -0.65 },
           { id: "book_edge", x: 1.72, barY: 0.22, z: -1.14 },
@@ -3132,7 +3424,7 @@ class SanctuaryBookEngine {
       petX: 4.05, petY: -0.42, petZ: -2.36, petSize: 1.48,
       perchX: PERCH_POS.x, perchY: 0.0, perchZ: PERCH_POS.z,
       perches: [
-        { id: "desk_perch", x: PERCH_POS.x, barY: 0.62, z: PERCH_POS.z },
+        { id: "desk_perch", x: PERCH_POS.x, barY: standH, z: PERCH_POS.z },
         { id: "window_sill", x: -1.35, barY: 0.34, z: -3.02 },
         { id: "desk_lamp_side", x: -2.65, barY: 0.62, z: -0.86 },
         { id: "book_edge", x: 1.80, barY: 0.22, z: -1.18 },
@@ -3149,11 +3441,17 @@ class SanctuaryBookEngine {
       const on = enabled.has(id);
       if (node.grp) node.grp.visible = on;
       if (node.light) {
-        let lit = on;
-        if (id === "candle") lit = on && ps.candle_lit !== false;
-        else if (id === "lampada") lit = on && ps.lampada_lit !== false;
-        else if (id === "lamp") lit = on && this.settings.light_lamp !== false && ps.lamp_on !== false;
-        node.light.visible = lit;
+        if (!on) {
+          node.light.visible = false;
+          node._litMix = 0;
+        } else {
+          let lit = true;
+          if (id === "candle") lit = ps.candle_lit !== false;
+          else if (id === "lampada") lit = ps.lampada_lit !== false;
+          else if (id === "lamp") lit = this.settings.light_lamp !== false && ps.lamp_on !== false;
+          // Ensure light is visible when turning ON; let updateDeskProps3D smoothly fade down when turning OFF
+          if (lit) node.light.visible = true;
+        }
       }
     });
     if (this.props3d) {
@@ -3440,7 +3738,7 @@ class SanctuaryBookEngine {
     sillLip.receiveShadow = true;
     this.wallGroup.add(sillLip);
 
-    // Generous outdoor weather backdrop plane at z = -3.55 (wide 14.5x9.0, never clips at wide or zoom angles)
+    // Generous outdoor weather backdrop plane at z = -3.55 (wide 14.5x9.0, multi-layer parallax)
     this.outdoorMat = this._trackMat(new THREE.ShaderMaterial({
       vertexShader: BASIC_VERT,
       fragmentShader: OUTDOOR_WIN_FRAG,
@@ -3451,11 +3749,49 @@ class SanctuaryBookEngine {
         uMode: { value: 0 },
         uIntensity: { value: Number(this.settings.weather_intensity ?? 0.65) },
         uLightning: { value: 0 },
+        uParallax: { value: new THREE.Vector2(0, 0) },
       },
     }));
     this.outdoorMesh = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(14.5, 9.0)), this.outdoorMat);
     this.outdoorMesh.position.set(wCx, wCy, -3.55);
     this.wallGroup.add(this.outdoorMesh);
+
+    // Subtle recessed window glass pane overlay (raindrops, frost vignette, soft specular sheen)
+    this.outdoorGlassMat = this._trackMat(new THREE.ShaderMaterial({
+      vertexShader: BASIC_VERT,
+      fragmentShader: BOOK_GLASS_FRAG,
+      uniforms: {
+        uTime: { value: 0 },
+        uMode: { value: 0 },
+        uIntensity: { value: Number(this.settings.weather_intensity ?? 0.65) },
+        uLightning: { value: 0 },
+      },
+      transparent: true,
+      depthWrite: false,
+    }));
+    this.outdoorGlassMesh = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(wWidth, wHeight)), this.outdoorGlassMat);
+    this.outdoorGlassMesh.position.set(wCx, wCy, paneZ - 0.012);
+    this.outdoorGlassMesh.renderOrder = 2;
+    this.outdoorGlassMesh.userData.ignoreRaycast = true;
+    this.outdoorGlassMesh.userData.isFX = true;
+    this.wallGroup.add(this.outdoorGlassMesh);
+
+    // Direct-mouse invisible window click/hover hitbox covering the glass opening
+    const winHitMat = this._trackMat(new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+    }));
+    this.windowHitPlane = new THREE.Mesh(this._trackGeo(new THREE.PlaneGeometry(wWidth, wHeight)), winHitMat);
+    this.windowHitPlane.position.set(wCx, wCy, paneZ + 0.03);
+    this.windowHitPlane.userData.isWindowHit = true;
+    this.windowHitPlane.userData.ignoreRaycast = true;
+    this.windowHitPlane.userData.ignoreGrounding = true;
+    this.wallGroup.add(this.windowHitPlane);
+
+    this._windowBounds = { wCx, wCy, wWidth, wHeight, paneZ };
+    this._lastOutdoorParticleMode = null;
+    this._rebuildOutdoorParticles();
 
     // 100%-opaque beveled 3D leaded wood muntin bars at recessed window pane z = -3.18
     const addBar = (bw, bh, bd, x, y, z) => {
@@ -3586,6 +3922,160 @@ class SanctuaryBookEngine {
       this.sunbeamMats.push(bm);
     });
     this.wallGroup.add(this.sunbeamGroup);
+  }
+
+  _rebuildOutdoorParticles() {
+    if (!this.wallGroup || !this._windowBounds) return;
+    const mode = this.settings.light_window || "warm";
+    if (this._lastOutdoorParticleMode === mode && this.outdoorParticles) return;
+    this._lastOutdoorParticleMode = mode;
+
+    if (this.outdoorParticles) {
+      this.wallGroup.remove(this.outdoorParticles);
+      if (this.outdoorParticles.geometry) this.outdoorParticles.geometry.dispose();
+      if (this.outdoorParticles.material) this.outdoorParticles.material.dispose();
+      this.outdoorParticles = null;
+      this.outdoorParticlesMat = null;
+    }
+
+    const { wCx, wCy, wWidth, wHeight } = this._windowBounds;
+    const inten = Number(this.settings.weather_intensity ?? 0.65);
+    const spanW = wWidth + 1.2;
+    const spanH = wHeight + 0.9;
+
+    if (mode === "rain" || mode === "storm") {
+      const count = mode === "storm" ? 260 : 170;
+      const base = new THREE.PlaneGeometry(0.011, mode === "storm" ? 0.34 : 0.25);
+      const geo = new THREE.InstancedBufferGeometry();
+      geo.index = base.index;
+      geo.attributes.position = base.attributes.position;
+      geo.attributes.uv = base.attributes.uv;
+      const offs = new Float32Array(count * 3);
+      const speeds = new Float32Array(count);
+      const seeds = new Float32Array(count);
+      for (let i = 0; i < count; i++) {
+        offs[i * 3] = (Math.random() - 0.5) * spanW;
+        offs[i * 3 + 1] = 0;
+        offs[i * 3 + 2] = -0.08 - Math.random() * 0.22;
+        speeds[i] = (mode === "storm" ? 1.55 : 1.05) + Math.random() * 0.85;
+        seeds[i] = Math.random();
+      }
+      geo.setAttribute("aOffset", new THREE.InstancedBufferAttribute(offs, 3));
+      geo.setAttribute("aSpeed", new THREE.InstancedBufferAttribute(speeds, 1));
+      geo.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seeds, 1));
+      base.dispose();
+
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: BOOK_RAIN_VERT,
+        fragmentShader: BOOK_RAIN_FRAG,
+        uniforms: {
+          uTime: { value: this.elapsed || 0 },
+          uWind: { value: mode === "storm" ? -0.26 : -0.14 },
+          uHeight: { value: spanH },
+          uOpacity: { value: Math.max(0.18, inten * 0.72) },
+          uLightning: { value: this.lightningFlash || 0 },
+        },
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(wCx, wCy, -3.24);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 1;
+      mesh.userData.ignoreRaycast = true;
+      mesh.userData.isFX = true;
+      this.outdoorParticles = mesh;
+      this.outdoorParticlesMat = mat;
+      this.wallGroup.add(mesh);
+    } else if (mode === "snow") {
+      const count = 210;
+      const pos = new Float32Array(count * 3);
+      const sz = new Float32Array(count);
+      const sp = new Float32Array(count);
+      const ph = new Float32Array(count);
+      for (let i = 0; i < count; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * spanW;
+        pos[i * 3 + 1] = 0;
+        pos[i * 3 + 2] = -0.06 - Math.random() * 0.24;
+        sz[i] = 4.5 + Math.random() * 6.5;
+        sp[i] = 0.14 + Math.random() * 0.20;
+        ph[i] = Math.random();
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute("aSize", new THREE.BufferAttribute(sz, 1));
+      geo.setAttribute("aSpeed", new THREE.BufferAttribute(sp, 1));
+      geo.setAttribute("aPhase", new THREE.BufferAttribute(ph, 1));
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: BOOK_SNOW_VERT,
+        fragmentShader: BOOK_SNOW_FRAG,
+        uniforms: {
+          uTime: { value: this.elapsed || 0 },
+          uPixelRatio: { value: this._curDpr || 1.25 },
+          uHeight: { value: spanH },
+          uOpacity: { value: Math.max(0.24, inten * 0.88) },
+        },
+        transparent: true,
+        depthWrite: false,
+      });
+      const pts = new THREE.Points(geo, mat);
+      pts.position.set(wCx, wCy, -3.24);
+      pts.frustumCulled = false;
+      pts.renderOrder = 1;
+      pts.userData.ignoreRaycast = true;
+      pts.userData.isFX = true;
+      this.outdoorParticles = pts;
+      this.outdoorParticlesMat = mat;
+      this.wallGroup.add(pts);
+    } else if (mode === "hail") {
+      // Glossy faceted 3D IcosahedronGeometry tumbling hailstones (no blocky flat squares)
+      const count = 115;
+      const base = new THREE.IcosahedronGeometry(0.032, 0);
+      const geo = new THREE.InstancedBufferGeometry();
+      if (base.index) geo.index = base.index;
+      geo.attributes.position = base.attributes.position;
+      geo.attributes.normal = base.attributes.normal;
+      const offs = new Float32Array(count * 3);
+      const speeds = new Float32Array(count);
+      const seeds = new Float32Array(count);
+      const scales = new Float32Array(count);
+      for (let i = 0; i < count; i++) {
+        offs[i * 3] = (Math.random() - 0.5) * spanW;
+        offs[i * 3 + 1] = 0;
+        offs[i * 3 + 2] = -0.08 - Math.random() * 0.22;
+        speeds[i] = 1.45 + Math.random() * 0.95;
+        seeds[i] = Math.random();
+        scales[i] = 0.65 + Math.random() * 0.85;
+      }
+      geo.setAttribute("aOffset", new THREE.InstancedBufferAttribute(offs, 3));
+      geo.setAttribute("aSpeed", new THREE.InstancedBufferAttribute(speeds, 1));
+      geo.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seeds, 1));
+      geo.setAttribute("aScale", new THREE.InstancedBufferAttribute(scales, 1));
+      base.dispose();
+
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: BOOK_HAIL_VERT,
+        fragmentShader: BOOK_HAIL_FRAG,
+        uniforms: {
+          uTime: { value: this.elapsed || 0 },
+          uWind: { value: -0.22 },
+          uHeight: { value: spanH },
+          uOpacity: { value: Math.max(0.32, inten * 0.92) },
+        },
+        transparent: true,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(wCx, wCy, -3.24);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 1;
+      mesh.userData.ignoreRaycast = true;
+      mesh.userData.isFX = true;
+      this.outdoorParticles = mesh;
+      this.outdoorParticlesMat = mat;
+      this.wallGroup.add(mesh);
+    }
   }
 
   _makePageEdgeTexture() {
@@ -3886,6 +4376,9 @@ class SanctuaryBookEngine {
       roughness: 0.88,
       metalness: 0.0,
       side: THREE.FrontSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     }));
     this.turningBackMat = this._trackMat(new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -3893,6 +4386,9 @@ class SanctuaryBookEngine {
       roughness: 0.88,
       metalness: 0.0,
       side: THREE.BackSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
     }));
     this.turningFrontMesh = new THREE.Mesh(turnFrontGeo, this.turningFrontMat);
     this.turningFrontMesh.castShadow = true;
@@ -4205,27 +4701,35 @@ class SanctuaryBookEngine {
     const pos = new Float32Array(count * 3);
     const sz = new Float32Array(count);
     const al = new Float32Array(count);
+    const phSp = new Float32Array(count * 2);
     for (let i = 0; i < count; i++) {
-      const x = -3.4 + Math.random() * 6.4;
-      const y = 0.40 + Math.random() * 2.35;
-      const z = -3.1 + Math.random() * 4.5;
-      pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+      pos[i * 3] = -3.4 + Math.random() * 6.4;
+      pos[i * 3 + 1] = 0.40 + Math.random() * 2.35;
+      pos[i * 3 + 2] = -3.1 + Math.random() * 4.5;
       sz[i] = 3.2 + Math.random() * 5.6;
       al[i] = 0.09 + Math.random() * 0.17;
-      this.dustData.push({ bx: x, by: y, bz: z, ph: Math.random() * Math.PI * 2, sp: 0.22 + Math.random() * 0.28 });
+      phSp[i * 2] = Math.random() * Math.PI * 2;
+      phSp[i * 2 + 1] = 0.22 + Math.random() * 0.28;
     }
     const geo = this._trackGeo(new THREE.BufferGeometry());
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("aSize", new THREE.BufferAttribute(sz, 1));
     geo.setAttribute("aAlpha", new THREE.BufferAttribute(al, 1));
+    geo.setAttribute("aPhaseSpeed", new THREE.BufferAttribute(phSp, 2));
     const mat = this._trackMat(new THREE.ShaderMaterial({
       vertexShader: `
-        attribute float aSize; attribute float aAlpha;
+        attribute float aSize;
+        attribute float aAlpha;
+        attribute vec2 aPhaseSpeed;
         varying float vAlpha;
         uniform float uPixelRatio;
+        uniform float uTime;
         void main() {
           vAlpha = aAlpha;
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vec3 p = position;
+          p.x += sin(uTime * aPhaseSpeed.y + aPhaseSpeed.x) * 0.22;
+          p.y += cos(uTime * aPhaseSpeed.y * 0.8 + aPhaseSpeed.x) * 0.14;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_PointSize = aSize * uPixelRatio * (8.0 / max(2.2, -mv.z));
           gl_Position = projectionMatrix * mv;
         }
@@ -4238,7 +4742,10 @@ class SanctuaryBookEngine {
           gl_FragColor = vec4(1.0, 0.92, 0.78, soft * vAlpha);
         }
       `,
-      uniforms: { uPixelRatio: { value: this.renderer ? this.renderer.getPixelRatio() : 1 } },
+      uniforms: {
+        uPixelRatio: { value: this._curDpr || (this.renderer ? this.renderer.getPixelRatio() : 1) },
+        uTime: { value: this.elapsed || 0 },
+      },
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -4305,8 +4812,11 @@ class SanctuaryBookEngine {
       this.petRig.bounds.z = placement.petZ;
       this.petRig.size = isParrot ? 1.15 : (placement.petSize || 1.55);
       if (this.deskPerch && typeof this.petRig.setPerchAnchor === "function") {
-        const localBarY = Number(this.deskPerch.userData && this.deskPerch.userData.perchBarY) || 0.62;
+        const localBarY = Number(this.deskPerch.userData && this.deskPerch.userData.perchBarY) || 0.78;
         this.petRig.setPerchAnchor(placement.perchX, placement.perchY + localBarY, placement.perchZ);
+        if (Array.isArray(placement.perches) && placement.perches[0]) {
+          placement.perches[0].barY = placement.perchY + localBarY;
+        }
       }
       if (Array.isArray(placement.perches) && typeof this.petRig.setPerchPoints === "function") {
         this.petRig.setPerchPoints(placement.perches);
@@ -4493,13 +5003,22 @@ class SanctuaryBookEngine {
       });
     }
 
-    // Ensure prop lights obey visibility & interactive prop_states
+    // Ensure prop lights obey visibility & smooth fade via updateDeskProps3D
     if (this.props3d && this.props3d.lights) {
       const lights = this.props3d.lights;
       const ps = this.settings.prop_states || {};
-      if (lights.candle) lights.candle.visible = enabled.has("candle") && ps.candle_lit !== false;
-      if (lights.lampada) lights.lampada.visible = enabled.has("lampada") && ps.lampada_lit !== false;
-      if (lights.lamp) lights.lamp.visible = enabled.has("lamp") && this.settings.light_lamp !== false && ps.lamp_on !== false;
+      if (lights.candle) {
+        if (!enabled.has("candle")) lights.candle.visible = false;
+        else if (ps.candle_lit !== false) lights.candle.visible = true;
+      }
+      if (lights.lampada) {
+        if (!enabled.has("lampada")) lights.lampada.visible = false;
+        else if (ps.lampada_lit !== false) lights.lampada.visible = true;
+      }
+      if (lights.lamp) {
+        if (!enabled.has("lamp")) lights.lamp.visible = false;
+        else if (this.settings.light_lamp !== false && ps.lamp_on !== false) lights.lamp.visible = true;
+      }
     }
 
     if (this.petRig && typeof this.petRig.setLighting === "function") {
@@ -4512,10 +5031,21 @@ class SanctuaryBookEngine {
       });
     }
 
+    const mMap = { warm: 0, sun: 0, rain: 1, storm: 2, snow: 3, night: 4, hail: 5 };
+    const modeNum = mMap[win] ?? 0;
+    const wInten = Number(this.settings.weather_intensity ?? 0.65);
     if (this.outdoorMat) {
-      const mMap = { warm: 0, sun: 0, rain: 1, storm: 2, snow: 3, night: 4, hail: 5 };
-      this.outdoorMat.uniforms.uMode.value = mMap[win] ?? 0;
-      this.outdoorMat.uniforms.uIntensity.value = Number(this.settings.weather_intensity ?? 0.65);
+      this.outdoorMat.uniforms.uMode.value = modeNum;
+      this.outdoorMat.uniforms.uIntensity.value = wInten;
+    }
+    if (this.outdoorGlassMat) {
+      this.outdoorGlassMat.uniforms.uMode.value = modeNum;
+      this.outdoorGlassMat.uniforms.uIntensity.value = wInten;
+    }
+    this._rebuildOutdoorParticles();
+    if (this.outdoorParticlesMat && this.outdoorParticlesMat.uniforms && this.outdoorParticlesMat.uniforms.uOpacity) {
+      const scale = win === "snow" ? 0.88 : (win === "hail" ? 0.92 : 0.72);
+      this.outdoorParticlesMat.uniforms.uOpacity.value = Math.max(0.20, wInten * scale);
     }
   }
 
@@ -4554,6 +5084,7 @@ class SanctuaryBookEngine {
     this.texTurnF.needsUpdate = true;
     this.texTurnB.needsUpdate = true;
     this.turningGroup.visible = true;
+    this._lastTurnT = null;
     this.flipAnim = { dir: dir > 0 ? 1 : -1, t: dir > 0 ? 0.0 : 1.0, targetLeft, frozen: false };
     // Realistic air gust sweeping across candle flame & steam during page flip!
     this.pageGustX = dir > 0 ? -1.45 : 1.35;
@@ -4574,11 +5105,14 @@ class SanctuaryBookEngine {
     this.texTurnF.needsUpdate = true;
     this.texTurnB.needsUpdate = true;
     this.turningGroup.visible = true;
+    this._lastTurnT = null;
     this.flipAnim = { dir: 1, t: Math.max(0.05, Math.min(0.95, progress)), targetLeft, frozen: true };
     this._applyTurnMesh(this.flipAnim.t);
   }
 
   _applyTurnMesh(t) {
+    if (this._lastTurnT !== null && Math.abs(t - this._lastTurnT) < 0.0004) return;
+    this._lastTurnT = t;
     // Rotate +PI around +Z: (x > 0, y = 0) arcs UP through +Y at t = 0.5 and lands at (-x, y = 0) at t = 1.0
     const theta = Math.PI * t;
     this.turningGroup.rotation.z = theta;
@@ -4595,12 +5129,21 @@ class SanctuaryBookEngine {
                        + t * (BOARD_T + this.curTL - this.curGutterY)) * Math.pow(s, 0.45);
       const ly = (stackLift + bookArchY(s, this.curArch)) * cosT - Math.pow(s, 1.55) * 0.28 * sinT * dirSign;
       fPos.setY(i, ly);
-      bPos.setY(i, ly - 0.0014);
+      bPos.setY(i, ly - 0.0028);
     }
     fPos.needsUpdate = true;
     bPos.needsUpdate = true;
     this.turningFrontMesh.geometry.computeVertexNormals();
-    this.turningBackMesh.geometry.computeVertexNormals();
+    const fNrm = this.turningFrontMesh.geometry.attributes.normal;
+    const bNrm = this.turningBackMesh.geometry.attributes.normal;
+    if (fNrm && bNrm && fNrm.array.length === bNrm.array.length) {
+      const fa = fNrm.array;
+      const ba = bNrm.array;
+      for (let i = 0; i < fa.length; i++) ba[i] = fa[i];
+      bNrm.needsUpdate = true;
+    } else {
+      this.turningBackMesh.geometry.computeVertexNormals();
+    }
     if (this.pageUniformsL) this.pageUniformsL.uFlipShadow.value = t > 0.5 ? sinT : 0.0;
     if (this.pageUniformsR) this.pageUniformsR.uFlipShadow.value = t <= 0.5 ? sinT : 0.0;
   }
@@ -4833,6 +5376,33 @@ class SanctuaryBookEngine {
     }
     this.rafId = requestAnimationFrame(() => this._loop());
     if (document.hidden || this._contextLost) return;
+    const nowPerf = performance.now();
+    if (this._lastFrameTs > 0) {
+      const fMs = Math.min(80, Math.max(4, nowPerf - this._lastFrameTs));
+      this._avgFrameMs = this._avgFrameMs * 0.92 + fMs * 0.08;
+      this._dprCheckCount++;
+      if (this._dprCheckCount >= 45 && this.renderer) {
+        this._dprCheckCount = 0;
+        let nextDpr = this._curDpr;
+        if (this._avgFrameMs > 20.5 && this._curDpr > 0.85) {
+          nextDpr = Math.max(0.85, Number((this._curDpr - 0.15).toFixed(2)));
+        } else if (this._avgFrameMs < 13.5 && this._curDpr < this._dprCap) {
+          nextDpr = Math.min(this._dprCap, Number((this._curDpr + 0.10).toFixed(2)));
+        }
+        if (Math.abs(nextDpr - this._curDpr) > 0.02) {
+          this._curDpr = nextDpr;
+          this.renderer.setPixelRatio(this._curDpr);
+          if (this.dustMotes && this.dustMotes.material && this.dustMotes.material.uniforms) {
+            this.dustMotes.material.uniforms.uPixelRatio.value = this._curDpr;
+          }
+          if (this.outdoorParticlesMat && this.outdoorParticlesMat.uniforms && this.outdoorParticlesMat.uniforms.uPixelRatio) {
+            this.outdoorParticlesMat.uniforms.uPixelRatio.value = this._curDpr;
+          }
+        }
+      }
+    }
+    this._lastFrameTs = nowPerf;
+
     const dt = Math.min(0.05, this.clock.getDelta());
     this.elapsed += dt;
     const t = this.elapsed;
@@ -4851,8 +5421,13 @@ class SanctuaryBookEngine {
       this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.0);
     }
 
-    const flick = 0.86 + 0.12 * Math.sin(t * 7.3) + 0.06 * Math.sin(t * 17.9);
+    // Smooth low-pass organic firelight (0.9..2.8 Hz, zero harsh high-freq strobing)
+    const flick = 0.90 + 0.055 * Math.sin(t * 1.15) + 0.032 * Math.sin(t * 1.95 + 1.4) + 0.018 * Math.sin(t * 2.75 + 2.9);
     const bright = Math.max(0.4, Math.min(1.45, Number(this.settings.light_level ?? 1.0)));
+
+    // Smoothly lerp hearth intensity ON/OFF
+    const targetHearth = this.settings.light_fire !== false ? 1.0 : 0.0;
+    this._hearthMix += (targetHearth - this._hearthMix) * (1 - Math.exp(-dt * 6.5));
 
     // Decay tabletop mouse air-wake & page-turn gust smoothly
     this.mouseWorldVx *= Math.exp(-dt * 9.5);
@@ -4863,18 +5438,32 @@ class SanctuaryBookEngine {
       ? (Math.sin(t * 1.9) * 0.55 + Math.sin(t * 4.3) * 0.25) * Number(this.settings.weather_intensity ?? 0.65)
       : 0;
 
-    if (this.hearthLight && this.hearthLight.visible) {
-      this.hearthLight.intensity = (1.35 + 0.25 * (flick - 0.86)) * bright;
+    if (this.hearthLight) {
+      this.hearthLight.visible = this._hearthMix > 0.005;
+      this.hearthLight.intensity = (1.35 + 0.20 * (flick - 0.90)) * bright * this._hearthMix;
     }
     if (this.keyLight && typeof this._baseKeyIntensity === "number") {
       this.keyLight.intensity = this._baseKeyIntensity + this.lightningFlash * 2.2;
       if (this._baseKeyColor) {
-        this.keyLight.color.copy(this._baseKeyColor).lerp(new THREE.Color(0xdbeafe), this.lightningFlash * 0.65);
+        this.keyLight.color.copy(this._baseKeyColor).lerp(this._tmpLightningCol, this.lightningFlash * 0.65);
       }
     }
+    const parX = ((this.camera ? this.camera.position.x : 0) * -0.0085) + (this.mouseNdc.x * 0.012);
+    const parY = ((this.camera ? (this.camera.position.y - 2.2) : 0) * -0.0065) + (this.mouseNdc.y * 0.009);
     if (this.outdoorMat) {
       this.outdoorMat.uniforms.uTime.value = t;
       this.outdoorMat.uniforms.uLightning.value = this.lightningFlash;
+      this.outdoorMat.uniforms.uParallax.value.set(parX, parY);
+    }
+    if (this.outdoorGlassMat) {
+      this.outdoorGlassMat.uniforms.uTime.value = t;
+      this.outdoorGlassMat.uniforms.uLightning.value = this.lightningFlash;
+    }
+    if (this.outdoorParticlesMat && this.outdoorParticlesMat.uniforms) {
+      this.outdoorParticlesMat.uniforms.uTime.value = t;
+      if (this.outdoorParticlesMat.uniforms.uLightning) {
+        this.outdoorParticlesMat.uniforms.uLightning.value = this.lightningFlash;
+      }
     }
     if (this.sunbeamMats && this.sunbeamMats.length) {
       const baseOp = typeof this._baseBeamOpacity === "number" ? this._baseBeamOpacity : 0.06;
@@ -4951,17 +5540,11 @@ class SanctuaryBookEngine {
       this.petRig.update(dt, t);
     }
 
-    // Animate drifting atmospheric dust motes
+    // GPU-driven drifting atmospheric dust motes (zero per-frame CPU buffer uploads)
     if (this.dustMotes) {
       this.dustMotes.visible = (this.viewMode !== "window");
-      if (this.dustMotes.visible && this.dustData.length) {
-        const dArr = this.dustMotes.geometry.attributes.position.array;
-        for (let i = 0; i < this.dustData.length; i++) {
-          const d = this.dustData[i];
-          dArr[i * 3] = d.bx + Math.sin(t * d.sp + d.ph) * 0.22;
-          dArr[i * 3 + 1] = d.by + Math.cos(t * d.sp * 0.8 + d.ph) * 0.14;
-        }
-        this.dustMotes.geometry.attributes.position.needsUpdate = true;
+      if (this.dustMotes.visible && this.dustMotes.material && this.dustMotes.material.uniforms) {
+        this.dustMotes.material.uniforms.uTime.value = t;
       }
     }
 
@@ -5132,6 +5715,34 @@ class SanctuaryBookEngine {
     return petHit;
   }
 
+  _hitWindow(rc) {
+    if (!this.windowHitPlane || !this.wallGroup || !this.wallGroup.visible) return null;
+    const hits = rc.intersectObject(this.windowHitPlane, false);
+    if (!hits.length) return null;
+    const winDist = hits[0].distance;
+    const occluders = [this.bookRoot, this.surfaceGroup].filter(Boolean);
+    if (occluders.length) {
+      const occ = rc.intersectObjects(occluders, true);
+      for (let i = 0; i < occ.length; i++) {
+        let cur = occ[i].object;
+        let vis = true;
+        let ign = false;
+        while (cur) {
+          if (!cur.visible) { vis = false; break; }
+          if (cur.userData && (cur.userData.ignoreRaycast || cur.userData.isFX || cur.userData.isContactAO)) {
+            ign = true;
+            break;
+          }
+          cur = cur.parent;
+        }
+        if (!vis || ign) continue;
+        if (occ[i].distance < winDist - 0.05) return null;
+        break;
+      }
+    }
+    return hits[0];
+  }
+
   bindEvents(dom) {
     this._dom = dom;
     this._onResize = () => {
@@ -5140,8 +5751,9 @@ class SanctuaryBookEngine {
       if (!host) return;
       const w = Math.max(320, host.clientWidth || window.innerWidth);
       const h = Math.max(240, host.clientHeight || window.innerHeight - 40);
-      const isMobile = Boolean((this.app && this.app.isAndroid && this.app.isAndroid()) || window.innerWidth <= 820);
-      this.renderer.setPixelRatio(Math.min(isMobile ? 1.5 : 2, window.devicePixelRatio || 1));
+      this._dprCap = Math.min(window.devicePixelRatio || 1, 1.5);
+      this._curDpr = Math.min(this._curDpr || this._dprCap, this._dprCap);
+      this.renderer.setPixelRatio(this._curDpr);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h, false);
@@ -5173,6 +5785,8 @@ class SanctuaryBookEngine {
       }
       if (this.viewMode === "window") {
         this.viewMode = "book";
+        this._applySeatingVisual();
+        this._hideTooltip();
         this.renderHud();
         return;
       }
@@ -5196,6 +5810,7 @@ class SanctuaryBookEngine {
       if (this.activeTool === "cursor") {
         const ph = this._hitProp(this.raycaster);
         if (ph) {
+          this._hideTooltip();
           const px = ph.node.phys ? ph.node.phys.x : ph.node.grp.position.x;
           const pz = ph.node.phys ? ph.node.phys.z : ph.node.grp.position.z;
           const planeY = ph.node.phys ? ph.node.phys.surfaceY : 0.0;
@@ -5223,13 +5838,23 @@ class SanctuaryBookEngine {
 
         // Interactive petting ONLY when no prop was hit AND pet is not occluded behind furniture
         if (this._hitVisiblePet(this.raycaster)) {
+          this._hideTooltip();
           this.petRig.stroke(0.18);
           return;
         }
       }
 
       const hit = this._hitPage(this.raycaster);
-      if (!hit) return;
+      if (!hit) {
+        // Direct-mouse click on 3D window opens window look view
+        if (this.activeTool === "cursor" && this._hitWindow(this.raycaster)) {
+          this.viewMode = "window";
+          this._applySeatingVisual();
+          this._hideTooltip();
+          this.renderHud();
+        }
+        return;
+      }
 
       if (this.activeTool === "cursor") {
         if (hit.side === "right" && hit.u > 0.62) this.turnPage(1);
@@ -5358,17 +5983,39 @@ class SanctuaryBookEngine {
         return;
       }
 
-      if (this.activeTool === "cursor" && this._hitProp(this.raycaster)) {
-        dom.style.cursor = "grab";
+      if (this.viewMode === "window") {
+        dom.style.cursor = "zoom-out";
+        this._showTooltip(
+          this.tf("sanc_window_title", "Окно кабинета"),
+          this.tf("sanc_window_back_hint", "Клик - вернуться к книге"),
+          ev.clientX,
+          ev.clientY
+        );
         return;
       }
 
-      if (this.activeTool === "cursor" && this._hitVisiblePet(this.raycaster)) {
-        dom.style.cursor = "grab";
-        return;
+      if (this.activeTool === "cursor") {
+        const ph = this._hitProp(this.raycaster);
+        if (ph) {
+          dom.style.cursor = "grab";
+          const tip = this._getPropTooltipInfo(ph.id);
+          this._showTooltip(tip.title, tip.hint, ev.clientX, ev.clientY);
+          return;
+        }
+        if (this._hitVisiblePet(this.raycaster)) {
+          dom.style.cursor = "pointer";
+          this._showTooltip(
+            this.tf("sanc_pet_title", "Питомец"),
+            this.tf("sanc_pet_hint", "Клик - погладить"),
+            ev.clientX,
+            ev.clientY
+          );
+          return;
+        }
       }
 
       if (this.drawingState) {
+        this._hideTooltip();
         const hit = this._hitPage(this.raycaster);
         if (hit && hit.pageIdx === this.drawingState.pageIdx) {
           if (this.drawingState.tool === "eraser") {
@@ -5417,9 +6064,24 @@ class SanctuaryBookEngine {
       }
 
       const hit = this._hitPage(this.raycaster);
-      if (this.activeTool !== "cursor" && hit) dom.style.cursor = "crosshair";
-      else if (hit && ((hit.side === "right" && hit.u > 0.62) || (hit.side === "left" && hit.u < 0.38))) dom.style.cursor = "pointer";
-      else dom.style.cursor = "default";
+      if (this.activeTool !== "cursor" && hit) {
+        this._hideTooltip();
+        dom.style.cursor = "crosshair";
+      } else if (hit && ((hit.side === "right" && hit.u > 0.62) || (hit.side === "left" && hit.u < 0.38))) {
+        this._hideTooltip();
+        dom.style.cursor = "pointer";
+      } else if (this.activeTool === "cursor" && !hit && this._hitWindow(this.raycaster)) {
+        dom.style.cursor = "zoom-in";
+        this._showTooltip(
+          this.tf("sanc_window_title", "Окно кабинета"),
+          this.tf("sanc_window_look_hint", "Клик - посмотреть в окно"),
+          ev.clientX,
+          ev.clientY
+        );
+      } else {
+        this._hideTooltip();
+        dom.style.cursor = "default";
+      }
     };
 
     this._onPointerUp = () => {
@@ -5457,28 +6119,39 @@ class SanctuaryBookEngine {
           }
           if (this._dom) this._dom.style.cursor = "grab";
         } else {
+          const aud = window.STORM_SANCTUARY_AUDIO;
           if (d.id === "hourglass") {
             this.hourglassFlipped = !this.hourglassFlipped;
+            if (aud) aud.playPropPlace("glass");
             this.renderHud();
           } else if (d.id === "candle") {
             this.togglePropState("candle_lit", true);
+            if (aud) aud.playFlameWhoosh(0.55);
           } else if (d.id === "lampada") {
             this.togglePropState("lampada_lit", true);
+            if (aud) aud.playFlameWhoosh(0.50);
           } else if (d.id === "lamp") {
             const curLamp = this.settings.light_lamp !== false && (this.settings.prop_states || {}).lamp_on !== false;
             this.setPropState("lamp_on", !curLamp);
+            if (aud) aud.playPropPlace("brass");
           } else if (d.id === "coffee") {
             this.togglePropState("coffee_steam", true);
+            if (aud) aud.playPropPlace("ceramic");
           } else if (d.id === "tea") {
             this.togglePropState("tea_steam", true);
+            if (aud) aud.playPropPlace("ceramic");
           } else if (d.id === "spectacles") {
             this.togglePropState("glasses_folded", false);
+            if (aud) aud.playPropPlace("brass");
           } else if (d.id === "pocket_watch") {
             this.togglePropState("watch_open", true);
+            if (aud) aud.playPropPlace("brass");
           } else if (d.id === "inkwell") {
             this.togglePropState("inkwell_dipped", true);
+            if (aud) aud.playPropPlace("glass");
           } else if (d.id.startsWith("plant_")) {
             this.waterPlants();
+            if (aud) aud.playPropPlace("ceramic");
           }
         }
       }
@@ -6471,6 +7144,18 @@ class SanctuaryBookEngine {
     }
     this.dustMotes = null;
     this.dustData = [];
+    if (this.outdoorParticles) {
+      if (this.outdoorParticles.geometry) this.outdoorParticles.geometry.dispose();
+      if (this.outdoorParticles.material) this.outdoorParticles.material.dispose();
+      this.outdoorParticles = null;
+      this.outdoorParticlesMat = null;
+    }
+    this.outdoorGlassMesh = null;
+    this.outdoorGlassMat = null;
+    this.windowHitPlane = null;
+    this._windowBounds = null;
+    this._lastOutdoorParticleMode = null;
+    this.tooltipEl = null;
     if (this._dom) {
       if (this._onPointerDown) this._dom.removeEventListener("pointerdown", this._onPointerDown);
       if (this._onPointerMove) this._dom.removeEventListener("pointermove", this._onPointerMove);

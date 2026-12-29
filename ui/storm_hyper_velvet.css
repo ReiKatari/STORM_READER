@@ -969,7 +969,6 @@ meter:not(.hv-raw)::-webkit-meter-even-less-good-value {
 
 .hv-chart-dot {
   fill: var(--accent);
-  filter: drop-shadow(0 0 5px rgba(var(--accent-rgb), 0.80));
 }
 
 /* ============================================================================

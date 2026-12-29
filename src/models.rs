@@ -253,6 +253,45 @@ pub struct EcosystemProfile {
     pub appearance_changed_at: String,
 }
 
+fn default_book_pose() -> String {
+    "stand".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ShelfBookPlacement {
+    #[serde(default)]
+    pub shelf_id: usize,
+    #[serde(default)]
+    pub x_norm: f32,
+    #[serde(default)]
+    pub z_off: f32,
+    #[serde(default)]
+    pub yaw: f32,
+    #[serde(default)]
+    pub pitch: f32,
+    #[serde(default)]
+    pub roll: f32,
+    #[serde(default = "default_book_pose")]
+    pub pose: String,
+    #[serde(default)]
+    pub stack_y: f32,
+}
+
+impl Default for ShelfBookPlacement {
+    fn default() -> Self {
+        Self {
+            shelf_id: 0,
+            x_norm: 0.0,
+            z_off: 0.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            roll: 0.0,
+            pose: default_book_pose(),
+            stack_y: 0.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SanctuarySettings {
@@ -269,6 +308,8 @@ pub struct SanctuarySettings {
     pub sound_enabled: bool,
     pub shelf_mode: String,
     pub shelf_slots: std::collections::BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub shelf_placements: std::collections::BTreeMap<String, ShelfBookPlacement>,
     pub seating: String,
     pub surface: String,
     pub book_binding: String,
@@ -336,6 +377,7 @@ impl Default for SanctuarySettings {
             sound_enabled: true,
             shelf_mode: "auto".to_string(),
             shelf_slots: std::collections::BTreeMap::new(),
+            shelf_placements: std::collections::BTreeMap::new(),
             seating: "armchair".to_string(),
             surface: "desk".to_string(),
             book_binding: "sewn".to_string(),
@@ -1012,6 +1054,7 @@ pub enum UserEvent {
     HideToTray,
     MinimizeWindow,
     ToggleMaximizeWindow,
+    ToggleFullscreen,
     SetFullscreen(bool),
     ToggleCompact,
     DragWindow,
@@ -1283,5 +1326,42 @@ mod tests {
         assert_eq!(parsed2.plants.len(), 3);
         assert_eq!(parsed2.prop_states.get("candle_lit"), Some(&false));
         assert_eq!(parsed2.prop_states.get("lamp_on"), Some(&false));
+    }
+
+    #[test]
+    fn shelf_book_placement_serde_and_legacy_backcompat() {
+        let def_sc = SanctuarySettings::default();
+        assert!(def_sc.shelf_placements.is_empty());
+
+        // Legacy JSON without shelf_placements must deserialize cleanly
+        let legacy = r#"{"interior":"walnut_study","shelf_mode":"custom","shelf_slots":{"0":["b1"]}}"#;
+        let parsed_legacy: SanctuarySettings = serde_json::from_str(legacy).expect("legacy sanctuary");
+        assert!(parsed_legacy.shelf_placements.is_empty());
+
+        // Partial placement defaults pose to "stand" and numeric fields to 0
+        let partial: ShelfBookPlacement = serde_json::from_str(r#"{"shelf_id":2,"x_norm":0.42}"#).expect("partial");
+        assert_eq!(partial.shelf_id, 2);
+        assert!((partial.x_norm - 0.42).abs() < 1e-5);
+        assert_eq!(partial.pose, "stand");
+        assert_eq!(partial.stack_y, 0.0);
+
+        // Full placement roundtrip inside SanctuarySettings
+        let mut sc = SanctuarySettings::default();
+        sc.shelf_placements.insert(
+            "book_42".to_string(),
+            ShelfBookPlacement {
+                shelf_id: 1,
+                x_norm: 0.65,
+                z_off: -0.04,
+                yaw: 0.25,
+                pitch: 0.05,
+                roll: -0.12,
+                pose: "lean".to_string(),
+                stack_y: 0.18,
+            },
+        );
+        let serialized = serde_json::to_string(&sc).expect("serialize");
+        let roundtrip: SanctuarySettings = serde_json::from_str(&serialized).expect("roundtrip");
+        assert_eq!(roundtrip.shelf_placements.get("book_42"), sc.shelf_placements.get("book_42"));
     }
 }

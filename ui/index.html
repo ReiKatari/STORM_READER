@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="color-scheme" content="only light"/>
+  <meta name="theme-color" content="#f5f7fb"/>
   <title>STORM READER</title>
   <link rel="stylesheet" href="fonts.css"/>
   <link rel="stylesheet" href="storm_hyper_velvet.css"/>
@@ -32,6 +34,10 @@
       </div>
       <div class="titlebar-drag" id="titleDragMid"></div>
       <div class="titlebar-actions">
+        <button class="tb-sanc-btn" id="btnTitleSanctuary" type="button" data-i18n-title="tip_sanctuary_mode" data-i18n-aria="tip_sanctuary_mode" title="">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-amber)" fill-opacity="0.16" stroke="var(--ico-orange)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-amber)"/><rect x="5.5" y="5.2" width="3" height="6.8" rx="0.6" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/><rect x="9.8" y="6.2" width="3" height="5.8" rx="0.6" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-sky)"/><path d="M14.4 5.8l2.6 5.8" stroke="var(--ico-emerald)" stroke-width="2.1"/><rect x="5.5" y="13.8" width="3.2" height="5.2" rx="0.6" fill="var(--ico-cyan)" fill-opacity="0.32" stroke="var(--ico-cyan)"/><rect x="10.2" y="14.5" width="3.2" height="4.5" rx="0.6" fill="var(--ico-rose)" fill-opacity="0.32" stroke="var(--ico-rose)"/><circle cx="17.2" cy="16.4" r="1.7" fill="var(--ico-amber)" fill-opacity="0.45" stroke="var(--ico-amber)"/></svg>
+          <span class="tb-sanc-lbl" data-i18n="nav_sanctuary_cta">3D Шкаф</span>
+        </button>
         <button class="tb-search-btn" id="btnCmdPalette" type="button" data-i18n-title="tip_cmd_palette" data-i18n-aria="tip_cmd_palette" title="">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><path d="M8.2 8.2a4.5 4.5 0 0 1 5.6 0" stroke="var(--ico-cyan)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-indigo)" stroke-width="2.2"/></svg>
           <span class="tb-search-lbl" data-i18n="cmd_search_short">Поиск</span>
@@ -149,9 +155,10 @@
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" fill="var(--ico-cyan)" fill-opacity="0.24" stroke="var(--ico-cyan)"/><path d="M12 12v9" stroke="var(--ico-sky)"/><path d="m16 16-4-4-4 4" stroke="var(--ico-indigo)"/></svg>
                 <span class="nav-label" data-i18n="nav_publish">Публикация</span>
               </button>
-              <button class="nav-pill" data-nav="sanctuary" type="button">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="4" height="15" rx="0.8" fill="var(--ico-violet)" fill-opacity="0.26" stroke="var(--ico-violet)"/><rect x="10" y="6" width="4" height="13" rx="0.8" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/><rect x="16" y="3.5" width="4" height="15.5" rx="0.8" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><line x1="2" y1="20" x2="22" y2="20" stroke="var(--ico-orange)" stroke-width="2.2"/></svg>
+              <button class="nav-pill nav-pill-sanctuary" data-nav="sanctuary" type="button" data-i18n-title="tip_sanctuary_mode">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-amber)" fill-opacity="0.16" stroke="var(--ico-orange)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-amber)"/><rect x="5.5" y="5.2" width="3" height="6.8" rx="0.6" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/><rect x="9.8" y="6.2" width="3" height="5.8" rx="0.6" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-sky)"/><path d="M14.4 5.8l2.6 5.8" stroke="var(--ico-emerald)" stroke-width="2.1"/><rect x="5.5" y="13.8" width="3.2" height="5.2" rx="0.6" fill="var(--ico-cyan)" fill-opacity="0.32" stroke="var(--ico-cyan)"/><rect x="10.2" y="14.5" width="3.2" height="4.5" rx="0.6" fill="var(--ico-rose)" fill-opacity="0.32" stroke="var(--ico-rose)"/><circle cx="17.2" cy="16.4" r="1.7" fill="var(--ico-amber)" fill-opacity="0.45" stroke="var(--ico-amber)"/></svg>
                 <span class="nav-label" data-i18n="nav_sanctuary">Живой кабинет</span>
+                <span class="nav-badge nav-badge-3d">3D</span>
               </button>
               <button class="nav-pill" data-nav="guide" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" fill="var(--ico-teal)" fill-opacity="0.24" stroke="var(--ico-teal)"/></svg>
@@ -363,7 +370,7 @@
         <span class="sb-sep">|</span>
         <span class="tabular" id="stBarDesign">HYPERION 2026</span>
         <span class="sb-sep">|</span>
-        <span class="tabular mono" id="stBarVersion">1.0.22</span>
+        <span class="tabular mono" id="stBarVersion">1.0.23</span>
       </div>
     </footer>
   </div>

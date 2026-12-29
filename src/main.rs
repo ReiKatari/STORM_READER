@@ -10,14 +10,17 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use storm_reader_core::ipc::{handle_ipc, AppController, HostBridge, IpcMessage};
+use storm_reader_core::ipc::{
+    handle_ipc, AppController, HostBridge, IpcMessage, UI_READY_RECEIVED,
+};
 use storm_reader_core::library::LibraryEngine;
 use storm_reader_core::models::{self, UserEvent};
 use storm_reader_core::selfpub::SelfPubClient;
 use storm_reader_core::{selfpub, selfpub_meta, storage, taskbar, tray, updater, web};
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
-use tao::event::{Event, WindowEvent};
+use tao::event::{ElementState, Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::keyboard::{Key, KeyCode};
 use tao::platform::windows::WindowExtWindows;
 use tao::window::{Icon, ResizeDirection, Window, WindowBuilder};
 use windows_sys::core::BOOL;
@@ -36,10 +39,11 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows_sys::Win32::System::Threading::{AttachThreadInput, CreateMutexW, GetCurrentThreadId};
 use windows_sys::Win32::UI::HiDpi::{
-    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    SetProcessDpiAwarenessContext, SetThreadDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
+    TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, VK_F11,
 };
 use windows_sys::Win32::UI::Shell::{
     SHChangeNotify, SetCurrentProcessExplicitAppUserModelID, SHCNE_ASSOCCHANGED, SHCNF_IDLIST,
@@ -54,9 +58,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CS_VREDRAW, GWLP_WNDPROC, GWL_STYLE, HTMAXBUTTON, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST,
     IDC_HAND, MSGFLT_ALLOW, SIZE_MAXIMIZED, SIZE_RESTORED, SMTO_ABORTIFHUNG, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE,
-    SW_RESTORE, SW_SHOW, WM_ERASEBKGND, WM_MOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
-    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCPAINT, WM_NULL,
-    WM_PAINT, WM_SETCURSOR, WM_SIZE, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS,
+    SW_RESTORE, SW_SHOW, SW_SHOWNA, WM_ENDSESSION, WM_ERASEBKGND, WM_KEYDOWN, WM_MOVE,
+    WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+    WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCPAINT, WM_NULL, WM_PAINT, WM_QUERYENDSESSION,
+    WM_SETCURSOR, WM_SIZE, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS,
     WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME, WS_VISIBLE,
 };
 use wry::{DragDropEvent, WebContext, WebViewBuilder};
@@ -67,12 +72,63 @@ const WM_COPYDATA_MSG: u32 = 0x004A;
 const WM_DROPFILES_MSG: u32 = 0x0233;
 const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
 
+struct RawHwndParent(std::num::NonZeroIsize);
+
+impl tao::rwh_06::HasWindowHandle for RawHwndParent {
+    fn window_handle(
+        &self,
+    ) -> Result<tao::rwh_06::WindowHandle<'_>, tao::rwh_06::HandleError> {
+        let wh = tao::rwh_06::Win32WindowHandle::new(self.0);
+        Ok(unsafe {
+            tao::rwh_06::WindowHandle::borrow_raw(tao::rwh_06::RawWindowHandle::Win32(wh))
+        })
+    }
+}
+
+impl tao::rwh_06::HasDisplayHandle for RawHwndParent {
+    fn display_handle(
+        &self,
+    ) -> Result<tao::rwh_06::DisplayHandle<'_>, tao::rwh_06::HandleError> {
+        Ok(tao::rwh_06::DisplayHandle::windows())
+    }
+}
+
+fn new_owned_file_dialog(owner_hwnd: isize) -> rfd::FileDialog {
+    unsafe {
+        let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    let dlg = rfd::FileDialog::new();
+    if let Some(nz) = std::num::NonZeroIsize::new(owner_hwnd) {
+        let parent = RawHwndParent(nz);
+        dlg.set_parent(&parent)
+    } else {
+        dlg
+    }
+}
+
+fn rect_drifted_gt(
+    a: Option<(i32, i32, u32, u32)>,
+    b: Option<(i32, i32, u32, u32)>,
+    tol: i32,
+) -> bool {
+    match (a, b) {
+        (Some((ax, ay, aw, ah)), Some((bx, by, bw, bh))) => {
+            (ax - bx).abs() > tol
+                || (ay - by).abs() > tol
+                || (aw as i32 - bw as i32).abs() > tol
+                || (ah as i32 - bh as i32).abs() > tol
+        }
+        _ => false,
+    }
+}
+
 #[derive(Clone)]
 struct WindowDialogState {
     owner_hwnd: Arc<AtomicIsize>,
     maximized: Arc<AtomicBool>,
     fullscreen: Arc<AtomicBool>,
     dialog_open: Arc<AtomicBool>,
+    pre_dialog_rect: Arc<Mutex<Option<(i32, i32, u32, u32)>>>,
 }
 
 impl WindowDialogState {
@@ -82,29 +138,66 @@ impl WindowDialogState {
             maximized: Arc::new(AtomicBool::new(false)),
             fullscreen: Arc::new(AtomicBool::new(false)),
             dialog_open: Arc::new(AtomicBool::new(false)),
+            pre_dialog_rect: Arc::new(Mutex::new(None)),
         }
     }
 
-    fn begin_dialog(&self) -> (bool, bool) {
+    fn owner_hwnd(&self) -> isize {
+        self.owner_hwnd.load(Ordering::SeqCst)
+    }
+
+    fn begin_dialog(&self) -> (bool, bool, Option<(i32, i32, u32, u32)>) {
         self.dialog_open.store(true, Ordering::SeqCst);
-        let hwnd = self.owner_hwnd.load(Ordering::SeqCst);
-        let zoomed = if hwnd != 0 {
-            unsafe { IsZoomed(hwnd as HWND) != 0 }
+        let hwnd = self.owner_hwnd.load(Ordering::SeqCst) as HWND;
+        let valid_hwnd = !hwnd.is_null() && unsafe { IsWindow(hwnd) != 0 };
+        let zoomed = if valid_hwnd {
+            unsafe { IsZoomed(hwnd) != 0 }
         } else {
             false
         };
-        let was_max = self.maximized.load(Ordering::SeqCst) || zoomed;
-        let was_fs = self.fullscreen.load(Ordering::SeqCst);
-        (was_max, was_fs)
+        let was_fs =
+            IS_FULLSCREEN.load(Ordering::SeqCst) || self.fullscreen.load(Ordering::SeqCst);
+        let was_max = !was_fs && (self.maximized.load(Ordering::SeqCst) || zoomed);
+        let pre_rect = if valid_hwnd {
+            unsafe { read_window_outer_rect(hwnd) }
+        } else {
+            None
+        };
+        if let Ok(mut g) = self.pre_dialog_rect.lock() {
+            *g = pre_rect;
+        }
+        (was_max, was_fs, pre_rect)
     }
 
-    fn end_dialog(&self, proxy: &EventLoopProxy<UserEvent>, was_max: bool, was_fs: bool) {
+    fn end_dialog(
+        &self,
+        proxy: &EventLoopProxy<UserEvent>,
+        was_max: bool,
+        was_fs: bool,
+        pre_rect: Option<(i32, i32, u32, u32)>,
+    ) {
         self.dialog_open.store(false, Ordering::SeqCst);
-        if was_max || was_fs {
+        let hwnd = self.owner_hwnd.load(Ordering::SeqCst) as HWND;
+        let valid_hwnd = !hwnd.is_null() && unsafe { IsWindow(hwnd) != 0 };
+        let cur_rect = if valid_hwnd {
+            unsafe { read_window_outer_rect(hwnd) }
+        } else {
+            None
+        };
+        let drifted = rect_drifted_gt(pre_rect, cur_rect, 4);
+        let fs_disturbed = was_fs && (!IS_FULLSCREEN.load(Ordering::SeqCst) || drifted);
+        let max_disturbed = was_max && valid_hwnd && unsafe { IsZoomed(hwnd) == 0 };
+        let norm_disturbed = !was_fs && !was_max && valid_hwnd && drifted;
+        if fs_disturbed || max_disturbed || norm_disturbed {
+            if let Ok(mut g) = self.pre_dialog_rect.lock() {
+                *g = pre_rect;
+            }
             let _ = proxy.send_event(UserEvent::RestoreWindowState {
                 maximized: was_max,
                 fullscreen: was_fs,
             });
+        } else if let Ok(mut g) = self.pre_dialog_rect.lock() {
+            *g = None;
         }
     }
 }
@@ -128,9 +221,10 @@ impl HostBridge for WindowsHostBridge {
         let ws = self.win_state.clone();
         let proxy = self.proxy.clone();
         rt.spawn(async move {
-            let (was_max, was_fs) = ws.begin_dialog();
-            let picked = tokio::task::spawn_blocking(|| {
-                rfd::FileDialog::new()
+            let (was_max, was_fs, pre_rect) = ws.begin_dialog();
+            let owner_hwnd = ws.owner_hwnd();
+            let picked = tokio::task::spawn_blocking(move || {
+                new_owned_file_dialog(owner_hwnd)
                     .add_filter(
                         "Books",
                         &[
@@ -143,7 +237,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
-            ws.end_dialog(&proxy, was_max, was_fs);
+            ws.end_dialog(&proxy, was_max, was_fs, pre_rect);
             if let Some(files) = picked {
                 ctrl.spawn_import_paths(files, false);
             }
@@ -155,16 +249,20 @@ impl HostBridge for WindowsHostBridge {
         let ws = self.win_state.clone();
         let proxy = self.proxy.clone();
         rt.spawn(async move {
-            let (was_max, was_fs) = ws.begin_dialog();
-            let picked = tokio::task::spawn_blocking(|| rfd::FileDialog::new().pick_folder())
-                .await
-                .ok()
-                .flatten();
-            ws.end_dialog(&proxy, was_max, was_fs);
+            let (was_max, was_fs, pre_rect) = ws.begin_dialog();
+            let owner_hwnd = ws.owner_hwnd();
+            let picked = tokio::task::spawn_blocking(move || {
+                new_owned_file_dialog(owner_hwnd).pick_folder()
+            })
+            .await
+            .ok()
+            .flatten();
+            ws.end_dialog(&proxy, was_max, was_fs, pre_rect);
             if let Some(folder) = picked {
-                if add_watch {
-                    let fstr = folder.to_string_lossy().to_string();
-                    let s_snap = ctrl.library.write(|s| {
+                let s_snap = ctrl.library.write(|s| {
+                    s.settings.scan_recursive_default = recursive;
+                    if add_watch {
+                        let fstr = folder.to_string_lossy().to_string();
                         if let Some(existing) =
                             s.settings.watch_folders.iter_mut().find(|w| w.path == fstr)
                         {
@@ -175,15 +273,14 @@ impl HostBridge for WindowsHostBridge {
                                 recursive,
                             });
                         }
-                        s.settings.scan_recursive_default = recursive;
                         s.settings.device_watch_folders.insert(
                             storage::current_device_id(),
                             s.settings.watch_folders.clone(),
                         );
-                        s.settings.clone()
-                    });
-                    ctrl.save_settings_async(s_snap);
-                }
+                    }
+                    s.settings.clone()
+                });
+                ctrl.save_settings_async(s_snap);
                 ctrl.spawn_import_specs(vec![(folder, recursive)], false);
             }
         });
@@ -194,16 +291,17 @@ impl HostBridge for WindowsHostBridge {
         let ws = self.win_state.clone();
         let proxy = self.proxy.clone();
         rt.spawn(async move {
-            let (was_max, was_fs) = ws.begin_dialog();
-            let picked = tokio::task::spawn_blocking(|| {
-                rfd::FileDialog::new()
+            let (was_max, was_fs, pre_rect) = ws.begin_dialog();
+            let owner_hwnd = ws.owner_hwnd();
+            let picked = tokio::task::spawn_blocking(move || {
+                new_owned_file_dialog(owner_hwnd)
                     .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp"])
                     .pick_file()
             })
             .await
             .ok()
             .flatten();
-            ws.end_dialog(&proxy, was_max, was_fs);
+            ws.end_dialog(&proxy, was_max, was_fs, pre_rect);
             if let Some(img_path) = picked {
                 if let Ok(bytes) = tokio::fs::read(&img_path).await {
                     if storage::save_cover_thumbnail(&bid, &bytes).is_ok() {
@@ -220,7 +318,8 @@ impl HostBridge for WindowsHostBridge {
         let ws = self.win_state.clone();
         let proxy = self.proxy.clone();
         rt.spawn(async move {
-            let (was_max, was_fs) = ws.begin_dialog();
+            let (was_max, was_fs, pre_rect) = ws.begin_dialog();
+            let owner_hwnd = ws.owner_hwnd();
             let books = ctrl.library.read(|s| s.books.clone());
             let data = if fmt == "json" {
                 storage::export_catalog_json(&books).unwrap_or_default()
@@ -231,7 +330,7 @@ impl HostBridge for WindowsHostBridge {
             let label = if fmt == "json" { "JSON" } else { "CSV" };
             let saved = tokio::task::spawn_blocking(move || {
                 let ts = chrono::Local::now().format("%Y%m%d");
-                let dest = rfd::FileDialog::new()
+                let dest = new_owned_file_dialog(owner_hwnd)
                     .set_file_name(&format!("STORM_READER_Catalog_{ts}.{ext}"))
                     .add_filter(label, &[ext])
                     .save_file()?;
@@ -241,7 +340,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
-            ws.end_dialog(&proxy, was_max, was_fs);
+            ws.end_dialog(&proxy, was_max, was_fs, pre_rect);
             if let Some(p) = saved {
                 ctrl.toast_key("success", "toast_exported", &p.display().to_string());
             }
@@ -253,10 +352,11 @@ impl HostBridge for WindowsHostBridge {
         let ws = self.win_state.clone();
         let proxy = self.proxy.clone();
         rt.spawn(async move {
-            let (was_max, was_fs) = ws.begin_dialog();
+            let (was_max, was_fs, pre_rect) = ws.begin_dialog();
+            let owner_hwnd = ws.owner_hwnd();
             let saved = tokio::task::spawn_blocking(move || {
                 let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
-                let dest = rfd::FileDialog::new()
+                let dest = new_owned_file_dialog(owner_hwnd)
                     .set_file_name(&format!("STORM_READER_Quote_{ts}.png"))
                     .add_filter("PNG Image", &["png"])
                     .save_file()?;
@@ -266,7 +366,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
-            ws.end_dialog(&proxy, was_max, was_fs);
+            ws.end_dialog(&proxy, was_max, was_fs, pre_rect);
             if let Some(p) = saved {
                 ctrl.toast_key("success", "toast_quote_card_saved", &p.display().to_string());
             }
@@ -278,10 +378,11 @@ impl HostBridge for WindowsHostBridge {
         let ws = self.win_state.clone();
         let proxy = self.proxy.clone();
         rt.spawn(async move {
-            let (was_max, was_fs) = ws.begin_dialog();
+            let (was_max, was_fs, pre_rect) = ws.begin_dialog();
+            let owner_hwnd = ws.owner_hwnd();
             let md = ctrl.library.export_annotations_markdown(book_id.as_deref());
             let saved = tokio::task::spawn_blocking(move || {
-                let path = rfd::FileDialog::new()
+                let path = new_owned_file_dialog(owner_hwnd)
                     .set_file_name("storm_reader_notes.md")
                     .add_filter("Markdown", &["md", "txt"])
                     .save_file()?;
@@ -291,7 +392,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
-            ws.end_dialog(&proxy, was_max, was_fs);
+            ws.end_dialog(&proxy, was_max, was_fs, pre_rect);
             if let Some(p) = saved {
                 ctrl.toast_key("success", "toast_exported", &p.display().to_string());
             }
@@ -303,10 +404,11 @@ impl HostBridge for WindowsHostBridge {
         let ws = self.win_state.clone();
         let proxy = self.proxy.clone();
         rt.spawn(async move {
-            let (was_max, was_fs) = ws.begin_dialog();
-            let saved = tokio::task::spawn_blocking(|| {
+            let (was_max, was_fs, pre_rect) = ws.begin_dialog();
+            let owner_hwnd = ws.owner_hwnd();
+            let saved = tokio::task::spawn_blocking(move || {
                 let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
-                let dest = rfd::FileDialog::new()
+                let dest = new_owned_file_dialog(owner_hwnd)
                     .set_file_name(&format!("STORM READER Backup {ts}.zip"))
                     .add_filter("ZIP Backup", &["zip"])
                     .save_file()?;
@@ -316,7 +418,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
-            ws.end_dialog(&proxy, was_max, was_fs);
+            ws.end_dialog(&proxy, was_max, was_fs, pre_rect);
             if let Some(p) = saved {
                 ctrl.toast_key("success", "toast_backup_saved", &p.display().to_string());
             }
@@ -328,9 +430,10 @@ impl HostBridge for WindowsHostBridge {
         let ws = self.win_state.clone();
         let proxy = self.proxy.clone();
         rt.spawn(async move {
-            let (was_max, was_fs) = ws.begin_dialog();
-            let restored = tokio::task::spawn_blocking(|| {
-                let src = rfd::FileDialog::new()
+            let (was_max, was_fs, pre_rect) = ws.begin_dialog();
+            let owner_hwnd = ws.owner_hwnd();
+            let restored = tokio::task::spawn_blocking(move || {
+                let src = new_owned_file_dialog(owner_hwnd)
                     .add_filter("ZIP Backup", &["zip"])
                     .pick_file()?;
                 storage::import_backup_zip(&src, &storage::data_dir()).ok()
@@ -338,7 +441,7 @@ impl HostBridge for WindowsHostBridge {
             .await
             .ok()
             .flatten();
-            ws.end_dialog(&proxy, was_max, was_fs);
+            ws.end_dialog(&proxy, was_max, was_fs, pre_rect);
             if let Some(n) = restored {
                 ctrl.library.reload_from_disk();
                 ctrl.push_state();
@@ -448,16 +551,17 @@ impl HostBridge for WindowsHostBridge {
         let ws = self.win_state.clone();
         let proxy = self.proxy.clone();
         rt.spawn(async move {
-            let (was_max, was_fs) = ws.begin_dialog();
-            let picked = tokio::task::spawn_blocking(|| {
-                rfd::FileDialog::new()
+            let (was_max, was_fs, pre_rect) = ws.begin_dialog();
+            let owner_hwnd = ws.owner_hwnd();
+            let picked = tokio::task::spawn_blocking(move || {
+                new_owned_file_dialog(owner_hwnd)
                     .add_filter("Fonts", &["ttf", "otf", "woff2"])
                     .pick_file()
             })
             .await
             .ok()
             .flatten();
-            ws.end_dialog(&proxy, was_max, was_fs);
+            ws.end_dialog(&proxy, was_max, was_fs, pre_rect);
             if let Some(fp) = picked {
                 let fname = fp
                     .file_name()
@@ -554,6 +658,44 @@ unsafe fn restore_and_focus_window(hwnd: HWND, keep_topmost: bool) {
     }
 }
 
+fn post_open_arg_tcp(port: u16, token: &str, cli_arg: &str) -> bool {
+    use std::io::{Read, Write};
+    use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let timeout = Duration::from_millis(1500);
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, timeout) else {
+        return false;
+    };
+    let _ = stream.set_write_timeout(Some(timeout));
+    let _ = stream.set_read_timeout(Some(timeout));
+    let safe_tok = token.trim().replace(['\r', '\n'], "");
+    let body = serde_json::to_string(&json!({ "path": cli_arg }))
+        .unwrap_or_else(|_| r#"{"path":""}"#.to_string());
+    let req = format!(
+        "POST /api/open-arg HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Storm-Token: {safe_tok}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    if stream.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let _ = stream.flush();
+    let mut resp_buf = [0u8; 256];
+    let n = stream.read(&mut resp_buf).unwrap_or(0);
+    if n == 0 {
+        return false;
+    }
+    let head = String::from_utf8_lossy(&resp_buf[..n]);
+    head.lines()
+        .next()
+        .map(|line| {
+            line.starts_with("HTTP/1.1 200")
+                || line.starts_with("HTTP/1.0 200")
+                || line.starts_with("HTTP/1.1 2")
+        })
+        .unwrap_or(false)
+}
+
 fn activate_existing_instance(cli_arg: Option<&str>) -> bool {
     unsafe {
         let name = to_wide("Local\\STORM_READER_SINGLE_INSTANCE_V1");
@@ -567,26 +709,7 @@ fn activate_existing_instance(cli_arg: Option<&str>) -> bool {
                 if pid != 0 {
                     AllowSetForegroundWindow(pid);
                 }
-                if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
-                    let client = reqwest::Client::builder()
-                        .timeout(Duration::from_secs(2))
-                        .build()
-                        .ok();
-                    if let Some(c) = client {
-                        let url = format!("http://127.0.0.1:{port}/api/open-arg");
-                        let body = json!({ "path": cli_arg.unwrap_or("") });
-                        let res = rt.block_on(async {
-                            c.post(&url)
-                                .header("X-Storm-Token", &tok)
-                                .json(&body)
-                                .send()
-                                .await
-                        });
-                        if let Ok(resp) = res {
-                            http_ok = resp.status().is_success();
-                        }
-                    }
-                }
+                http_ok = post_open_arg_tcp(port, &tok, cli_arg.unwrap_or(""));
             }
             if !http_ok {
                 if saved_hwnd != 0 && IsWindow(saved_hwnd as HWND) != 0 {
@@ -681,8 +804,88 @@ struct SubclassState {
 }
 
 static SUBCLASS_STATE: OnceLock<SubclassState> = OnceLock::new();
+static PERSIST_LIBRARY: OnceLock<LibraryEngine> = OnceLock::new();
 static SNAP_OVERLAY_CLASS_INIT: OnceLock<()> = OnceLock::new();
+static IS_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 const SNAP_OVERLAY_CLASS_NAME: &str = "STORM_SNAP_MAX_OVERLAY";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct PreFullscreenState {
+    was_maximized: bool,
+    normal_rect: Option<(i32, i32, u32, u32)>,
+}
+
+#[derive(Debug, Default)]
+struct FullscreenController {
+    is_fullscreen: bool,
+    pre_fullscreen: Option<PreFullscreenState>,
+    last_normal_bounds: Option<(i32, i32, u32, u32)>,
+}
+
+impl FullscreenController {
+    fn is_fullscreen(&self) -> bool {
+        self.is_fullscreen
+    }
+
+    fn can_persist_bounds(&self) -> bool {
+        !self.is_fullscreen
+    }
+
+    fn record_normal_bounds(&mut self, is_maximized: bool, x: i32, y: i32, w: u32, h: u32) {
+        if self.is_fullscreen || is_maximized {
+            return;
+        }
+        if w >= 420 && h >= 500 && x > -30000 && y > -30000 {
+            self.last_normal_bounds = Some((x, y, w, h));
+        }
+    }
+
+    fn enter_fullscreen(
+        &mut self,
+        was_maximized: bool,
+        current_normal_rect: Option<(i32, i32, u32, u32)>,
+    ) -> bool {
+        if self.is_fullscreen {
+            return false;
+        }
+        let normal_rect = if was_maximized {
+            self.last_normal_bounds
+        } else {
+            current_normal_rect.or(self.last_normal_bounds)
+        };
+        self.pre_fullscreen = Some(PreFullscreenState {
+            was_maximized,
+            normal_rect,
+        });
+        self.is_fullscreen = true;
+        true
+    }
+
+    fn exit_fullscreen(&mut self) -> Option<PreFullscreenState> {
+        if !self.is_fullscreen {
+            return None;
+        }
+        self.is_fullscreen = false;
+        Some(self.pre_fullscreen.take().unwrap_or_default())
+    }
+}
+
+unsafe fn read_window_outer_rect(hwnd: HWND) -> Option<(i32, i32, u32, u32)> {
+    if hwnd.is_null() || IsWindow(hwnd) == 0 || IsIconic(hwnd) != 0 {
+        return None;
+    }
+    let mut wr: RECT = std::mem::zeroed();
+    if GetWindowRect(hwnd, &mut wr) == 0 {
+        return None;
+    }
+    let w = wr.right - wr.left;
+    let h = wr.bottom - wr.top;
+    if w >= 420 && h >= 500 && wr.left > -30000 && wr.top > -30000 {
+        Some((wr.left, wr.top, w as u32, h as u32))
+    } else {
+        None
+    }
+}
 
 fn emit_snap_visual_state(sc: &SubclassState, state: &str) {
     let _ = sc.proxy.send_event(UserEvent::EvalJs(format!(
@@ -850,7 +1053,7 @@ fn sync_snap_overlay_hwnd(root_hwnd: isize, rect: SnapMaxRect) {
             overlay = ptr::null_mut();
         }
 
-        if !rect.visible || rect.w <= 0 || rect.h <= 0 {
+        if !rect.visible || rect.w <= 0 || rect.h <= 0 || IS_FULLSCREEN.load(Ordering::Relaxed) {
             if !overlay.is_null() {
                 ShowWindow(overlay, SW_HIDE);
             }
@@ -900,6 +1103,9 @@ fn sync_snap_overlay_hwnd(root_hwnd: isize, rect: SnapMaxRect) {
 }
 
 fn raise_snap_overlay_top() {
+    if IS_FULLSCREEN.load(Ordering::Relaxed) {
+        return;
+    }
     let Some(sc) = SUBCLASS_STATE.get() else {
         return;
     };
@@ -928,6 +1134,47 @@ fn raise_snap_overlay_top() {
             );
         }
     }
+}
+
+fn hide_snap_overlay_for_fullscreen() {
+    let Some(sc) = SUBCLASS_STATE.get() else {
+        return;
+    };
+    let overlay = sc.snap_overlay_hwnd.load(Ordering::Relaxed) as HWND;
+    if !overlay.is_null() {
+        unsafe {
+            if IsWindow(overlay) != 0 {
+                ShowWindow(overlay, SW_HIDE);
+            }
+        }
+    }
+    reset_snap_interaction(sc);
+}
+
+fn restore_snap_overlay_after_fullscreen() {
+    if IS_FULLSCREEN.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(sc) = SUBCLASS_STATE.get() else {
+        return;
+    };
+    let visible = sc
+        .snap_rect
+        .lock()
+        .map(|g| g.visible && g.w > 0 && g.h > 0)
+        .unwrap_or(false);
+    if !visible {
+        return;
+    }
+    let overlay = sc.snap_overlay_hwnd.load(Ordering::Relaxed) as HWND;
+    if !overlay.is_null() {
+        unsafe {
+            if IsWindow(overlay) != 0 {
+                ShowWindow(overlay, SW_SHOWNA);
+            }
+        }
+    }
+    raise_snap_overlay_top();
 }
 
 fn destroy_snap_overlay() {
@@ -997,12 +1244,32 @@ unsafe extern "system" fn main_window_subclass_proc(
                     return 0;
                 }
             }
+            WM_KEYDOWN => {
+                let is_repeat = (lparam & (1isize << 30)) != 0;
+                if wparam == VK_F11 as usize && !is_repeat {
+                    let _ = sc.proxy.send_event(UserEvent::ToggleFullscreen);
+                    return 0;
+                }
+            }
             WM_SIZE | WM_WINDOWPOSCHANGED => {
                 let orig: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
                     std::mem::transmute(sc.orig_wndproc);
                 let res = CallWindowProcW(Some(orig), hwnd, msg, wparam, lparam);
                 raise_snap_overlay_top();
                 return res;
+            }
+            WM_QUERYENDSESSION => {
+                if let Some(lib) = PERSIST_LIBRARY.get() {
+                    lib.persist_all();
+                }
+                return 1;
+            }
+            WM_ENDSESSION => {
+                if wparam != 0 {
+                    if let Some(lib) = PERSIST_LIBRARY.get() {
+                        lib.persist_all();
+                    }
+                }
             }
             WM_NCDESTROY => {
                 destroy_snap_overlay();
@@ -1416,7 +1683,11 @@ fn capture_window_geometry(
     if !shown_instant.is_some_and(|t| t.elapsed() >= Duration::from_millis(800)) {
         return false;
     }
-    if !window.is_visible() || window.is_minimized() || window.fullscreen().is_some() {
+    if !window.is_visible()
+        || window.is_minimized()
+        || IS_FULLSCREEN.load(Ordering::SeqCst)
+        || window.fullscreen().is_some()
+    {
         return false;
     }
     let compact = ctrl.library.read(|s| s.settings.compact_mode);
@@ -1659,6 +1930,100 @@ fn run_self_test_inner() -> Result<(), String> {
     Ok(())
 }
 
+fn enter_fullscreen_window(
+    window: &Window,
+    win_hwnd: isize,
+    webview: &wry::WebView,
+    fs_ctrl: &mut FullscreenController,
+    ev_win_state: &WindowDialogState,
+    proxy: &EventLoopProxy<UserEvent>,
+) {
+    let hwnd = win_hwnd as HWND;
+    let was_maximized = window.is_maximized() || unsafe { IsZoomed(hwnd) != 0 };
+    let current_rect = if was_maximized {
+        None
+    } else {
+        unsafe { read_window_outer_rect(hwnd) }
+    };
+    if !fs_ctrl.enter_fullscreen(was_maximized, current_rect) {
+        return;
+    }
+    IS_FULLSCREEN.store(true, Ordering::SeqCst);
+    ev_win_state.fullscreen.store(true, Ordering::SeqCst);
+    hide_snap_overlay_for_fullscreen();
+    window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
+    let _ = proxy.send_event(UserEvent::SyncWindowLayout);
+    let _ = webview.evaluate_script(
+        "window.__stormOnFullscreenState && window.__stormOnFullscreenState(true);",
+    );
+}
+
+fn exit_fullscreen_window(
+    window: &Window,
+    win_hwnd: isize,
+    webview: &wry::WebView,
+    fs_ctrl: &mut FullscreenController,
+    ev_win_state: &WindowDialogState,
+    proxy: &EventLoopProxy<UserEvent>,
+) {
+    let Some(pre) = fs_ctrl.exit_fullscreen() else {
+        return;
+    };
+    let hwnd = win_hwnd as HWND;
+    IS_FULLSCREEN.store(false, Ordering::SeqCst);
+    ev_win_state.fullscreen.store(false, Ordering::SeqCst);
+    window.set_fullscreen(None);
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_STYLE);
+        let needed = (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX) as i32;
+        if (style & needed) != needed {
+            SetWindowLongW(hwnd, GWL_STYLE, style | needed);
+        }
+    }
+    if pre.was_maximized {
+        window.set_maximized(true);
+        unsafe {
+            if IsZoomed(hwnd) == 0 {
+                let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+            }
+        }
+    } else {
+        if window.is_maximized() || unsafe { IsZoomed(hwnd) != 0 } {
+            window.set_maximized(false);
+        }
+        if let Some((x, y, w, h)) = pre.normal_rect {
+            let probe_rc = RECT {
+                left: x,
+                top: y,
+                right: x.saturating_add(w as i32),
+                bottom: y.saturating_add(h as i32),
+            };
+            let work_rc = unsafe { resolve_work_area_for_rect(probe_rc) };
+            let (cx, cy, cw, ch) =
+                clamp_rect_to_work_area(Some(x), Some(y), w as i32, h as i32, work_rc);
+            unsafe {
+                let _ = SetWindowPos(
+                    hwnd,
+                    ptr::null_mut(),
+                    cx,
+                    cy,
+                    cw,
+                    ch,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
+    }
+    let is_max = window.is_maximized() || unsafe { IsZoomed(hwnd) != 0 };
+    ev_win_state.maximized.store(is_max, Ordering::SeqCst);
+    restore_snap_overlay_after_fullscreen();
+    let _ = proxy.send_event(UserEvent::SyncWindowLayout);
+    let _ = webview.evaluate_script(&format!(
+        "window.__stormOnMaxState && window.__stormOnMaxState({});window.__stormOnFullscreenState && window.__stormOnFullscreenState(false);",
+        if is_max { "true" } else { "false" }
+    ));
+}
+
 fn main() {
     if std::env::args().any(|a| a == "--self-test") {
         if let Err(e) = run_self_test() {
@@ -1701,6 +2066,9 @@ fn main() {
     let http = storm_reader_core::ipc::default_http_client();
 
     let library = LibraryEngine::load();
+    if !smoke_mode {
+        let _ = PERSIST_LIBRARY.set(library.clone());
+    }
     let selfpub = SelfPubClient::new(http.clone());
     let settings = library.read(|s| s.settings.clone());
 
@@ -1769,19 +2137,19 @@ fn main() {
     }
     let mut pending_start_maximized = settings.window_maximized && !settings.compact_mode;
     apply_initial_window_geometry(&window, &settings);
+    let initial_dwm_dark: i32 = if matches!(
+        models::normalize_theme_name(&settings.theme).as_str(),
+        "day" | "dream" | "elements" | "city"
+    ) {
+        0
+    } else {
+        1
+    };
     unsafe {
-        let dark: i32 = if matches!(
-            models::normalize_theme_name(&settings.theme).as_str(),
-            "day" | "dream" | "elements" | "city"
-        ) {
-            0
-        } else {
-            1
-        };
         let _ = DwmSetWindowAttribute(
             win_hwnd as HWND,
             DWMWA_USE_IMMERSIVE_DARK_MODE,
-            &dark as *const i32 as *const _,
+            &initial_dwm_dark as *const i32 as *const _,
             std::mem::size_of::<i32>() as u32,
         );
         let style = GetWindowLongW(win_hwnd as HWND, GWL_STYLE);
@@ -1861,11 +2229,13 @@ fn main() {
     let auto_upd = settings.auto_check_updates;
     rt.spawn(async move {
         tokio::time::sleep(Duration::from_millis(2200)).await;
-        let _ = init_proxy.send_event(UserEvent::UiReady);
+        if !UI_READY_RECEIVED.load(Ordering::SeqCst) {
+            let _ = init_proxy.send_event(UserEvent::UiReady);
+        }
         if let Some(fp) = cli_file {
             init_ctrl.spawn_import_paths(vec![PathBuf::from(fp)], true);
         }
-        if auto_scan && !watch_folders.is_empty() {
+        if !smoke_mode && auto_scan && !watch_folders.is_empty() {
             let existing_specs: Vec<(PathBuf, bool)> = watch_folders
                 .into_iter()
                 .filter_map(|w| {
@@ -1881,7 +2251,7 @@ fn main() {
                 init_ctrl.spawn_import_specs(existing_specs, false);
             }
         }
-        if auto_upd {
+        if !smoke_mode && auto_upd {
             tokio::time::sleep(Duration::from_secs(2)).await;
             init_ctrl.spawn_check_updates(false);
         }
@@ -2001,6 +2371,21 @@ fn main() {
     let mut last_geom_save = Instant::now();
     let mut geom_dirty = false;
     let mut last_compact_mode = settings.compact_mode;
+    let mut last_always_on_top = settings.always_on_top;
+    let mut fs_ctrl = FullscreenController::default();
+    if let Some((rx, ry, rw, rh)) = unsafe { read_window_outer_rect(win_hwnd as HWND) } {
+        fs_ctrl.record_normal_bounds(false, rx, ry, rw, rh);
+    }
+    let mut last_fs_toggle: Option<Instant> = None;
+    let mut last_dwm_dark: i32 = initial_dwm_dark;
+    let mut last_tray_sig: (String, String, String, String) = (
+        settings.theme.clone(),
+        settings.accent.clone(),
+        eff_lang.clone(),
+        settings.font.clone(),
+    );
+    let mut last_tray_tooltip: String = clean_title.to_string();
+    let mut last_taskbar_tooltip: String = clean_title.to_string();
     let ev_win_state = win_state.clone();
     let ui_ready_proxy = proxy.clone();
     let ui_ready_rt = Arc::clone(&rt);
@@ -2014,6 +2399,22 @@ fn main() {
 
         match event {
             Event::WindowEvent {
+                event:
+                    WindowEvent::KeyboardInput {
+                        event: ref key_ev,
+                        is_synthetic: false,
+                        ..
+                    },
+                ..
+            } => {
+                if key_ev.state == ElementState::Pressed
+                    && !key_ev.repeat
+                    && (key_ev.logical_key == Key::F11 || key_ev.physical_key == KeyCode::F11)
+                {
+                    let _ = ui_ready_proxy.send_event(UserEvent::ToggleFullscreen);
+                }
+            }
+            Event::WindowEvent {
                 event: WindowEvent::Resized(_),
                 ..
             } => {
@@ -2022,9 +2423,29 @@ fn main() {
                 unsafe {
                     sync_wry_webview_child_only(win_hwnd as HWND);
                 }
-                if shown_once && !smoke_mode && !ev_win_state.dialog_open.load(Ordering::SeqCst) {
+                if fs_ctrl.can_persist_bounds()
+                    && !window.is_minimized()
+                    && !ev_win_state.dialog_open.load(Ordering::SeqCst)
+                {
+                    let is_max = window.is_maximized() || unsafe { IsZoomed(win_hwnd as HWND) != 0 };
+                    if !is_max {
+                        if let Some((rx, ry, rw, rh)) =
+                            unsafe { read_window_outer_rect(win_hwnd as HWND) }
+                        {
+                            fs_ctrl.record_normal_bounds(false, rx, ry, rw, rh);
+                        }
+                    }
+                }
+                if shown_once
+                    && !smoke_mode
+                    && fs_ctrl.can_persist_bounds()
+                    && !ev_win_state.dialog_open.load(Ordering::SeqCst)
+                {
                     ev_win_state.maximized.store(window.is_maximized(), Ordering::SeqCst);
-                    ev_win_state.fullscreen.store(window.fullscreen().is_some(), Ordering::SeqCst);
+                    ev_win_state.fullscreen.store(
+                        fs_ctrl.is_fullscreen() || window.fullscreen().is_some(),
+                        Ordering::SeqCst,
+                    );
                     let due = last_geom_save.elapsed() >= Duration::from_millis(900);
                     let changed = capture_window_geometry(&window, &ctrl, due, shown_instant);
                     if changed {
@@ -2049,9 +2470,16 @@ fn main() {
                     sync_webview_to_client_rect(win_hwnd as HWND);
                 }
                 let _ = ui_ready_proxy.send_event(UserEvent::SyncWindowLayout);
-                if shown_once && !smoke_mode && !ev_win_state.dialog_open.load(Ordering::SeqCst) {
+                if shown_once
+                    && !smoke_mode
+                    && fs_ctrl.can_persist_bounds()
+                    && !ev_win_state.dialog_open.load(Ordering::SeqCst)
+                {
                     ev_win_state.maximized.store(window.is_maximized(), Ordering::SeqCst);
-                    ev_win_state.fullscreen.store(window.fullscreen().is_some(), Ordering::SeqCst);
+                    ev_win_state.fullscreen.store(
+                        fs_ctrl.is_fullscreen() || window.fullscreen().is_some(),
+                        Ordering::SeqCst,
+                    );
                     let due = last_geom_save.elapsed() >= Duration::from_millis(900);
                     let changed = capture_window_geometry(&window, &ctrl, due, shown_instant);
                     if changed {
@@ -2072,9 +2500,28 @@ fn main() {
                 event: WindowEvent::Moved(_),
                 ..
             } => {
-                if shown_once && !ev_win_state.dialog_open.load(Ordering::SeqCst) {
+                if fs_ctrl.can_persist_bounds()
+                    && !window.is_minimized()
+                    && !ev_win_state.dialog_open.load(Ordering::SeqCst)
+                {
+                    let is_max = window.is_maximized() || unsafe { IsZoomed(win_hwnd as HWND) != 0 };
+                    if !is_max {
+                        if let Some((rx, ry, rw, rh)) =
+                            unsafe { read_window_outer_rect(win_hwnd as HWND) }
+                        {
+                            fs_ctrl.record_normal_bounds(false, rx, ry, rw, rh);
+                        }
+                    }
+                }
+                if shown_once
+                    && fs_ctrl.can_persist_bounds()
+                    && !ev_win_state.dialog_open.load(Ordering::SeqCst)
+                {
                     ev_win_state.maximized.store(window.is_maximized(), Ordering::SeqCst);
-                    ev_win_state.fullscreen.store(window.fullscreen().is_some(), Ordering::SeqCst);
+                    ev_win_state.fullscreen.store(
+                        fs_ctrl.is_fullscreen() || window.fullscreen().is_some(),
+                        Ordering::SeqCst,
+                    );
                     let due = last_geom_save.elapsed() >= Duration::from_millis(900);
                     let changed = capture_window_geometry(&window, &ctrl, due, shown_instant);
                     if changed {
@@ -2096,8 +2543,11 @@ fn main() {
                 ..
             } => {
                 if shown_once {
-                    capture_window_geometry(&window, &ctrl, true, shown_instant);
+                    capture_window_geometry(&window, &ctrl, false, shown_instant);
                     geom_dirty = false;
+                }
+                if !smoke_mode {
+                    ctrl.library.persist_all();
                 }
                 if ctrl.library.read(|s| s.settings.close_to_tray) {
                     window.set_visible(false);
@@ -2173,12 +2623,25 @@ fn main() {
                     }
                 }
                 UserEvent::HideToTray => {
+                    if !smoke_mode {
+                        ctrl.library.persist_all();
+                    }
                     window.set_visible(false);
                 }
                 UserEvent::MinimizeWindow => {
                     window.set_minimized(true);
                 }
                 UserEvent::ToggleMaximizeWindow => {
+                    if fs_ctrl.is_fullscreen() {
+                        exit_fullscreen_window(
+                            &window,
+                            win_hwnd,
+                            &webview,
+                            &mut fs_ctrl,
+                            &ev_win_state,
+                            &ui_ready_proxy,
+                        );
+                    }
                     window.set_maximized(!window.is_maximized());
                     unsafe {
                         sync_webview_to_client_rect(win_hwnd as HWND);
@@ -2195,18 +2658,65 @@ fn main() {
                         if is_max { "true" } else { "false" }
                     ));
                 }
+                UserEvent::ToggleFullscreen => {
+                    let debounced = last_fs_toggle
+                        .map(|t| t.elapsed() < Duration::from_millis(180))
+                        .unwrap_or(false);
+                    if !debounced {
+                        last_fs_toggle = Some(Instant::now());
+                        if fs_ctrl.is_fullscreen() {
+                            exit_fullscreen_window(
+                                &window,
+                                win_hwnd,
+                                &webview,
+                                &mut fs_ctrl,
+                                &ev_win_state,
+                                &ui_ready_proxy,
+                            );
+                        } else {
+                            enter_fullscreen_window(
+                                &window,
+                                win_hwnd,
+                                &webview,
+                                &mut fs_ctrl,
+                                &ev_win_state,
+                                &ui_ready_proxy,
+                            );
+                        }
+                    }
+                }
                 UserEvent::SetFullscreen(on) => {
-                    ev_win_state.fullscreen.store(on, Ordering::SeqCst);
-                    window.set_fullscreen(if on {
-                        Some(tao::window::Fullscreen::Borderless(None))
+                    if on {
+                        enter_fullscreen_window(
+                            &window,
+                            win_hwnd,
+                            &webview,
+                            &mut fs_ctrl,
+                            &ev_win_state,
+                            &ui_ready_proxy,
+                        );
                     } else {
-                        None
-                    });
-                    unsafe {
-                        sync_webview_to_client_rect(win_hwnd as HWND);
+                        exit_fullscreen_window(
+                            &window,
+                            win_hwnd,
+                            &webview,
+                            &mut fs_ctrl,
+                            &ev_win_state,
+                            &ui_ready_proxy,
+                        );
                     }
                 }
                 UserEvent::ToggleCompact => {
+                    if fs_ctrl.is_fullscreen() {
+                        exit_fullscreen_window(
+                            &window,
+                            win_hwnd,
+                            &webview,
+                            &mut fs_ctrl,
+                            &ev_win_state,
+                            &ui_ready_proxy,
+                        );
+                    }
                     let (was_compact, compact, top) = ctrl.library.write(|s| {
                         let prev = s.settings.compact_mode;
                         s.settings.compact_mode = !prev;
@@ -2225,34 +2735,47 @@ fn main() {
                 }
                 UserEvent::PushState(payload) => {
                     let eff_lang = storage::resolve_effective_language(&payload.settings.language);
-                    if let Some(ref th) = tray_handle {
-                        th.update_theme(
-                            &payload.settings.theme,
-                            &payload.settings.accent,
-                            &eff_lang,
-                            &payload.settings.font,
-                        );
+                    let tray_sig = (
+                        payload.settings.theme.clone(),
+                        payload.settings.accent.clone(),
+                        eff_lang,
+                        payload.settings.font.clone(),
+                    );
+                    if tray_sig != last_tray_sig {
+                        if let Some(ref th) = tray_handle {
+                            th.update_theme(&tray_sig.0, &tray_sig.1, &tray_sig.2, &tray_sig.3);
+                        }
+                        last_tray_sig = tray_sig;
                     }
-                    unsafe {
-                        let dark: i32 = if matches!(
-                            models::normalize_theme_name(&payload.settings.theme).as_str(),
-                            "day" | "dream" | "elements" | "city"
-                        ) {
-                            0
-                        } else {
-                            1
-                        };
-                        let _ = DwmSetWindowAttribute(
-                            win_hwnd as HWND,
-                            DWMWA_USE_IMMERSIVE_DARK_MODE,
-                            &dark as *const i32 as *const _,
-                            std::mem::size_of::<i32>() as u32,
-                        );
+                    let dark: i32 = if matches!(
+                        models::normalize_theme_name(&payload.settings.theme).as_str(),
+                        "day" | "dream" | "elements" | "city"
+                    ) {
+                        0
+                    } else {
+                        1
+                    };
+                    if dark != last_dwm_dark {
+                        unsafe {
+                            let _ = DwmSetWindowAttribute(
+                                win_hwnd as HWND,
+                                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                                &dark as *const i32 as *const _,
+                                std::mem::size_of::<i32>() as u32,
+                            );
+                        }
+                        last_dwm_dark = dark;
                     }
-                    if let Some(ref th) = tray_handle {
-                        th.update_tooltip("STORM READER");
+                    if last_tray_tooltip != clean_title {
+                        if let Some(ref th) = tray_handle {
+                            th.update_tooltip(clean_title);
+                        }
+                        last_tray_tooltip = clean_title.to_string();
                     }
-                    taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, "STORM READER");
+                    if last_taskbar_tooltip != clean_title {
+                        taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, clean_title);
+                        last_taskbar_tooltip = clean_title.to_string();
+                    }
                     if let Ok(json_str) = serde_json::to_string(&*payload) {
                         let _ = webview.evaluate_script(&format!(
                             "window.__stormOnState && window.__stormOnState({json_str});"
@@ -2296,9 +2819,28 @@ fn main() {
                     ));
                 }
                 UserEvent::ApplyWindowMode { compact, always_on_top } => {
-                    let was_c = last_compact_mode;
-                    apply_compact_mode(&window, compact, was_c, always_on_top);
-                    last_compact_mode = compact;
+                    if compact == last_compact_mode && always_on_top == last_always_on_top {
+                        // Zero window mutation when neither compact_mode nor always_on_top changed
+                    } else if compact == last_compact_mode {
+                        // Only always_on_top changed: never alter size, maximized, or fullscreen
+                        window.set_always_on_top(always_on_top || compact);
+                        last_always_on_top = always_on_top;
+                    } else {
+                        if compact && fs_ctrl.is_fullscreen() {
+                            exit_fullscreen_window(
+                                &window,
+                                win_hwnd,
+                                &webview,
+                                &mut fs_ctrl,
+                                &ev_win_state,
+                                &ui_ready_proxy,
+                            );
+                        }
+                        let was_c = last_compact_mode;
+                        apply_compact_mode(&window, compact, was_c, always_on_top);
+                        last_compact_mode = compact;
+                        last_always_on_top = always_on_top;
+                    }
                 }
                 UserEvent::RequestExit => {
                     let keep_top = ctrl.library.read(|s| s.settings.always_on_top || s.settings.compact_mode);
@@ -2429,35 +2971,74 @@ fn main() {
                 }
                 UserEvent::RestoreWindowState { maximized, fullscreen } => {
                     ev_win_state.dialog_open.store(false, Ordering::SeqCst);
+                    let pre_rect = ev_win_state
+                        .pre_dialog_rect
+                        .lock()
+                        .ok()
+                        .and_then(|mut g| g.take());
+                    let hwnd = win_hwnd as HWND;
+                    let mut restored_any = false;
                     if fullscreen {
-                        window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
-                        ev_win_state.fullscreen.store(true, Ordering::SeqCst);
+                        let cur_rect = unsafe { read_window_outer_rect(hwnd) };
+                        let need_fs = !IS_FULLSCREEN.load(Ordering::SeqCst)
+                            || window.fullscreen().is_none()
+                            || rect_drifted_gt(pre_rect, cur_rect, 4);
+                        if need_fs {
+                            IS_FULLSCREEN.store(true, Ordering::SeqCst);
+                            fs_ctrl.is_fullscreen = true;
+                            hide_snap_overlay_for_fullscreen();
+                            window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
+                            ev_win_state.fullscreen.store(true, Ordering::SeqCst);
+                            restored_any = true;
+                        }
                     } else if maximized {
-                        unsafe {
-                            let _ = ShowWindow(win_hwnd as HWND, SW_MAXIMIZE);
+                        if unsafe { IsZoomed(hwnd) == 0 } {
+                            unsafe {
+                                let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+                            }
+                            if !window.is_maximized() {
+                                window.set_maximized(true);
+                            }
+                            ev_win_state.maximized.store(true, Ordering::SeqCst);
+                            let _ = webview.evaluate_script(
+                                "window.__stormOnMaxState && window.__stormOnMaxState(true);",
+                            );
+                            restored_any = true;
                         }
-                        if !window.is_maximized() {
-                            window.set_maximized(true);
+                    } else if let Some((px, py, pw, ph)) = pre_rect {
+                        let cur_rect = unsafe { read_window_outer_rect(hwnd) };
+                        if rect_drifted_gt(Some((px, py, pw, ph)), cur_rect, 4) {
+                            if window.is_maximized() || unsafe { IsZoomed(hwnd) != 0 } {
+                                window.set_maximized(false);
+                            }
+                            unsafe {
+                                let _ = SetWindowPos(
+                                    hwnd,
+                                    ptr::null_mut(),
+                                    px,
+                                    py,
+                                    pw as i32,
+                                    ph as i32,
+                                    SWP_NOZORDER | SWP_NOACTIVATE,
+                                );
+                            }
+                            restored_any = true;
                         }
-                        ev_win_state.maximized.store(true, Ordering::SeqCst);
-                        let _ = webview.evaluate_script(
-                            "window.__stormOnMaxState && window.__stormOnMaxState(true);",
-                        );
                     }
-                    unsafe {
-                        sync_webview_to_client_rect(win_hwnd as HWND);
+                    if restored_any {
+                        unsafe {
+                            sync_webview_to_client_rect(hwnd);
+                        }
                     }
                     window.set_focus();
                 }
                 UserEvent::ExitApp => {
                     if shown_once && !smoke_mode {
                         capture_window_geometry(&window, &ctrl, false, shown_instant);
-                        let snap = ctrl.library.read(|s| s.settings.clone());
-                        let _ = storage::save_settings(&snap);
                     }
                     destroy_snap_overlay();
                     if !smoke_mode {
-                        ctrl.library.flush_pending_saves();
+                        ctrl.library.persist_all();
                         storage::clear_runtime_port();
                     }
                     if let Some(ref th) = tray_handle {
@@ -2609,5 +3190,53 @@ mod tests {
             let _ = DestroyWindow(overlay);
             let _ = DestroyWindow(parent);
         }
+    }
+
+    #[test]
+    fn pre_fullscreen_state_machine_restores_exact_normal_and_maximized_and_blocks_bounds() {
+        // 1. Normal -> F11 -> exact normal rect restore; fullscreen bounds never overwrite normal bounds
+        let mut fs = FullscreenController::default();
+        assert!(!fs.is_fullscreen());
+        assert!(fs.can_persist_bounds());
+
+        fs.record_normal_bounds(false, 140, 90, 1280, 800);
+        assert!(fs.enter_fullscreen(false, Some((140, 90, 1280, 800))));
+        assert!(fs.is_fullscreen());
+        assert!(!fs.can_persist_bounds(), "bounds persistence must be blocked while fullscreen");
+
+        // Attempting to record fullscreen monitor bounds while in fullscreen must be ignored
+        fs.record_normal_bounds(false, 0, 0, 1920, 1080);
+        // Re-entering fullscreen while already fullscreen must be idempotent and preserve pre_fullscreen
+        assert!(!fs.enter_fullscreen(true, Some((0, 0, 1920, 1080))));
+
+        let restored_norm = fs.exit_fullscreen().expect("must return PreFullscreenState");
+        assert_eq!(
+            restored_norm,
+            PreFullscreenState {
+                was_maximized: false,
+                normal_rect: Some((140, 90, 1280, 800)),
+            }
+        );
+        assert!(!fs.is_fullscreen());
+        assert!(fs.can_persist_bounds());
+        assert!(fs.exit_fullscreen().is_none());
+
+        // 2. Maximized -> F11 -> maximized restore while keeping last known normal_rect
+        fs.record_normal_bounds(false, 100, 70, 1200, 760);
+        fs.record_normal_bounds(true, 0, 0, 1920, 1032);
+        assert!(fs.enter_fullscreen(true, None));
+        assert!(fs.is_fullscreen());
+        assert!(!fs.can_persist_bounds());
+
+        let restored_max = fs.exit_fullscreen().expect("must return maximized PreFullscreenState");
+        assert_eq!(
+            restored_max,
+            PreFullscreenState {
+                was_maximized: true,
+                normal_rect: Some((100, 70, 1200, 760)),
+            }
+        );
+        assert!(!fs.is_fullscreen());
+        assert!(fs.can_persist_bounds());
     }
 }

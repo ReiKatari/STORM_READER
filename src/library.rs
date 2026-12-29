@@ -79,6 +79,8 @@ fn touch_lru(order: &mut VecDeque<String>, key: &str) {
 impl LibraryEngine {
     pub fn load() -> Self {
         let mut books = storage::load_books();
+        // Never drop real user books on load (even when files are offline/moved);
+        // prune only ephemeral temp test ghosts and save only when ghosts were removed.
         let before_len = books.len();
         books.retain(|b| {
             if Path::new(&b.file_path).exists() {
@@ -153,7 +155,14 @@ impl LibraryEngine {
     }
 
     #[allow(dead_code)]
+    pub fn persist_books_now(&self) {
+        self.dirty_progress.store(false, Ordering::Release);
+        let books = self.read(|s| s.books.clone());
+        let _ = storage::save_books(&books);
+    }
+
     pub fn persist_all(&self) {
+        self.dirty_progress.store(false, Ordering::Release);
         let (settings, books, collections, annotations, stats) = self.read(|s| {
             (
                 s.settings.clone(),
@@ -168,6 +177,9 @@ impl LibraryEngine {
         let _ = storage::save_collections(&collections);
         let _ = storage::save_annotations(&annotations);
         let _ = storage::save_stats(&stats);
+        if let Ok(mut guard) = self.last_progress_save.lock() {
+            *guard = Some(Instant::now());
+        }
     }
 
     pub fn reload_from_disk(&self) {
@@ -820,12 +832,15 @@ impl LibraryEngine {
                 due
             };
             if should_flush {
-                self.dirty_progress.store(false, Ordering::Relaxed);
+                self.dirty_progress.store(false, Ordering::Release);
                 let (books_snap, stats_snap) = self.read(|s| (s.books.clone(), s.stats.clone()));
-                let _ = storage::save_books(&books_snap);
-                let _ = storage::save_stats(&stats_snap);
+                let b_ok = storage::save_books(&books_snap).is_ok();
+                let s_ok = storage::save_stats(&stats_snap).is_ok();
+                if !b_ok || !s_ok {
+                    self.dirty_progress.store(true, Ordering::Release);
+                }
             } else {
-                self.dirty_progress.store(true, Ordering::Relaxed);
+                self.dirty_progress.store(true, Ordering::Release);
             }
         }
     }
@@ -833,9 +848,11 @@ impl LibraryEngine {
     pub fn flush_pending_saves(&self) {
         if self.dirty_progress.swap(false, Ordering::AcqRel) {
             let (books_snap, stats_snap) = self.read(|s| (s.books.clone(), s.stats.clone()));
-            let _ = storage::save_books(&books_snap);
-            let _ = storage::save_stats(&stats_snap);
-            if let Ok(mut guard) = self.last_progress_save.lock() {
+            let b_ok = storage::save_books(&books_snap).is_ok();
+            let s_ok = storage::save_stats(&stats_snap).is_ok();
+            if !b_ok || !s_ok {
+                self.dirty_progress.store(true, Ordering::Release);
+            } else if let Ok(mut guard) = self.last_progress_save.lock() {
                 *guard = Some(Instant::now());
             }
         }

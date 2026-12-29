@@ -95,12 +95,12 @@
       },
       "_floor_extended_v2": true,
       "floor": {
-        "floorY": 0.954,
-        "hearthRestU": 0.725,
-        "walkMinU": 0.24,
-        "walkMaxU": 0.745,
-        "perchU": 0.725,
-        "petScale": 1.0,
+        "floorY": 0.972,
+        "hearthRestU": 0.755,
+        "walkMinU": 0.18,
+        "walkMaxU": 0.77,
+        "perchU": 0.735,
+        "petScale": 0.82,
         "darkWoodFloor": true
       }
     },
@@ -198,12 +198,12 @@
         "cy": 0.598
       },
       "floor": {
-        "floorY": 0.952,
-        "hearthRestU": 0.675,
-        "walkMinU": 0.24,
-        "walkMaxU": 0.745,
-        "perchU": 0.755,
-        "petScale": 1.0,
+        "floorY": 0.976,
+        "hearthRestU": 0.77,
+        "walkMinU": 0.18,
+        "walkMaxU": 0.785,
+        "perchU": 0.768,
+        "petScale": 0.8,
         "darkWoodFloor": false
       }
     },
@@ -301,12 +301,12 @@
         "cy": 0.586
       },
       "floor": {
-        "floorY": 0.946,
-        "hearthRestU": 0.648,
-        "walkMinU": 0.25,
-        "walkMaxU": 0.715,
-        "perchU": 0.74,
-        "petScale": 1.02,
+        "floorY": 0.974,
+        "hearthRestU": 0.76,
+        "walkMinU": 0.2,
+        "walkMaxU": 0.78,
+        "perchU": 0.748,
+        "petScale": 0.8,
         "darkWoodFloor": true
       }
     },
@@ -404,12 +404,12 @@
         "cy": 0.625
       },
       "floor": {
-        "floorY": 0.952,
-        "hearthRestU": 0.665,
-        "walkMinU": 0.25,
-        "walkMaxU": 0.735,
-        "perchU": 0.735,
-        "petScale": 1.02,
+        "floorY": 0.978,
+        "hearthRestU": 0.755,
+        "walkMinU": 0.18,
+        "walkMaxU": 0.775,
+        "perchU": 0.745,
+        "petScale": 0.82,
         "darkWoodFloor": true
       }
     }

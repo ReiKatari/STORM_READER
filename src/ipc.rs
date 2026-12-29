@@ -18,10 +18,38 @@ use crate::storage;
 use crate::updater;
 
 static SETTINGS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
-static BOOKS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
 static COLS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
 static ANNS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
 static STATS_SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+pub static UI_READY_RECEIVED: AtomicBool = AtomicBool::new(false);
+
+fn sanitize_shelf_placements(
+    placements: &mut std::collections::BTreeMap<String, crate::models::ShelfBookPlacement>,
+) {
+    for p in placements.values_mut() {
+        if !p.x_norm.is_finite() {
+            p.x_norm = 0.0;
+        }
+        if !p.z_off.is_finite() {
+            p.z_off = 0.0;
+        }
+        if !p.yaw.is_finite() {
+            p.yaw = 0.0;
+        }
+        if !p.pitch.is_finite() {
+            p.pitch = 0.0;
+        }
+        if !p.roll.is_finite() {
+            p.roll = 0.0;
+        }
+        if !p.stack_y.is_finite() {
+            p.stack_y = 0.0;
+        }
+        if p.pose.trim().is_empty() {
+            p.pose = "stand".to_string();
+        }
+    }
+}
 
 struct ScanFlightGuard(Arc<AtomicBool>);
 
@@ -166,10 +194,11 @@ impl AppController {
         });
     }
 
+    #[allow(dead_code)]
     pub fn save_books_async(&self, books: Vec<crate::models::BookRecord>) {
-        let seq = BOOKS_SAVE_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
+        let seq = storage::next_books_save_seq();
         self.rt.spawn_blocking(move || {
-            let _ = storage::save_books_if_latest(&books, &BOOKS_SAVE_SEQ, seq);
+            let _ = storage::save_books_if_latest(&books, &storage::BOOKS_SAVE_SEQ, seq);
         });
     }
 
@@ -433,6 +462,7 @@ impl AppController {
 pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
     match msg.cmd.as_str() {
         "ui_ready" => {
+            UI_READY_RECEIVED.store(true, Ordering::SeqCst);
             ctrl.push_state();
             ctrl.host.emit_event(UserEvent::UiReady);
         }
@@ -453,13 +483,23 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 ctrl.host.parse_and_resize(dir_s);
             }
         }
+        "toggle_fullscreen" => ctrl.host.emit_event(UserEvent::ToggleFullscreen),
         "win_fullscreen" => {
-            let on = msg
+            if msg
                 .payload
-                .get("on")
+                .get("toggle")
                 .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            ctrl.host.emit_event(UserEvent::SetFullscreen(on));
+                .unwrap_or(false)
+            {
+                ctrl.host.emit_event(UserEvent::ToggleFullscreen);
+            } else {
+                let on = msg
+                    .payload
+                    .get("on")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                ctrl.host.emit_event(UserEvent::SetFullscreen(on));
+            }
         }
         "win_compact" => ctrl.host.emit_event(UserEvent::ToggleCompact),
         "update_snap_max_rect" | "set_max_btn_rect" => {
@@ -506,9 +546,10 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 new_s.language = storage::normalize_language_code(&new_s.language);
                 new_s.font = storage::normalize_font_name(&new_s.font);
                 new_s.font_default_v2_migrated = true;
+                sanitize_shelf_placements(&mut new_s.sanctuary.shelf_placements);
                 let compact = new_s.compact_mode;
                 let always_on_top = new_s.always_on_top;
-                let appearance_changed = ctrl.library.write(|s| {
+                let (appearance_changed, window_mode_changed) = ctrl.library.write(|s| {
                     let prev = &s.settings;
                     let app_diff = prev.theme != new_s.theme
                         || !prev.accent.eq_ignore_ascii_case(&new_s.accent)
@@ -520,6 +561,8 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         || prev.layout_view != new_s.layout_view
                         || prev.icon_only_nav != new_s.icon_only_nav
                         || prev.reduced_motion != new_s.reduced_motion;
+                    let win_diff = prev.compact_mode != new_s.compact_mode
+                        || prev.always_on_top != new_s.always_on_top;
                     if new_s.device_watch_folders.is_empty()
                         && !s.settings.device_watch_folders.is_empty()
                     {
@@ -530,10 +573,12 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         new_s.watch_folders.clone(),
                     );
                     s.settings = new_s.clone();
-                    app_diff
+                    (app_diff, win_diff)
                 });
                 ctrl.save_settings_with_eco_async(new_s, explicit_flag || appearance_changed);
-                ctrl.host.emit_event(UserEvent::ApplyWindowMode { compact, always_on_top });
+                if window_mode_changed {
+                    ctrl.host.emit_event(UserEvent::ApplyWindowMode { compact, always_on_top });
+                }
                 ctrl.push_state();
             }
         }
@@ -543,7 +588,8 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .get("_silent")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true);
-            if let Ok(new_sc) = serde_json::from_value::<crate::models::SanctuarySettings>(msg.payload) {
+            if let Ok(mut new_sc) = serde_json::from_value::<crate::models::SanctuarySettings>(msg.payload) {
+                sanitize_shelf_placements(&mut new_sc.shelf_placements);
                 let s_snap = ctrl.library.write(|s| {
                     s.settings.sanctuary = new_sc;
                     s.settings.clone()
@@ -806,7 +852,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     }
                     s.books.clone()
                 });
-                ctrl.save_books_async(snap);
+                let _ = storage::save_books(&snap);
                 ctrl.push_state();
             }
         }
@@ -846,8 +892,8 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             let (books_snap, anns_snap) = ctrl
                 .library
                 .read(|s| (s.books.clone(), s.annotations.clone()));
-            ctrl.save_books_async(books_snap);
-            ctrl.save_annotations_async(anns_snap);
+            let _ = storage::save_books(&books_snap);
+            let _ = storage::save_annotations(&anns_snap);
             ctrl.push_state();
         }
         "empty_trash" => {
@@ -860,8 +906,8 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             let (books_snap, anns_snap) = ctrl
                 .library
                 .read(|s| (s.books.clone(), s.annotations.clone()));
-            ctrl.save_books_async(books_snap);
-            ctrl.save_annotations_async(anns_snap);
+            let _ = storage::save_books(&books_snap);
+            let _ = storage::save_annotations(&anns_snap);
             ctrl.push_state();
             ctrl.toast_key("success", "toast_trash_emptied", &count.to_string());
         }
@@ -878,7 +924,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .unwrap_or_default();
             ctrl.library.restore_books(&ids, false);
             let snap = ctrl.library.read(|s| s.books.clone());
-            ctrl.save_books_async(snap);
+            let _ = storage::save_books(&snap);
             ctrl.push_state();
         }
         "batch_status" => {
@@ -906,7 +952,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 }
                 s.books.clone()
             });
-            ctrl.save_books_async(snap);
+            let _ = storage::save_books(&snap);
             ctrl.push_state();
         }
         "batch_favorite" => {
@@ -926,7 +972,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true);
             let snap = ctrl.library.batch_favorite(&ids, fav, false);
-            ctrl.save_books_async(snap);
+            let _ = storage::save_books(&snap);
             ctrl.push_state();
         }
         "batch_add_tag" => {
@@ -942,7 +988,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .unwrap_or_default();
             let tag = msg.payload.get("tag").and_then(|v| v.as_str()).unwrap_or("");
             let snap = ctrl.library.batch_add_tag(&ids, tag, false);
-            ctrl.save_books_async(snap);
+            let _ = storage::save_books(&snap);
             ctrl.push_state();
         }
         "batch_collection" => {
@@ -970,7 +1016,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 ctrl.library.toggle_book_collection(&id, cid, assign, false);
             }
             let snap = ctrl.library.read(|s| s.books.clone());
-            ctrl.save_books_async(snap);
+            let _ = storage::save_books(&snap);
             ctrl.push_state();
         }
         "scan_missing_files" => {
@@ -987,8 +1033,8 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             let (books_snap, anns_snap) = ctrl
                 .library
                 .read(|s| (s.books.clone(), s.annotations.clone()));
-            ctrl.save_books_async(books_snap);
-            ctrl.save_annotations_async(anns_snap);
+            let _ = storage::save_books(&books_snap);
+            let _ = storage::save_annotations(&anns_snap);
             ctrl.push_state();
             ctrl.toast_key("success", "toast_missing_removed", &removed.to_string());
         }
@@ -1066,11 +1112,11 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if !name.trim().is_empty() {
                 let col = ctrl.library.create_collection(name, desc, color, icon, false);
                 let cols_snap = ctrl.library.read(|s| s.collections.clone());
-                ctrl.save_collections_async(cols_snap);
+                let _ = storage::save_collections(&cols_snap);
                 if let Some(bid) = assign_book {
                     ctrl.library.toggle_book_collection(&bid, &col.id, true, false);
                     let books_snap = ctrl.library.read(|s| s.books.clone());
-                    ctrl.save_books_async(books_snap);
+                    let _ = storage::save_books(&books_snap);
                 }
                 ctrl.push_state();
             }
@@ -1113,8 +1159,8 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 ctrl.library.delete_collection(id, false);
                 let (cols_snap, books_snap) =
                     ctrl.library.read(|s| (s.collections.clone(), s.books.clone()));
-                ctrl.save_collections_async(cols_snap);
-                ctrl.save_books_async(books_snap);
+                let _ = storage::save_collections(&cols_snap);
+                let _ = storage::save_books(&books_snap);
                 ctrl.push_state();
             }
         }
@@ -1137,7 +1183,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if !bid.is_empty() && !cid.is_empty() {
                 ctrl.library.toggle_book_collection(bid, cid, assign, false);
                 let books_snap = ctrl.library.read(|s| s.books.clone());
-                ctrl.save_books_async(books_snap);
+                let _ = storage::save_books(&books_snap);
                 ctrl.push_state();
             }
         }

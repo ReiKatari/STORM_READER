@@ -24,6 +24,8 @@
   let lastHoverAt = 0;
   let lastScratchAt = 0;
   let lastPawAt = 0;
+  let lastFlutterAt = 0;
+  let pawSide = 0;
   let hailTimer = 0;
   let rockTimer = 0;
   let tickTimer = 0;
@@ -407,231 +409,406 @@
     }
   }
 
-  function playPetSound(species, kind) {
+  function withRunningContext(fn) {
     if (!enabled) return;
     const ac = ensureContext();
-    if (!ac || ac.state !== "running") return;
-    const t = ac.currentTime;
-    try {
-      if (kind === "paw") {
-        const nowMs = Date.now();
-        if (nowMs - lastPawAt < 260) return;
-        lastPawAt = nowMs;
-        if (!noiseBuf) return;
-        const src = ac.createBufferSource();
-        src.buffer = noiseBuf;
-        const lp = ac.createBiquadFilter();
-        lp.type = "lowpass";
-        lp.frequency.value = 420;
-        const g = ac.createGain();
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.045, t + 0.012);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
-        src.connect(lp);
-        lp.connect(g);
-        g.connect(masterGain);
-        src.start(t, Math.random() * 1.2, 0.09);
-        return;
-      }
-
-      if (species === "cat" && kind === "purr") {
-        const p = ensurePurrNodes();
-        if (p) {
-          p.purrGain.gain.cancelScheduledValues(t);
-          p.purrGain.gain.setTargetAtTime(0.24, t, 0.14);
-          p.purrGain.gain.setTargetAtTime(0.0, t + 1.35, 0.35);
+    if (!ac) return;
+    if (ac.state === "running") {
+      fn(ac);
+    } else if (ac.state === "suspended") {
+      ac.resume().then(() => {
+        if (enabled && ctx && ctx.state === "running") {
+          fn(ctx);
         }
-        return;
-      }
+      }).catch(() => {});
+    }
+  }
 
-      if (species === "cat" && kind === "groom" && noiseBuf) {
-        const s0 = t;
-        const src = ac.createBufferSource();
-        src.buffer = noiseBuf;
-        const bp = ac.createBiquadFilter();
-        bp.type = "bandpass";
-        bp.frequency.setValueAtTime(1850, s0);
-        bp.frequency.exponentialRampToValueAtTime(2550, s0 + 0.08);
-        bp.frequency.exponentialRampToValueAtTime(1650, s0 + 0.17);
-        bp.Q.value = 1.9;
-        const g = ac.createGain();
-        g.gain.setValueAtTime(0.0001, s0);
-        g.gain.linearRampToValueAtTime(0.026, s0 + 0.035);
-        g.gain.exponentialRampToValueAtTime(0.0001, s0 + 0.19);
-        src.connect(bp);
-        bp.connect(g);
-        g.connect(masterGain);
-        src.start(s0, Math.random() * 1.1, 0.21);
-        const p = ensurePurrNodes();
-        if (p) {
-          p.purrGain.gain.cancelScheduledValues(t);
-          p.purrGain.gain.setTargetAtTime(0.075, t, 0.18);
-          p.purrGain.gain.setTargetAtTime(0.0, t + 0.85, 0.35);
-        }
-        return;
-      }
+  function playPetSfx(kind, species) {
+    if (!enabled) return;
+    const nowMs = Date.now();
+    if (kind === "paw") {
+      if (nowMs - lastPawAt < 105) return;
+      lastPawAt = nowMs;
+      withRunningContext((ac) => {
+        try {
+          const t = ac.currentTime;
+          pawSide = 1 - pawSide;
+          const isDog = species === "dog";
+          const pitchJitter = 0.90 + Math.random() * 0.22 + (pawSide ? 0.05 : -0.04);
+          const peak = (isDog ? 0.155 : 0.135) * (0.92 + Math.random() * 0.16);
 
-      if (species === "cat" && kind === "meow") {
-        const osc = ac.createOscillator();
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(490, t);
-        osc.frequency.exponentialRampToValueAtTime(790, t + 0.14);
-        osc.frequency.exponentialRampToValueAtTime(460, t + 0.42);
-        const bp = ac.createBiquadFilter();
-        bp.type = "bandpass";
-        bp.frequency.setValueAtTime(1050, t);
-        bp.frequency.exponentialRampToValueAtTime(1550, t + 0.16);
-        bp.frequency.exponentialRampToValueAtTime(860, t + 0.42);
-        bp.Q.value = 3.2;
-        const g = ac.createGain();
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.11, t + 0.08);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.46);
-        osc.connect(bp);
-        bp.connect(g);
-        g.connect(masterGain);
-        osc.start(t);
-        osc.stop(t + 0.48);
-        return;
-      }
-
-      if (species === "dog" && (kind === "yip" || kind === "bark")) {
-        [0, 0.19].forEach((off, idx) => {
+          // Layer 1: warm padded stone/wood floor thud
           const osc = ac.createOscillator();
-          osc.type = "sawtooth";
-          const s0 = t + off;
-          const baseF = idx === 0 ? 390 : 420;
-          osc.frequency.setValueAtTime(baseF, s0);
-          osc.frequency.exponentialRampToValueAtTime(baseF * 1.48, s0 + 0.04);
-          osc.frequency.exponentialRampToValueAtTime(baseF * 0.68, s0 + 0.12);
+          osc.type = "triangle";
+          const f0 = (isDog ? 168 : 196) * pitchJitter;
+          osc.frequency.setValueAtTime(f0, t);
+          osc.frequency.exponentialRampToValueAtTime(f0 * 0.42, t + 0.048);
+          const og = ac.createGain();
+          og.gain.setValueAtTime(0.0001, t);
+          og.gain.linearRampToValueAtTime(peak, t + 0.005);
+          og.gain.exponentialRampToValueAtTime(0.0001, t + 0.056);
+          osc.connect(og);
+          og.connect(masterGain);
+          osc.start(t);
+          osc.stop(t + 0.064);
+
+          // Layer 2: crisp subtle paw/claw surface tap
+          if (noiseBuf) {
+            const src = ac.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ac.createBiquadFilter();
+            bp.type = "bandpass";
+            bp.frequency.setValueAtTime((isDog ? 920 : 1140) * pitchJitter, t);
+            bp.Q.value = 1.75;
+            const ng = ac.createGain();
+            ng.gain.setValueAtTime(0.0001, t);
+            ng.gain.linearRampToValueAtTime(peak * 0.72, t + 0.004);
+            ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.044);
+            src.connect(bp);
+            bp.connect(ng);
+            ng.connect(masterGain);
+            src.start(t, Math.random() * 1.4, 0.052);
+          }
+        } catch {}
+      });
+      return;
+    }
+
+    if (kind === "flutter") {
+      if (nowMs - lastFlutterAt < 105) return;
+      lastFlutterAt = nowMs;
+      withRunningContext((ac) => {
+        try {
+          if (!noiseBuf) return;
+          const t = ac.currentTime;
+          const jitter = 0.90 + Math.random() * 0.20;
+          const peak = 0.18 * (0.90 + Math.random() * 0.14);
+
+          // Layer 1: deep low-mid aerodynamic wingbeat air whoosh
+          const src1 = ac.createBufferSource();
+          src1.buffer = noiseBuf;
+          const bp1 = ac.createBiquadFilter();
+          bp1.type = "bandpass";
+          bp1.frequency.setValueAtTime(240 * jitter, t);
+          bp1.frequency.exponentialRampToValueAtTime(560 * jitter, t + 0.042);
+          bp1.frequency.exponentialRampToValueAtTime(210 * jitter, t + 0.125);
+          bp1.Q.setValueAtTime(1.15, t);
+          const g1 = ac.createGain();
+          g1.gain.setValueAtTime(0.0001, t);
+          g1.gain.linearRampToValueAtTime(peak, t + 0.024);
+          g1.gain.exponentialRampToValueAtTime(0.0001, t + 0.132);
+          src1.connect(bp1);
+          bp1.connect(g1);
+          g1.connect(masterGain);
+          src1.start(t, Math.random() * 1.1, 0.145);
+
+          // Layer 2: crisp feather rustle & wingtip sweep
+          const src2 = ac.createBufferSource();
+          src2.buffer = whiteBuf || noiseBuf;
+          const bp2 = ac.createBiquadFilter();
+          bp2.type = "bandpass";
+          bp2.frequency.setValueAtTime(1450 * jitter, t + 0.006);
+          bp2.frequency.exponentialRampToValueAtTime(2350 * jitter, t + 0.036);
+          bp2.frequency.exponentialRampToValueAtTime(1080 * jitter, t + 0.092);
+          bp2.Q.setValueAtTime(1.55, t + 0.006);
+          const g2 = ac.createGain();
+          g2.gain.setValueAtTime(0.0001, t + 0.006);
+          g2.gain.linearRampToValueAtTime(peak * 0.68, t + 0.024);
+          g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.098);
+          src2.connect(bp2);
+          bp2.connect(g2);
+          g2.connect(masterGain);
+          src2.start(t + 0.006, Math.random() * 0.9, 0.105);
+        } catch {}
+      });
+    }
+  }
+
+  function playPetVoice(species, kind) {
+    if (!enabled) return;
+    withRunningContext((ac) => {
+      const t = ac.currentTime;
+      try {
+        if (kind === "farewell") {
+          if (species === "cat") {
+            // Warm descending farewell purr-meow
+            const osc = ac.createOscillator();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(610, t);
+            osc.frequency.exponentialRampToValueAtTime(550, t + 0.12);
+            osc.frequency.exponentialRampToValueAtTime(345, t + 0.46);
+            const bp = ac.createBiquadFilter();
+            bp.type = "bandpass";
+            bp.frequency.setValueAtTime(1180, t);
+            bp.frequency.exponentialRampToValueAtTime(690, t + 0.44);
+            bp.Q.value = 2.5;
+            const g = ac.createGain();
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(0.145, t + 0.06);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.50);
+            osc.connect(bp);
+            bp.connect(g);
+            g.connect(masterGain);
+            osc.start(t);
+            osc.stop(t + 0.52);
+
+            const p = ensurePurrNodes();
+            if (p) {
+              p.purrGain.gain.cancelScheduledValues(t);
+              p.purrGain.gain.setTargetAtTime(0.16, t, 0.08);
+              p.purrGain.gain.setTargetAtTime(0.0, t + 0.55, 0.22);
+            }
+            return;
+          }
+          if (species === "dog") {
+            // Warm friendly soft farewell double-yip
+            [0, 0.175].forEach((off, idx) => {
+              const s0 = t + off;
+              const baseF = idx === 0 ? 430 : 375;
+              const osc = ac.createOscillator();
+              osc.type = "sawtooth";
+              osc.frequency.setValueAtTime(baseF, s0);
+              osc.frequency.exponentialRampToValueAtTime(baseF * 1.38, s0 + 0.036);
+              osc.frequency.exponentialRampToValueAtTime(baseF * 0.64, s0 + 0.125);
+              const bp = ac.createBiquadFilter();
+              bp.type = "bandpass";
+              bp.frequency.setValueAtTime(810, s0);
+              bp.Q.value = 2.1;
+              const g = ac.createGain();
+              g.gain.setValueAtTime(0.0001, s0);
+              g.gain.linearRampToValueAtTime(idx === 0 ? 0.15 : 0.13, s0 + 0.018);
+              g.gain.exponentialRampToValueAtTime(0.0001, s0 + 0.145);
+              osc.connect(bp);
+              bp.connect(g);
+              g.connect(masterGain);
+              osc.start(s0);
+              osc.stop(s0 + 0.155);
+            });
+            return;
+          }
+          if (species === "parrot") {
+            // Melodic farewell double-chirp + gentle trailing squawk
+            const notes = [
+              { off: 0.0, type: "triangle", f0: 1920, f1: 2640, f2: 2160, dur: 0.125, peak: 0.11 },
+              { off: 0.135, type: "sine", f0: 2240, f1: 2820, f2: 2340, dur: 0.125, peak: 0.10 },
+              { off: 0.275, type: "triangle", f0: 2080, f1: 1720, f2: 1460, dur: 0.145, peak: 0.095 },
+            ];
+            notes.forEach((n) => {
+              const s0 = t + n.off;
+              const osc = ac.createOscillator();
+              osc.type = n.type;
+              osc.frequency.setValueAtTime(n.f0, s0);
+              osc.frequency.exponentialRampToValueAtTime(n.f1, s0 + n.dur * 0.42);
+              osc.frequency.exponentialRampToValueAtTime(n.f2, s0 + n.dur);
+              const mod = ac.createOscillator();
+              mod.type = "sine";
+              mod.frequency.setValueAtTime(32, s0);
+              const modG = ac.createGain();
+              modG.gain.setValueAtTime(70, s0);
+              mod.connect(modG);
+              modG.connect(osc.frequency);
+              const g = ac.createGain();
+              g.gain.setValueAtTime(0.0001, s0);
+              g.gain.linearRampToValueAtTime(n.peak, s0 + 0.016);
+              g.gain.exponentialRampToValueAtTime(0.0001, s0 + n.dur);
+              osc.connect(g);
+              g.connect(masterGain);
+              osc.start(s0);
+              mod.start(s0);
+              osc.stop(s0 + n.dur + 0.015);
+              mod.stop(s0 + n.dur + 0.015);
+            });
+            return;
+          }
+        }
+
+        if (species === "cat" && kind === "purr") {
+          const p = ensurePurrNodes();
+          if (p) {
+            p.purrGain.gain.cancelScheduledValues(t);
+            p.purrGain.gain.setTargetAtTime(0.24, t, 0.14);
+            p.purrGain.gain.setTargetAtTime(0.0, t + 1.35, 0.35);
+          }
+          return;
+        }
+
+        if (species === "cat" && kind === "groom" && noiseBuf) {
+          const s0 = t;
+          const src = ac.createBufferSource();
+          src.buffer = noiseBuf;
           const bp = ac.createBiquadFilter();
           bp.type = "bandpass";
-          bp.frequency.setValueAtTime(760, s0);
-          bp.Q.value = 2.4;
+          bp.frequency.setValueAtTime(1850, s0);
+          bp.frequency.exponentialRampToValueAtTime(2550, s0 + 0.08);
+          bp.frequency.exponentialRampToValueAtTime(1650, s0 + 0.17);
+          bp.Q.value = 1.9;
           const g = ac.createGain();
           g.gain.setValueAtTime(0.0001, s0);
-          g.gain.linearRampToValueAtTime(0.13, s0 + 0.02);
-          g.gain.exponentialRampToValueAtTime(0.0001, s0 + 0.14);
+          g.gain.linearRampToValueAtTime(0.026, s0 + 0.035);
+          g.gain.exponentialRampToValueAtTime(0.0001, s0 + 0.19);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(masterGain);
+          src.start(s0, Math.random() * 1.1, 0.21);
+          const p = ensurePurrNodes();
+          if (p) {
+            p.purrGain.gain.cancelScheduledValues(t);
+            p.purrGain.gain.setTargetAtTime(0.075, t, 0.18);
+            p.purrGain.gain.setTargetAtTime(0.0, t + 0.85, 0.35);
+          }
+          return;
+        }
+
+        if (species === "cat" && kind === "meow") {
+          const osc = ac.createOscillator();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(490, t);
+          osc.frequency.exponentialRampToValueAtTime(790, t + 0.14);
+          osc.frequency.exponentialRampToValueAtTime(460, t + 0.42);
+          const bp = ac.createBiquadFilter();
+          bp.type = "bandpass";
+          bp.frequency.setValueAtTime(1050, t);
+          bp.frequency.exponentialRampToValueAtTime(1550, t + 0.16);
+          bp.frequency.exponentialRampToValueAtTime(860, t + 0.42);
+          bp.Q.value = 3.2;
+          const g = ac.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(0.11, t + 0.08);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.46);
           osc.connect(bp);
           bp.connect(g);
           g.connect(masterGain);
-          osc.start(s0);
-          osc.stop(s0 + 0.15);
-        });
-        return;
-      }
-
-      if (species === "dog" && kind === "pant" && noiseBuf) {
-        for (let k = 0; k < 2; k++) {
-          const s0 = t + k * 0.16;
-          const src = ac.createBufferSource();
-          src.buffer = noiseBuf;
-          const bp = ac.createBiquadFilter();
-          bp.type = "bandpass";
-          bp.frequency.value = 1150;
-          bp.Q.value = 1.4;
-          const g = ac.createGain();
-          g.gain.setValueAtTime(0.0001, s0);
-          g.gain.linearRampToValueAtTime(0.055, s0 + 0.03);
-          g.gain.exponentialRampToValueAtTime(0.0001, s0 + 0.12);
-          src.connect(bp);
-          bp.connect(g);
-          g.connect(masterGain);
-          src.start(s0, Math.random() * 0.8, 0.14);
+          osc.start(t);
+          osc.stop(t + 0.48);
+          return;
         }
-        return;
-      }
 
-      if (species === "parrot" && kind === "chirp") {
-        // Playful melodic two-note FM warble (sine/triangle 1850->2650->2200 Hz, gain <= 0.09)
-        const notes = [
-          { off: 0.0, type: "triangle", f0: 1850, f1: 2650, f2: 2200, dur: 0.125, peak: 0.082 },
-          { off: 0.145, type: "sine", f0: 2050, f1: 2680, f2: 2320, dur: 0.135, peak: 0.072 },
-        ];
-        notes.forEach((n) => {
-          const s0 = t + n.off;
+        if (species === "dog" && (kind === "yip" || kind === "bark")) {
+          [0, 0.19].forEach((off, idx) => {
+            const osc = ac.createOscillator();
+            osc.type = "sawtooth";
+            const s0 = t + off;
+            const baseF = idx === 0 ? 390 : 420;
+            osc.frequency.setValueAtTime(baseF, s0);
+            osc.frequency.exponentialRampToValueAtTime(baseF * 1.48, s0 + 0.04);
+            osc.frequency.exponentialRampToValueAtTime(baseF * 0.68, s0 + 0.12);
+            const bp = ac.createBiquadFilter();
+            bp.type = "bandpass";
+            bp.frequency.setValueAtTime(760, s0);
+            bp.Q.value = 2.4;
+            const g = ac.createGain();
+            g.gain.setValueAtTime(0.0001, s0);
+            g.gain.linearRampToValueAtTime(0.13, s0 + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, s0 + 0.14);
+            osc.connect(bp);
+            bp.connect(g);
+            g.connect(masterGain);
+            osc.start(s0);
+            osc.stop(s0 + 0.15);
+          });
+          return;
+        }
+
+        if (species === "dog" && kind === "pant" && noiseBuf) {
+          for (let k = 0; k < 2; k++) {
+            const s0 = t + k * 0.16;
+            const src = ac.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ac.createBiquadFilter();
+            bp.type = "bandpass";
+            bp.frequency.value = 1150;
+            bp.Q.value = 1.4;
+            const g = ac.createGain();
+            g.gain.setValueAtTime(0.0001, s0);
+            g.gain.linearRampToValueAtTime(0.055, s0 + 0.03);
+            g.gain.exponentialRampToValueAtTime(0.0001, s0 + 0.12);
+            src.connect(bp);
+            bp.connect(g);
+            g.connect(masterGain);
+            src.start(s0, Math.random() * 0.8, 0.14);
+          }
+          return;
+        }
+
+        if (species === "parrot" && kind === "chirp") {
+          // Playful melodic two-note FM warble (sine/triangle 1850->2650->2200 Hz, gain <= 0.09)
+          const notes = [
+            { off: 0.0, type: "triangle", f0: 1850, f1: 2650, f2: 2200, dur: 0.125, peak: 0.082 },
+            { off: 0.145, type: "sine", f0: 2050, f1: 2680, f2: 2320, dur: 0.135, peak: 0.072 },
+          ];
+          notes.forEach((n) => {
+            const s0 = t + n.off;
+            const osc = ac.createOscillator();
+            osc.type = n.type;
+            osc.frequency.setValueAtTime(n.f0, s0);
+            osc.frequency.exponentialRampToValueAtTime(n.f1, s0 + n.dur * 0.42);
+            osc.frequency.exponentialRampToValueAtTime(n.f2, s0 + n.dur);
+
+            const mod = ac.createOscillator();
+            mod.type = "sine";
+            mod.frequency.setValueAtTime(34, s0);
+            const modG = ac.createGain();
+            modG.gain.setValueAtTime(75, s0);
+            mod.connect(modG);
+            modG.connect(osc.frequency);
+
+            const g = ac.createGain();
+            g.gain.setValueAtTime(0.0001, s0);
+            g.gain.linearRampToValueAtTime(n.peak, s0 + 0.018);
+            g.gain.exponentialRampToValueAtTime(0.0001, s0 + n.dur);
+
+            osc.connect(g);
+            g.connect(masterGain);
+            osc.start(s0);
+            mod.start(s0);
+            osc.stop(s0 + n.dur + 0.015);
+            mod.stop(s0 + n.dur + 0.015);
+          });
+          return;
+        }
+
+        if (species === "parrot" && kind === "whistle") {
+          // Cheerful cockatiel whistle glide (sine 1420->2180->1780->2340 Hz, gain <= 0.08)
           const osc = ac.createOscillator();
-          osc.type = n.type;
-          osc.frequency.setValueAtTime(n.f0, s0);
-          osc.frequency.exponentialRampToValueAtTime(n.f1, s0 + n.dur * 0.42);
-          osc.frequency.exponentialRampToValueAtTime(n.f2, s0 + n.dur);
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(1420, t);
+          osc.frequency.exponentialRampToValueAtTime(2180, t + 0.12);
+          osc.frequency.exponentialRampToValueAtTime(1780, t + 0.25);
+          osc.frequency.exponentialRampToValueAtTime(2340, t + 0.40);
 
-          const mod = ac.createOscillator();
-          mod.type = "sine";
-          mod.frequency.setValueAtTime(34, s0);
-          const modG = ac.createGain();
-          modG.gain.setValueAtTime(75, s0);
-          mod.connect(modG);
-          modG.connect(osc.frequency);
+          const vib = ac.createOscillator();
+          vib.type = "sine";
+          vib.frequency.setValueAtTime(5.8, t);
+          const vibG = ac.createGain();
+          vibG.gain.setValueAtTime(16, t);
+          vib.connect(vibG);
+          vibG.connect(osc.frequency);
 
           const g = ac.createGain();
-          g.gain.setValueAtTime(0.0001, s0);
-          g.gain.linearRampToValueAtTime(n.peak, s0 + 0.018);
-          g.gain.exponentialRampToValueAtTime(0.0001, s0 + n.dur);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(0.075, t + 0.035);
+          g.gain.setValueAtTime(0.068, t + 0.36);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.50);
 
           osc.connect(g);
           g.connect(masterGain);
-          osc.start(s0);
-          mod.start(s0);
-          osc.stop(s0 + n.dur + 0.015);
-          mod.stop(s0 + n.dur + 0.015);
-        });
-        return;
-      }
-
-      if (species === "parrot" && kind === "whistle") {
-        // Cheerful cockatiel whistle glide (sine 1420->2180->1780->2340 Hz, gain <= 0.08)
-        const osc = ac.createOscillator();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(1420, t);
-        osc.frequency.exponentialRampToValueAtTime(2180, t + 0.12);
-        osc.frequency.exponentialRampToValueAtTime(1780, t + 0.25);
-        osc.frequency.exponentialRampToValueAtTime(2340, t + 0.40);
-
-        const vib = ac.createOscillator();
-        vib.type = "sine";
-        vib.frequency.setValueAtTime(5.8, t);
-        const vibG = ac.createGain();
-        vibG.gain.setValueAtTime(16, t);
-        vib.connect(vibG);
-        vibG.connect(osc.frequency);
-
-        const g = ac.createGain();
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.075, t + 0.035);
-        g.gain.setValueAtTime(0.068, t + 0.36);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.50);
-
-        osc.connect(g);
-        g.connect(masterGain);
-        osc.start(t);
-        vib.start(t);
-        osc.stop(t + 0.52);
-        vib.stop(t + 0.52);
-        return;
-      }
-
-      if (species === "parrot" && kind === "flutter" && noiseBuf) {
-        // Soft rhythmic wing-beat bandpass noise bursts (3 puffs, 850 Hz, gain <= 0.06)
-        for (let k = 0; k < 3; k++) {
-          const s0 = t + k * 0.095;
-          const src = ac.createBufferSource();
-          src.buffer = noiseBuf;
-          const bp = ac.createBiquadFilter();
-          bp.type = "bandpass";
-          bp.frequency.setValueAtTime(850, s0);
-          bp.Q.setValueAtTime(1.6, s0);
-          const g = ac.createGain();
-          g.gain.setValueAtTime(0.0001, s0);
-          g.gain.linearRampToValueAtTime(0.055, s0 + 0.022);
-          g.gain.exponentialRampToValueAtTime(0.0001, s0 + 0.088);
-          src.connect(bp);
-          bp.connect(g);
-          g.connect(masterGain);
-          src.start(s0, Math.random() * 0.8, 0.095);
+          osc.start(t);
+          vib.start(t);
+          osc.stop(t + 0.52);
+          vib.stop(t + 0.52);
         }
-      }
-    } catch {}
+      } catch {}
+    });
+  }
+
+  function playPetSound(species, kind) {
+    if (!enabled) return;
+    if (kind === "paw" || kind === "flutter") {
+      playPetSfx(kind, species);
+      return;
+    }
+    playPetVoice(species, kind);
   }
 
   function playHailTap() {
@@ -1174,6 +1351,8 @@
     playPageTurn,
     playDrawScratch,
     playPetSound,
+    playPetVoice,
+    playPetSfx,
     playPropSlide,
     playPropPlace,
     playPropBump,

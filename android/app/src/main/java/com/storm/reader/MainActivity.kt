@@ -89,6 +89,7 @@ class MainActivity : Activity() {
     private var systemBarColor: Int = Color.TRANSPARENT
     private var systemBarIsLight: Boolean = true
     private var hasCustomSystemBarTheme: Boolean = false
+    @Volatile private var isImmersiveFullscreen: Boolean = true
 
     private val stormRoot: File
         get() = File(Environment.getExternalStorageDirectory(), "STORM READER")
@@ -185,26 +186,43 @@ class MainActivity : Activity() {
                 val uri = request?.url ?: return super.shouldInterceptRequest(view, request)
                 val path = uri.path ?: return super.shouldInterceptRequest(view, request)
                 if (path.startsWith("/sanctuary/tex/") || path.startsWith("/sanctuary/")) {
+                    val rawEncoded = uri.encodedPath ?: ""
                     val file = if (path.startsWith("/sanctuary/tex/")) {
                         path.removePrefix("/sanctuary/tex/")
                     } else {
                         path.removePrefix("/sanctuary/")
                     }
-                    if (file.isNotEmpty() && !file.contains("/") && !file.contains("\\") && !file.contains("..")) {
+                    val rawSafe = !rawEncoded.contains("..") &&
+                        !rawEncoded.contains("%2e", ignoreCase = true) &&
+                        !rawEncoded.contains("%5c", ignoreCase = true)
+                    if (rawSafe && isSafeNestedAssetPath(file)) {
                         val stream = runCatching { assets.open("sanctuary/$file") }.getOrNull()
                         if (stream != null) {
                             val mime = when {
                                 file.endsWith(".webp", true) -> "image/webp"
                                 file.endsWith(".png", true) -> "image/png"
                                 file.endsWith(".jpg", true) || file.endsWith(".jpeg", true) -> "image/jpeg"
+                                file.endsWith(".svg", true) -> "image/svg+xml"
                                 file.endsWith(".json", true) -> "application/json"
+                                file.endsWith(".glb", true) -> "model/gltf-binary"
+                                file.endsWith(".gltf", true) -> "model/gltf+json"
+                                file.endsWith(".ogg", true) -> "audio/ogg"
+                                file.endsWith(".mp3", true) -> "audio/mpeg"
+                                file.endsWith(".wav", true) -> "audio/wav"
                                 else -> "application/octet-stream"
                             }
                             val headers = mapOf(
                                 "Cache-Control" to "public, max-age=86400",
                                 "Access-Control-Allow-Origin" to "*"
                             )
-                            return WebResourceResponse(mime, if (mime == "application/json") "utf-8" else null, 200, "OK", headers, stream)
+                            return WebResourceResponse(
+                                mime,
+                                if (mime == "application/json" || mime == "image/svg+xml") "utf-8" else null,
+                                200,
+                                "OK",
+                                headers,
+                                stream
+                            )
                         }
                     }
                 }
@@ -229,10 +247,15 @@ class MainActivity : Activity() {
         }
         webView.addJavascriptInterface(AndroidBridge(), "StormAndroid")
         setContentView(webView)
+        webView.isFocusable = true
+        webView.isFocusableInTouchMode = true
+        webView.requestFocus()
         applyImmersiveFullscreen()
         window.decorView.post {
             if (!isFinishing && !isDestroyed) {
-                applyImmersiveFullscreen()
+                if (isImmersiveFullscreen) {
+                    applyImmersiveFullscreen()
+                }
                 if (!requestedPermsOnce) {
                     requestedPermsOnce = true
                     ensurePermissionsOnStart()
@@ -299,7 +322,11 @@ class MainActivity : Activity() {
                 webView.evaluateJavascript("window.__stormOnAppResume && window.__stormOnAppResume();", null)
             }
         }
-        window.decorView.post { if (!isFinishing && !isDestroyed && !isKeyboardVisible()) applyImmersiveFullscreen() }
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed && !isKeyboardVisible()) {
+                if (isImmersiveFullscreen) applyImmersiveFullscreen() else exitImmersiveFullscreen()
+            }
+        }
         if (!storagePromoted && serverPort > 0 && hasAllFilesAccess()) {
             storagePromoted = true
             thread(name = "storm-storage-promote") {
@@ -312,7 +339,7 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && !isKeyboardVisible()) {
-            applyImmersiveFullscreen()
+            if (isImmersiveFullscreen) applyImmersiveFullscreen() else applySystemBarAppearance()
         }
     }
 
@@ -398,6 +425,19 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun isSafeNestedAssetPath(rel: String): Boolean {
+        if (rel.isEmpty() || rel.startsWith("/") || rel.endsWith("/")) return false
+        if (rel.contains("\\") || rel.contains("..") || rel.contains(":") || rel.contains('\u0000')) {
+            return false
+        }
+        val segments = rel.split("/")
+        if (segments.isEmpty()) return false
+        for (seg in segments) {
+            if (seg.isEmpty() || seg == "." || seg == "..") return false
+        }
+        return true
+    }
+
     private fun applyImmersiveFullscreen() {
         val decor = window.peekDecorView() ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -414,7 +454,7 @@ class MainActivity : Activity() {
                 window.setDecorFitsSystemWindows(false)
                 (decor.windowInsetsController ?: window.insetsController)?.let { ctrl ->
                     ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    ctrl.hide(WindowInsets.Type.systemBars())
                 }
             }
         } else {
@@ -429,6 +469,54 @@ class MainActivity : Activity() {
             )
         }
         applySystemBarAppearance()
+    }
+
+    private fun exitImmersiveFullscreen() {
+        val decor = window.peekDecorView() ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                window.setDecorFitsSystemWindows(true)
+                (decor.windowInsetsController ?: window.insetsController)?.let { ctrl ->
+                    ctrl.show(WindowInsets.Type.systemBars())
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            run {
+                var flags = decor.systemUiVisibility
+                flags = flags and (
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                        View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                        View.SYSTEM_UI_FLAG_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                        View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    ).inv()
+                flags = flags or View.SYSTEM_UI_FLAG_VISIBLE
+                decor.systemUiVisibility = flags
+            }
+        }
+        applySystemBarAppearance()
+    }
+
+    private fun setImmersiveFullscreen(on: Boolean, notifyJs: Boolean = true) {
+        isImmersiveFullscreen = on
+        if (on) {
+            applyImmersiveFullscreen()
+        } else {
+            exitImmersiveFullscreen()
+        }
+        pushSafeInsets()
+        if (notifyJs && ::webView.isInitialized) {
+            val stateStr = if (on) "true" else "false"
+            webView.post {
+                if (!isFinishing && !isDestroyed) {
+                    webView.evaluateJavascript(
+                        "window.__stormOnFullscreenState && window.__stormOnFullscreenState($stateStr);",
+                        null
+                    )
+                }
+            }
+        }
     }
 
     private fun pushSafeInsets(insets: WindowInsets? = null) {
@@ -948,6 +1036,12 @@ class MainActivity : Activity() {
     private var volumeKeysTurnEnabled: Boolean = true
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_F11) {
+            if (event == null || event.repeatCount == 0) {
+                setImmersiveFullscreen(!isImmersiveFullscreen, notifyJs = true)
+            }
+            return true
+        }
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (::webView.isInitialized && isReaderOpenHeuristic && volumeKeysTurnEnabled) {
                 val dir = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) "up" else "down"
@@ -1180,9 +1274,16 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun setImmersive(@Suppress("UNUSED_PARAMETER") on: Boolean) {
+        fun setImmersive(on: Boolean) {
             runOnUiThread {
-                applyImmersiveFullscreen()
+                setImmersiveFullscreen(on, notifyJs = true)
+            }
+        }
+
+        @JavascriptInterface
+        fun toggleImmersive() {
+            runOnUiThread {
+                setImmersiveFullscreen(!isImmersiveFullscreen, notifyJs = true)
             }
         }
 

@@ -57,6 +57,18 @@
         { n: 3, x: 19.4, y: 5.3, bx: 19.4, by: 5.3, bw: 61.2, bh: 89.4, tKey: "guide_s3_t", dKey: "guide_s3_d" },
         { n: 4, x: 58.0, y: 10.6, bx: 37.5, by: 10.6, bw: 20.5, bh: 4.2, tKey: "guide_s4_t", dKey: "guide_s4_d" }
       ]
+    },
+    {
+      id: "sanctuary",
+      titleKey: "guide_ch_sanctuary",
+      img: "/guide/library.png",
+      jumpAction: "sanctuary",
+      jumpKey: "guide_jump_sanctuary",
+      pins: [
+        { n: 1, x: 24.0, y: 42.0, bx: 10.0, by: 20.0, bw: 32.0, bh: 44.0, tKey: "guide_k1_t", dKey: "guide_k1_d" },
+        { n: 2, x: 56.0, y: 48.0, bx: 38.0, by: 22.0, bw: 40.0, bh: 52.0, tKey: "guide_k2_t", dKey: "guide_k2_d" },
+        { n: 3, x: 88.0, y: 14.0, bx: 78.0, by: 4.0, bw: 20.0, bh: 14.0, tKey: "guide_k3_t", dKey: "guide_k3_d" }
+      ]
     }
   ];
 
@@ -76,7 +88,10 @@
             <h1 class="page-title">${app.esc(app.t("guide_title"))}</h1>
             <p class="page-sub">${app.esc(app.t("guide_sub"))}</p>
           </div>
-          <button class="btn-3d btn-primary" id="btnGuideJump" type="button">${app.esc(app.t(ch.jumpKey))}</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn-3d btn-ghost" id="btnGuideHotkeys" type="button">${app.esc(app.t("hotkeys_btn"))}</button>
+            <button class="btn-3d btn-primary" id="btnGuideJump" type="button">${app.esc(app.t(ch.jumpKey))}</button>
+          </div>
         </div>
 
         <div class="guide-tabs">
@@ -96,8 +111,10 @@
             </div>
             <div class="guide-kb-strip">
               <strong class="guide-kb-title">${app.esc(app.t("kb_title"))}:</strong>
-              <span><kbd>F1</kbd> ${app.esc(app.t("kb_guide_f1"))}</span>
-              <span><kbd>&larr;/&rarr;</kbd> ${app.esc(app.t("kb_guide_arrows"))}</span>
+              <span><kbd>F11</kbd> ${app.esc(app.t("hk_f11"))}</span>
+              <span><kbd>F1</kbd> / <kbd>?</kbd> ${app.esc(app.t("hk_f1"))}</span>
+              <span><kbd>Ctrl+6</kbd> ${app.esc(app.t("nav_sanctuary_cta"))}</span>
+              <span><kbd>R</kbd>/<kbd>L</kbd> ${app.esc(app.t("sanc_book_rotate"))}</span>
               <span><kbd>Esc</kbd> ${app.esc(app.t("kb_esc"))}</span>
             </div>
           </div>
@@ -144,10 +161,16 @@
         this.pinIdx = (this.pinIdx + 1) % ch.pins.length;
         this.render(root, app);
       };
+      const hkBtn = document.getElementById("btnGuideHotkeys");
+      if (hkBtn && typeof app.openHotkeyMapModal === "function") {
+        hkBtn.onclick = () => app.openHotkeyMapModal();
+      }
       const jump = document.getElementById("btnGuideJump");
       if (jump) jump.onclick = () => {
         if (ch.jumpAction === "settings") {
           app.openSettingsModal();
+        } else if (ch.jumpAction === "sanctuary" && typeof app.openSanctuary === "function") {
+          app.openSanctuary();
         } else {
           app.nav = ch.jumpNav || "all";
           app.render();
