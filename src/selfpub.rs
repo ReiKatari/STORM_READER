@@ -47,6 +47,123 @@ fn escape_xml_text(raw: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+pub(crate) fn sanitize_selfpub_diag_text(raw: &str) -> String {
+    static RE_EMAIL: OnceLock<Regex> = OnceLock::new();
+    static RE_COOKIE_HDR: OnceLock<Regex> = OnceLock::new();
+    static RE_AUTH_HDR: OnceLock<Regex> = OnceLock::new();
+    static RE_SECRET: OnceLock<Regex> = OnceLock::new();
+    let re_email = RE_EMAIL.get_or_init(|| {
+        Regex::new(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}").expect("valid email regex")
+    });
+    let re_cookie_hdr = RE_COOKIE_HDR.get_or_init(|| {
+        Regex::new(r#"(?i)\b(set-cookie|cookie)\s*[:=]\s*[^\r\n]+"#).expect("valid cookie hdr regex")
+    });
+    let re_auth_hdr = RE_AUTH_HDR.get_or_init(|| {
+        Regex::new(r#"(?i)\b(authorization)\s*[:=]\s*(?:"[^"]*"|'[^']*'|\S+(?:\s+[A-Za-z0-9._~+/=\-]+)?)"#)
+            .expect("valid auth hdr regex")
+    });
+    let re_secret = RE_SECRET.get_or_init(|| {
+        Regex::new(
+            r#"(?i)(?:["'])?\b(x-csrftoken|csrf(?:token)?|sessionid|sp_session|token)\b(?:["'])?\s*[:=]\s*(?:(?:bearer|basic|token)\s+)?(?:"[^"]*"|'[^']*'|[^\s,;}"']+)|\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]+"#,
+        )
+        .expect("valid secret regex")
+    });
+    let mut cleaned = String::with_capacity(raw.len().min(400));
+    for ch in raw.chars() {
+        match ch {
+            '\u{2012}' | '\u{2013}' | '\u{2014}' | '\u{2015}' => cleaned.push('-'),
+            '\u{2026}' => cleaned.push_str("..."),
+            '\r' | '\n' | '\t' => cleaned.push(' '),
+            c if c.is_control() => {}
+            c => cleaned.push(c),
+        }
+    }
+    let step1 = re_email.replace_all(&cleaned, "[EMAIL]");
+    let step2 = re_auth_hdr.replace_all(&step1, |c: &regex::Captures| {
+        format!("{}=[REDACTED]", &c[1])
+    });
+    let step3 = re_cookie_hdr.replace_all(&step2, |c: &regex::Captures| {
+        format!("{}=[REDACTED]", &c[1])
+    });
+    let step4 = re_secret.replace_all(&step3, |c: &regex::Captures| {
+        if let Some(k) = c.get(1) {
+            format!("{}=[REDACTED]", k.as_str())
+        } else if let Some(b) = c.get(2) {
+            format!("{} [REDACTED]", b.as_str())
+        } else {
+            "[REDACTED]".to_string()
+        }
+    });
+    let s = step4.trim();
+    if s.chars().count() > 400 {
+        let mut cut: String = s.chars().take(397).collect();
+        cut.push_str("...");
+        cut
+    } else {
+        s.to_string()
+    }
+}
+
+fn selfpub_diag_enabled() -> bool {
+    if cfg!(test) {
+        return false;
+    }
+    for key in ["STORM_READER_TEST_MODE", "IS_TEST_RUN", "STORM_READER_NO_DIAG_LOG"] {
+        if let Ok(v) = std::env::var(key) {
+            let trimmed = v.trim();
+            if !trimmed.is_empty() && trimmed != "0" && !trimmed.eq_ignore_ascii_case("false") {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn reset_selfpub_diag_log() {
+    if !selfpub_diag_enabled() {
+        return;
+    }
+    let path = crate::storage::data_dir().join("selfpub_last_push.log");
+    let header = format!(
+        "=== STORM READER SelfPub push {} ===\n",
+        Utc::now().to_rfc3339()
+    );
+    if let Err(e) = std::fs::write(&path, header) {
+        eprintln!("[SelfPub] diag log reset failed: {e}");
+    }
+}
+
+fn append_selfpub_diag_line(line: &str) {
+    if !selfpub_diag_enabled() {
+        return;
+    }
+    const MAX_DIAG_BYTES: u64 = 64 * 1024;
+    let path = crate::storage::data_dir().join("selfpub_last_push.log");
+    let safe = sanitize_selfpub_diag_text(line);
+    if safe.is_empty() {
+        return;
+    }
+    let ts = Utc::now().format("%H:%M:%S%.3f");
+    let entry = format!("[{ts}] {safe}\n");
+    let cur_len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    if cur_len + (entry.len() as u64) > MAX_DIAG_BYTES {
+        let trunc = format!("[{ts}] [log truncated at 64KB]\n{entry}");
+        if let Err(e) = std::fs::write(&path, trunc) {
+            eprintln!("[SelfPub] diag log rotate failed: {e}");
+        }
+        return;
+    }
+    match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        Ok(mut f) => {
+            use std::io::Write;
+            if let Err(e) = f.write_all(entry.as_bytes()) {
+                eprintln!("[SelfPub] diag log write failed: {e}");
+            }
+        }
+        Err(e) => eprintln!("[SelfPub] diag log open failed: {e}"),
+    }
+}
+
 pub(crate) fn build_init_fb2_xml(title: &str) -> String {
     let cleaned = strip_xml_control_chars(title);
     let trimmed = cleaned.trim();
@@ -79,14 +196,10 @@ pub(crate) fn build_empty_chapter_fb2_xml() -> String {
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
      <FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">\n\
       <description>\n\
-       <title-info>\n\
-        <book-title>Глава</book-title>\n\
-        <lang>ru</lang>\n\
-       </title-info>\n\
       </description>\n\
       <body>\n\
        <section>\n\
-        <p>&#160;</p>\n\
+        <p></p>\n\
        </section>\n\
       </body>\n\
      </FictionBook>"
@@ -115,6 +228,38 @@ pub struct DraftChapterInfo {
     pub id: u64,
     pub name: String,
     pub is_published: bool,
+    pub status: String,
+}
+
+pub(crate) fn is_chapter_status_validating(status: &str) -> bool {
+    status.trim().eq_ignore_ascii_case("VALIDATING_FILE")
+}
+
+pub(crate) fn is_chapter_status_invalid(status: &str) -> bool {
+    status.trim().eq_ignore_ascii_case("FILE_INVALID")
+}
+
+pub(crate) fn parse_book_file_converting_status(json: &Value) -> String {
+    json.pointer("/result/status")
+        .or_else(|| json.get("status"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase()
+}
+
+pub(crate) fn is_book_file_converting_pending(status: &str) -> bool {
+    matches!(
+        status.trim().to_ascii_uppercase().as_str(),
+        "NEW" | "CONVERTING" | "VALIDATING_FILE" | "IN_PROCESS" | "PROCESSING"
+    )
+}
+
+pub(crate) fn is_book_file_converting_failed(status: &str) -> bool {
+    matches!(
+        status.trim().to_ascii_uppercase().as_str(),
+        "ERROR" | "INVALID" | "FILE_INVALID" | "FAILED"
+    )
 }
 
 #[derive(Debug, Clone)]
@@ -792,6 +937,139 @@ impl SelfPubClient {
             .map(|(_, st)| st)
     }
 
+    async fn wait_for_book_file_ready(&self, book_id: u64) -> Result<(), String> {
+        const BACKOFF_MS: [u64; 5] = [600, 1000, 1600, 2400, 3200];
+        let url = format!("{SELFPUB_ORIGIN}/api/books/file/{book_id}/");
+        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}");
+        for attempt in 0..=BACKOFF_MS.len() {
+            let mut h = self.build_headers(&referer, false, false);
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .get(&url)
+                .headers(h)
+                .timeout(Duration::from_secs(20))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let status_u16 = status.as_u16();
+                    if matches!(status_u16, 404 | 405 | 501) {
+                        return Ok(());
+                    }
+                    let text = resp.text().await.unwrap_or_default();
+                    if !status.is_success() {
+                        if status == reqwest::StatusCode::UNAUTHORIZED {
+                            return Err("ERR:err_sp_not_auth".to_string());
+                        }
+                        if attempt < BACKOFF_MS.len() && is_transient_http_status(status) {
+                            tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt])).await;
+                            continue;
+                        }
+                        append_selfpub_diag_line(&format!(
+                            "wait_for_book_file_ready book={book_id} http={status_u16} non_fatal"
+                        ));
+                        return Ok(());
+                    }
+                    let parsed: Value = match serde_json::from_str(&text) {
+                        Ok(v) => v,
+                        Err(_) => return Ok(()),
+                    };
+                    let conv_status = parse_book_file_converting_status(&parsed);
+                    append_selfpub_diag_line(&format!(
+                        "wait_for_book_file_ready book={book_id} attempt={} status={conv_status}",
+                        attempt + 1
+                    ));
+                    if is_book_file_converting_failed(&conv_status) {
+                        return Err(format!(
+                            "SelfPub book file conversion failed (status={conv_status})"
+                        ));
+                    }
+                    if is_book_file_converting_pending(&conv_status) {
+                        if attempt < BACKOFF_MS.len() {
+                            tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt])).await;
+                            continue;
+                        }
+                        return Ok(());
+                    }
+                    return Ok(());
+                }
+                Err(e) => {
+                    append_selfpub_diag_line(&format!(
+                        "wait_for_book_file_ready book={book_id} net_err={}",
+                        format_error_chain(&e)
+                    ));
+                    if attempt < BACKOFF_MS.len() {
+                        tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt])).await;
+                        continue;
+                    }
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn wait_for_chapters_not_validating(
+        &self,
+        book_id: u64,
+        target_cid: Option<u64>,
+    ) -> Result<Vec<DraftChapterInfo>, String> {
+        const BACKOFF_MS: [u64; 8] = [500, 800, 1100, 1400, 1800, 2200, 2600, 3000];
+        let mut last_list = Vec::new();
+        for attempt in 0..=BACKOFF_MS.len() {
+            let list = self.list_draft_chapters(book_id).await?;
+            let any_validating = list.iter().any(|c| is_chapter_status_validating(&c.status));
+            let missing_target = target_cid
+                .map(|cid| !list.iter().any(|c| c.id == cid))
+                .unwrap_or(false)
+                && attempt < 3;
+            let status_summary = if let Some(cid) = target_cid {
+                list.iter()
+                    .find(|c| c.id == cid)
+                    .map(|c| c.status.clone())
+                    .unwrap_or_else(|| "MISSING".to_string())
+            } else {
+                list.iter()
+                    .filter(|c| is_chapter_status_validating(&c.status))
+                    .count()
+                    .to_string()
+            };
+            last_list = list;
+            if !any_validating && !missing_target {
+                if attempt > 0 {
+                    append_selfpub_diag_line(&format!(
+                        "chapters_settled book={book_id} target={target_cid:?} attempts={} status={status_summary}",
+                        attempt + 1
+                    ));
+                }
+                return Ok(last_list);
+            }
+            if attempt >= BACKOFF_MS.len() {
+                append_selfpub_diag_line(&format!(
+                    "chapters_wait_timeout book={book_id} target={target_cid:?} status={status_summary}"
+                ));
+                return Ok(last_list);
+            }
+            let wait_ms = BACKOFF_MS[attempt];
+            eprintln!(
+                "[SelfPub] wait_for_chapters_not_validating book={book_id} target={target_cid:?} attempt={}/{} status={status_summary} wait_ms={wait_ms}",
+                attempt + 1,
+                BACKOFF_MS.len() + 1
+            );
+            append_selfpub_diag_line(&format!(
+                "chapters_validating book={book_id} target={target_cid:?} attempt={} status={status_summary} wait_ms={wait_ms}",
+                attempt + 1
+            ));
+            tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+        }
+        Ok(last_list)
+    }
+
     async fn wait_for_book_editor_ready(
         &self,
         book_id: u64,
@@ -800,6 +1078,18 @@ impl SelfPubClient {
         let st = self.wait_for_book_not_importing(book_id, None).await?;
         if !st.can_edit {
             return Err(book_status_error_code(&st));
+        }
+        if is_chapter_draft {
+            if let Err(e) = self.wait_for_chapters_not_validating(book_id, None).await {
+                if e == "ERR:err_sp_not_auth" {
+                    return Err(e);
+                }
+                append_selfpub_diag_line(&format!(
+                    "wait_for_book_editor_ready book={book_id} chapters_wait_warn={e}"
+                ));
+            }
+        } else {
+            self.wait_for_book_file_ready(book_id).await?;
         }
 
         const PROBE_BACKOFF_MS: [u64; 4] = [600, 1200, 2000, 3000];
@@ -1195,10 +1485,17 @@ impl SelfPubClient {
                 .get("is_published")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
+            let status = item
+                .get("status")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
             out.push(DraftChapterInfo {
                 id,
                 name,
                 is_published,
+                status,
             });
         }
         Ok(out)
@@ -1240,10 +1537,21 @@ impl SelfPubClient {
         book_id: u64,
         known_ids: &BTreeSet<u64>,
     ) -> Result<u64, String> {
+        let empty_chap_xml = build_empty_chapter_fb2_xml();
+        self.create_draft_chapter_with_fb2(book_id, known_ids, &empty_chap_xml, "newChapter.fb2")
+            .await
+    }
+
+    async fn create_draft_chapter_with_fb2(
+        &self,
+        book_id: u64,
+        known_ids: &BTreeSet<u64>,
+        fb2_xml: &str,
+        file_name: &str,
+    ) -> Result<u64, String> {
         const BACKOFF_MS: [u64; 4] = [1000, 2500, 4500, 7500];
         let url = format!("{SELFPUB_ORIGIN}/api/books/{book_id}/chapters/");
         let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?");
-        let empty_chap_xml = build_empty_chapter_fb2_xml();
         self.ensure_csrf().await?;
         let mut last_err = String::new();
         let mut check_adopted_chapter = false;
@@ -1264,6 +1572,11 @@ impl SelfPubClient {
                                 adopted.id,
                                 attempt + 1
                             );
+                            append_selfpub_diag_line(&format!(
+                                "create_chapter_adopted book={book_id} ch={} file={file_name} attempt={}",
+                                adopted.id,
+                                attempt + 1
+                            ));
                             return Ok(adopted.id);
                         }
                     }
@@ -1273,14 +1586,14 @@ impl SelfPubClient {
                 }
             }
             let boundary = format!("----StormChap{}", gen_block_id());
-            let mut body = Vec::with_capacity(empty_chap_xml.len() + 256);
+            let mut body = Vec::with_capacity(fb2_xml.len() + 256);
             append_multipart_file(
                 &mut body,
                 &boundary,
                 "file",
-                "newChapter.fb2",
+                file_name,
                 "text/xml",
-                empty_chap_xml.as_bytes(),
+                fb2_xml.as_bytes(),
             );
             body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
             let mut h = self.build_headers(&referer, false, true);
@@ -1295,7 +1608,7 @@ impl SelfPubClient {
                 .post(&url)
                 .headers(h)
                 .body(body)
-                .timeout(Duration::from_secs(30))
+                .timeout(Duration::from_secs(60))
                 .send()
                 .await
             {
@@ -1318,6 +1631,10 @@ impl SelfPubClient {
                     if !status.is_success() {
                         let err = api_err
                             .unwrap_or_else(|| format!("create_draft_chapter HTTP {status}"));
+                        append_selfpub_diag_line(&format!(
+                            "create_chapter_err book={book_id} file={file_name} attempt={} http={status_u16} err={err}",
+                            attempt + 1
+                        ));
                         if err != "ERR:err_sp_not_auth"
                             && is_retryable_chapter_op_error(status_u16, &err)
                             && attempt < 4
@@ -1335,6 +1652,10 @@ impl SelfPubClient {
                         return Err(err);
                     }
                     if let Some(err) = api_err {
+                        append_selfpub_diag_line(&format!(
+                            "create_chapter_api_err book={book_id} file={file_name} attempt={} http={status_u16} err={err}",
+                            attempt + 1
+                        ));
                         if err != "ERR:err_sp_not_auth"
                             && is_retryable_chapter_op_error(status_u16, &err)
                             && attempt < 4
@@ -1356,6 +1677,11 @@ impl SelfPubClient {
                         .or_else(|| json.get("id"))
                         .and_then(|v| v.as_u64())
                     {
+                        append_selfpub_diag_line(&format!(
+                            "create_chapter_ok book={book_id} ch={cid} file={file_name} bytes={} attempt={}",
+                            fb2_xml.len(),
+                            attempt + 1
+                        ));
                         return Ok(cid);
                     }
                     return Err("create_draft_chapter response missing id".to_string());
@@ -1363,10 +1689,114 @@ impl SelfPubClient {
                 Err(e) => {
                     last_err = format!("create_draft_chapter failed: {}", format_error_chain(&e));
                     check_adopted_chapter = true;
+                    append_selfpub_diag_line(&format!(
+                        "create_chapter_net_err book={book_id} file={file_name} attempt={} err={last_err}",
+                        attempt + 1
+                    ));
                     eprintln!(
                         "[SelfPub] create_draft_chapter book={book_id} attempt={}/5 net_err={last_err}",
                         attempt + 1
                     );
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    async fn upload_draft_chapter_file(
+        &self,
+        book_id: u64,
+        chapter_id: u64,
+        chap_title: &str,
+        fb2_xml: &str,
+        file_name: &str,
+    ) -> Result<(), String> {
+        const BACKOFF_MS: [u64; 3] = [900, 2000, 4000];
+        self.ensure_csrf().await?;
+        let url = format!("{SELFPUB_ORIGIN}/api/books/{book_id}/chapters/{chapter_id}/");
+        let referer = format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?chapterId={chapter_id}");
+        let trimmed_name = chap_title.trim();
+        let mut last_err = String::new();
+        let mut need_csrf_refresh = false;
+
+        for attempt in 0..4usize {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(BACKOFF_MS[attempt - 1])).await;
+                if need_csrf_refresh || self.csrf_token().is_empty() {
+                    let _ = self.refresh_csrf().await;
+                    need_csrf_refresh = false;
+                }
+            }
+            let boundary = format!("----StormChapFb2{}", gen_block_id());
+            let mut body = Vec::with_capacity(fb2_xml.len() + trimmed_name.len() + 384);
+            if !trimmed_name.is_empty() {
+                append_multipart_field(&mut body, &boundary, "name", trimmed_name);
+            }
+            append_multipart_file(
+                &mut body,
+                &boundary,
+                "file",
+                file_name,
+                "text/xml",
+                fb2_xml.as_bytes(),
+            );
+            body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+            let mut h = self.build_headers(&referer, false, true);
+            if let Ok(ct) = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")) {
+                h.insert(CONTENT_TYPE, ct);
+            }
+            if attempt > 0 {
+                h.insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            match self
+                .http
+                .patch(&url)
+                .headers(h)
+                .body(body)
+                .timeout(Duration::from_secs(60))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    self.absorb_cookies(resp.headers());
+                    let status = resp.status();
+                    let status_u16 = status.as_u16();
+                    let text = resp.text().await.unwrap_or_default();
+                    let api_err = extract_api_errors(&text);
+                    if status.is_success() && api_err.is_none() {
+                        append_selfpub_diag_line(&format!(
+                            "upload_chapter_fb2_ok book={book_id} ch={chapter_id} file={file_name} bytes={} attempt={}",
+                            fb2_xml.len(),
+                            attempt + 1
+                        ));
+                        return Ok(());
+                    }
+                    let err = api_err
+                        .unwrap_or_else(|| format!("upload_draft_chapter_file HTTP {status}"));
+                    append_selfpub_diag_line(&format!(
+                        "upload_chapter_fb2_err book={book_id} ch={chapter_id} file={file_name} attempt={} http={status_u16} err={err}",
+                        attempt + 1
+                    ));
+                    if status == reqwest::StatusCode::FORBIDDEN && attempt < 3 {
+                        need_csrf_refresh = true;
+                        last_err = err;
+                        continue;
+                    }
+                    if err != "ERR:err_sp_not_auth"
+                        && is_retryable_chapter_op_error(status_u16, &err)
+                        && attempt < 3
+                    {
+                        last_err = err;
+                        continue;
+                    }
+                    return Err(err);
+                }
+                Err(e) => {
+                    last_err = format!("upload_draft_chapter_file failed: {}", format_error_chain(&e));
+                    append_selfpub_diag_line(&format!(
+                        "upload_chapter_fb2_net_err book={book_id} ch={chapter_id} file={file_name} attempt={} err={last_err}",
+                        attempt + 1
+                    ));
                 }
             }
         }
@@ -2997,7 +3427,7 @@ impl SelfPubClient {
     async fn patch_editor_blocks(
         &self,
         target: &SelfPubTarget,
-        title_l1_block: Option<Value>,
+        mut title_l1_block: Option<Value>,
         blocks: &[PlannedBlock],
         uploaded_urls: &BTreeMap<String, String>,
         existing_was_empty: bool,
@@ -3076,6 +3506,13 @@ impl SelfPubClient {
                     if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR
                         || is_file_content_backend_error(&err)
                     {
+                        append_selfpub_diag_line(&format!(
+                            "patch_backend_err book={} ch={:?} attempt={} http={status_u16} fb={fallback_level} has_l1={} err={err}",
+                            target.book_id,
+                            target.chapter_id,
+                            attempt + 1,
+                            title_l1_block.is_some()
+                        ));
                         if let Ok(st) = self.get_book_edit_status(target.book_id).await {
                             if is_transient_import_lock(&st) {
                                 let st2 = self
@@ -3087,6 +3524,40 @@ impl SelfPubClient {
                                 }
                             } else if !st.can_edit {
                                 return Err(book_status_error_code(&st));
+                            }
+                        }
+                        if let Some(cid) = target.chapter_id {
+                            if let Err(we) = self.wait_for_chapters_not_validating(target.book_id, Some(cid)).await {
+                                if we == "ERR:err_sp_not_auth" {
+                                    return Err(we);
+                                }
+                                append_selfpub_diag_line(&format!(
+                                    "patch_wait_chapters_warn book={} ch={cid} err={we}",
+                                    target.book_id
+                                ));
+                            }
+                            if title_l1_block.is_none() && attempt <= 2 {
+                                match self.get_editor_blocks(target).await {
+                                    Ok(fresh_blocks) => {
+                                        title_l1_block = extract_chapter_l1_block(
+                                            &fresh_blocks,
+                                            book_title_for_recovery,
+                                            false,
+                                        );
+                                        append_selfpub_diag_line(&format!(
+                                            "patch_refresh_l1 book={} ch={cid} fresh_len={} has_l1={}",
+                                            target.book_id,
+                                            fresh_blocks.len(),
+                                            title_l1_block.is_some()
+                                        ));
+                                    }
+                                    Err(ge) => {
+                                        append_selfpub_diag_line(&format!(
+                                            "patch_refresh_l1_err book={} ch={cid} err={ge}",
+                                            target.book_id
+                                        ));
+                                    }
+                                }
                             }
                         }
                     }
@@ -3166,6 +3637,8 @@ impl SelfPubClient {
     async fn push_chapter_drafts_and_verify(
         &self,
         book_id: u64,
+        book_path: &Path,
+        book_format: &str,
         content: &BookContent,
         plan: &EditorJsPlan,
         uploaded_urls: &BTreeMap<String, String>,
@@ -3188,6 +3661,12 @@ impl SelfPubClient {
             return Err("ERR:err_sp_empty_content".to_string());
         }
 
+        append_selfpub_diag_line(&format!(
+            "chapter_draft_start book={book_id} groups={} existing={}",
+            groups.len(),
+            existing_chapters.len()
+        ));
+
         let mut known_ids: BTreeSet<u64> = existing_chapters.iter().map(|c| c.id).collect();
         let mut cids: Vec<u64> = Vec::with_capacity(groups.len());
         let mut adaptive_cooldown_ms: u64 = 650;
@@ -3200,24 +3679,145 @@ impl SelfPubClient {
         let mut patch_returned_blocks: Vec<Option<Vec<Value>>> = Vec::with_capacity(groups.len());
 
         for (idx, (chap_title, chap_blocks)) in groups.iter().enumerate() {
+            let chap_num = idx + 1;
+            let chap_total = groups.len();
+            let fb2_fname = format!("chapter_{chap_num}.fb2");
             progress_cb(
                 "patch".to_string(),
-                idx + 1,
-                groups.len(),
-                format!("{}/{}", idx + 1, groups.len()),
+                chap_num,
+                chap_total,
+                format!("{chap_num}/{chap_total}"),
             );
 
-            let cid = if let Some(ex) = existing_chapters.get(idx) {
+            if idx > 0 {
+                if let Err(we) = self.wait_for_chapters_not_validating(book_id, None).await {
+                    if we == "ERR:err_sp_not_auth" {
+                        return Err(we);
+                    }
+                    append_selfpub_diag_line(&format!(
+                        "pre_chapter_wait_warn book={book_id} ch_idx={chap_num} err={we}"
+                    ));
+                }
+            }
+
+            let mut uploaded_via_fb2 = false;
+            let mut cid = if let Some(ex) = existing_chapters.get(idx) {
                 ex.id
             } else {
-                let new_cid = self
-                    .create_draft_chapter(book_id, &known_ids)
-                    .await
-                    .map_err(|e| format!("Глава {}/{}: {e}", idx + 1, groups.len()))?;
-                known_ids.insert(new_cid);
-                tokio::time::sleep(Duration::from_millis(550)).await;
-                new_cid
+                match self.create_draft_chapter(book_id, &known_ids).await {
+                    Ok(new_cid) => {
+                        known_ids.insert(new_cid);
+                        new_cid
+                    }
+                    Err(create_err) if is_file_content_backend_error(&create_err) => {
+                        append_selfpub_diag_line(&format!(
+                            "create_stub_backend_err book={book_id} ch={chap_num}/{chap_total} trying_direct_fb2 err={create_err}"
+                        ));
+                        let rich_fb2 = build_chapter_fb2_xml(
+                            chap_title,
+                            chap_blocks,
+                            Some(book_path),
+                            book_format,
+                            opts.include_images,
+                            false,
+                        );
+                        let new_cid = self
+                            .create_draft_chapter_with_fb2(book_id, &known_ids, &rich_fb2, &fb2_fname)
+                            .await
+                            .map_err(|fb2_err| {
+                                format!(
+                                    "Глава {chap_num}/{chap_total} (создание главы): {fb2_err} | заглушка: {create_err}"
+                                )
+                            })?;
+                        known_ids.insert(new_cid);
+                        uploaded_via_fb2 = true;
+                        new_cid
+                    }
+                    Err(create_err) => {
+                        return Err(format!(
+                            "Глава {chap_num}/{chap_total} (создание главы): {create_err}"
+                        ));
+                    }
+                }
             };
+
+            let mut settled = match self.wait_for_chapters_not_validating(book_id, Some(cid)).await {
+                Ok(v) => v,
+                Err(we) => {
+                    if we == "ERR:err_sp_not_auth" {
+                        return Err(we);
+                    }
+                    append_selfpub_diag_line(&format!(
+                        "chapter_wait_warn book={book_id} ch={cid} err={we}"
+                    ));
+                    Vec::new()
+                }
+            };
+            let mut cid_status = settled
+                .iter()
+                .find(|c| c.id == cid)
+                .map(|c| c.status.clone())
+                .unwrap_or_default();
+
+            if is_chapter_status_invalid(&cid_status) && !uploaded_via_fb2 {
+                append_selfpub_diag_line(&format!(
+                    "chapter_file_invalid book={book_id} ch={cid} recreating=true"
+                ));
+                if let Err(de) = self.delete_draft_chapter(book_id, cid).await {
+                    append_selfpub_diag_line(&format!(
+                        "chapter_invalid_delete_warn book={book_id} ch={cid} err={de}"
+                    ));
+                }
+                match self.create_draft_chapter(book_id, &known_ids).await {
+                    Ok(new_cid) => {
+                        cid = new_cid;
+                        known_ids.insert(cid);
+                    }
+                    Err(create_err) if is_file_content_backend_error(&create_err) => {
+                        let rich_fb2 = build_chapter_fb2_xml(
+                            chap_title,
+                            chap_blocks,
+                            Some(book_path),
+                            book_format,
+                            opts.include_images,
+                            false,
+                        );
+                        cid = self
+                            .create_draft_chapter_with_fb2(book_id, &known_ids, &rich_fb2, &fb2_fname)
+                            .await
+                            .map_err(|fb2_err| {
+                                format!(
+                                    "Глава {chap_num}/{chap_total} (валидация файла FILE_INVALID): {fb2_err}"
+                                )
+                            })?;
+                        known_ids.insert(cid);
+                        uploaded_via_fb2 = true;
+                    }
+                    Err(create_err) => {
+                        return Err(format!(
+                            "Глава {chap_num}/{chap_total} (валидация файла FILE_INVALID): {create_err}"
+                        ));
+                    }
+                }
+                settled = match self.wait_for_chapters_not_validating(book_id, Some(cid)).await {
+                    Ok(v) => v,
+                    Err(we) => {
+                        if we == "ERR:err_sp_not_auth" {
+                            return Err(we);
+                        }
+                        append_selfpub_diag_line(&format!(
+                            "chapter_recreate_wait_warn book={book_id} ch={cid} err={we}"
+                        ));
+                        Vec::new()
+                    }
+                };
+                cid_status = settled
+                    .iter()
+                    .find(|c| c.id == cid)
+                    .map(|c| c.status.clone())
+                    .unwrap_or_default();
+            }
+
             cids.push(cid);
 
             let chap_target = SelfPubTarget {
@@ -3226,43 +3826,288 @@ impl SelfPubClient {
                 editor_url: format!("{SELFPUB_ORIGIN}/books/{book_id}/editor-concept/?chapterId={cid}"),
                 master_url: format!("{SELFPUB_ORIGIN}/books/{book_id}"),
             };
-            let existing_chap_blocks = self.get_editor_blocks(&chap_target).await.unwrap_or_default();
-            let existing_empty = existing_chap_blocks.is_empty();
-            let title_l1_block = extract_chapter_l1_block(
-                &existing_chap_blocks,
-                &content.title,
-                opts.update_title_block,
-            );
 
-            let patch_out = self
-                .patch_editor_blocks(
-                    &chap_target,
-                    title_l1_block,
-                    chap_blocks,
-                    uploaded_urls,
-                    existing_empty,
+            let retries_used: u32;
+            let mut name_already_saved = false;
+
+            if uploaded_via_fb2 {
+                if is_chapter_status_invalid(&cid_status) {
+                    let plain_fb2 = build_chapter_fb2_xml(
+                        chap_title,
+                        chap_blocks,
+                        Some(book_path),
+                        book_format,
+                        false,
+                        true,
+                    );
+                    self.upload_draft_chapter_file(book_id, cid, chap_title, &plain_fb2, &fb2_fname)
+                        .await
+                        .map_err(|e| {
+                            format!(
+                                "Глава {chap_num}/{chap_total} (резервная FB2-загрузка): {e}"
+                            )
+                        })?;
+                    name_already_saved = true;
+                    settled = match self.wait_for_chapters_not_validating(book_id, Some(cid)).await {
+                        Ok(v) => v,
+                        Err(we) => {
+                            if we == "ERR:err_sp_not_auth" {
+                                return Err(we);
+                            }
+                            append_selfpub_diag_line(&format!(
+                                "chapter_fb2_plain_wait_warn book={book_id} ch={cid} err={we}"
+                            ));
+                            Vec::new()
+                        }
+                    };
+                    cid_status = settled
+                        .iter()
+                        .find(|c| c.id == cid)
+                        .map(|c| c.status.clone())
+                        .unwrap_or_default();
+                    if is_chapter_status_invalid(&cid_status) {
+                        return Err(format!(
+                            "Глава {chap_num}/{chap_total} (валидация файла FILE_INVALID)"
+                        ));
+                    }
+                }
+                let rb = self.get_editor_blocks(&chap_target).await.map_err(|e| {
+                    format!("Глава {chap_num}/{chap_total} (чтение редактора): {e}")
+                })?;
+                let (vch, vp, vi) = count_verified_editor_blocks(&rb);
+                if vp == 0 && vi == 0 {
+                    return Err(format!(
+                        "Глава {chap_num}/{chap_total} (резервная FB2-загрузка): сервер вернул пустую главу"
+                    ));
+                }
+                total_chapters += vch.max(1);
+                total_paragraphs += vp;
+                total_images_included += vi;
+                total_blocks += rb.len();
+                max_fallback_level = max_fallback_level.max(3);
+                patch_returned_blocks.push(Some(rb));
+                retries_used = 1;
+            } else {
+                let mut existing_chap_blocks = Vec::new();
+                let mut read_err = None;
+                for read_try in 0..3usize {
+                    if read_try > 0 {
+                        let _ = self.wait_for_chapters_not_validating(book_id, Some(cid)).await;
+                        tokio::time::sleep(Duration::from_millis(600 * read_try as u64)).await;
+                    }
+                    match self.get_editor_blocks(&chap_target).await {
+                        Ok(b) => {
+                            existing_chap_blocks = b;
+                            read_err = None;
+                            break;
+                        }
+                        Err(e) => {
+                            if e == "ERR:err_sp_not_auth" {
+                                return Err(e);
+                            }
+                            read_err = Some(e);
+                        }
+                    }
+                }
+
+                let existing_empty = existing_chap_blocks.is_empty();
+                let title_l1_block = extract_chapter_l1_block(
+                    &existing_chap_blocks,
                     &content.title,
-                )
-                .await
-                .map_err(|e| format!("Глава {}/{}: {e}", idx + 1, groups.len()))?;
-            total_chapters += patch_out.chapters_count.max(1);
-            total_paragraphs += patch_out.paragraphs_count;
-            total_images_included += patch_out.images_count;
-            total_blocks += patch_out.total_blocks;
-            max_fallback_level = max_fallback_level.max(patch_out.fallback_level);
-            patch_returned_blocks.push(patch_out.returned_blocks);
+                    opts.update_title_block && idx == 0,
+                );
+                let l1_len = title_l1_block
+                    .as_ref()
+                    .and_then(|v| v.pointer("/data/text").and_then(|t| t.as_str()))
+                    .map(|s| s.chars().count())
+                    .unwrap_or(0);
+                append_selfpub_diag_line(&format!(
+                    "chapter_prepare book={book_id} ch={chap_num}/{chap_total} id={cid} status={cid_status} existing_blocks={} has_l1={} l1_len={l1_len} read_err={}",
+                    existing_chap_blocks.len(),
+                    title_l1_block.is_some(),
+                    read_err.as_deref().unwrap_or("none")
+                ));
 
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            if let Err(e) = self.save_draft_chapter_name(book_id, cid, chap_title).await {
-                warnings.push(format!(
-                    "ERR:warn_sp_chap_name|Глава {}/{}: {e}",
-                    idx + 1,
-                    groups.len()
+                let patch_res = if let Some(re_msg) = read_err {
+                    if is_file_content_backend_error(&re_msg) {
+                        Err(re_msg)
+                    } else {
+                        return Err(format!(
+                            "Глава {chap_num}/{chap_total} (чтение редактора): {re_msg}"
+                        ));
+                    }
+                } else {
+                    self.patch_editor_blocks(
+                        &chap_target,
+                        title_l1_block,
+                        chap_blocks,
+                        uploaded_urls,
+                        existing_empty,
+                        &content.title,
+                    )
+                    .await
+                };
+
+                match patch_res {
+                    Ok(patch_out) => {
+                        total_chapters += patch_out.chapters_count.max(1);
+                        total_paragraphs += patch_out.paragraphs_count;
+                        total_images_included += patch_out.images_count;
+                        total_blocks += patch_out.total_blocks;
+                        max_fallback_level = max_fallback_level.max(patch_out.fallback_level);
+                        retries_used = patch_out.retries_used;
+                        patch_returned_blocks.push(patch_out.returned_blocks);
+                    }
+                    Err(e) if is_file_content_backend_error(&e) => {
+                        append_selfpub_diag_line(&format!(
+                            "chapter_patch_failed_trying_fb2 book={book_id} ch={chap_num}/{chap_total} id={cid} err={e}"
+                        ));
+                        let rich_fb2 = build_chapter_fb2_xml(
+                            chap_title,
+                            chap_blocks,
+                            Some(book_path),
+                            book_format,
+                            opts.include_images,
+                            false,
+                        );
+                        let mut fb2_ok = false;
+                        let mut fb2_last_err = String::new();
+                        match self
+                            .upload_draft_chapter_file(book_id, cid, chap_title, &rich_fb2, &fb2_fname)
+                            .await
+                        {
+                            Ok(()) => {
+                                let st_after = match self
+                                    .wait_for_chapters_not_validating(book_id, Some(cid))
+                                    .await
+                                {
+                                    Ok(v) => v,
+                                    Err(we) => {
+                                        if we == "ERR:err_sp_not_auth" {
+                                            return Err(we);
+                                        }
+                                        append_selfpub_diag_line(&format!(
+                                            "chapter_fb2_rich_wait_warn book={book_id} ch={cid} err={we}"
+                                        ));
+                                        Vec::new()
+                                    }
+                                };
+                                let s = st_after
+                                    .iter()
+                                    .find(|c| c.id == cid)
+                                    .map(|c| c.status.as_str())
+                                    .unwrap_or("");
+                                if is_chapter_status_invalid(s) {
+                                    fb2_last_err = "FILE_INVALID (rich FB2)".to_string();
+                                } else {
+                                    fb2_ok = true;
+                                }
+                            }
+                            Err(up_err) => {
+                                fb2_last_err = up_err;
+                            }
+                        }
+
+                        if !fb2_ok {
+                            let plain_fb2 = build_chapter_fb2_xml(
+                                chap_title,
+                                chap_blocks,
+                                Some(book_path),
+                                book_format,
+                                false,
+                                true,
+                            );
+                            self.upload_draft_chapter_file(
+                                book_id,
+                                cid,
+                                chap_title,
+                                &plain_fb2,
+                                &fb2_fname,
+                            )
+                            .await
+                            .map_err(|plain_err| {
+                                format!(
+                                    "Глава {chap_num}/{chap_total} (резервная FB2-загрузка): {plain_err} (rich: {fb2_last_err}) | исходная ошибка редактора: {e}"
+                                )
+                            })?;
+                            let st_after = match self
+                                .wait_for_chapters_not_validating(book_id, Some(cid))
+                                .await
+                            {
+                                Ok(v) => v,
+                                Err(we) => {
+                                    if we == "ERR:err_sp_not_auth" {
+                                        return Err(we);
+                                    }
+                                    append_selfpub_diag_line(&format!(
+                                        "chapter_fb2_fallback_plain_wait_warn book={book_id} ch={cid} err={we}"
+                                    ));
+                                    Vec::new()
+                                }
+                            };
+                            let s = st_after
+                                .iter()
+                                .find(|c| c.id == cid)
+                                .map(|c| c.status.as_str())
+                                .unwrap_or("");
+                            if is_chapter_status_invalid(s) {
+                                return Err(format!(
+                                    "Глава {chap_num}/{chap_total} (резервная FB2-загрузка): FILE_INVALID | исходная ошибка редактора: {e}"
+                                ));
+                            }
+                        }
+
+                        let rb = self.get_editor_blocks(&chap_target).await.map_err(|re| {
+                            format!(
+                                "Глава {chap_num}/{chap_total} (резервная FB2-загрузка, чтение редактора): {re} | исходная ошибка редактора: {e}"
+                            )
+                        })?;
+                        let (vch, vp, vi) = count_verified_editor_blocks(&rb);
+                        if vp == 0 && vi == 0 {
+                            return Err(format!(
+                                "Глава {chap_num}/{chap_total} (резервная FB2-загрузка): сервер вернул пустую главу | исходная ошибка редактора: {e}"
+                            ));
+                        }
+                        append_selfpub_diag_line(&format!(
+                            "chapter_fb2_fallback_ok book={book_id} ch={chap_num}/{chap_total} id={cid} vch={vch} vp={vp} vi={vi}"
+                        ));
+                        total_chapters += vch.max(1);
+                        total_paragraphs += vp;
+                        total_images_included += vi;
+                        total_blocks += rb.len();
+                        max_fallback_level = max_fallback_level.max(3);
+                        patch_returned_blocks.push(Some(rb));
+                        name_already_saved = true;
+                        retries_used = 1;
+                    }
+                    Err(e) => {
+                        return Err(format!(
+                            "Глава {chap_num}/{chap_total} (сохранение в редактор): {e}"
+                        ));
+                    }
+                }
+            }
+
+            if !name_already_saved {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                if let Err(e) = self.save_draft_chapter_name(book_id, cid, chap_title).await {
+                    warnings.push(format!(
+                        "ERR:warn_sp_chap_name|Глава {chap_num}/{chap_total}: {e}"
+                    ));
+                }
+            }
+
+            if let Err(we) = self.wait_for_chapters_not_validating(book_id, Some(cid)).await {
+                if we == "ERR:err_sp_not_auth" {
+                    return Err(we);
+                }
+                append_selfpub_diag_line(&format!(
+                    "post_chapter_wait_warn book={book_id} ch={cid} err={we}"
                 ));
             }
 
             adaptive_cooldown_ms =
-                next_adaptive_chapter_cooldown(adaptive_cooldown_ms, patch_out.retries_used);
+                next_adaptive_chapter_cooldown(adaptive_cooldown_ms, retries_used);
             if idx + 1 < groups.len() {
                 tokio::time::sleep(Duration::from_millis(adaptive_cooldown_ms)).await;
             }
@@ -3376,6 +4221,11 @@ impl SelfPubClient {
         validate_editorjs_plan_non_empty(&plan)?;
 
         self.ensure_csrf().await?;
+        reset_selfpub_diag_log();
+        append_selfpub_diag_line(&format!(
+            "push_start book={} chapter_id={:?} format={book_format}",
+            target.book_id, target.chapter_id
+        ));
 
         let progress_cb = Arc::new(on_progress);
         progress_cb("prepare".to_string(), 0, 1, String::new());
@@ -3466,6 +4316,8 @@ impl SelfPubClient {
         let editor_out = if use_chapter_draft {
             self.push_chapter_drafts_and_verify(
                 target.book_id,
+                book_path,
+                book_format,
                 content,
                 &plan,
                 &uploaded_urls,
@@ -3536,6 +4388,8 @@ impl SelfPubClient {
                 if !probe_chapters.is_empty() {
                     self.push_chapter_drafts_and_verify(
                         target.book_id,
+                        book_path,
+                        book_format,
                         content,
                         &plan,
                         &uploaded_urls,
@@ -4077,7 +4931,12 @@ pub fn extract_chapter_l1_block(
     if !is_l1 {
         return None;
     }
-    if !update_title_block {
+    let existing_text = first
+        .pointer("/data/text")
+        .and_then(|v| v.as_str())
+        .map(sanitize_header_text)
+        .unwrap_or_default();
+    if !update_title_block || existing_text.is_empty() {
         return Some(first.clone());
     }
     let clean_title = sanitize_header_text(book_title);
@@ -4261,19 +5120,17 @@ fn build_editor_payload_blocks(
             .and_then(|v| v.as_str())
             .unwrap_or("");
         let clean_l1 = sanitize_header_text(raw_text);
-        if !clean_l1.is_empty() {
-            let id = l1
-                .get("id")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string())
-                .unwrap_or_else(gen_block_id);
-            final_blocks.push(json!({
-                "id": id,
-                "type": "header",
-                "data": { "text": clean_l1, "level": 1 }
-            }));
-        }
+        let id = l1
+            .get("id")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(gen_block_id);
+        final_blocks.push(json!({
+            "id": id,
+            "type": "header",
+            "data": { "text": clean_l1, "level": 1 }
+        }));
     }
     let mut paragraphs_count = 0usize;
     let mut chapters_count = 0usize;
@@ -4541,6 +5398,329 @@ pub fn split_blocks_into_chapters(blocks: &[PlannedBlock]) -> Vec<(String, Vec<P
     }
 
     groups
+}
+
+fn decode_xml_core_entities(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    static RE_NUM_ENT: OnceLock<Regex> = OnceLock::new();
+    let re_num = RE_NUM_ENT.get_or_init(|| {
+        Regex::new(r"&#(x[0-9A-Fa-f]{1,6}|[0-9]{1,7});").expect("valid numeric entity regex")
+    });
+    let with_nums = re_num.replace_all(s, |c: &regex::Captures| {
+        let body = &c[1];
+        let cp_opt = if let Some(hex) = body.strip_prefix('x').or_else(|| body.strip_prefix('X')) {
+            u32::from_str_radix(hex, 16).ok()
+        } else {
+            body.parse::<u32>().ok()
+        };
+        if let Some(cp) = cp_opt {
+            if cp == 0xA0 {
+                return " ".to_string();
+            }
+            if let Some(ch) = char::from_u32(cp) {
+                if !is_stripped_xml_control(ch) {
+                    return ch.to_string();
+                }
+                return String::new();
+            }
+        }
+        String::new()
+    });
+    with_nums
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+pub(crate) fn html_inline_to_fb2_xml(raw: &str, plain_only: bool) -> String {
+    static RE_BR: OnceLock<Regex> = OnceLock::new();
+    static RE_ANY_TAG: OnceLock<Regex> = OnceLock::new();
+    static RE_NON_BI_TAG: OnceLock<Regex> = OnceLock::new();
+    static RE_STRONG_O: OnceLock<Regex> = OnceLock::new();
+    static RE_STRONG_C: OnceLock<Regex> = OnceLock::new();
+    static RE_EM_O: OnceLock<Regex> = OnceLock::new();
+    static RE_EM_C: OnceLock<Regex> = OnceLock::new();
+    static RE_B_O: OnceLock<Regex> = OnceLock::new();
+    static RE_B_C: OnceLock<Regex> = OnceLock::new();
+    static RE_I_O: OnceLock<Regex> = OnceLock::new();
+    static RE_I_C: OnceLock<Regex> = OnceLock::new();
+
+    let re_br = RE_BR.get_or_init(|| Regex::new(r"(?i)<br\s*/?>").expect("valid br regex"));
+    let step_br = re_br.replace_all(raw, " ");
+
+    if plain_only {
+        let re_any = RE_ANY_TAG.get_or_init(|| {
+            Regex::new(r#"(?is)</?[a-z][a-z0-9]*(?:[\s/]+(?:[^>"']|"[^"]*"|'[^']*')*)?>"#)
+                .expect("valid any tag regex")
+        });
+        let no_tags = re_any.replace_all(&step_br, "");
+        let decoded_html = decode_common_html_entities(&no_tags);
+        let decoded_xml = decode_xml_core_entities(&decoded_html);
+        let compact = strip_xml_control_chars(&decoded_xml)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        return escape_xml_text(&compact);
+    }
+
+    let re_strong_o = RE_STRONG_O.get_or_init(|| Regex::new(r"(?i)<strong\b[^>]*>").expect("r"));
+    let re_strong_c = RE_STRONG_C.get_or_init(|| Regex::new(r"(?i)</strong>").expect("r"));
+    let re_em_o = RE_EM_O.get_or_init(|| Regex::new(r"(?i)<em\b[^>]*>").expect("r"));
+    let re_em_c = RE_EM_C.get_or_init(|| Regex::new(r"(?i)</em>").expect("r"));
+    let re_non_bi = RE_NON_BI_TAG.get_or_init(|| {
+        Regex::new(r#"(?is)</?(?:span|a|s|del|u|sub|sup|small|mark|font|p|div|h[1-6])(?:[\s/]+(?:[^>"']|"[^"]*"|'[^']*')*)?>"#)
+            .expect("valid non-bi tag regex")
+    });
+    let re_b_o = RE_B_O.get_or_init(|| Regex::new(r"(?i)<b(?:\s+[^>]*)?>").expect("r"));
+    let re_b_c = RE_B_C.get_or_init(|| Regex::new(r"(?i)</b>").expect("r"));
+    let re_i_o = RE_I_O.get_or_init(|| Regex::new(r"(?i)<i(?:\s+[^>]*)?>").expect("r"));
+    let re_i_c = RE_I_C.get_or_init(|| Regex::new(r"(?i)</i>").expect("r"));
+
+    let norm_bi = re_strong_o.replace_all(&step_br, "<b>");
+    let norm_bi = re_strong_c.replace_all(&norm_bi, "</b>");
+    let norm_bi = re_em_o.replace_all(&norm_bi, "<i>");
+    let norm_bi = re_em_c.replace_all(&norm_bi, "</i>");
+    let norm_bi = re_non_bi.replace_all(&norm_bi, "");
+    let norm_bi = re_b_o.replace_all(&norm_bi, "<b>");
+    let norm_bi = re_b_c.replace_all(&norm_bi, "</b>");
+    let norm_bi = re_i_o.replace_all(&norm_bi, "<i>");
+    let norm_bi = re_i_c.replace_all(&norm_bi, "</i>");
+    let keep_nbsp = norm_bi
+        .replace("&nbsp;", "&#160;")
+        .replace("&NBSP;", "&#160;");
+    let decoded_html = decode_common_html_entities(&keep_nbsp);
+    let balanced = balance_selfpub_inline_tags(&decoded_html);
+
+    balanced
+        .replace("<b>", "<strong>")
+        .replace("</b>", "</strong>")
+        .replace("<i>", "<emphasis>")
+        .replace("</i>", "</emphasis>")
+}
+
+pub(crate) fn build_chapter_fb2_xml(
+    chap_title: &str,
+    chap_blocks: &[PlannedBlock],
+    book_path: Option<&Path>,
+    book_format: &str,
+    include_images: bool,
+    plain_only: bool,
+) -> String {
+    static RE_BR_SPLIT: OnceLock<Regex> = OnceLock::new();
+    let re_br = RE_BR_SPLIT.get_or_init(|| Regex::new(r"(?i)<br\s*/?>").expect("valid br split"));
+
+    let mut out = String::with_capacity(chap_blocks.len() * 128 + 512);
+    out.push_str(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\" xmlns:l=\"http://www.w3.org/1999/xlink\">\n\
+          <description>\n\
+          </description>\n\
+          <body>\n\
+           <section>\n",
+    );
+
+    let first_h2 = chap_blocks.iter().find_map(|b| match b {
+        PlannedBlock::Header { level: 2, text, .. } => {
+            let t = html_inline_to_fb2_xml(text, true);
+            if t.is_empty() { None } else { Some(t) }
+        }
+        _ => None,
+    });
+    let eff_title = first_h2.unwrap_or_else(|| {
+        let t = html_inline_to_fb2_xml(chap_title, true);
+        if t.is_empty() { "Глава".to_string() } else { t }
+    });
+    out.push_str(&format!("    <title><p>{eff_title}</p></title>\n"));
+
+    let mut emitted_title_header = false;
+    let mut has_body = false;
+    let mut binaries: Vec<(String, String, String)> = Vec::new();
+
+    for blk in chap_blocks {
+        match blk {
+            PlannedBlock::TrialEnd { .. } => {}
+            PlannedBlock::Header { level, text, .. } => {
+                if *level == 2 && !emitted_title_header {
+                    emitted_title_header = true;
+                    continue;
+                }
+                let t = html_inline_to_fb2_xml(text, true);
+                if t.is_empty() {
+                    continue;
+                }
+                has_body = true;
+                if plain_only {
+                    out.push_str(&format!("    <p>{t}</p>\n"));
+                } else {
+                    out.push_str(&format!("    <subtitle>{t}</subtitle>\n"));
+                }
+            }
+            PlannedBlock::Paragraph { text, .. } => {
+                let p = html_inline_to_fb2_xml(text, plain_only);
+                if formats::strip_html_tags(&p).trim().is_empty() {
+                    continue;
+                }
+                has_body = true;
+                out.push_str(&format!("    <p>{p}</p>\n"));
+            }
+            PlannedBlock::Epigraph {
+                main_text,
+                secondary_text,
+                ..
+            } => {
+                let lines: Vec<String> = re_br
+                    .split(main_text)
+                    .map(|l| html_inline_to_fb2_xml(l, plain_only))
+                    .filter(|l| !formats::strip_html_tags(l).trim().is_empty())
+                    .collect();
+                if lines.is_empty() {
+                    continue;
+                }
+                let sec = html_inline_to_fb2_xml(secondary_text, plain_only);
+                if plain_only {
+                    has_body = true;
+                    for line in lines {
+                        out.push_str(&format!("    <p>{line}</p>\n"));
+                    }
+                    if !formats::strip_html_tags(&sec).trim().is_empty() {
+                        out.push_str(&format!("    <p>{sec}</p>\n"));
+                    }
+                } else if !has_body {
+                    out.push_str("    <epigraph>\n");
+                    for line in lines {
+                        out.push_str(&format!("     <p>{line}</p>\n"));
+                    }
+                    if !formats::strip_html_tags(&sec).trim().is_empty() {
+                        out.push_str(&format!("     <text-author>{sec}</text-author>\n"));
+                    }
+                    out.push_str("    </epigraph>\n");
+                } else {
+                    out.push_str("    <cite>\n");
+                    for line in lines {
+                        out.push_str(&format!("     <p>{line}</p>\n"));
+                    }
+                    if !formats::strip_html_tags(&sec).trim().is_empty() {
+                        out.push_str(&format!("     <text-author>{sec}</text-author>\n"));
+                    }
+                    out.push_str("    </cite>\n");
+                }
+            }
+            PlannedBlock::Quote {
+                main_text,
+                secondary_text,
+                ..
+            } => {
+                let lines: Vec<String> = re_br
+                    .split(main_text)
+                    .map(|l| html_inline_to_fb2_xml(l, plain_only))
+                    .filter(|l| !formats::strip_html_tags(l).trim().is_empty())
+                    .collect();
+                if lines.is_empty() {
+                    continue;
+                }
+                let sec = html_inline_to_fb2_xml(secondary_text, plain_only);
+                has_body = true;
+                if plain_only {
+                    for line in lines {
+                        out.push_str(&format!("    <p>{line}</p>\n"));
+                    }
+                    if !formats::strip_html_tags(&sec).trim().is_empty() {
+                        out.push_str(&format!("    <p>{sec}</p>\n"));
+                    }
+                } else {
+                    out.push_str("    <cite>\n");
+                    for line in lines {
+                        out.push_str(&format!("     <p>{line}</p>\n"));
+                    }
+                    if !formats::strip_html_tags(&sec).trim().is_empty() {
+                        out.push_str(&format!("     <text-author>{sec}</text-author>\n"));
+                    }
+                    out.push_str("    </cite>\n");
+                }
+            }
+            PlannedBlock::Poem {
+                main_text,
+                secondary_text,
+                ..
+            } => {
+                let lines: Vec<String> = re_br
+                    .split(main_text)
+                    .map(|l| html_inline_to_fb2_xml(l, plain_only))
+                    .filter(|l| !formats::strip_html_tags(l).trim().is_empty())
+                    .collect();
+                if lines.is_empty() {
+                    continue;
+                }
+                let sec = html_inline_to_fb2_xml(secondary_text, plain_only);
+                has_body = true;
+                if plain_only {
+                    for line in lines {
+                        out.push_str(&format!("    <p>{line}</p>\n"));
+                    }
+                    if !formats::strip_html_tags(&sec).trim().is_empty() {
+                        out.push_str(&format!("    <p>{sec}</p>\n"));
+                    }
+                } else {
+                    out.push_str("    <poem>\n     <stanza>\n");
+                    for line in lines {
+                        out.push_str(&format!("      <v>{line}</v>\n"));
+                    }
+                    out.push_str("     </stanza>\n");
+                    if !formats::strip_html_tags(&sec).trim().is_empty() {
+                        out.push_str(&format!("     <text-author>{sec}</text-author>\n"));
+                    }
+                    out.push_str("    </poem>\n");
+                }
+            }
+            PlannedBlock::Image { source_ref, .. } => {
+                if !include_images || plain_only {
+                    continue;
+                }
+                let Some(path) = book_path else {
+                    continue;
+                };
+                match resolve_image_bytes(path, book_format, source_ref) {
+                    Ok(Some((raw_bytes, _))) => match prepare_selfpub_image(&raw_bytes) {
+                        Ok(Some((_fname, out_mime, out_bytes))) => {
+                            let img_id = format!("img_{}", binaries.len());
+                            has_body = true;
+                            out.push_str(&format!("    <image l:href=\"#{img_id}\"/>\n"));
+                            binaries.push((img_id, out_mime, B64.encode(&out_bytes)));
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            append_selfpub_diag_line(&format!(
+                                "fb2_image_prepare_skip err={e}"
+                            ));
+                        }
+                    },
+                    Ok(None) => {}
+                    Err(e) => {
+                        append_selfpub_diag_line(&format!(
+                            "fb2_image_resolve_skip err={e}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    if !has_body {
+        out.push_str("    <p>&#160;</p>\n");
+    }
+    out.push_str("   </section>\n  </body>\n");
+    for (id, mime, b64) in binaries {
+        let safe_mime = escape_xml_text(&mime);
+        out.push_str(&format!(
+            "  <binary id=\"{id}\" content-type=\"{safe_mime}\">{b64}</binary>\n"
+        ));
+    }
+    out.push_str("</FictionBook>");
+    out
 }
 
 fn normalize_title_for_compare(s: &str) -> String {
@@ -8432,9 +9612,11 @@ mod tests {
         let chap_xml = build_empty_chapter_fb2_xml();
         assert!(chap_xml.starts_with(r#"<?xml version="1.0" encoding="UTF-8"?>"#));
         assert!(!chap_xml.contains(r#"encoding="utf8""#));
-        assert!(chap_xml.contains("<book-title>Глава</book-title>"));
-        assert!(chap_xml.contains("<lang>ru</lang>"));
-        assert!(chap_xml.contains("<p>&#160;</p>"));
+        assert!(chap_xml.contains("<description>"));
+        assert!(chap_xml.contains("</description>"));
+        assert!(chap_xml.contains("<section>"));
+        assert!(chap_xml.contains("<p></p>"));
+        assert!(!chap_xml.contains("<book-title>"));
         assert!(!chap_xml.contains("<author"));
     }
 
@@ -8673,5 +9855,221 @@ mod tests {
             cd = next_adaptive_chapter_cooldown(cd, 0);
         }
         assert_eq!(cd, 650);
+    }
+
+    #[test]
+    fn build_editor_payload_blocks_preserves_empty_server_l1_header_for_chapter_drafts() {
+        let ch2_existing = vec![
+            json!({ "id": "CH2_L1", "type": "header", "data": { "text": "", "level": 1 } }),
+            json!({ "id": "OLD_P", "type": "paragraph", "data": { "text": "" } }),
+        ];
+        let l1_false = extract_chapter_l1_block(&ch2_existing, "Book Title", false).expect("must keep L1");
+        let l1_true = extract_chapter_l1_block(&ch2_existing, "Book Title", true).expect("must keep empty L1");
+        assert_eq!(l1_false.get("id").and_then(|v| v.as_str()), Some("CH2_L1"));
+        assert_eq!(l1_false.pointer("/data/text").and_then(|v| v.as_str()), Some(""));
+        assert_eq!(l1_true.get("id").and_then(|v| v.as_str()), Some("CH2_L1"));
+        assert_eq!(l1_true.pointer("/data/text").and_then(|v| v.as_str()), Some(""));
+
+        let blocks = vec![
+            PlannedBlock::Header { id: "h2".to_string(), level: 2, text: "Глава 2".to_string() },
+            PlannedBlock::Paragraph { id: "p1".to_string(), text: "Текст второй главы.".to_string() },
+        ];
+        for fb in 0..=3u8 {
+            let (payload, ch_cnt, p_cnt, _) =
+                build_editor_payload_blocks(Some(&l1_false), &blocks, &BTreeMap::new(), false, fb);
+            assert_eq!(ch_cnt, 1);
+            assert_eq!(p_cnt, 1);
+            assert_eq!(payload.len(), 3, "fallback {fb} must retain empty server L1 block");
+            assert_eq!(payload[0].get("id").and_then(|v| v.as_str()), Some("CH2_L1"));
+            assert_eq!(payload[0].get("type").and_then(|v| v.as_str()), Some("header"));
+            assert_eq!(payload[0].pointer("/data/level").and_then(|v| v.as_u64()), Some(1));
+            assert_eq!(payload[0].pointer("/data/text").and_then(|v| v.as_str()), Some(""));
+        }
+    }
+
+    #[test]
+    fn chapter_and_book_file_status_helpers_classify_validating_invalid_and_converting() {
+        assert!(is_chapter_status_validating("VALIDATING_FILE"));
+        assert!(is_chapter_status_validating(" validating_file "));
+        assert!(!is_chapter_status_validating("FILE_UPLOADED"));
+        assert!(is_chapter_status_invalid("FILE_INVALID"));
+        assert!(is_chapter_status_invalid("file_invalid"));
+        assert!(!is_chapter_status_invalid("PUBLISHED"));
+
+        assert_eq!(parse_book_file_converting_status(&json!({"result":{"status":"converting"}})), "CONVERTING");
+        assert_eq!(parse_book_file_converting_status(&json!({"status":"ok"})), "OK");
+        assert!(is_book_file_converting_pending("NEW"));
+        assert!(is_book_file_converting_pending("CONVERTING"));
+        assert!(is_book_file_converting_pending("VALIDATING_FILE"));
+        assert!(is_book_file_converting_pending("IN_PROCESS"));
+        assert!(!is_book_file_converting_pending("OK"));
+        assert!(is_book_file_converting_failed("ERROR"));
+        assert!(is_book_file_converting_failed("INVALID"));
+        assert!(is_book_file_converting_failed("FILE_INVALID"));
+        assert!(!is_book_file_converting_failed("OK"));
+    }
+
+    #[test]
+    fn html_inline_to_fb2_xml_prevents_double_escaping_and_replaces_nbsp() {
+        let rich = r#"<b>Жирный</b> и <i>курсив</i> &amp; &lt;тег&gt;&nbsp;&mdash; <span class="cdx-tooltip" data-tooltip="Примечание">1</span>"#;
+        let xml_rich = html_inline_to_fb2_xml(rich, false);
+        assert!(xml_rich.contains("<strong>Жирный</strong>"));
+        assert!(xml_rich.contains("<emphasis>курсив</emphasis>"));
+        assert!(!xml_rich.contains("&amp;amp;"));
+        assert!(!xml_rich.contains("&nbsp;"));
+        assert!(xml_rich.contains("&#160;"));
+        assert!(!xml_rich.contains("<span"));
+        assert!(xml_rich.contains("&amp;"));
+        assert!(xml_rich.contains("&lt;тег&gt;"));
+
+        let plain = html_inline_to_fb2_xml(r#"<b>A &amp; B</b> &lt;C&gt; &nbsp; &quot;D&quot;"#, true);
+        assert_eq!(plain, "A &amp; B &lt;C&gt; &quot;D&quot;");
+    }
+
+    #[test]
+    fn build_chapter_fb2_xml_generates_valid_fb2_with_xsd_order_inline_tags_and_binary_images() {
+        let mut img_buf = image::RgbaImage::new(64, 64);
+        for px in img_buf.pixels_mut() {
+            *px = image::Rgba([40, 120, 200, 255]);
+        }
+        let mut png_bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(img_buf)
+            .write_to(&mut Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+            .expect("encode sample png");
+        let data_uri = format!("data:image/png;base64,{}", B64.encode(&png_bytes));
+        let dummy_path = Path::new("synthetic_book.fb2");
+
+        let blocks = vec![
+            PlannedBlock::Epigraph {
+                id: "ep1".to_string(),
+                main_text: "<i>Эпиграф</i> &amp; тень".to_string(),
+                secondary_text: "Автор".to_string(),
+            },
+            PlannedBlock::Header { id: "h2".to_string(), level: 2, text: "Глава 2 & <Мост>".to_string() },
+            PlannedBlock::Header { id: "h3".to_string(), level: 3, text: "Подзаголовок".to_string() },
+            PlannedBlock::Paragraph {
+                id: "p1".to_string(),
+                text: "<b>Привет</b>, &nbsp;мир &amp; \"тест\"!".to_string(),
+            },
+            PlannedBlock::Epigraph {
+                id: "ep2".to_string(),
+                main_text: "Второй эпиграф".to_string(),
+                secondary_text: "Хроника".to_string(),
+            },
+            PlannedBlock::Poem {
+                id: "pm1".to_string(),
+                main_text: "Строка один<br>Строка два".to_string(),
+                secondary_text: "Поэт".to_string(),
+            },
+            PlannedBlock::Image {
+                id: "im1".to_string(),
+                source_ref: data_uri,
+                caption: String::new(),
+            },
+        ];
+
+        let rich_xml = build_chapter_fb2_xml("Глава 2", &blocks, Some(dummy_path), "fb2", true, false);
+        let title_pos = rich_xml.find("<title>").expect("title");
+        let epi_pos = rich_xml.find("<epigraph>").expect("leading epigraph");
+        let sub_pos = rich_xml.find("<subtitle>").expect("subtitle");
+        let p_pos = rich_xml.find("<p><strong>Привет</strong>").expect("strong paragraph");
+        let cite_pos = rich_xml.find("<cite>").expect("mid-chapter epigraph -> cite");
+        let poem_pos = rich_xml.find("<poem>").expect("poem");
+        let img_pos = rich_xml.find(r##"<image l:href="#img_0"/>"##).expect("image tag");
+        let bin_pos = rich_xml.find(r#"<binary id="img_0" content-type="#).expect("binary image");
+        assert!(title_pos < epi_pos && epi_pos < sub_pos && sub_pos < p_pos && p_pos < cite_pos && cite_pos < poem_pos && poem_pos < img_pos && img_pos < bin_pos);
+        assert!(!rich_xml.contains("&nbsp;"));
+        assert!(rich_xml.contains("&#160;"));
+
+        let plain_xml = build_chapter_fb2_xml("Глава 2", &blocks, Some(dummy_path), "fb2", false, true);
+        assert!(plain_xml.contains("<title><p>Глава 2 &amp; &lt;Мост&gt;</p></title>"));
+        assert!(plain_xml.contains("<p>Привет, мир &amp; &quot;тест&quot;!</p>"));
+        assert!(!plain_xml.contains("<epigraph>"));
+        assert!(!plain_xml.contains("<poem>"));
+        assert!(!plain_xml.contains("<binary"));
+    }
+
+    #[test]
+    fn build_chapter_fb2_xml_parses_cleanly_with_quick_xml() {
+        use quick_xml::events::Event;
+        use quick_xml::Reader;
+
+        let blocks = vec![
+            PlannedBlock::Epigraph {
+                id: "ep".to_string(),
+                main_text: "Тишина &amp; <i>ночь</i>".to_string(),
+                secondary_text: "Неизвестный".to_string(),
+            },
+            PlannedBlock::Header { id: "h2".to_string(), level: 2, text: "Глава 2".to_string() },
+            PlannedBlock::Paragraph {
+                id: "p1".to_string(),
+                text: "<b>Абзац</b> &nbsp;с &lt;данными&gt; и \"кавычками\" '1'.".to_string(),
+            },
+            PlannedBlock::Poem {
+                id: "pm".to_string(),
+                main_text: "Первая<br>Вторая".to_string(),
+                secondary_text: String::new(),
+            },
+            PlannedBlock::Quote {
+                id: "q".to_string(),
+                main_text: "Цитата <b>внутри</b>".to_string(),
+                secondary_text: "Дневник".to_string(),
+            },
+        ];
+
+        for plain_only in [false, true] {
+            let xml = build_chapter_fb2_xml("Глава 2", &blocks, None, "fb2", false, plain_only);
+            let mut reader = Reader::from_str(&xml);
+            let mut stack: Vec<String> = Vec::new();
+            let mut buf = Vec::new();
+            loop {
+                match reader.read_event_into(&mut buf) {
+                    Ok(Event::Start(e)) => {
+                        stack.push(String::from_utf8_lossy(e.name().as_ref()).to_string());
+                    }
+                    Ok(Event::End(e)) => {
+                        let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                        assert_eq!(stack.pop().as_deref(), Some(name.as_str()), "unbalanced XML tag in plain_only={plain_only}: {xml}");
+                    }
+                    Ok(Event::Eof) => break,
+                    Ok(_) => {}
+                    Err(err) => panic!("quick_xml parse error (plain_only={plain_only}): {err}\n{xml}"),
+                }
+                buf.clear();
+            }
+            assert!(stack.is_empty(), "unclosed XML tags: {stack:?}");
+        }
+    }
+
+    #[test]
+    fn sanitize_selfpub_diag_text_redacts_secrets_and_diag_disabled_in_tests() {
+        assert!(!selfpub_diag_enabled(), "diag log must be disabled under #[cfg(test)]");
+        let raw = "user=author@example.com cookie=sessionid=abc123; csrf=xyz987 Authorization: Bearer secret.jwt.val token=tok_999";
+        let safe = sanitize_selfpub_diag_text(raw);
+        assert!(!safe.contains("author@example.com"));
+        assert!(!safe.contains("abc123"));
+        assert!(!safe.contains("xyz987"));
+        assert!(!safe.contains("secret.jwt.val"));
+        assert!(!safe.contains("tok_999"));
+        assert!(safe.contains("[EMAIL]"));
+        assert!(safe.contains("[REDACTED]"));
+
+        // Negative cases from Team 106 P1-SEC-001
+        let json_raw = r#"{"csrf":"q_csrf_1","token":"q_tok_2","sessionid":"q_sid_3","sp_session":"q_sp_4"}"#;
+        let json_safe = sanitize_selfpub_diag_text(json_raw);
+        for leak in ["q_csrf_1", "q_tok_2", "q_sid_3", "q_sp_4"] {
+            assert!(!json_safe.contains(leak), "JSON leak {leak} in {json_safe}");
+        }
+        let quoted_attr = sanitize_selfpub_diag_text(r#"csrf="attr_csrf_val""#);
+        assert!(!quoted_attr.contains("attr_csrf_val"), "quoted attr leak: {quoted_attr}");
+
+        let multi_cookie = sanitize_selfpub_diag_text("Cookie: a=1; SP_SESSION=real_sp_secret_xyz");
+        assert!(!multi_cookie.contains("real_sp_secret_xyz"), "multi-cookie leak: {multi_cookie}");
+
+        let basic_auth = sanitize_selfpub_diag_text("Authorization: Basic dXNlcjpwYXNz");
+        assert!(!basic_auth.contains("dXNlcjpwYXNz"), "basic auth leak: {basic_auth}");
+
+        assert!(sanitize_selfpub_diag_text("a\u{2014}b").contains("a-b"));
+        assert_eq!(sanitize_selfpub_diag_text(&"x".repeat(500)).chars().count(), 400);
     }
 }
