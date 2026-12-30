@@ -1764,19 +1764,19 @@
 
           <div class="r-grid-2">
             <div class="setting-row"><label>${this.esc(this.t("tts_rate"))}: <span id="lblTtsRate">${curRate.toFixed(2)}x</span></label>
-              <input type="range" id="ttsRate" min="0.5" max="2.2" step="0.05" value="${curRate}"/>
+              <input class="st-range" type="range" id="ttsRate" min="0.5" max="2.2" step="0.05" value="${curRate}"/>
             </div>
             <div class="setting-row"><label>${this.esc(this.t("tts_pitch"))}: <span id="lblTtsPitch">${Math.round((curPitch - 1) * 100)}%</span></label>
-              <input type="range" id="ttsPitch" min="0.8" max="1.2" step="0.02" value="${curPitch}"/>
+              <input class="st-range" type="range" id="ttsPitch" min="0.8" max="1.2" step="0.02" value="${curPitch}"/>
             </div>
             <div class="setting-row"><label>${this.esc(this.t("tts_volume"))}: <span id="lblTtsVol">${curVol}%</span></label>
-              <input type="range" id="ttsVol" min="0.1" max="1.0" step="0.05" value="${(rs.tts_volume ?? 1.0)}"/>
+              <input class="st-range" type="range" id="ttsVol" min="0.1" max="1.0" step="0.05" value="${(rs.tts_volume ?? 1.0)}"/>
             </div>
             <div class="setting-row"><label>${this.esc(this.t("tts_expressiveness"))}: <span id="lblTtsExpr">${curExpr}%</span></label>
-              <input type="range" id="ttsExpr" min="0.1" max="1.2" step="0.05" value="${(rs.tts_expressiveness ?? 0.72)}"/>
+              <input class="st-range" type="range" id="ttsExpr" min="0.1" max="1.2" step="0.05" value="${(rs.tts_expressiveness ?? 0.72)}"/>
             </div>
             <div class="setting-row"><label>${this.esc(this.t("tts_cadence"))}: <span id="lblTtsCad">${curCad}%</span></label>
-              <input type="range" id="ttsCad" min="0.1" max="1.2" step="0.05" value="${(rs.tts_cadence_var ?? 0.80)}"/>
+              <input class="st-range" type="range" id="ttsCad" min="0.1" max="1.2" step="0.05" value="${(rs.tts_cadence_var ?? 0.80)}"/>
             </div>
             <div class="setting-row"><label>${this.esc(this.t("tts_eq_label"))}</label>
               <select class="storm-select" id="ttsEq" data-ss-title="${this.esc(this.t("tts_eq_label"))}" style="height:30px">
@@ -1784,10 +1784,10 @@
               </select>
             </div>
             <div class="setting-row"><label>${this.esc(this.t("tts_sent_pause"))}: <span id="lblTtsSp">${curSp}</span> ${this.esc(this.t("unit_ms"))}</label>
-              <input type="range" id="ttsSp" min="80" max="1200" step="20" value="${curSp}"/>
+              <input class="st-range" type="range" id="ttsSp" min="80" max="1200" step="20" value="${curSp}"/>
             </div>
             <div class="setting-row"><label>${this.esc(this.t("tts_para_pause"))}: <span id="lblTtsPp">${curPp}</span> ${this.esc(this.t("unit_ms"))}</label>
-              <input type="range" id="ttsPp" min="150" max="2000" step="30" value="${curPp}"/>
+              <input class="st-range" type="range" id="ttsPp" min="150" max="2000" step="30" value="${curPp}"/>
             </div>
           </div>
 
@@ -1966,22 +1966,22 @@
             </div>
             <div class="r-grid-2">
               <div class="setting-row"><label>${this.esc(this.t("reader_brightness"))}: <span id="lblRsBright">${Math.round((rs.brightness ?? 1) * 100)}%</span></label>
-                <input type="range" id="rsBright" min="0.35" max="1.25" step="0.05" value="${rs.brightness ?? 1}"/>
+                <input class="st-range" type="range" id="rsBright" min="0.35" max="1.25" step="0.05" value="${rs.brightness ?? 1}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("reader_warmth"))}: <span id="lblRsWarm">${Math.round((rs.warmth || 0) * 100)}%</span></label>
-                <input type="range" id="rsWarm" min="0" max="0.45" step="0.03" value="${rs.warmth || 0}"/>
+                <input class="st-range" type="range" id="rsWarm" min="0" max="0.45" step="0.03" value="${rs.warmth || 0}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("rs_contrast"))}: <span id="lblRsContrast">${Math.round((rs.contrast ?? 1) * 100)}%</span></label>
-                <input type="range" id="rsContrast" min="0.7" max="1.35" step="0.05" value="${rs.contrast ?? 1}"/>
+                <input class="st-range" type="range" id="rsContrast" min="0.7" max="1.35" step="0.05" value="${rs.contrast ?? 1}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("rs_max_width"))}: <span id="lblRsMaxW">${Number(rs.max_line_width || 0) > 0 ? rs.max_line_width + "px" : this.t("rs_auto")}</span></label>
-                <input type="range" id="rsMaxW" min="0" max="1400" step="40" value="${rs.max_line_width || 0}"/>
+                <input class="st-range" type="range" id="rsMaxW" min="0" max="1400" step="40" value="${rs.max_line_width || 0}"/>
               </div>
             </div>
             ${tab.content.mode === "pdf" || tab.content.mode === "djvu" ? `
               <div class="r-grid-2">
                 <div class="setting-row"><label>${this.esc(this.t("reader_zoom"))}: <span id="lblRsPdfZoom">${Math.round((rs.pdf_zoom || 1) * 100)}%</span></label>
-                  <input type="range" id="rsPdfZoom" min="0.6" max="2.4" step="0.1" value="${rs.pdf_zoom || 1}"/>
+                  <input class="st-range" type="range" id="rsPdfZoom" min="0.6" max="2.4" step="0.1" value="${rs.pdf_zoom || 1}"/>
                 </div>
                 <div class="hv-switch-card" style="align-self:end"><label class="pub-check"><input type="checkbox" id="rsAutoCrop" ${rs.pdf_auto_crop ? "checked" : ""}/> ${this.esc(this.t("reader_autocrop"))}</label></div>
               </div>
@@ -2030,31 +2030,31 @@
               <label>${this.esc(this.t("reader_font_size"))}: <span id="lblRsSize">${rs.font_size || 18}px</span></label>
               <div style="display:flex;align-items:center;gap:8px">
                 <button class="btn-3d btn-sm btn-ghost" id="btnSizeMinus" type="button">A-</button>
-                <input type="range" id="rsSize" min="12" max="44" step="1" value="${rs.font_size || 18}" style="flex:1"/>
+                <input class="st-range" type="range" id="rsSize" min="12" max="44" step="1" value="${rs.font_size || 18}" style="flex:1"/>
                 <button class="btn-3d btn-sm btn-ghost" id="btnSizePlus" type="button">A+</button>
               </div>
             </div>
             <div class="r-grid-2">
               <div class="setting-row"><label>${this.esc(this.t("rs_font_weight"))}: <span id="lblRsWeight">${rs.font_weight || 400}</span></label>
-                <input type="range" id="rsWeight" min="300" max="700" step="100" value="${rs.font_weight || 400}"/>
+                <input class="st-range" type="range" id="rsWeight" min="300" max="700" step="100" value="${rs.font_weight || 400}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("reader_line_height"))}: <span id="lblRsLh">${rs.line_height || 1.65}</span></label>
-                <input type="range" id="rsLh" min="1.1" max="2.5" step="0.05" value="${rs.line_height || 1.65}"/>
+                <input class="st-range" type="range" id="rsLh" min="1.1" max="2.5" step="0.05" value="${rs.line_height || 1.65}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("reader_margins"))}: <span id="lblRsMargin">${rs.margin_x ?? 8}vw</span></label>
-                <input type="range" id="rsMargin" min="2" max="24" step="1" value="${rs.margin_x ?? 8}"/>
+                <input class="st-range" type="range" id="rsMargin" min="2" max="24" step="1" value="${rs.margin_x ?? 8}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("reader_indent"))}: <span id="lblRsIndent">${rs.first_line_indent ?? 1.5}em</span></label>
-                <input type="range" id="rsIndent" min="0" max="3.5" step="0.25" value="${rs.first_line_indent ?? 1.5}"/>
+                <input class="st-range" type="range" id="rsIndent" min="0" max="3.5" step="0.25" value="${rs.first_line_indent ?? 1.5}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("reader_p_gap"))}: <span id="lblRsPGap">${rs.paragraph_spacing ?? 0.65}em</span></label>
-                <input type="range" id="rsPGap" min="0" max="2.0" step="0.05" value="${rs.paragraph_spacing ?? 0.65}"/>
+                <input class="st-range" type="range" id="rsPGap" min="0" max="2.0" step="0.05" value="${rs.paragraph_spacing ?? 0.65}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("reader_letter_spacing"))}: <span id="lblRsLs">${rs.letter_spacing ?? 0}px</span></label>
-                <input type="range" id="rsLs" min="-0.5" max="3.5" step="0.1" value="${rs.letter_spacing ?? 0}"/>
+                <input class="st-range" type="range" id="rsLs" min="-0.5" max="3.5" step="0.1" value="${rs.letter_spacing ?? 0}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("rs_word_spacing"))}: <span id="lblRsWs">${rs.word_spacing ?? 0}px</span></label>
-                <input type="range" id="rsWs" min="0" max="10" step="0.5" value="${rs.word_spacing ?? 0}"/>
+                <input class="st-range" type="range" id="rsWs" min="0" max="10" step="0.5" value="${rs.word_spacing ?? 0}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("reader_align"))}</label>
                 <select class="storm-select" id="rsAlign" style="height:30px">
@@ -2081,13 +2081,13 @@
             </div>
             <div class="r-grid-2">
               <div class="setting-row"><label>${this.esc(this.t("rs_ruler_height"))}: <span id="lblRsRulerH">${rs.ruler_height || 42}px</span></label>
-                <input type="range" id="rsRulerH" min="24" max="120" step="2" value="${rs.ruler_height || 42}"/>
+                <input class="st-range" type="range" id="rsRulerH" min="24" max="120" step="2" value="${rs.ruler_height || 42}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("rs_autoscroll_speed"))}: <span id="lblRsAs">${rs.autoscroll_speed || 40} ${this.esc(this.t("unit_px_s"))}</span></label>
-                <input type="range" id="rsAsSpeed" min="10" max="220" step="5" value="${rs.autoscroll_speed || 40}"/>
+                <input class="st-range" type="range" id="rsAsSpeed" min="10" max="220" step="5" value="${rs.autoscroll_speed || 40}"/>
               </div>
               <div class="setting-row"><label>${this.esc(this.t("rsvp_wpm"))}: <span id="lblRsWpm">${rs.reading_wpm || 220}</span></label>
-                <input type="range" id="rsWpm" min="120" max="900" step="10" value="${rs.reading_wpm || 220}"/>
+                <input class="st-range" type="range" id="rsWpm" min="120" max="900" step="10" value="${rs.reading_wpm || 220}"/>
               </div>
             </div>`;
         }
@@ -2652,12 +2652,12 @@
           </div>
           <div class="setting-row">
             <label>${this.esc(this.t("ss_master"))}: <span id="lblSsMaster" class="tabular">${Math.round(ss.state.master * 100)}%</span></label>
-            <input type="range" id="ssMaster" min="0" max="1" step="0.02" value="${ss.state.master}"/>
+            <input class="st-range" type="range" id="ssMaster" min="0" max="1" step="0.02" value="${ss.state.master}"/>
           </div>
           <div class="ss-layers">
             ${layers.map((l) => `<div class="setting-row">
               <label>${this.esc(this.t(l.label))}: <span id="lblSs_${l.id}" class="tabular">${Math.round((ss.state.layers[l.id] || 0) * 100)}%</span></label>
-              <input type="range" data-ss-layer="${l.id}" min="0" max="1" step="0.02" value="${ss.state.layers[l.id] || 0}"/>
+              <input class="st-range" type="range" data-ss-layer="${l.id}" min="0" max="1" step="0.02" value="${ss.state.layers[l.id] || 0}"/>
             </div>`).join("")}
           </div>
           <div class="hv-switch-card"><label class="pub-check"><input type="checkbox" id="ssDuckTts" ${ss.state.duckTts ? "checked" : ""}/> ${this.esc(this.t("ss_duck_tts"))}</label></div>

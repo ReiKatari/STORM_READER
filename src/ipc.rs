@@ -609,6 +609,7 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 new_s.font_default_v2_migrated = true;
                 sanitize_shelf_placements(&mut new_s.sanctuary.shelf_placements);
                 crate::models::sanitize_parrot_memory(&mut new_s.sanctuary.parrot_memory);
+                new_s.glass_blur = new_s.glass_blur.min(28);
                 let compact = new_s.compact_mode;
                 let always_on_top = new_s.always_on_top;
                 let (appearance_changed, window_mode_changed) = ctrl.library.write(|s| {
@@ -622,7 +623,10 @@ pub fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         || prev.icon_pack != new_s.icon_pack
                         || prev.layout_view != new_s.layout_view
                         || prev.icon_only_nav != new_s.icon_only_nav
-                        || prev.reduced_motion != new_s.reduced_motion;
+                        || prev.reduced_motion != new_s.reduced_motion
+                        || prev.glass_blur != new_s.glass_blur
+                        || prev.glass_enabled != new_s.glass_enabled
+                        || prev.dot_grid_enabled != new_s.dot_grid_enabled;
                     let win_diff = prev.compact_mode != new_s.compact_mode
                         || prev.always_on_top != new_s.always_on_top;
                     if new_s.device_watch_folders.is_empty()

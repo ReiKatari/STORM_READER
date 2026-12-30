@@ -162,7 +162,7 @@
 
   const APP = {
     state: {
-      version: "1.0.30",
+      version: "1.0.31",
       platform: "windows",
       os_language: "",
       settings: {
@@ -177,6 +177,9 @@
         icon_only_nav: false,
         sidebar_width: 268,
         reduced_motion: false,
+        glass_blur: 18,
+        glass_enabled: true,
+        dot_grid_enabled: true,
         library_view: "grid",
         sort_by: "last_opened_at",
         sort_dir: "desc",
@@ -482,7 +485,9 @@
         method: "POST",
         headers,
         body: JSON.stringify({ cmd, payload: pl }),
-      }).catch(() => {});
+      }).then((r) => (r ? r.text() : "")).catch((err) => {
+        if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err);
+      });
     },
 
     detectOsLangFromState() {
@@ -778,6 +783,9 @@
         s.icon_only_nav ? 1 : 0,
         s.sidebar_collapsed ? 1 : 0,
         s.reduced_motion ? 1 : 0,
+        s.glass_blur ?? 18,
+        s.glass_enabled === false ? 0 : 1,
+        s.dot_grid_enabled === false ? 0 : 1,
         s.sidebar_width || 268,
         s.close_to_tray === false ? 0 : 1,
         isAnd ? 1 : 0,
@@ -815,13 +823,19 @@
       if (!s.icon_only_nav) document.body.removeAttribute("data-icon-only");
       document.body.classList.toggle("sidebar-collapsed", Boolean(s.sidebar_collapsed));
       document.body.classList.toggle("reduced-motion", Boolean(s.reduced_motion));
+      const rawGb = Number(s.glass_blur);
+      const glassBlur = Number.isFinite(rawGb) ? Math.max(0, Math.min(28, Math.round(rawGb))) : 18;
+      document.documentElement.style.setProperty("--st-glass-blur", glassBlur + "px");
+      document.body.classList.toggle("st-no-glass", s.glass_enabled === false);
+      document.body.classList.toggle("st-no-dots", s.dot_grid_enabled === false);
+      document.body.dataset.designSystem = "STORM MONOLITH";
       document.body.dataset.struct = s.nav_structure || "s1";
       document.body.dataset.iconPack = s.icon_pack || "vivid";
       document.body.dataset.layoutView = s.layout_view || "flagship";
       const stThNow = document.getElementById("stBarTheme");
       if (stThNow) stThNow.textContent = activeThemeObj ? activeThemeObj.label : "STORM DAY";
       const stDes = document.getElementById("stBarDesign");
-      if (stDes) stDes.textContent = "HYPERION 2026";
+      if (stDes) stDes.textContent = "STORM MONOLITH";
       if (window.StormAndroid && window.StormAndroid.setSystemBarTheme && activeThemeObj) {
         try {
           window.StormAndroid.setSystemBarTheme(activeThemeObj.bg || "#f8fafd", Boolean(activeThemeObj.isLight));
@@ -1000,7 +1014,7 @@
         stTh.textContent = thObj ? thObj.label : "STORM DAY";
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.30").replace(/^[vV]/, "");
+      if (stVer) stVer.textContent = String(this.state.version || "1.0.31").replace(/^[vV]/, "");
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -2431,7 +2445,7 @@
               <span>${this.esc(this.t("scan_mode_flat_desc"))}</span>
             </button>
           </div>
-          <label class="hv-switch-card">
+          <label class="hv-switch-card st-toggle-card">
             <span class="hv-switch-card-meta">
               <span class="hv-switch-card-title">${this.esc(this.t("scan_add_watch"))}</span>
               <span class="hv-switch-card-desc">${this.esc(this.t("scan_add_watch_desc"))}</span>
@@ -3484,13 +3498,13 @@
         <section class="card" style="display:flex;flex-direction:column;gap:12px">
           <strong>${this.esc(this.t("pub_step_opts"))}</strong>
           <div class="pub-check-grid">
-            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_skip_fm"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_skip_fm_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optSkipFm" ${o.skip_cover_and_titlepage ? "checked" : ""}/></label>
-            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_images"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_images_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optImages" ${o.include_images ? "checked" : ""}/></label>
-            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_footnotes"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_footnotes_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optFootnotes" ${o.include_footnotes ? "checked" : ""}/></label>
-            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_hyphens"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_hyphens_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optHyphens" ${o.normalize_hyphens ? "checked" : ""}/></label>
-            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_title"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_title_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optTitle" ${o.update_title_block ? "checked" : ""}/></label>
-            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_sync_gt"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_sync_gt_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optSyncGt" ${o.sync_genres_tags !== false ? "checked" : ""}/></label>
-            <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_sync_flags"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_sync_flags_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optSyncFlags" ${o.sync_ratings_flags !== false ? "checked" : ""}/></label>
+            <label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_skip_fm"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_skip_fm_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optSkipFm" ${o.skip_cover_and_titlepage ? "checked" : ""}/></label>
+            <label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_images"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_images_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optImages" ${o.include_images ? "checked" : ""}/></label>
+            <label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_footnotes"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_footnotes_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optFootnotes" ${o.include_footnotes ? "checked" : ""}/></label>
+            <label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_hyphens"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_hyphens_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optHyphens" ${o.normalize_hyphens ? "checked" : ""}/></label>
+            <label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_title"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_title_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optTitle" ${o.update_title_block ? "checked" : ""}/></label>
+            <label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_sync_gt"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_sync_gt_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optSyncGt" ${o.sync_genres_tags !== false ? "checked" : ""}/></label>
+            <label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("pub_opt_sync_flags"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("pub_opt_sync_flags_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="optSyncFlags" ${o.sync_ratings_flags !== false ? "checked" : ""}/></label>
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <label class="hv-field-label" style="font-size:12px">${this.esc(this.t("pub_trial_label"))}</label>
@@ -4810,15 +4824,39 @@
                 ${["flagship", "compact", "minimal", "cybergrid"].map((lv) => `<button class="hyp-opt-btn ${(s.layout_view || "flagship") === lv ? "active" : ""}" data-layout-view="${lv}" type="button">${this.esc(this.t("lview_" + lv))}</button>`).join("")}
               </div>
             </div>
-            <div class="toggle-stack" style="margin-top:4px">
-              <label class="hv-switch-card">
+            <div class="st-slider-card" id="glassBlurCard" style="margin-top:8px">
+              <div class="st-slider-head">
+                <label class="settings-form-label" for="setGlassBlur">${ICO.sliders}<span>${this.esc(this.t("set_glass_blur"))}</span></label>
+                <span class="st-slider-val tabular" id="lblGlassBlurVal">${Math.max(0, Math.min(28, Math.round(Number.isFinite(Number(s.glass_blur)) ? Number(s.glass_blur) : 18)))} px</span>
+              </div>
+              <div class="st-range-wrap">
+                <input class="st-range" id="setGlassBlur" type="range" min="0" max="28" step="1" value="${Math.max(0, Math.min(28, Math.round(Number.isFinite(Number(s.glass_blur)) ? Number(s.glass_blur) : 18)))}"/>
+                <div class="st-range-ticks" aria-hidden="true"><i class="is-major"></i><i></i><i class="is-major"></i><i></i><i class="is-major"></i><i></i><i class="is-major"></i><i></i><i class="is-major"></i></div>
+              </div>
+            </div>
+            <div class="toggle-stack" style="margin-top:8px">
+              <label class="hv-switch-card st-toggle-card" for="setGlassEnabled">
+                <span class="hv-switch-card-meta">
+                  <span class="hv-switch-card-title">${this.esc(this.t("set_glass_enabled"))}</span>
+                  <span class="hv-switch-card-desc">${this.esc(this.t("set_glass_enabled_desc"))}</span>
+                </span>
+                <input type="checkbox" class="hv-switch-input" id="setGlassEnabled" ${s.glass_enabled !== false ? "checked" : ""}/>
+              </label>
+              <label class="hv-switch-card st-toggle-card" for="setDotGridEnabled">
+                <span class="hv-switch-card-meta">
+                  <span class="hv-switch-card-title">${this.esc(this.t("set_dot_grid"))}</span>
+                  <span class="hv-switch-card-desc">${this.esc(this.t("set_dot_grid_desc"))}</span>
+                </span>
+                <input type="checkbox" class="hv-switch-input" id="setDotGridEnabled" ${s.dot_grid_enabled !== false ? "checked" : ""}/>
+              </label>
+              <label class="hv-switch-card st-toggle-card">
                 <span class="hv-switch-card-meta">
                   <span class="hv-switch-card-title">${this.esc(this.t("set_icon_only"))}</span>
                   <span class="hv-switch-card-desc">${this.esc(this.t("set_icon_only_desc"))}</span>
                 </span>
                 <input type="checkbox" class="hv-switch-input" id="setIconOnly" ${s.icon_only_nav ? "checked" : ""}/>
               </label>
-              <label class="hv-switch-card">
+              <label class="hv-switch-card st-toggle-card">
                 <span class="hv-switch-card-meta">
                   <span class="hv-switch-card-title">${this.esc(this.t("set_reduced_motion"))}</span>
                   <span class="hv-switch-card-desc">${this.esc(this.t("set_reduced_motion_desc"))}</span>
@@ -4834,10 +4872,10 @@
               <span class="settings-section-title">${ICO.cpu}<span>${this.esc(this.t("sys_common_title"))}</span></span>
             </div>
             <div class="toggle-stack">
-              <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_sync_ecosystem"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_sync_ecosystem_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setSyncEco" ${s.sync_ecosystem_profile !== false ? "checked" : ""}/></label>
-              ${isAnd ? "" : `<label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_close_to_tray"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_close_to_tray_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setCloseToTray" ${s.close_to_tray !== false ? "checked" : ""}/></label>`}
-              ${isAnd ? "" : `<label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_always_on_top"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_always_on_top_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setAlwaysOnTop" ${s.always_on_top ? "checked" : ""}/></label>`}
-              <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_autoupdate"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_autoupdate_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setAutoUpd" ${s.auto_check_updates ? "checked" : ""}/></label>
+              <label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_sync_ecosystem"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_sync_ecosystem_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setSyncEco" ${s.sync_ecosystem_profile !== false ? "checked" : ""}/></label>
+              ${isAnd ? "" : `<label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_close_to_tray"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_close_to_tray_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setCloseToTray" ${s.close_to_tray !== false ? "checked" : ""}/></label>`}
+              ${isAnd ? "" : `<label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_always_on_top"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_always_on_top_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setAlwaysOnTop" ${s.always_on_top ? "checked" : ""}/></label>`}
+              <label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_autoupdate"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_autoupdate_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setAutoUpd" ${s.auto_check_updates ? "checked" : ""}/></label>
             </div>
             ${isAnd ? "" : `<div class="sys-btn-row"><button class="btn-3d btn-ghost" id="btnOpenDataDir" type="button">${ICO.folder}<span>${this.esc(this.t("open_data_folder"))}</span></button><button class="btn-3d btn-ghost" id="btnOpenHotkeysSys" type="button">${ICO.sliders}<span>${this.esc(this.t("hotkeys_btn"))}</span></button></div>`}
             <div class="sys-path-line"><span class="hv-field-label">${this.esc(this.t("data_folder"))}:</span> <code>${this.esc(this.state.data_dir)}</code> ${this.state.is_portable ? "(" + this.esc(this.t("portable_mode")) + ")" : ""}</div>
@@ -4851,9 +4889,9 @@
               <input class="storm-input" id="setGoal" type="number" min="5" max="600" value="${s.daily_goal_minutes || 30}"/>
             </div>
             <div class="toggle-stack">
-              <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_skip_dup"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_skip_dup_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setSkipDup" ${s.skip_duplicates ? "checked" : ""}/></label>
-              <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_autoscan"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_autoscan_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setAutoScan" ${s.auto_scan_on_start ? "checked" : ""}/></label>
-              <label class="hv-switch-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_scan_recursive_default"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_scan_recursive_default_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setScanRecDef" ${s.scan_recursive_default !== false ? "checked" : ""}/></label>
+              <label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_skip_dup"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_skip_dup_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setSkipDup" ${s.skip_duplicates ? "checked" : ""}/></label>
+              <label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_autoscan"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_autoscan_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setAutoScan" ${s.auto_scan_on_start ? "checked" : ""}/></label>
+              <label class="hv-switch-card st-toggle-card"><span class="hv-switch-card-meta"><span class="hv-switch-card-title">${this.esc(this.t("set_scan_recursive_default"))}</span><span class="hv-switch-card-desc">${this.esc(this.t("set_scan_recursive_default_desc"))}</span></span><input type="checkbox" class="hv-switch-input" id="setScanRecDef" ${s.scan_recursive_default !== false ? "checked" : ""}/></label>
             </div>
             <div class="sys-btn-row">
               <button class="btn-3d btn-sm btn-ghost" id="btnCheckMissing" type="button">${ICO.searchBtn}<span>${this.esc(this.t("btn_check_missing"))}</span></button>
@@ -4906,7 +4944,7 @@
             </div>
           </div>
           <div id="aboutSysCard" class="about-sys-grid">
-            <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_design"))}</span><strong class="about-sys-val">HYPERION 2026</strong></div>
+            <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_design"))}</span><strong class="about-sys-val">STORM MONOLITH</strong></div>
             <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_platform"))}</span><strong class="about-sys-val">${this.esc(platLabel)}</strong></div>
             <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_engine"))}</span><strong class="about-sys-val">${this.esc(engineLabel)}</strong></div>
             <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_mode"))}</span><strong class="about-sys-val">${this.esc(modeLabel)}</strong></div>
@@ -4915,7 +4953,7 @@
           </div>
           <div class="about-ack-card">
             <strong class="about-ack-title">${this.esc(this.t("ack_title"))}</strong>
-            <p class="about-ack-line">Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest (MIT/Apache-2.0), Mozilla PDF.js (Apache-2.0), Three.js (MIT), Piper Voices &amp; ONNX Runtime Web (MIT), DjVu.js (GPL-2.0), SelfPub (ReadEra, Calibre, Foliate, KOReader - UX) - STORM HYPERION 2026 (3.0.0). See THIRD_PARTY_NOTICES.md.</p>
+            <p class="about-ack-line">Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest (MIT/Apache-2.0), Mozilla PDF.js (Apache-2.0), Three.js (MIT), Piper Voices &amp; ONNX Runtime Web (MIT), DjVu.js (GPL-2.0), SelfPub (ReadEra, Calibre, Foliate, KOReader - UX) - STORM MONOLITH. See THIRD_PARTY_NOTICES.md.</p>
           </div>`;
       }
 
@@ -5104,6 +5142,28 @@
         if (ioChk) ioChk.onchange = (e) => { this.state.settings.icon_only_nav = e.target.checked; save(true); };
         const rmChk = document.getElementById("setReducedMotion");
         if (rmChk) rmChk.onchange = (e) => { this.state.settings.reduced_motion = e.target.checked; save(true); };
+        const gbEl = document.getElementById("setGlassBlur");
+        const gbLbl = document.getElementById("lblGlassBlurVal");
+        if (gbEl) {
+          gbEl.addEventListener("input", (e) => {
+            const val = Math.max(0, Math.min(28, Math.round(Number(e.target.value) || 0)));
+            document.documentElement.style.setProperty("--st-glass-blur", val + "px");
+            if (gbLbl) gbLbl.textContent = val + " px";
+            if (window.stormSyncRange) window.stormSyncRange(gbEl);
+          });
+          gbEl.addEventListener("change", (e) => {
+            const val = Math.max(0, Math.min(28, Math.round(Number(e.target.value) || 0)));
+            this.state.settings.glass_blur = val;
+            document.documentElement.style.setProperty("--st-glass-blur", val + "px");
+            if (gbLbl) gbLbl.textContent = val + " px";
+            save(true);
+          });
+        }
+        const geChk = document.getElementById("setGlassEnabled");
+        if (geChk) geChk.onchange = (e) => { this.state.settings.glass_enabled = e.target.checked; save(true); };
+        const dgChk = document.getElementById("setDotGridEnabled");
+        if (dgChk) dgChk.onchange = (e) => { this.state.settings.dot_grid_enabled = e.target.checked; save(true); };
+        if (window.stormSyncAllRanges) window.stormSyncAllRanges(document.getElementById("modalCard"));
       }
 
       const gl = document.getElementById("setGoal");
@@ -5891,13 +5951,20 @@
     },
   };
 
+  window.StormMonolith = {
+    DESIGN_SYSTEM_NAME: "STORM MONOLITH",
+    version: "4.0.0",
+    preset: "STORM MONOLITH",
+  };
   window.stormSyncRange = function (el) {
     if (!el || el.type !== "range") return;
     const min = el.min !== "" ? Number(el.min) : 0;
     const max = el.max !== "" ? Number(el.max) : 100;
     const val = el.value !== "" ? Number(el.value) : min;
     const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
-    el.style.setProperty("--range-pct", pct.toFixed(2) + "%");
+    const pctStr = pct.toFixed(2) + "%";
+    el.style.setProperty("--range-pct", pctStr);
+    el.style.setProperty("--st-pct", pctStr);
   };
   window.stormSyncAllRanges = function (root) {
     (root || document).querySelectorAll('input[type="range"]').forEach((el) => {
@@ -5905,6 +5972,7 @@
       if (!el.dataset.rangeBound) {
         el.dataset.rangeBound = "1";
         el.addEventListener("input", () => window.stormSyncRange(el));
+        el.addEventListener("change", () => window.stormSyncRange(el));
       }
     });
   };

@@ -6654,12 +6654,12 @@ class LivingBookshelfEngine {
         <div class="sanc-section">
           <div class="sanc-slider-row">
             <span>${this.esc(this.t("sanc_brightness"))}</span>
-            <input type="range" id="sancLightLevel" min="40" max="145" value="${brightPct}"/>
+            <input class="st-range" type="range" id="sancLightLevel" min="40" max="145" value="${brightPct}"/>
             <span class="tabular">${brightPct}%</span>
           </div>
           <div class="sanc-slider-row">
             <span>${this.esc(this.t("sanc_weather_int"))}</span>
-            <input type="range" id="sancWeatherInt" min="10" max="100" value="${weatherPct}"/>
+            <input class="st-range" type="range" id="sancWeatherInt" min="10" max="100" value="${weatherPct}"/>
             <span class="tabular">${weatherPct}%</span>
           </div>
         </div>
@@ -7353,6 +7353,7 @@ class LivingBookshelfEngine {
       };
     });
     const lvl = q("#sancLightLevel");
+    if (window.stormSyncAllRanges && this.hudLayer) window.stormSyncAllRanges(this.hudLayer);
     if (lvl) lvl.oninput = (e) => {
       this.settings.light_level = Number(e.target.value) / 100;
       this.applyRoomUniforms();

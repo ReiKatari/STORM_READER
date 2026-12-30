@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="storm_hyper_velvet.css"/>
   <link rel="stylesheet" href="styles.css"/>
 </head>
-<body class="theme-day" data-struct="s1" data-icon-pack="vivid" data-layout-view="flagship">
+<body class="theme-day" data-struct="s1" data-icon-pack="vivid" data-layout-view="flagship" data-design-system="STORM MONOLITH">
   <!-- 8-edge invisible frameless resize grips -->
   <div class="resize-grip rg-n" data-dir="n"></div>
   <div class="resize-grip rg-s" data-dir="s"></div>
@@ -268,7 +268,7 @@
             <div class="autoscroll-hud hidden" id="autoScrollHud">
               <button class="btn-3d btn-sm btn-primary" id="btnAsToggle" type="button"></button>
               <button class="btn-3d btn-sm btn-ghost" id="btnAsSlower" type="button">-</button>
-              <input type="range" id="asSpeedRange" min="10" max="220" step="5" value="40"/>
+              <input class="st-range" type="range" id="asSpeedRange" min="10" max="220" step="5" value="40"/>
               <button class="btn-3d btn-sm btn-ghost" id="btnAsFaster" type="button">+</button>
               <span class="tabular as-speed-val" id="asSpeedVal">40</span>
               <button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnAsStop" type="button" data-i18n-aria="close" aria-label="">
@@ -282,7 +282,7 @@
 
         <footer class="reader-bottombar" id="readerBottombar">
           <span id="readerChapterLabel" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
-          <input type="range" id="readerScrubber" min="0" max="1000" value="0"/>
+          <input class="st-range" type="range" id="readerScrubber" min="0" max="1000" value="0"/>
           <span id="readerTimeLeft" class="tabular" style="opacity:0.78;white-space:nowrap"></span>
           <span id="readerProgressLabel" class="tabular">0%</span>
           <span id="readerClock" class="tabular" style="opacity:0.7"></span>
@@ -329,7 +329,7 @@
               <div class="rsvp-word" id="rsvpWord">-</div>
               <div class="rsvp-guide rsvp-guide-bot"></div>
             </div>
-            <input type="range" id="rsvpScrubber" min="0" max="100" value="0" style="width:100%"/>
+            <input class="st-range" type="range" id="rsvpScrubber" min="0" max="100" value="0" style="width:100%"/>
             <div class="rsvp-controls">
               <button class="btn-3d btn-sm btn-ghost" id="btnRsvpPrev" type="button">&lt;&lt;</button>
               <button class="btn-3d btn-primary" id="btnRsvpPlay" type="button" data-i18n="rsvp_play"></button>
@@ -344,7 +344,7 @@
               </label>
               <label style="display:flex;align-items:center;gap:8px;font-size:12px;flex:1;min-width:160px">
                 <span data-i18n="rsvp_wpm"></span>
-                <input type="range" id="rsvpWpm" min="150" max="900" step="25" value="320" style="flex:1"/>
+                <input class="st-range" type="range" id="rsvpWpm" min="150" max="900" step="25" value="320" style="flex:1"/>
                 <strong class="tabular" id="rsvpWpmVal">320</strong>
               </label>
             </div>
@@ -353,7 +353,7 @@
       </section>
     </div>
 
-    <!-- Canonical 28px 3-Zone STORM HYPERION 2026 Statusbar -->
+    <!-- Canonical 28px 3-Zone STORM MONOLITH Statusbar -->
     <footer class="statusbar desktop-only" id="appStatusbar" role="status" aria-live="polite">
       <div class="sb-zone sb-left">
         <span class="sb-dot"></span>
@@ -368,9 +368,9 @@
       <div class="sb-zone sb-right">
         <span id="stBarTheme" class="tabular">STORM DAY</span>
         <span class="sb-sep">|</span>
-        <span class="tabular" id="stBarDesign">HYPERION 2026</span>
+        <span class="tabular" id="stBarDesign">STORM MONOLITH</span>
         <span class="sb-sep">|</span>
-        <span class="tabular mono" id="stBarVersion">1.0.30</span>
+        <span class="tabular mono" id="stBarVersion">1.0.31</span>
       </div>
     </footer>
   </div>

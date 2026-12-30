@@ -821,6 +821,11 @@ pub fn normalize_loaded_settings(parsed: &mut AppSettings) -> bool {
     if parsed.sanctuary.parrot_memory != prev_pm {
         changed = true;
     }
+    let clamped_blur = parsed.glass_blur.min(28);
+    if parsed.glass_blur != clamped_blur {
+        parsed.glass_blur = clamped_blur;
+        changed = true;
+    }
     changed
 }
 
@@ -1031,6 +1036,25 @@ pub fn apply_ecosystem_profile_to_settings(s: &mut AppSettings) -> bool {
             s.icon_only_nav = prof.icon_only_nav;
             changed = true;
         }
+        if let Some(gb) = prof.glass_blur {
+            let clamped = gb.min(28);
+            if s.glass_blur != clamped {
+                s.glass_blur = clamped;
+                changed = true;
+            }
+        }
+        if let Some(ge) = prof.glass_enabled {
+            if s.glass_enabled != ge {
+                s.glass_enabled = ge;
+                changed = true;
+            }
+        }
+        if let Some(dg) = prof.dot_grid_enabled {
+            if s.dot_grid_enabled != dg {
+                s.dot_grid_enabled = dg;
+                changed = true;
+            }
+        }
     }
     changed
 }
@@ -1076,6 +1100,11 @@ pub fn save_ecosystem_profile_from_user_action(s: &AppSettings) -> Result<(), St
     obj.insert("icon_pack".to_string(), serde_json::json!(s.icon_pack));
     obj.insert("layout_view".to_string(), serde_json::json!(s.layout_view));
     obj.insert("icon_only_nav".to_string(), serde_json::json!(s.icon_only_nav));
+    obj.insert("glass_blur".to_string(), serde_json::json!(s.glass_blur.min(28)));
+    obj.insert("glass_enabled".to_string(), serde_json::json!(s.glass_enabled));
+    obj.insert("dot_grid_enabled".to_string(), serde_json::json!(s.dot_grid_enabled));
+    obj.insert("design_system".to_string(), serde_json::json!("STORM MONOLITH"));
+    obj.insert("design_system_version".to_string(), serde_json::json!("4.0.0"));
     obj.insert("change_source".to_string(), serde_json::json!("user_appearance"));
     obj.insert(
         "appearance_rev".to_string(),
@@ -2319,5 +2348,60 @@ mod tests {
             }
         }
         let _ = fs::remove_dir(&resolved_data);
+    }
+
+    #[test]
+    fn monolith_glass_settings_and_ecosystem_sync_roundtrip() {
+        let _test_guard = test_data_dir_lock();
+        let tmp = std::env::temp_dir().join(format!("storm_monolith_eco_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let prev_override = DATA_DIR_OVERRIDE
+            .get()
+            .and_then(|l| l.read().ok())
+            .and_then(|g| g.clone());
+        set_data_dir_override(tmp.clone());
+
+        let ep = ecosystem_profile_path();
+        let mut s = AppSettings::default();
+        assert_eq!(s.glass_blur, 18);
+        assert!(s.glass_enabled);
+        assert!(s.dot_grid_enabled);
+
+        // Clamping on load: 99 -> 28
+        s.glass_blur = 99;
+        s.glass_enabled = false;
+        s.dot_grid_enabled = false;
+        save_settings(&s).unwrap();
+        assert!(!ep.exists(), "DEF-013: save_settings must never touch ecosystem_profile.json");
+        let reloaded = load_settings();
+        assert_eq!(reloaded.glass_blur, 28);
+        assert!(!reloaded.glass_enabled);
+        assert!(!reloaded.dot_grid_enabled);
+
+        // Explicit appearance sync stamps STORM MONOLITH 4.0.0 and material fields
+        save_ecosystem_profile_from_user_action(&reloaded).unwrap();
+        let raw: serde_json::Value = serde_json::from_str(&fs::read_to_string(&ep).unwrap()).unwrap();
+        assert_eq!(raw["design_system"], "STORM MONOLITH");
+        assert_eq!(raw["design_system_version"], "4.0.0");
+        assert_eq!(raw["glass_blur"], 28);
+        assert_eq!(raw["glass_enabled"], false);
+        assert_eq!(raw["dot_grid_enabled"], false);
+
+        // Fresh settings inherit explicit profile values
+        let mut fresh = AppSettings::default();
+        fresh.sync_ecosystem_profile = true;
+        save_settings_in_dir(&tmp, &fresh).unwrap();
+        let merged = load_settings();
+        assert_eq!(merged.glass_blur, 28);
+        assert!(!merged.glass_enabled);
+        assert!(!merged.dot_grid_enabled);
+
+        if let Some(lock) = DATA_DIR_OVERRIDE.get() {
+            if let Ok(mut g) = lock.write() {
+                *g = prev_override;
+            }
+        }
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

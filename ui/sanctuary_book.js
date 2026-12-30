@@ -9266,7 +9266,7 @@ class SanctuaryBookEngine {
           </div>
           <div class="sanc-slider-row">
             <span>${this.esc(this.t("sanc_font_sz"))}</span>
-            <input type="range" id="sbFontSz" min="14" max="26" value="${Math.round(this.settings.book_font_size || 18)}"/>
+            <input class="st-range" type="range" id="sbFontSz" min="14" max="26" value="${Math.round(this.settings.book_font_size || 18)}"/>
             <span class="tabular">${Math.round(this.settings.book_font_size || 18)}</span>
           </div>
         </div>
@@ -9365,9 +9365,9 @@ class SanctuaryBookEngine {
           </div>
         </div>
         <div class="sanc-section">
-          <div class="sanc-slider-row"><span>${this.esc(this.t("sanc_brightness"))}</span><input type="range" id="sbBright" min="40" max="145" value="${brightPct}"/><span class="tabular">${brightPct}%</span></div>
-          <div class="sanc-slider-row"><span>${this.esc(this.t("sanc_weather_int"))}</span><input type="range" id="sbWInt" min="10" max="100" value="${wiPct}"/><span class="tabular">${wiPct}%</span></div>
-          <div class="sanc-slider-row"><span>${this.esc(this.t("sanc_volume"))}</span><input type="range" id="sbVol" min="0" max="100" value="${volPct}"/><span class="tabular">${volPct}%</span></div>
+          <div class="sanc-slider-row"><span>${this.esc(this.t("sanc_brightness"))}</span><input class="st-range" type="range" id="sbBright" min="40" max="145" value="${brightPct}"/><span class="tabular">${brightPct}%</span></div>
+          <div class="sanc-slider-row"><span>${this.esc(this.t("sanc_weather_int"))}</span><input class="st-range" type="range" id="sbWInt" min="10" max="100" value="${wiPct}"/><span class="tabular">${wiPct}%</span></div>
+          <div class="sanc-slider-row"><span>${this.esc(this.t("sanc_volume"))}</span><input class="st-range" type="range" id="sbVol" min="0" max="100" value="${volPct}"/><span class="tabular">${volPct}%</span></div>
         </div>
       </div>` : ""}
 
@@ -9731,6 +9731,7 @@ class SanctuaryBookEngine {
         this.app && this.app.updateSanctuarySettings({ paper_style: this.settings.paper_style }, true);
       };
     });
+    if (window.stormSyncAllRanges && this.hudLayer) window.stormSyncAllRanges(this.hudLayer);
     if (q("#sbFontSz")) q("#sbFontSz").oninput = (e) => {
       const nextSz = Number(e.target.value);
       this.settings.book_font_size = nextSz;
@@ -9910,6 +9911,7 @@ class SanctuaryBookEngine {
         this.app && this.app.updateSanctuarySettings({ light_window: this.settings.light_window }, true);
       };
     });
+    if (window.stormSyncAllRanges && this.hudLayer) window.stormSyncAllRanges(this.hudLayer);
     if (q("#sbBright")) q("#sbBright").oninput = (e) => {
       this.settings.light_level = Number(e.target.value) / 100;
       e.target.nextElementSibling.textContent = `${e.target.value}%`;

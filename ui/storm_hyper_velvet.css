@@ -1,6 +1,6 @@
 /* ============================================================================
-   STORM HYPERION 2026 (Design System 3.0.0 - Unified Controls SSOT)
-   Law 72 (G-UNIFIED-CONTROLS-1TO1) & Law 76 (G-STORM-HYPERION-2026)
+   STORM MONOLITH (Design System 4.0.0 - Unified Controls SSOT)
+   Law 72 (G-UNIFIED-CONTROLS-1TO1), Law 76 & Law 79 (G-STORM-MONOLITH, DEF-029)
    - Default theme: STORM DAY (#f8fafd, #000000 pure contrast)
    - Modest <= 6px controls/badges/progress, <= 8px panels/cards
    - Soft 12% translucent active selection (DEF-010)
@@ -9,7 +9,7 @@
    ============================================================================ */
 
 :root {
-  /* Default STORM DAY Theme Tokens (STORM HYPERION 2026) */
+  /* Default STORM DAY Theme Tokens (STORM MONOLITH) */
   --bg: #f8fafd;
   --bg-2: #edf2f8;
   --surface: rgba(255, 255, 255, 0.96);
@@ -78,11 +78,11 @@
 }
 
 /* ============================================================================
-   Theme palette tokens are defined in styles.css (STORM HYPERION 2026 3.0.0)
+   Theme palette tokens are defined in styles.css (STORM MONOLITH 4.0.0)
    ============================================================================ */
 
 /* ============================================================================
-   Core STORM HYPERION 2026 Typography, Panels & Faceted Fields
+   Core STORM MONOLITH Typography, Panels & Faceted Fields
    ============================================================================ */
 .hv-field-label {
   font-weight: 700;
@@ -1165,7 +1165,7 @@ table:not(.hv-plain) tbody tr:hover td {
 
 
 /* ============================================================================
-   14. STORM HYPERION 2026 Structured Switch Cards & Equal-Column Grids (DEF-012)
+   14. STORM MONOLITH Structured Switch Cards & Equal-Column Grids (DEF-012)
    ============================================================================ */
 .hyp-option-grid {
   display: grid;

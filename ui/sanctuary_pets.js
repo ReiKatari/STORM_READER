@@ -5,7 +5,7 @@
  * + Two-layer silhouette-projected paw contact AO + directional cast shadow (PET_SHADOW_FRAG)
  * + Room atmosphere lighting integration (window key + fireplace flank rim/bounce + shadow side)
  * + 2-segment knee/hock bending, spine sway, per-breed wingbeat dihedral + glide-vs-flap
- * + Talking parrot live beak chatter, crest raise & STORM HYPERION 2026 glass speech bubble
+ * + Talking parrot live beak chatter, crest raise & STORM MONOLITH glass speech bubble
  */
 import * as THREE from "/vendor/three.module.min.js";
 
@@ -1209,7 +1209,7 @@ function drawRoundedRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function detectHyperionBubbleTheme() {
+function detectMonolithBubbleTheme() {
   let isDark = true;
   let accent = "#4da3ff";
   try {
@@ -1244,7 +1244,7 @@ function makeSpeechBubbleTexture(text, isReaction) {
   const g = cv.getContext("2d");
   if (!g) return { tex: null, aspect: 3.33 };
 
-  const { isDark, accent } = detectHyperionBubbleTheme();
+  const { isDark, accent } = detectMonolithBubbleTheme();
   const clean = String(text || "").trim().slice(0, 88);
   const fontStyle = isReaction ? "italic 600 28px 'Century Gothic', 'Segoe UI', sans-serif" : "600 30px 'Century Gothic', 'Segoe UI', sans-serif";
   g.font = fontStyle;
@@ -1285,7 +1285,7 @@ function makeSpeechBubbleTexture(text, isReaction) {
   g.shadowBlur = 18;
   g.shadowOffsetY = 6;
 
-  // STORM HYPERION 2026 frosted glass card (<= 8px logical radius = 14px at 2x DPI, ZERO capsules)
+  // STORM MONOLITH frosted glass card (<= 8px logical radius = 14px at 2x DPI, ZERO capsules)
   drawRoundedRectPath(g, bx, by, boxW, boxH, 14);
   const grad = g.createLinearGradient(bx, by, bx, by + boxH);
   if (isDark) {
@@ -1310,7 +1310,7 @@ function makeSpeechBubbleTexture(text, isReaction) {
   g.fillStyle = isDark ? "rgba(14, 17, 24, 0.94)" : "rgba(242, 245, 250, 0.93)";
   g.fill();
 
-  // Crisp 1px STORM HYPERION 2026 bevel border + subtle accent top highlight
+  // Crisp 1px STORM MONOLITH bevel border + subtle accent top highlight
   drawRoundedRectPath(g, bx + 1, by + 1, boxW - 2, boxH - 2, 13);
   g.strokeStyle = isDark ? "rgba(255, 255, 255, 0.22)" : "rgba(15, 23, 42, 0.18)";
   g.lineWidth = 2;
@@ -1575,7 +1575,7 @@ export class SanctuaryPetRig {
     this.particleGroup = new THREE.Group();
     this.group.add(this.particleGroup);
 
-    // Talking parrot STORM HYPERION 2026 frosted-glass speech bubble sprite
+    // Talking parrot STORM MONOLITH frosted-glass speech bubble sprite
     this.speechBubbleSprite = null;
     this.speechBubbleTex = null;
     this.speechBubbleOpacity = 0.0;
@@ -2849,7 +2849,7 @@ export class SanctuaryPetRig {
     };
   }
 
-  // Talking Parrot live speech, beak chatter, crest raise & STORM HYPERION 2026 speech bubble
+  // Talking Parrot live speech, beak chatter, crest raise & STORM MONOLITH speech bubble
   speak(text, opts = {}) {
     if (this.state === "gone" || this.state === "leaving") {
       return Promise.resolve({ spoken: false, reason: "inactive" });
@@ -2870,7 +2870,7 @@ export class SanctuaryPetRig {
         ? audio.getParrotPhrase(activeBreed, opts.lang, opts.bookQuote)
         : (canTalk ? "Привет!" : "*весёлый свист!*"));
 
-    // Show 3D STORM HYPERION 2026 glass speech bubble synchronously so callers detect speechSprite.visible
+    // Show 3D STORM MONOLITH glass speech bubble synchronously so callers detect speechSprite.visible
     this.isSpeaking = true;
     this._sawLiveRms = false;
     this.currentSpeechText = displayText;

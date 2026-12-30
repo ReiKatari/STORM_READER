@@ -65,7 +65,7 @@ namespace StormReader.Installer
             if (IsPrimary)
             {
                 (c1, c2) = ResolveHarmonizedJewelGradient(PrimaryColor);
-                textFg = Color.White; // STORM HYPER VELVET 2.0.0: unified #ffffff WCAG AA >= 4.5:1
+                textFg = Color.White; // STORM MONOLITH: unified #ffffff WCAG AA >= 4.5:1
                 borderCol = Color.FromArgb(_hover ? 185 : 110, 255, 255, 255);
             }
             else if (IsDayTheme)
@@ -87,9 +87,14 @@ namespace StormReader.Installer
             {
                 g.FillPath(grad, path);
             }
-            using (var topPen = new Pen(borderCol, 1.2f))
+            using (var topPen = new Pen(borderCol, 1.1f))
             {
                 g.DrawPath(topPen, path);
+            }
+            // STORM MONOLITH top glass bevel highlight
+            using (var bevelPen = new Pen(Color.FromArgb(IsDayTheme ? 150 : 48, 255, 255, 255), 1f))
+            {
+                g.DrawLine(bevelPen, rect.X + 6, rect.Y + 1, rect.Right - 6, rect.Y + 1);
             }
 
             var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
@@ -809,7 +814,7 @@ namespace StormReader.Installer
                 g.Restore(savedFillState);
             }
 
-            // Crisp outer 6px HYPERION rounded track border
+            // Crisp outer 6px STORM MONOLITH rounded track border
             Color borderColor = _isCompleted
                 ? Color.FromArgb(_isDayTheme ? 180 : 210, _isDayTheme ? Color.FromArgb(16, 185, 129) : Color.FromArgb(52, 211, 153))
                 : (_isDayTheme ? BlendColor(Color.FromArgb(148, 163, 184), _accentColor, 0.35f) : Color.FromArgb(140, _accentColor));
@@ -1529,7 +1534,7 @@ namespace StormReader.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM READER";
-        private const string AppVersion = "1.0.30";
+        private const string AppVersion = "1.0.31";
         private const string AppFolderName = "STORM READER";
         private const string ExeName = "STORM READER.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -2380,6 +2385,8 @@ namespace StormReader.Installer
                 obj["accent"] = AccentHexPalette[Math.Clamp(_committedAccentIndex, 0, AccentHexPalette.Length - 1)].ToLowerInvariant();
                 obj["font"] = _committedFont;
                 obj["language"] = currentPack.Code;
+                obj["design_system"] = "STORM MONOLITH";
+                obj["design_system_version"] = "4.0.0";
                 obj["source_app"] = "STORM READER Installer";
                 obj["updated_by"] = "STORM READER Installer";
                 obj["updated_at"] = nowIso;
@@ -2777,6 +2784,17 @@ namespace StormReader.Installer
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                // STORM MONOLITH ambient radial accent tint + top glass rim
+                using (var glowPath = new GraphicsPath())
+                {
+                    glowPath.AddEllipse(-60, -70, 520, 210);
+                    using var pgb = new PathGradientBrush(glowPath)
+                    {
+                        CenterColor = Color.FromArgb(isDayTheme ? 24 : 38, currentAccent),
+                        SurroundColors = new[] { Color.Transparent }
+                    };
+                    e.Graphics.FillPath(pgb, glowPath);
+                }
                 if (_headerLogoBitmap != null)
                 {
                     e.Graphics.DrawImage(_headerLogoBitmap, new Rectangle(20, 18, 54, 54));
@@ -2904,6 +2922,21 @@ namespace StormReader.Installer
                 Location = new Point(22, 102),
                 Size = new Size(796, 408 + extraH),
                 BackColor = Color.FromArgb(13, 11, 24)
+            };
+            bodyPanel.Paint += (s, e) =>
+            {
+                // STORM MONOLITH 22x22 px optical dot-field
+                Color dotCol = isDayTheme ? Color.FromArgb(18, 15, 23, 42) : Color.FromArgb(14, 255, 255, 255);
+                using var dotBrush = new SolidBrush(dotCol);
+                int w = bodyPanel.ClientSize.Width;
+                int h = bodyPanel.ClientSize.Height;
+                for (int y = 11; y < h; y += 22)
+                {
+                    for (int x = 11; x < w; x += 22)
+                    {
+                        e.Graphics.FillRectangle(dotBrush, x, y, 2, 2);
+                    }
+                }
             };
 
             lblModeTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
@@ -3057,7 +3090,7 @@ namespace StormReader.Installer
             string norm = NormalizeThemeDisplay(theme);
             if (!isPreview) _committedTheme = norm;
             isDayTheme = norm is "STORM DAY" or "STORM DREAM" or "STORM ELEMENTS" or "STORM CITY";
-            // Exact STORM HYPERION 2026 (3.0.0) 13-theme manifest tokens + pure #000000 / #ffffff contrast
+            // Exact STORM MONOLITH (4.0.0) 13-theme manifest tokens + pure #000000 / #ffffff contrast
             (Color bg, Color hdr, Color fg, Color inputBg) = norm switch
             {
                 "STORM DAY" => (Color.FromArgb(248, 250, 253), Color.FromArgb(237, 242, 248), Color.Black, Color.White),

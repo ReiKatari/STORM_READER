@@ -272,7 +272,15 @@ pub async fn start_local_server(
     library: LibraryEngine,
     on_event: Option<EventCallback>,
 ) -> Result<ServerHandle, String> {
-    let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+    start_local_server_on(library, on_event, 0).await
+}
+
+async fn start_local_server_on(
+    library: LibraryEngine,
+    on_event: Option<EventCallback>,
+    bind_port: u16,
+) -> Result<ServerHandle, String> {
+    let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], bind_port)))
         .await
         .map_err(|e| format!("Failed to bind local server: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -1578,17 +1586,35 @@ async fn handle_open_arg(
 mod tests {
     use super::*;
     use crate::library::LibraryEngine;
+    use std::sync::atomic::{AtomicU16, Ordering};
+
+    async fn start_test_server(lib: LibraryEngine) -> ServerHandle {
+        static NEXT_PORT: AtomicU16 = AtomicU16::new(0);
+        let base = 42100u16 + ((std::process::id() as u16) % 4000);
+        for _ in 0..64 {
+            let off = NEXT_PORT.fetch_add(1, Ordering::Relaxed) % 4000;
+            let port = base + off;
+            if let Ok(srv) = start_local_server_on(lib.clone(), None, port).await {
+                return srv;
+            }
+        }
+        start_local_server(lib, None).await.unwrap()
+    }
+
+    fn test_http_client() -> reqwest::Client {
+        reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap()
+    }
 
     #[tokio::test]
     async fn strict_host_and_mutating_header_token_enforcement() {
         let lib = LibraryEngine::empty_for_test();
         assert!(!lib.is_persist_enabled());
-        let srv = start_local_server(lib, None).await.unwrap();
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(5))
-            .pool_max_idle_per_host(0)
-            .build()
-            .unwrap();
+        let srv = start_test_server(lib).await;
+        let client = test_http_client();
 
         // 1. Foreign Host header -> 403 Forbidden
         let bad_host = client
@@ -1701,12 +1727,8 @@ mod tests {
         let bid = sum.added_ids[0].clone();
         std::fs::remove_file(&f).unwrap();
 
-        let srv = start_local_server(lib.clone(), None).await.unwrap();
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(5))
-            .pool_max_idle_per_host(0)
-            .build()
-            .unwrap();
+        let srv = start_test_server(lib.clone()).await;
+        let client = test_http_client();
 
         let resp = client
             .get(format!("http://127.0.0.1:{}/api/book/{bid}/content", srv.port))
@@ -1726,12 +1748,8 @@ mod tests {
     #[tokio::test]
     async fn sanctuary_vistas_and_parrot_flight_assets_served_on_both_routes() {
         let lib = LibraryEngine::empty_for_test();
-        let srv = start_local_server(lib, None).await.unwrap();
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(5))
-            .pool_max_idle_per_host(0)
-            .build()
-            .unwrap();
+        let srv = start_test_server(lib).await;
+        let client = test_http_client();
         let assets = [
             "vista_walnut_study.webp",
             "vista_scandi_oak.webp",
@@ -1779,12 +1797,8 @@ mod tests {
     #[tokio::test]
     async fn sanctuary_interiors_module_served_as_javascript() {
         let lib = LibraryEngine::empty_for_test();
-        let srv = start_local_server(lib, None).await.unwrap();
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(5))
-            .pool_max_idle_per_host(0)
-            .build()
-            .unwrap();
+        let srv = start_test_server(lib).await;
+        let client = test_http_client();
         let resp = client
             .get(format!("http://127.0.0.1:{}/sanctuary_interiors.js", srv.port))
             .send()
@@ -1806,12 +1820,8 @@ mod tests {
     #[tokio::test]
     async fn sanctuary_audio_pbr_and_mic_worklet_routes_verified() {
         let lib = LibraryEngine::empty_for_test();
-        let srv = start_local_server(lib, None).await.unwrap();
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(5))
-            .pool_max_idle_per_host(0)
-            .build()
-            .unwrap();
+        let srv = start_test_server(lib).await;
+        let client = test_http_client();
 
         let manifest = client
             .get(format!("http://127.0.0.1:{}/sanctuary/audio/voice_packs_manifest.json", srv.port))

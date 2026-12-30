@@ -103,6 +103,10 @@ fn default_layout_view() -> String {
     "flagship".to_string()
 }
 
+fn default_glass_blur() -> u8 {
+    18
+}
+
 fn default_sidebar_width() -> u32 {
     268
 }
@@ -196,6 +200,12 @@ pub struct AppSettings {
     pub sidebar_width: u32,
     #[serde(default)]
     pub reduced_motion: bool,
+    #[serde(default = "default_glass_blur")]
+    pub glass_blur: u8,
+    #[serde(default = "default_true_bool")]
+    pub glass_enabled: bool,
+    #[serde(default = "default_true_bool")]
+    pub dot_grid_enabled: bool,
     pub compact_mode: bool,
     pub always_on_top: bool,
     pub sidebar_collapsed: bool,
@@ -243,6 +253,12 @@ pub struct EcosystemProfile {
     pub icon_pack: String,
     pub layout_view: String,
     pub icon_only_nav: bool,
+    #[serde(default)]
+    pub glass_blur: Option<u8>,
+    #[serde(default)]
+    pub glass_enabled: Option<bool>,
+    #[serde(default)]
+    pub dot_grid_enabled: Option<bool>,
     #[serde(default, deserialize_with = "de_string_or_num")]
     pub updated_at: String,
     pub source_app: String,
@@ -612,6 +628,9 @@ impl Default for AppSettings {
             icon_only_nav: false,
             sidebar_width: 268,
             reduced_motion: false,
+            glass_blur: default_glass_blur(),
+            glass_enabled: true,
+            dot_grid_enabled: true,
             compact_mode: false,
             always_on_top: false,
             sidebar_collapsed: false,
