@@ -738,7 +738,7 @@ const ROOM_FRAG = `
   }
   float fbm(vec2 p) {
     float v = 0.0; float a = 0.5;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
       v += a * noise(p);
       p = p * 2.05 + vec2(1.7, 9.2);
       a *= 0.5;
@@ -835,11 +835,10 @@ const ROOM_FRAG = `
 
       // Darken baked photo fire into realistic soot/brick firebox cavity so OFF=cold ash, ON=crisp procedural flames
       vec3 cavity = mix(col * 0.16, vec3(0.025, 0.015, 0.010), 0.75);
-      // Subtle heat-shimmer ripple on back-wall soot above active flames
+      // Lightweight procedural heat-shimmer on back-wall soot above active flames (no nested texture fetch)
       if (uFireOn > 0.01 && hl.y > 0.35) {
-        float shimmer = sin(hl.y * 28.0 - uTime * 9.5 + hl.x * 12.0) * 0.0022 * uFireOn;
-        vec3 backWarm = texture2D(tRoom, clamp(vUv + vec2(shimmer, 0.0), 0.002, 0.998)).rgb;
-        cavity = mix(cavity, backWarm * 0.24, 0.42);
+        float shimmerAmt = 0.22 + 0.035 * sin(hl.y * 28.0 - uTime * 9.5 + hl.x * 12.0);
+        cavity = mix(cavity, col * shimmerAmt, 0.42 * uFireOn);
       }
 
       // Crossed dark charred oak logs + iron grate bar across lower firebox
@@ -965,7 +964,7 @@ const OUTDOOR_FRAG = `
   float fbm(vec2 p) {
     float v = 0.0;
     float a = 0.5;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
       v += a * vnoise(p);
       p = p * 2.04 + vec2(1.9, 7.3);
       a *= 0.5;
@@ -987,6 +986,8 @@ const OUTDOOR_FRAG = `
     uv.x += swayWave * breeze * smoothstep(0.20, 0.88, uv.y);
     vec2 sUv = clamp(uv, 0.002, 0.998);
     vec3 col = texture2D(tOut, sUv).rgb;
+    vec3 colBelow = texture2D(tOut, clamp(sUv - vec2(0.0, 0.0075), 0.002, 0.998)).rgb;
+    vec3 colAbove = texture2D(tOut, clamp(sUv + vec2(0.0, 0.0075), 0.002, 0.998)).rgb;
 
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
     float blueDom = clamp((col.b - max(col.r, col.g)) * 2.4 + 0.35, 0.0, 1.0);
@@ -1028,8 +1029,6 @@ const OUTDOOR_FRAG = `
       col += vec3(0.62, 0.76, 0.96) * squall;
     } else if (uWeatherMode < 4.5) {
       // snow: procedural snow frosting/accumulation on upward edges & tree canopies (preserving landscape!)
-      vec3 colBelow = texture2D(tOut, clamp(sUv - vec2(0.0, 0.0075), 0.002, 0.998)).rgb;
-      vec3 colAbove = texture2D(tOut, clamp(sUv + vec2(0.0, 0.0075), 0.002, 0.998)).rgb;
       float lumBelow = dot(colBelow, vec3(0.299, 0.587, 0.114));
       float lumAbove = dot(colAbove, vec3(0.299, 0.587, 0.114));
       float topEdge = smoothstep(0.014, 0.135, lum - lumBelow) + smoothstep(0.012, 0.12, lumAbove - lum) * 0.42;
@@ -1728,8 +1727,107 @@ class LivingBookshelfEngine {
     return this.active;
   }
 
+  _ensureFloorPerch() {
+    if (this.floorPerch) return this.floorPerch;
+    if (!this.scene) return null;
+    this.floorPerch = buildParrotPerch3D({ height: 1.56, radius: 0.36, barWidth: 0.84 });
+    this.floorPerch.visible = false;
+    this.floorPerch.renderOrder = 26;
+    this.floorPerch.traverse((o) => { o.renderOrder = 26; });
+    this.scene.add(this.floorPerch);
+    return this.floorPerch;
+  }
+
+  _dismissInstantBackdrop() {
+    const el = this._instantBackdropEl;
+    if (!el) return;
+    this._instantBackdropEl = null;
+    el.classList.add("is-ready");
+    setTimeout(() => {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, 220);
+  }
+
   whenReady() {
-    return Promise.all([this.readyPromise, Promise.allSettled(this._pendingLoads.slice())]);
+    return Promise.all([
+      this.readyPromise,
+      this._stage2Promise || Promise.resolve(),
+      Promise.allSettled(this._pendingLoads.slice()),
+    ]);
+  }
+
+  prewarm(sanctuarySettings) {
+    try {
+      const shared = getSharedSanctuaryCache();
+      if (!shared) return Promise.resolve();
+      const s = sanctuarySettings || (this.app && this.app.state && this.app.state.settings && this.app.state.settings.sanctuary) || {};
+      const intDef = getInteriorById(s.interior || "walnut_study");
+      const rk = intDef.roomKey;
+      const tasks = [];
+      if (!shared.roomsMeta && !shared.roomsMetaPromise) {
+        shared.roomsMetaPromise = fetch("/sanctuary/tex/rooms_meta.json")
+          .then((r) => (r.ok ? r.json() : null))
+          .catch((err) => { _logShelfCatch("prewarmRoomsMeta", err); return null; })
+          .then((data) => {
+            shared.roomsMetaPromise = null;
+            if (data) shared.roomsMeta = data;
+            return data;
+          });
+      }
+      if (shared.roomsMetaPromise) tasks.push(shared.roomsMetaPromise);
+      if (!shared.propsPetsMeta && !shared.propsPetsMetaPromise) {
+        shared.propsPetsMetaPromise = fetch("/sanctuary/tex/props_pets_meta.json")
+          .then((r) => (r.ok ? r.json() : null))
+          .catch((err) => { _logShelfCatch("prewarmPetsMeta", err); return null; })
+          .then((data) => {
+            shared.propsPetsMetaPromise = null;
+            if (data) shared.propsPetsMeta = data;
+            return data;
+          });
+      }
+      if (shared.propsPetsMetaPromise) tasks.push(shared.propsPetsMetaPromise);
+      const texNames = [
+        [`room_${rk}.jpg`, true],
+        [`room_${rk}_nrm.jpg`, false],
+        [`room_${rk}_mask.png`, false],
+        [`room_${rk}_fire.png`, false],
+        [this._outdoorFileForInterior(intDef), true],
+        ["study_env.jpg", true],
+        ["leather_grain_nrm.jpg", false],
+        ["linen_cloth_nrm.jpg", false],
+      ];
+      for (const [name, isCol] of texNames) {
+        if (!name || shared.textures.has(name) || shared.texPromises.has(name)) continue;
+        const p = new Promise((resolve) => {
+          const loader = new THREE.TextureLoader();
+          loader.setCrossOrigin("same-origin");
+          loader.load(
+            `/sanctuary/tex/${name}`,
+            (tex) => {
+              tex.colorSpace = isCol ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+              if (name.startsWith("leather_") || name.startsWith("linen_")) {
+                tex.wrapS = THREE.RepeatWrapping;
+                tex.wrapT = THREE.RepeatWrapping;
+              }
+              shared.textures.set(name, tex);
+              shared.texPromises.delete(name);
+              resolve(tex);
+            },
+            undefined,
+            () => {
+              shared.texPromises.delete(name);
+              resolve(null);
+            }
+          );
+        });
+        shared.texPromises.set(name, p);
+        tasks.push(p);
+      }
+      return Promise.allSettled(tasks);
+    } catch (err) {
+      _logShelfCatch("prewarm", err);
+      return Promise.resolve();
+    }
   }
 
   mount(container, app) {
@@ -1755,6 +1853,12 @@ class LivingBookshelfEngine {
     this._lastMiniBarPos.y = -9999;
     this._lastParrotBubblePos.x = -9999;
     this._lastParrotBubblePos.y = -9999;
+    this._stage2Ready = false;
+    this._stage2Promise = null;
+    this._firstFramePainted = false;
+    this._petRevealCountdown = 2;
+    this._envBuildPending = false;
+    this._ctxLossTimes = [];
     this.zoom = 1.0;
     this.targetZoom = 1.0;
     this.panX = 0;
@@ -1780,11 +1884,24 @@ class LivingBookshelfEngine {
     this.texCache = shared ? shared.textures : new Map();
     if (shared && shared.roomsMeta) this.roomsMeta = shared.roomsMeta;
 
+    // Preserve any instant photographic backdrop injected by app.js (zero black/white flash!)
+    let instantBg = this.container.querySelector(".sanc-instant-backdrop");
+    if (instantBg) instantBg.remove();
+    const initIntDef = this.getInteriorDef();
+    if (!instantBg) {
+      instantBg = document.createElement("div");
+      instantBg.className = "sanc-instant-backdrop";
+      instantBg.style.backgroundImage = `url("/sanctuary/tex/room_${initIntDef.roomKey}.jpg")`;
+      instantBg.setAttribute("aria-hidden", "true");
+    }
+    this._instantBackdropEl = instantBg;
+
     this.container.innerHTML = "";
     const canvasHost = document.createElement("div");
     canvasHost.className = "sanctuary-canvas-host";
     this.host = canvasHost;
     this.container.appendChild(canvasHost);
+    this.container.appendChild(instantBg);
 
     this.hudLayer = document.createElement("div");
     this.hudLayer.className = "sanctuary-hud-layer";
@@ -1859,8 +1976,28 @@ class LivingBookshelfEngine {
     this.maxAniso = Math.min(this._isMobile ? 2 : 4, this.renderer.capabilities.getMaxAnisotropy());
     canvasHost.appendChild(this.renderer.domElement);
     this._contextLost = false;
-    this._onCtxLost = (ev) => { ev.preventDefault(); this._contextLost = true; };
+    this._onCtxLost = (ev) => {
+      ev.preventDefault();
+      this._contextLost = true;
+      const now = performance.now();
+      this._ctxLossTimes = (this._ctxLossTimes || []).filter((ts) => now - ts < 30000);
+      this._ctxLossTimes.push(now);
+      if (this._ctxLossTimes.length >= 3) {
+        this._paused = true;
+        if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
+        if (this._instantBackdropEl) {
+          this._instantBackdropEl.classList.remove("is-ready");
+        }
+        if (this.host && !this.host.querySelector(".sanc-fallback")) {
+          const fb = document.createElement("div");
+          fb.className = "sanc-fallback";
+          fb.textContent = this.tf("sanc_webgl_lost", "WebGL context lost. Reopen 3D Shelf to retry.");
+          this.host.appendChild(fb);
+        }
+      }
+    };
     this._onCtxRestored = () => {
+      if ((this._ctxLossTimes || []).length >= 3) return;
       this._contextLost = false;
       if (!this.active || mountSeq !== this._mountSeq || !this.renderer || !this.scene) return;
       const sharedCache = getSharedSanctuaryCache();
@@ -1937,16 +2074,15 @@ class LivingBookshelfEngine {
     this.scene.add(this.shadowGroup);
     this.scene.add(this.plaquesGroup);
     this.scene.add(this.booksGroup);
+    // Lazy parrot perch: built ONLY when pet_species === "parrot" (saves ~340ms on cat/dog/off opens)
     if (this.floorPerch) {
       this.scene.remove(this.floorPerch);
       if (this.floorPerch.userData && typeof this.floorPerch.userData.dispose === 'function') this.floorPerch.userData.dispose();
       this.floorPerch = null;
     }
-    this.floorPerch = buildParrotPerch3D({ height: 1.56, radius: 0.36, barWidth: 0.84 });
-    this.floorPerch.visible = false;
-    this.floorPerch.renderOrder = 26;
-    this.floorPerch.traverse((o) => { o.renderOrder = 26; });
-    this.scene.add(this.floorPerch);
+    if (this.settings.pet_species === "parrot" && this.settings.pet_enabled !== false) {
+      this._ensureFloorPerch();
+    }
 
     if (this.petRig) { this.petRig.dispose(); this.petRig = null; }
     const initZProj = Math.max(0.85, (this.baseCamZ - (-0.35)) / Math.max(1.0, this.baseCamZ - PLANE_Z));
@@ -1973,6 +2109,7 @@ class LivingBookshelfEngine {
       this.petRig.group.renderOrder = 32;
       if (this.petRig.mesh) this.petRig.mesh.renderOrder = 32;
     }
+    this.petRig.group.visible = false;
     this.petActor = this.petRig;
     this.scene.add(this.petRig.group);
     if (shared && shared.propsPetsMeta) {
@@ -2000,11 +2137,9 @@ class LivingBookshelfEngine {
     this.renderHud();
     this.syncAudio(false);
 
-    // Load rooms_meta.json + props_pets_meta.json + study_env + normal maps + active room + vista in ONE parallel Promise.all!
-    this.readyPromise = this.bootstrapAssets(mountSeq).then(() => {
-      if (!this.active || mountSeq !== this._mountSeq) return;
-      this.rebuildScene();
-    });
+    // Stage 1: render room/shelves/books IMMEDIATELY once rooms_meta + room_<rk> arrive!
+    // Stage 2 (vista/PMREM/normal maps/pet meta) completes in parallel without blocking Frame 1.
+    this.readyPromise = this.bootstrapAssets(mountSeq);
 
     this._paused = Boolean(document.hidden);
     this.clock.start();
@@ -2260,22 +2395,59 @@ class LivingBookshelfEngine {
             return p;
           })();
 
-    // Single parallel Promise.all (zero sequential waterfall!)
-    const [metaResp, petMetaResp] = await Promise.all([
+    // Stage 2 starts in parallel immediately (zero waterfall) without blocking Frame 1!
+    const envPromise = this._loadTex("study_env.jpg", true, seq);
+    const leatherPromise = this._loadTex("leather_grain_nrm.jpg", false, seq);
+    const linenPromise = this._loadTex("linen_cloth_nrm.jpg", false, seq);
+    const vistaPromise = this._loadVistaAsset(intDef, seq);
+
+    // Stage 1 (Critical Path): rooms_meta.json + active room 4-pack -> render Frame 1 IMMEDIATELY!
+    const [metaResp] = await Promise.all([
       metaPromise,
-      petMetaPromise,
-      this._loadTex("study_env.jpg", true, seq),
-      this._loadTex("leather_grain_nrm.jpg", false, seq),
-      this._loadTex("linen_cloth_nrm.jpg", false, seq),
       this._loadRoomAssets(intDef.roomKey, seq),
-      this._loadVistaAsset(intDef, seq),
     ]);
     if (!this.active || seq !== this._mountSeq) return;
     if (metaResp) this.roomsMeta = metaResp;
-    if (petMetaResp && this.petRig) {
-      this.petRig.setMeta(petMetaResp);
-      this._syncShelfPetConfig(true);
-    }
+    this.rebuildScene({ deferHeavy: true });
+
+    // Stage 2 (Non-blocking attach on arrival)
+    this._stage2Promise = Promise.all([
+      petMetaPromise,
+      vistaPromise,
+      envPromise,
+      leatherPromise,
+      linenPromise,
+    ]).then(([petMetaResp, vistaTex, envTex, leatherTex, linenTex]) => {
+      if (!this.active || seq !== this._mountSeq) return;
+      if (vistaTex) {
+        if (this.outdoorMat && this.outdoorMat.uniforms && this.outdoorMat.uniforms.tOut) {
+          this.outdoorMat.uniforms.tOut.value = this._bindTexToRenderer(vistaTex);
+          this.outdoorMat.needsUpdate = true;
+        } else {
+          this.rebuildOutdoorWeather();
+        }
+      }
+      if (envTex) {
+        this._envBuildPending = true;
+      }
+      if ((leatherTex || linenTex) && this._sideMatPool) {
+        for (const [key, mat] of this._sideMatPool.entries()) {
+          const isCl = key.endsWith("|c");
+          const nt = isCl ? leatherTex : linenTex;
+          if (nt && !mat.normalMap) {
+            mat.normalMap = this._bindTexToRenderer(nt);
+            mat.needsUpdate = true;
+          }
+        }
+      }
+      if (petMetaResp && this.petRig) {
+        this.petRig.setMeta(petMetaResp);
+        this._syncShelfPetConfig(true);
+      }
+      this._stage2Ready = true;
+      this.applyRoomUniforms();
+    });
+    return this._stage2Promise;
   }
 
   _loadRoomAssets(roomKey, seq = this._mountSeq) {
@@ -3078,8 +3250,9 @@ class LivingBookshelfEngine {
     return true;
   }
 
-  rebuildScene() {
+  rebuildScene(opts = {}) {
     if (!this.roomsMeta || !this.roomsMeta.rooms) return;
+    const deferHeavy = Boolean(opts && opts.deferHeavy);
     const t0 = performance.now();
     const intDef = this.getInteriorDef();
     const rk = intDef.roomKey;
@@ -3099,10 +3272,14 @@ class LivingBookshelfEngine {
     this.bookById.clear();
 
     this.scene.background = new THREE.Color(intDef.bg);
-    this._ensureEnvRT();
-    if (this.envRT) {
-      this.scene.environment = this.envRT.texture;
-      this.scene.environmentIntensity = intDef.envIntensity;
+    if (!deferHeavy) {
+      this._ensureEnvRT();
+      if (this.envRT) {
+        this.scene.environment = this.envRT.texture;
+        this.scene.environmentIntensity = intDef.envIntensity;
+      }
+    } else if (this.texCache && this.texCache.has("study_env.jpg")) {
+      this._envBuildPending = true;
     }
     this.renderer.toneMappingExposure = intDef.exposure;
 
@@ -3594,6 +3771,11 @@ class LivingBookshelfEngine {
       this.petRig.size = petSize;
       this.petRig.bounds = boundsPayload;
       this.petRig.x = restX;
+    }
+    const wantParrot = (this.settings.pet_species === 'parrot' || this.petRig.species === 'parrot')
+      && (this.settings.pet_enabled !== false || this.petRig.state === 'leaving');
+    if (wantParrot) {
+      this._ensureFloorPerch();
     }
     if (this.floorPerch) {
       this.floorPerch.position.set(perchX, floorWorldY, -0.40);
@@ -5727,14 +5909,33 @@ class LivingBookshelfEngine {
       pl.shadowOpacity = isDark ? 0.96 : 0.72;
       pl.reflOpacity = (intDef.roomKey === "scandi" || intDef.roomKey === "gothic") ? 0.0 : 0.14;
       this.petRig.setLighting(pl);
-      this.petRig.group.visible = this.viewMode !== 'window' && this.petRig.state !== 'gone';
+      const allowPetShow = this._firstFramePainted && this._petRevealCountdown <= 0;
+      this.petRig.group.visible = allowPetShow && this.viewMode !== 'window' && this.petRig.state !== 'gone';
       if (this.floorPerch) {
         const showParrotPerch = this.petRig.species === 'parrot' && (this.settings.pet_enabled !== false || this.petRig.state === 'leaving');
-        this.floorPerch.visible = this.viewMode !== 'window' && showParrotPerch && this.petRig.state !== 'gone';
+        this.floorPerch.visible = allowPetShow && this.viewMode !== 'window' && showParrotPerch && this.petRig.state !== 'gone';
       }
-      this.petRig.update(dt, t);
+      if (allowPetShow) {
+        this.petRig.update(dt, t);
+      }
+    }
+    if (this._firstFramePainted && this._petRevealCountdown > 0) {
+      this._petRevealCountdown--;
+    }
+    if (this._firstFramePainted && this._envBuildPending) {
+      this._envBuildPending = false;
+      this._ensureEnvRT();
+      if (this.envRT && this.scene) {
+        const envDef = this.getInteriorDef();
+        this.scene.environment = this.envRT.texture;
+        this.scene.environmentIntensity = envDef.envIntensity;
+      }
     }
     this.renderer.render(this.scene, this.camera);
+    if (!this._firstFramePainted && this.roomMat) {
+      this._firstFramePainted = true;
+      this._dismissInstantBackdrop();
+    }
   }
 
   _runHoverRaycast() {

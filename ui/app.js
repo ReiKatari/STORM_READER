@@ -162,7 +162,7 @@
 
   const APP = {
     state: {
-      version: "1.0.31",
+      version: "1.0.32",
       platform: "windows",
       os_language: "",
       settings: {
@@ -651,10 +651,10 @@
       }
       if (target) {
         if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-          document.documentElement.requestFullscreen().catch(() => {});
+          document.documentElement.requestFullscreen().catch((err) => { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug("[storm]", err); });
         }
       } else if (document.fullscreenElement && document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
+        document.exitFullscreen().catch((err) => { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug("[storm]", err); });
       }
     },
 
@@ -678,9 +678,9 @@
         return;
       }
       if (document.fullscreenElement) {
-        document.exitFullscreen && document.exitFullscreen().catch(() => {});
+        document.exitFullscreen && document.exitFullscreen().catch((err) => { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug("[storm]", err); });
       } else if (document.documentElement.requestFullscreen) {
-        document.documentElement.requestFullscreen().catch(() => {});
+        document.documentElement.requestFullscreen().catch((err) => { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug("[storm]", err); });
       }
     },
 
@@ -1014,7 +1014,7 @@
         stTh.textContent = thObj ? thObj.label : "STORM DAY";
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.31").replace(/^[vV]/, "");
+      if (stVer) stVer.textContent = String(this.state.version || "1.0.32").replace(/^[vV]/, "");
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -1310,7 +1310,7 @@
             <thead><tr>
               <th><input type="checkbox" id="tblSelectAll" ${allBooks.length > 0 && allBooks.every((b) => this.selectedIds.has(b.id)) ? "checked" : ""} title="${this.esc(this.t("select_all"))}" aria-label="${this.esc(this.t("select_all"))}"/></th>
               <th>${this.esc(this.t("col_cover"))}</th>
-              <th>${this.esc(this.t("col_title"))}</th>
+              <th class="col-title" data-col="title">${this.esc(this.t("col_title"))}</th>
               <th>${this.esc(this.t("col_author"))}</th>
               <th>${this.esc(this.t("col_series"))}</th>
               <th>${this.esc(this.t("col_format"))}</th>
@@ -1328,7 +1328,7 @@
                 return `<tr class="${this.selectedIds.has(b.id) ? "selected" : ""}" data-open-id="${b.id}">
                   <td data-label="${this.esc(this.t("select_all"))}"><input type="checkbox" class="row-sel" data-sel-id="${b.id}" ${this.selectedIds.has(b.id) ? "checked" : ""}/></td>
                   <td data-label="${this.esc(this.t("col_cover"))}">${b.has_cover ? `<img class="tbl-cover" src="/api/cover/${encodeURIComponent(b.id)}" loading="lazy"/>` : `<div class="tbl-cover" style="background:${this.esc(b.cover_color)}"></div>`}</td>
-                  <td data-label="${this.esc(this.t("col_title"))}"><strong>${this.esc(b.title)}</strong>${missBadge}</td>
+                  <td class="col-title" data-col="title" data-label="${this.esc(this.t("col_title"))}"><strong>${this.esc(b.title)}</strong>${missBadge}</td>
                   <td data-label="${this.esc(this.t("col_author"))}">${this.esc((b.authors || []).join(", "))}</td>
                   <td data-label="${this.esc(this.t("col_series"))}">${this.esc(b.series ? b.series + (b.series_index ? " #" + b.series_index : "") : "-")}</td>
                   <td data-label="${this.esc(this.t("col_format"))}">${b.format.toUpperCase()}</td>
@@ -3854,7 +3854,7 @@
       try {
         if (window.STORM_PARROT_MIC && typeof window.STORM_PARROT_MIC.stopListening === "function") {
           const res = window.STORM_PARROT_MIC.stopListening({ discard: true, reason });
-          if (res && typeof res.catch === "function") res.catch(() => {});
+          if (res && typeof res.catch === "function") res.catch((err) => { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug("[storm]", err); });
         }
       } catch (err) {
         console.error("[Sanctuary] Parrot mic stop error:", err);
@@ -3910,6 +3910,14 @@
       return this._sanctuaryAudioPromise;
     },
 
+    _sanctuaryRoomKeyForInterior(id) {
+      const k = String(id || "walnut_study");
+      if (k === "scandi_oak" || k === "ivory_loft" || k === "japanese_zen") return "scandi";
+      if (k === "gothic_castle" || k === "midnight_observatory") return "gothic";
+      if (k === "victorian_velvet" || k === "botanical_emerald" || k === "moonlit_salon") return "victorian";
+      return "walnut";
+    },
+
     _scheduleSanctuaryPrewarm() {
       if (this._sanctuaryPrewarmScheduled) return;
       if (window.__STORM_QA_SILENT_BG) return;
@@ -3938,17 +3946,39 @@
           if (!window.STORM_SANCTUARY_BOOK) {
             ensureLink("modulepreload", "/sanctuary_book.js", "");
           }
+          const warmEngine = (modPromise) => modPromise.then(() => {
+            if (window.STORM_SANCTUARY && typeof window.STORM_SANCTUARY.prewarm === "function") {
+              window.STORM_SANCTUARY.prewarm(this.state && this.state.settings && this.state.settings.sanctuary);
+            }
+          }).catch((err) => {
+            if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err);
+          });
+          if (window.STORM_SANCTUARY && typeof window.STORM_SANCTUARY.prewarm === "function") {
+            window.STORM_SANCTUARY.prewarm(this.state && this.state.settings && this.state.settings.sanctuary);
+          } else {
+            warmEngine(import("/sanctuary_shelf.js"));
+          }
         } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug(err); }
       };
+      this._triggerSanctuaryPrewarmNow = runPrewarm;
       const kick = () => {
         if (window.__STORM_QA_SILENT_BG) return;
         if (typeof window.requestIdleCallback === "function") {
-          window.requestIdleCallback(runPrewarm, { timeout: 2500 });
+          window.requestIdleCallback(runPrewarm, { timeout: 2000 });
         } else {
           runPrewarm();
         }
       };
-      setTimeout(kick, 1500);
+      setTimeout(kick, 900);
+      // Instant hover prewarm on 3D Shelf entry buttons
+      setTimeout(() => {
+        if (window.__STORM_QA_SILENT_BG) return;
+        document.querySelectorAll("#btnTitleSanctuary, .nav-pill-sanctuary").forEach((el) => {
+          if (el.dataset.sancHoverWarm) return;
+          el.dataset.sancHoverWarm = "1";
+          el.addEventListener("pointerenter", runPrewarm, { once: true, passive: true });
+        });
+      }, 200);
     },
 
     async ensureSanctuaryLoaded(withBook = false) {
@@ -3995,7 +4025,7 @@
     _runSanctuaryTransition(task) {
       const seq = (this._sanctuaryTransitionSeq = (this._sanctuaryTransitionSeq || 0) + 1);
       const prev = this._sanctuaryTransitionQueue || Promise.resolve();
-      const next = prev.catch(() => {}).then(async () => {
+      const next = prev.catch((err) => { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug("[storm]", err); }).then(async () => {
         if (seq !== this._sanctuaryTransitionSeq) return;
         this._sanctuaryTransitionLock = true;
         try {
@@ -4082,6 +4112,16 @@
         const shell = document.getElementById("sanctuaryShell");
         if (!shell) return;
         if (window.STORM_READER) window.STORM_READER.closeShell();
+        // Zero-flash instant photographic study backdrop shown at 0ms before WebGL Frame 1 paints!
+        if (!shell.querySelector(".sanc-instant-backdrop") && !shell.querySelector("canvas")) {
+          const intId = (this.state.settings && this.state.settings.sanctuary && this.state.settings.sanctuary.interior) || "walnut_study";
+          const rk = this._sanctuaryRoomKeyForInterior(intId);
+          const bgEl = document.createElement("div");
+          bgEl.className = "sanc-instant-backdrop";
+          bgEl.style.backgroundImage = `url("/sanctuary/tex/room_${rk}.jpg")`;
+          bgEl.setAttribute("aria-hidden", "true");
+          shell.appendChild(bgEl);
+        }
         shell.classList.remove("hidden");
         const stCtxSanc = document.getElementById("stBarContext");
         if (stCtxSanc) stCtxSanc.textContent = this.t("nav_sanctuary");
@@ -4274,6 +4314,7 @@
         this._modalPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       }
       bd.classList.remove("modal-closing");
+      card.classList.remove("is-custom-sized");
       card.style.width = "";
       card.style.height = "";
       card.className = "modal-card " + (sizeClass || "");
@@ -4987,18 +5028,25 @@
       }
 
       const card = document.getElementById("modalCard");
-      const isNarrow = window.innerWidth <= 640 || this.isAndroid() || this.isMobileLandscape();
-      const sc = this.effectiveUiScale();
-      if (!isNarrow) {
-        const maxW = Math.max(540, (window.innerWidth / sc) - 32);
-        const maxH = Math.max(420, (window.innerHeight / sc) - 32);
-        const initW = Math.max(540, Math.min(maxW, Number(s.settings_modal_w) || 920));
-        const initH = Math.max(420, Math.min(maxH, Number(s.settings_modal_h) || 748));
-        card.style.width = Math.round(initW) + "px";
-        card.style.height = Math.round(initH) + "px";
-      } else {
+      const preserveCustom = Boolean(alreadyOpenSettings && card && card.classList.contains("is-custom-sized"));
+      if (!preserveCustom && card) {
+        card.classList.remove("is-custom-sized");
         card.style.width = "";
         card.style.height = "";
+      }
+
+      const seHandle = card ? card.querySelector(".mrg-se") : null;
+      if (seHandle) {
+        seHandle.ondblclick = (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          card.classList.remove("is-custom-sized");
+          card.style.width = "";
+          card.style.height = "";
+          this.state.settings.settings_modal_w = 0;
+          this.state.settings.settings_modal_h = 0;
+          this.ipc("update_settings", this.state.settings);
+        };
       }
 
       card.querySelectorAll(".m-resize").forEach((handle) => {
@@ -5016,6 +5064,7 @@
           const startH = rect.height / curScale;
           let finalW = startW;
           let finalH = startH;
+          card.classList.add("is-custom-sized");
           const onMove = (mv) => {
             const dx = (mv.clientX - startX) / curScale;
             const dy = (mv.clientY - startY) / curScale;

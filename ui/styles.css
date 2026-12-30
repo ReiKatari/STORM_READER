@@ -7122,6 +7122,10 @@ input[type="checkbox"].storm-switch {
   height: 20px !important;
   min-width: 40px !important;
   min-height: 20px !important;
+  box-sizing: border-box !important;
+  align-self: center !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
   border-radius: 5px !important;
   border: 1px solid var(--st-line-hi) !important;
   background: rgba(6, 9, 15, 0.90) !important;
@@ -7140,6 +7144,7 @@ input[type="checkbox"].storm-switch::after {
   left: 2px !important;
   width: 14px !important;
   height: 14px !important;
+  box-sizing: border-box !important;
   border-radius: 3px !important;
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: linear-gradient(180deg, #4b5563 0%, #1f2937 100%) !important;
@@ -7235,4 +7240,217 @@ body[data-layout-view="minimal"] {
 }
 body[data-layout-view="cybergrid"] :is(.btn-3d, .nav-pill, .card, .book-card, .settings-section-card, .kpi-card, .st-toggle-card, .st-slider-card) {
   border-radius: 3px !important;
+}
+
+/* =========================================================================
+   STORM MONOLITH - Proportional 90% Modals, Frosted Backdrop & Centered Table
+   Law 80 / DEF-030 (G-PROPORTIONAL-MODAL-90PCT-BLUR)
+   Law 81 / DEF-031 (G-TABLE-THEME-GRID-AND-ALIGNMENT-PARITY)
+   1-to-1 Parity with STORM TORRENT
+   ========================================================================= */
+
+/* 1. Lush Frosted Blurred Backdrop Behind Every Opening Window (dark + 4 light themes) */
+.modal-backdrop,
+.rsvp-overlay {
+  padding: 0 !important;
+}
+.modal-backdrop,
+.rsvp-overlay {
+  background: radial-gradient(ellipse 85% 85% at 50% 50%, rgba(10, 13, 24, 0.40) 0%, rgba(4, 6, 12, 0.72) 100%) !important;
+  backdrop-filter: blur(22px) saturate(165%) brightness(0.88) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(165%) brightness(0.88) !important;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .modal-backdrop,
+.reader-shell.paper-day .rsvp-overlay,
+.reader-shell.paper-sepia .rsvp-overlay,
+.reader-shell.paper-cream .rsvp-overlay,
+.reader-shell.paper-newspaper .rsvp-overlay,
+.reader-shell.paper-magazine .rsvp-overlay,
+.reader-shell.paper-parchment .rsvp-overlay,
+.reader-shell.paper-vintage .rsvp-overlay,
+.reader-shell.paper-sage .rsvp-overlay {
+  background: radial-gradient(ellipse 85% 85% at 50% 50%, rgba(236, 243, 252, 0.34) 0%, rgba(15, 23, 42, 0.30) 100%) !important;
+  backdrop-filter: blur(22px) saturate(160%) brightness(0.97) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(160%) brightness(0.97) !important;
+}
+
+/* 2. Opening Windows Strictly 90% Width x 90% Height of Main Window */
+.modal-backdrop > .modal-card:not(.is-custom-sized),
+.modal-card.modal-settings:not(.is-custom-sized),
+.modal-card.modal-sm:not(.is-custom-sized),
+.modal-card.modal-lg:not(.is-custom-sized),
+.modal-card.storm-upd-modal:not(.is-custom-sized),
+.modal-card.bm-modal:not(.is-custom-sized),
+.modal-card.rtools-modal:not(.is-custom-sized),
+.modal-card.ss-modal:not(.is-custom-sized),
+.modal-card.xray-modal:not(.is-custom-sized),
+body.is-mobile-landscape .modal-card:not(.is-custom-sized),
+body.is-mobile-landscape .modal-card.modal-settings:not(.is-custom-sized),
+.rsvp-overlay > .rsvp-card {
+  width: 90% !important;
+  height: 90% !important;
+  max-width: none !important;
+  max-height: none !important;
+  min-width: min(320px, 90%) !important;
+  min-height: min(240px, 90%) !important;
+  box-sizing: border-box !important;
+}
+
+.modal-card,
+.rsvp-card {
+  box-shadow: 0 32px 96px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(var(--accent-rgb), 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(.modal-card, .rsvp-card) {
+  box-shadow: 0 28px 84px rgba(15, 23, 42, 0.30), 0 0 0 1px rgba(var(--accent-rgb), 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
+}
+
+/* Balanced interior layout at 90% x 90% */
+.modal-card > .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.modal-card > .modal-foot {
+  margin-top: auto;
+  flex-shrink: 0;
+}
+.modal-card > #hotkeyMapModal {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+.modal-card > #hotkeyMapModal .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.modal-card > #hotkeyMapModal .modal-foot {
+  margin-top: auto;
+  flex-shrink: 0;
+}
+.modal-card .storm-upd-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.modal-card .upd-notes-box {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 140px;
+}
+.modal-card.modal-sm > .modal-body {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+.rsvp-card > .rsvp-stage {
+  flex: 1 1 auto;
+  min-height: 160px;
+}
+
+/* 3. Center Data in ALL Library Table Columns Except Title (keep Title header centered) */
+body:not(.theme-day):not(.theme-dream):not(.theme-elements):not(.theme-city) .storm-table,
+body:not(.theme-day):not(.theme-dream):not(.theme-elements):not(.theme-city) {
+  --table-head-bg: rgba(20, 26, 38, 0.94);
+  --table-border: rgba(255, 255, 255, 0.14);
+  --table-border-strong: rgba(255, 255, 255, 0.24);
+  --checkbox-bg: rgba(6, 9, 15, 0.90);
+}
+.storm-table thead th,
+.storm-table thead th.col-title,
+.storm-table thead th[data-col="title"] {
+  text-align: center !important;
+  text-transform: none !important;
+  background: var(--table-head-bg, rgba(20, 26, 38, 0.94)) !important;
+  color: var(--label, var(--text)) !important;
+  border-right: 1px solid var(--table-border, rgba(255, 255, 255, 0.14)) !important;
+  border-bottom: 1.5px solid var(--table-border-strong, rgba(255, 255, 255, 0.24)) !important;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-table {
+  --table-head-bg: rgba(226, 236, 248, 0.92);
+  --table-border: rgba(15, 23, 42, 0.18);
+  --table-border-strong: rgba(15, 23, 42, 0.28);
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-table thead th,
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-table thead th.col-title {
+  color: #000000 !important;
+  background: rgba(226, 236, 248, 0.92) !important;
+  border-right-color: rgba(15, 23, 42, 0.18) !important;
+  border-bottom-color: rgba(15, 23, 42, 0.28) !important;
+}
+.storm-table tbody td {
+  text-align: center;
+  border-right: 1px solid var(--table-border, rgba(255, 255, 255, 0.12));
+  border-bottom: 1px solid var(--table-border, rgba(255, 255, 255, 0.12));
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-table tbody td {
+  border-right-color: rgba(15, 23, 42, 0.14);
+  border-bottom-color: rgba(15, 23, 42, 0.14);
+}
+.storm-table th:last-child,
+.storm-table td:last-child {
+  border-right: none;
+}
+.storm-table tbody td.col-title,
+.storm-table tbody td[data-col="title"] {
+  text-align: start !important;
+}
+.storm-table tbody td .tbl-cover {
+  margin: 0 auto;
+}
+@media (max-width: 640px) {
+  .storm-table td,
+  .storm-table tbody td,
+  .storm-table tbody td.col-title,
+  .storm-table tbody td[data-col="title"] {
+    text-align: right !important;
+    border-right: none !important;
+  }
+  .storm-table tbody td .tbl-cover {
+    margin: 0 0 0 auto;
+  }
+}
+
+/* 4. Instant Photographic Backdrop for Zero-Flash 3D Sanctuary Shelf Opening */
+.sanc-instant-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background-color: #0e1018;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.18s ease;
+}
+.sanc-instant-backdrop.is-ready {
+  opacity: 0;
+}
+.sanc-instant-badge {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--st-line-hi, rgba(255, 255, 255, 0.18));
+  background: var(--st-pane-bg, rgba(12, 16, 24, 0.80));
+  color: var(--text, #ffffff);
+  font-size: 12px;
+  font-weight: 700;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  white-space: nowrap;
+}
+.preview-state-badge {
+  max-width: 100%;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+  height: auto;
+  min-height: 22px;
 }

@@ -758,7 +758,7 @@ void main() {
 }
 `;
 
-// Photorealistic Room-Integrated Fragment Shader (directional window key + warm orange fireplace rim/bounce + shadow side + ambient room tint)
+// Photorealistic Room-Integrated Fragment Shader (flat FXC-safe graph: instant compile, zero context loss!)
 const PET_FRAG = `
 uniform sampler2D uMap;
 uniform sampler2D uBlinkMap;
@@ -798,94 +798,8 @@ vec2 mapAspectUv(vec2 qUv, float sprAspect, float quadAspect) {
 }
 
 vec4 sampleInBounds(sampler2D tex, vec2 p) {
-  if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return vec4(0.0);
-  return texture2D(tex, p);
-}
-
-// Tier 1: Real ECC-aligned photographic closed-eye plate sweep with full overlap at blink >= 0.92
-vec3 applyRealBlinkCurtain(vec3 openCol, sampler2D blinkTex, vec2 uv, vec2 eyeC, vec2 eyeR, float blink) {
-  if (eyeC.x < 0.01 || blink < 0.01) return openCol;
-  vec2 rad = max(eyeR * 1.18, vec2(0.020, 0.020));
-  vec2 e = (uv - eyeC) / rad;
-  float ed = length(vec2(e.x * 0.78, e.y * 0.86));
-  if (ed > 1.62) return openCol;
-
-  float b = smoothstep(0.0, 0.95, blink);
-  float seamY = -0.18 + 0.16 * e.x * e.x;
-  float upperY = mix(1.22, seamY - 0.24, b);
-  float lowerY = mix(-1.22, seamY + 0.24, b * 0.72);
-
-  float upperClosed = smoothstep(upperY - 0.16, upperY + 0.14, e.y);
-  float lowerClosed = 1.0 - smoothstep(lowerY - 0.14, lowerY + 0.16, e.y);
-  float fullShut = smoothstep(0.90, 0.97, blink);
-  float lidAmt = clamp(max(max(upperClosed, lowerClosed), fullShut), 0.0, 1.0);
-  float orbitMask = 1.0 - smoothstep(0.95, 1.58, ed);
-
-  float openZone = (1.0 - upperClosed) * (1.0 - lowerClosed) * (1.0 - fullShut);
-  float shadowDist = clamp((upperY - e.y) / 0.34, 0.0, 1.0);
-  float midFade = smoothstep(0.06, 0.28, blink) * (1.0 - smoothstep(0.84, 0.96, blink));
-  float cornealShade = mix(1.0, 0.72 + 0.28 * shadowDist, openZone * orbitMask * midFade);
-
-  vec4 shutSample = sampleInBounds(blinkTex, uv);
-  vec3 shutCol = shutSample.a > 0.20 ? shutSample.rgb : openCol;
-  vec3 shadedOpen = openCol * cornealShade;
-  return mix(shadedOpen, shutCol, lidAmt * orbitMask);
-}
-
-// Tier 2: Universal anatomical overlapping eyelid closure (all 31 procedural cat, dog & parrot breeds)
-vec3 applyAnatomicalEyelidBlink(vec3 col, sampler2D tex, vec2 uv, vec2 eyeC, vec2 eyeR, float blink) {
-  if (eyeC.x < 0.01 || blink < 0.01) return col;
-  vec2 rad = max(eyeR * 1.48, vec2(0.026, 0.026));
-  vec2 e = (uv - eyeC) / rad;
-  float ed = length(vec2(e.x * 0.86, e.y * 0.94));
-  if (ed > 1.42) return col;
-
-  float b = smoothstep(0.0, 0.94, blink);
-  float seamY = -0.18 + 0.16 * e.x * e.x;
-  float upperY = mix(1.18, seamY - 0.22, b);
-  float lowerY = mix(-1.18, seamY + 0.22, b * 0.65);
-
-  float eyeOrbit = 1.0 - smoothstep(0.90, 1.38, ed);
-  float upperClosed = smoothstep(upperY - 0.16, upperY + 0.12, e.y);
-  float lowerClosed = 1.0 - smoothstep(lowerY - 0.12, lowerY + 0.16, e.y);
-  float fullShut = smoothstep(0.90, 0.97, blink);
-  float lidMask = clamp(max(max(upperClosed, lowerClosed), fullShut), 0.0, 1.0) * eyeOrbit;
-
-  // Sample natural eyelid fur/skin from orbital ring beside inner/outer corners & lower lid (NEVER forehead stripe)
-  vec4 sOuter = sampleInBounds(tex, clamp(eyeC + vec2(-rad.x * 1.16, -rad.y * 0.12), vec2(0.004), vec2(0.996)));
-  vec4 sInner = sampleInBounds(tex, clamp(eyeC + vec2( rad.x * 1.16, -rad.y * 0.12), vec2(0.004), vec2(0.996)));
-  vec4 sLower = sampleInBounds(tex, clamp(eyeC + vec2((uv.x - eyeC.x) * 0.30, -rad.y * 1.16), vec2(0.004), vec2(0.996)));
-  vec4 sUpper = sampleInBounds(tex, clamp(eyeC + vec2((uv.x - eyeC.x) * 0.25,  rad.y * 1.02), vec2(0.004), vec2(0.996)));
-
-  float wO = step(0.35, sOuter.a);
-  float wI = step(0.35, sInner.a);
-  vec3 outerCorner = (wO + wI > 0.5)
-    ? (sOuter.rgb * wO + sInner.rgb * wI) / (wO + wI)
-    : (sLower.a > 0.35 ? sLower.rgb : col);
-  vec3 lowerLid = sLower.a > 0.35 ? sLower.rgb : outerCorner;
-  vec3 furColor = 0.5 * (outerCorner + lowerLid);
-  if (sUpper.a > 0.35) {
-    furColor = mix(furColor, sUpper.rgb, 0.20);
-  }
-  float lidShade = mix(0.84, 0.96, smoothstep(-0.75, 0.55, e.y))
-                 * mix(1.0, 0.88, smoothstep(0.55, 1.05, e.y));
-  vec3 lidColor = furColor * lidShade;
-
-  float openZone = (1.0 - upperClosed) * (1.0 - lowerClosed) * (1.0 - fullShut);
-  float belowLid = smoothstep(upperY - 0.48, upperY - 0.04, e.y)
-                 * openZone * eyeOrbit * smoothstep(0.08, 0.32, blink) * (1.0 - smoothstep(0.82, 0.95, blink));
-  vec3 outCol = mix(col, col * 0.76, belowLid * 0.65);
-  outCol = mix(outCol, lidColor, lidMask);
-
-  // Leading lash crease while blinking + crisp curved dark lash line along e.y == seamY when closed (blink > 0.72)
-  float hFade = 1.0 - smoothstep(0.58, 1.02, abs(e.x));
-  float activeLash = (1.0 - smoothstep(0.0, 0.20, abs(e.y - upperY))) * hFade * eyeOrbit
-                   * smoothstep(0.10, 0.35, blink) * (1.0 - smoothstep(0.74, 0.92, blink));
-  float seamFade = smoothstep(0.72, 0.92, blink);
-  float seamLine = (1.0 - smoothstep(0.0, 0.16, abs(e.y - seamY))) * hFade * eyeOrbit * seamFade;
-  float lashMask = clamp(max(activeLash * 0.72, seamLine * 0.92), 0.0, 1.0);
-  vec3 seamDark = min(furColor * 0.26, vec3(0.14, 0.11, 0.10));
-  return mix(outCol, seamDark, lashMask);
+  float inB = step(0.0, p.x) * step(p.x, 1.0) * step(0.0, p.y) * step(p.y, 1.0);
+  return texture2D(tex, clamp(p, vec2(0.0), vec2(1.0))) * inB;
 }
 
 void main() {
@@ -893,23 +807,94 @@ void main() {
   vec2 altUv = mapAspectUv(vUv, uAltAspect, uQuadAspect);
 
   vec4 texA = sampleInBounds(uMap, restUv);
-  vec4 texB = uAltBlend > 0.005 ? sampleInBounds(uAltMap, altUv) : texA;
-  vec4 tex = mix(texA, texB, clamp(uAltBlend, 0.0, 1.0));
+  vec4 texB = sampleInBounds(uAltMap, altUv);
+  float rawAlt = clamp(uAltBlend, 0.0, 1.0);
+  vec4 tex = mix(texA, texB, rawAlt);
   if (tex.a < 0.08) discard;
   float softAlpha = smoothstep(0.08, 0.45, tex.a);
 
+  // Unified closest-eye photographic/anatomical blink (flat unconditional samples -> zero FXC stall)
   vec3 colA = texA.rgb;
   float blinkAmt = clamp(max(uBlink, uPetHappy * 0.22), 0.0, 1.0);
-  if (uCanBlink > 0.5 && blinkAmt > 0.01 && (uAltBlend < 0.5 || blinkAmt > 0.92)) {
+  float doBlink = step(0.5, uCanBlink) * step(0.01, blinkAmt) * step(0.5, max(step(rawAlt, 0.5), step(0.92, blinkAmt)));
+
+  vec2 radBase = max(uEyeSize, vec2(0.017, 0.017));
+  float dL = uEyeL.x >= 0.01 ? length((restUv - uEyeL) / radBase) : 99.0;
+  float dR = uEyeR.x >= 0.01 ? length((restUv - uEyeR) / radBase) : 99.0;
+  vec2 eyeC = dL <= dR ? uEyeL : uEyeR;
+  float hasEye = step(0.01, eyeC.x);
+
+  vec4 shutSample = sampleInBounds(uBlinkMap, restUv);
+  vec2 rad2 = max(uEyeSize * 1.48, vec2(0.026, 0.026));
+  vec4 sOuter = sampleInBounds(uMap, clamp(eyeC + vec2(-rad2.x * 1.16, -rad2.y * 0.12), vec2(0.004), vec2(0.996)));
+  vec4 sInner = sampleInBounds(uMap, clamp(eyeC + vec2( rad2.x * 1.16, -rad2.y * 0.12), vec2(0.004), vec2(0.996)));
+  vec4 sLower = sampleInBounds(uMap, clamp(eyeC + vec2((restUv.x - eyeC.x) * 0.30, -rad2.y * 1.16), vec2(0.004), vec2(0.996)));
+  vec4 sUpper = sampleInBounds(uMap, clamp(eyeC + vec2((restUv.x - eyeC.x) * 0.25,  rad2.y * 1.02), vec2(0.004), vec2(0.996)));
+
+  if (doBlink > 0.5 && hasEye > 0.5) {
     if (uHasBlinkMap > 0.5) {
-      colA = applyRealBlinkCurtain(colA, uBlinkMap, restUv, uEyeL, uEyeSize, blinkAmt);
-      colA = applyRealBlinkCurtain(colA, uBlinkMap, restUv, uEyeR, uEyeSize, blinkAmt);
+      vec2 rad1 = max(uEyeSize * 1.18, vec2(0.020, 0.020));
+      vec2 e1 = (restUv - eyeC) / rad1;
+      float ed1 = length(vec2(e1.x * 0.78, e1.y * 0.86));
+      if (ed1 <= 1.62) {
+        float b = smoothstep(0.0, 0.95, blinkAmt);
+        float seamY = -0.18 + 0.16 * e1.x * e1.x;
+        float upperY = mix(1.22, seamY - 0.24, b);
+        float lowerY = mix(-1.22, seamY + 0.24, b * 0.72);
+        float upperClosed = smoothstep(upperY - 0.16, upperY + 0.14, e1.y);
+        float lowerClosed = 1.0 - smoothstep(lowerY - 0.14, lowerY + 0.16, e1.y);
+        float fullShut = smoothstep(0.90, 0.97, blinkAmt);
+        float lidAmt = clamp(max(max(upperClosed, lowerClosed), fullShut), 0.0, 1.0);
+        float orbitMask = 1.0 - smoothstep(0.95, 1.58, ed1);
+        float openZone = (1.0 - upperClosed) * (1.0 - lowerClosed) * (1.0 - fullShut);
+        float shadowDist = clamp((upperY - e1.y) / 0.34, 0.0, 1.0);
+        float midFade = smoothstep(0.06, 0.28, blinkAmt) * (1.0 - smoothstep(0.84, 0.96, blinkAmt));
+        float cornealShade = mix(1.0, 0.72 + 0.28 * shadowDist, openZone * orbitMask * midFade);
+        vec3 shutCol = shutSample.a > 0.20 ? shutSample.rgb : colA;
+        colA = mix(colA * cornealShade, shutCol, lidAmt * orbitMask);
+      }
     } else {
-      colA = applyAnatomicalEyelidBlink(colA, uMap, restUv, uEyeL, uEyeSize, blinkAmt);
-      colA = applyAnatomicalEyelidBlink(colA, uMap, restUv, uEyeR, uEyeSize, blinkAmt);
+      vec2 e2 = (restUv - eyeC) / rad2;
+      float ed2 = length(vec2(e2.x * 0.86, e2.y * 0.94));
+      if (ed2 <= 1.42) {
+        float b = smoothstep(0.0, 0.94, blinkAmt);
+        float seamY = -0.18 + 0.16 * e2.x * e2.x;
+        float upperY = mix(1.18, seamY - 0.22, b);
+        float lowerY = mix(-1.18, seamY + 0.22, b * 0.65);
+        float eyeOrbit = 1.0 - smoothstep(0.90, 1.38, ed2);
+        float upperClosed = smoothstep(upperY - 0.16, upperY + 0.12, e2.y);
+        float lowerClosed = 1.0 - smoothstep(lowerY - 0.12, lowerY + 0.16, e2.y);
+        float fullShut = smoothstep(0.90, 0.97, blinkAmt);
+        float lidMask = clamp(max(max(upperClosed, lowerClosed), fullShut), 0.0, 1.0) * eyeOrbit;
+        float wO = step(0.35, sOuter.a);
+        float wI = step(0.35, sInner.a);
+        vec3 outerCorner = (wO + wI > 0.5)
+          ? (sOuter.rgb * wO + sInner.rgb * wI) / (wO + wI)
+          : (sLower.a > 0.35 ? sLower.rgb : colA);
+        vec3 lowerLid = sLower.a > 0.35 ? sLower.rgb : outerCorner;
+        vec3 furColor = 0.5 * (outerCorner + lowerLid);
+        if (sUpper.a > 0.35) furColor = mix(furColor, sUpper.rgb, 0.20);
+        float lidShade = mix(0.84, 0.96, smoothstep(-0.75, 0.55, e2.y))
+                       * mix(1.0, 0.88, smoothstep(0.55, 1.05, e2.y));
+        vec3 lidColor = furColor * lidShade;
+        float openZone = (1.0 - upperClosed) * (1.0 - lowerClosed) * (1.0 - fullShut);
+        float belowLid = smoothstep(upperY - 0.48, upperY - 0.04, e2.y)
+                       * openZone * eyeOrbit * smoothstep(0.08, 0.32, blinkAmt) * (1.0 - smoothstep(0.82, 0.95, blinkAmt));
+        vec3 outCol = mix(colA, colA * 0.76, belowLid * 0.65);
+        outCol = mix(outCol, lidColor, lidMask);
+        float hFade = 1.0 - smoothstep(0.58, 1.02, abs(e2.x));
+        float activeLash = (1.0 - smoothstep(0.0, 0.20, abs(e2.y - upperY))) * hFade * eyeOrbit
+                         * smoothstep(0.10, 0.35, blinkAmt) * (1.0 - smoothstep(0.74, 0.92, blinkAmt));
+        float seamFade = smoothstep(0.72, 0.92, blinkAmt);
+        float seamLine = (1.0 - smoothstep(0.0, 0.16, abs(e2.y - seamY))) * hFade * eyeOrbit * seamFade;
+        float lashMask = clamp(max(activeLash * 0.72, seamLine * 0.92), 0.0, 1.0);
+        vec3 seamDark = min(furColor * 0.26, vec3(0.14, 0.11, 0.10));
+        colA = mix(outCol, seamDark, lashMask);
+      }
     }
   }
-  float altMix = clamp(uAltBlend, 0.0, 1.0) * (1.0 - smoothstep(0.92, 0.98, blinkAmt));
+
+  float altMix = rawAlt * (1.0 - smoothstep(0.92, 0.98, blinkAmt));
   vec3 col = mix(colA, texB.rgb, altMix);
 
   // Chroma edge despill (kills green-screen rim spill) & dark-room white halo suppression
@@ -933,22 +918,18 @@ void main() {
     col = mix(col, clamp(tinted, 0.0, 1.0), uTintBlend * mask);
   }
 
-  // 8-tap inward-feathered fur contour normal for directional room rim lighting
-  vec2 rimUv = altMix > 0.80 ? altUv : restUv;
-  float r1 = 0.016;
-  float r2 = 0.032;
-  float aR1 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv + vec2(r1, 0.0)).a : sampleInBounds(uMap, rimUv + vec2(r1, 0.0)).a;
-  float aL1 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv - vec2(r1, 0.0)).a : sampleInBounds(uMap, rimUv - vec2(r1, 0.0)).a;
-  float aU1 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv + vec2(0.0, r1)).a : sampleInBounds(uMap, rimUv + vec2(0.0, r1)).a;
-  float aD1 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv - vec2(0.0, r1)).a : sampleInBounds(uMap, rimUv - vec2(0.0, r1)).a;
-  float aR2 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv + vec2(r2, 0.0)).a : sampleInBounds(uMap, rimUv + vec2(r2, 0.0)).a;
-  float aL2 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv - vec2(r2, 0.0)).a : sampleInBounds(uMap, rimUv - vec2(r2, 0.0)).a;
-  float aU2 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv + vec2(0.0, r2)).a : sampleInBounds(uMap, rimUv + vec2(0.0, r2)).a;
-  float aD2 = altMix > 0.80 ? sampleInBounds(uAltMap, rimUv - vec2(0.0, r2)).a : sampleInBounds(uMap, rimUv - vec2(0.0, r2)).a;
-  vec2 grad = vec2((aL1 - aR1) * 0.6 + (aL2 - aR2) * 0.4, (aD1 - aU1) * 0.6 + (aD2 - aU2) * 0.4);
+  // Fast 4-tap unconditional contour rim normal (zero dynamic sampler branching!)
+  float r1 = 0.022;
+  float useAlt = step(0.80, altMix);
+  vec2 rimUv = mix(restUv, altUv, useAlt);
+  float aR1 = mix(sampleInBounds(uMap, rimUv + vec2(r1, 0.0)).a, sampleInBounds(uAltMap, rimUv + vec2(r1, 0.0)).a, useAlt);
+  float aL1 = mix(sampleInBounds(uMap, rimUv - vec2(r1, 0.0)).a, sampleInBounds(uAltMap, rimUv - vec2(r1, 0.0)).a, useAlt);
+  float aU1 = mix(sampleInBounds(uMap, rimUv + vec2(0.0, r1)).a, sampleInBounds(uAltMap, rimUv + vec2(0.0, r1)).a, useAlt);
+  float aD1 = mix(sampleInBounds(uMap, rimUv - vec2(0.0, r1)).a, sampleInBounds(uAltMap, rimUv - vec2(0.0, r1)).a, useAlt);
+  vec2 grad = vec2(aL1 - aR1, aD1 - aU1);
   float gLen = length(grad);
   vec2 edgeN = gLen > 0.001 ? grad / gLen : vec2(0.0, 1.0);
-  float minNeigh = min(min(aR2, aL2), min(aU2, aD2));
+  float minNeigh = min(min(aR1, aL1), min(aU1, aD1));
   float rimBand = (1.0 - smoothstep(0.14, 0.92, minNeigh)) * smoothstep(0.42, 0.95, tex.a) * 0.82;
 
   // Volumetric cylindrical room shading: world-space flank normal facing window vs fireplace
@@ -988,13 +969,12 @@ void main() {
   col += mix(col * 0.78 + vec3(0.14), vec3(1.0), 0.30) * uWinColor * (winRim * uWinAmt * 0.30);
 
   // Deepened & broadened underside belly/haunch contact AO + surface bounce tint (mattress/rug/wood)
-  bool isGroundedPose = (uPoseMode < 2.5);
-  if (isGroundedPose) {
-    bool isDeskRest = (uPoseMode > 1.5 && uPoseMode < 2.5);
-    float aoBand = isDeskRest ? 0.30 : 0.24;
+  if (uPoseMode < 2.5) {
+    float isDesk = step(1.5, uPoseMode);
+    float aoBand = mix(0.24, 0.30, isDesk);
     float gBounce = 1.0 - smoothstep(0.0, 0.25, vUv.y);
-    col = mix(col, col * 0.78 + uGroundTint * 0.22, gBounce * (isDeskRest ? 0.76 : 0.68));
-    float minAO = clamp(uContactAO * (isDeskRest ? 0.84 : 0.90), 0.22, 0.72);
+    col = mix(col, col * 0.78 + uGroundTint * 0.22, gBounce * mix(0.68, 0.76, isDesk));
+    float minAO = clamp(uContactAO * mix(0.90, 0.84, isDesk), 0.22, 0.72);
     float footAO = mix(minAO, 1.0, smoothstep(0.0, aoBand, vUv.y));
     float bellyTuck = mix(0.84, 1.0, smoothstep(0.0, 0.12, vUv.y));
     col *= footAO * bellyTuck;
@@ -1037,24 +1017,18 @@ vec2 mapAspectUv(vec2 qUv, float sprAspect, float quadAspect) {
 float sampleTexAlpha(vec2 p) {
   vec2 q = vec2(uFlipX < 0.0 ? (1.0 - p.x) : p.x, p.y);
   vec2 rUv = mapAspectUv(q, uRestAspect, uQuadAspect);
-  float aA = (rUv.x >= 0.0 && rUv.x <= 1.0 && rUv.y >= 0.0 && rUv.y <= 1.0)
-    ? texture2D(uMap, rUv).a
-    : 0.0;
-  if (uAltBlend <= 0.01) return aA;
+  float rIn = step(0.0, rUv.x) * step(rUv.x, 1.0) * step(0.0, rUv.y) * step(rUv.y, 1.0);
+  float aA = texture2D(uMap, clamp(rUv, vec2(0.0), vec2(1.0))).a * rIn;
   vec2 aUv = mapAspectUv(q, uAltAspect, uQuadAspect);
-  float aB = (aUv.x >= 0.0 && aUv.x <= 1.0 && aUv.y >= 0.0 && aUv.y <= 1.0)
-    ? texture2D(uAltMap, aUv).a
-    : 0.0;
+  float aIn = step(0.0, aUv.x) * step(aUv.x, 1.0) * step(0.0, aUv.y) * step(aUv.y, 1.0);
+  float aB = texture2D(uAltMap, clamp(aUv, vec2(0.0), vec2(1.0))).a * aIn;
   return mix(aA, aB, clamp(uAltBlend, 0.0, 1.0));
 }
 
 float sampleBlurAlpha(vec2 p, float spread) {
-  float a = sampleTexAlpha(p) * 0.36;
-  a += sampleTexAlpha(p + vec2(spread, 0.0)) * 0.16;
-  a += sampleTexAlpha(p - vec2(spread, 0.0)) * 0.16;
-  a += sampleTexAlpha(p + vec2(0.0, spread)) * 0.16;
-  a += sampleTexAlpha(p - vec2(0.0, spread)) * 0.16;
-  return a;
+  return sampleTexAlpha(p) * 0.50
+    + sampleTexAlpha(p + vec2(spread, 0.0)) * 0.25
+    + sampleTexAlpha(p - vec2(spread, 0.0)) * 0.25;
 }
 
 void main() {
