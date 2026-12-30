@@ -1526,7 +1526,7 @@ export class SanctuaryPetRig {
       side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(geo, this.mat);
-    this.mesh.renderOrder = isFloor2d ? 32 : 3;
+    this.mesh.renderOrder = isFloor2d ? 32 : 5;
     this.mesh.userData.isPet = true;
     if (this.mode === "desk3d") {
       this.depthMat = new THREE.MeshDepthMaterial({
@@ -1609,6 +1609,10 @@ export class SanctuaryPetRig {
     this.coatColor = "";
     this.perchPoints = [];
     this.activePerchIdx = 0;
+    this.activePerchId = "";
+    this.activePerchHopHalfW = 0.095;
+    this.flightObstacles = [];
+    this.flightRoomBox = null;
     this.flightArc = null;
     this.flightPhase = "none";
     this.flightPhaseTimer = 0.0;
@@ -2356,28 +2360,140 @@ export class SanctuaryPetRig {
     }
   }
 
+  setFlightObstacles(obstacles = [], roomBox = null) {
+    this.flightObstacles = Array.isArray(obstacles)
+      ? obstacles
+        .filter((o) => o && Number.isFinite(o.minX) && Number.isFinite(o.maxX) && Number.isFinite(o.minY) && Number.isFinite(o.maxY) && Number.isFinite(o.minZ) && Number.isFinite(o.maxZ))
+        .map((o) => ({
+          id: String(o.id || ""),
+          minX: Number(o.minX),
+          maxX: Number(o.maxX),
+          minY: Number(o.minY),
+          maxY: Number(o.maxY),
+          minZ: Number(o.minZ),
+          maxZ: Number(o.maxZ),
+        }))
+      : [];
+    if (roomBox && typeof roomBox === "object") {
+      this.flightRoomBox = {
+        minX: Number.isFinite(roomBox.minX) ? Number(roomBox.minX) : -4.45,
+        maxX: Number.isFinite(roomBox.maxX) ? Number(roomBox.maxX) : 4.65,
+        minY: Number.isFinite(roomBox.minY) ? Number(roomBox.minY) : 0.48,
+        maxY: Number.isFinite(roomBox.maxY) ? Number(roomBox.maxY) : 2.35,
+        minZ: Number.isFinite(roomBox.minZ) ? Number(roomBox.minZ) : -3.15,
+        maxZ: Number.isFinite(roomBox.maxZ) ? Number(roomBox.maxZ) : 1.45,
+      };
+    } else if (roomBox === null) {
+      this.flightRoomBox = null;
+    }
+  }
+
+  getFlightCollisionReport(samples = 32) {
+    const fc = this._flightCurve;
+    if (!fc || !fc.active) return { active: false, collisions: [], sampleCount: 0 };
+    const n = Math.max(8, Math.min(64, Number(samples) || 32));
+    const effSize = this._getEffSizeForKey(this.hasDedicatedFlyTex && this.resolvedKeys.fly ? this.resolvedKeys.fly : this.resolvedKeys.rest);
+    const wingDropMargin = Math.max(0.26, (this.clawsFlyV + 0.14) * effSize);
+    const wingHalfW = Math.max(0.26, effSize * 0.42);
+    const topPad = effSize * 0.56;
+    const zPad = 0.18;
+    const collisions = [];
+    for (let i = 1; i < n; i++) {
+      const t = i / n;
+      const pt = this._evalCubicBezier(fc, t);
+      for (const obs of (this.flightObstacles || [])) {
+        if ((t <= 0.12 && obs.id === fc.srcObsId) || (t >= 0.88 && obs.id === fc.dstObsId)) continue;
+        const hitX = (pt.x + wingHalfW > obs.minX) && (pt.x - wingHalfW < obs.maxX);
+        const hitY = (pt.y + topPad > obs.minY) && (pt.y - wingDropMargin < obs.maxY);
+        const hitZ = (pt.z + zPad > obs.minZ) && (pt.z - zPad < obs.maxZ);
+        if (hitX && hitY && hitZ) {
+          collisions.push({
+            t: Number(t.toFixed(3)),
+            obsId: obs.id,
+            pt: [Number(pt.x.toFixed(3)), Number(pt.y.toFixed(3)), Number(pt.z.toFixed(3))],
+            obsMaxY: Number(obs.maxY.toFixed(3)),
+            obsMaxZ: Number(obs.maxZ.toFixed(3)),
+          });
+        }
+      }
+    }
+    return {
+      active: true,
+      sampleCount: n - 1,
+      srcObsId: fc.srcObsId || "",
+      dstObsId: fc.dstObsId || "",
+      collisions,
+    };
+  }
+
   setPerchPoints(points = []) {
     if (!Array.isArray(points) || !points.length) {
       this.perchPoints = [];
       return;
     }
+    const prevId = this.activePerchId || (this.perchPoints[this.activePerchIdx] && this.perchPoints[this.activePerchIdx].id) || "";
+    const prevX = this.perchAnchor.x;
+    const prevY = this.perchAnchor.barY;
+    const prevZ = this.perchAnchor.z;
     this.perchPoints = points.map((pt, idx) => {
       const rawZ = pt.z !== undefined ? Number(pt.z) : this.perchAnchor.z;
       const p = this._projectFloor2dCoords(Number(pt.x) || 0, Number(pt.barY ?? pt.y) || 0, rawZ);
+      const rawHop = Number(pt.hopHalfW);
       return {
         id: pt.id || `perch_${idx}`,
         x: p.x,
         barY: p.y,
         z: p.z,
+        hopHalfW: Number.isFinite(rawHop) ? Math.max(0.025, Math.min(0.14, rawHop)) : 0.095,
+        obstacleId: pt.obstacleId ? String(pt.obstacleId) : "",
       };
     });
-    if (this.activePerchIdx >= this.perchPoints.length) this.activePerchIdx = 0;
-    const cur = this.perchPoints[this.activePerchIdx];
-    if (cur && this.species === "parrot" && this.state !== "flying" && this.state !== "entering" && this.state !== "leaving") {
-      this.perchAnchor = { x: cur.x, barY: cur.barY, z: cur.z };
-      this.x = cur.x;
-      this.y = cur.barY;
-      this.z = this.mode === "floor2d" ? Math.max(-0.06, cur.z) : cur.z;
+    const matchedIdx = prevId ? this.perchPoints.findIndex((pt) => pt.id === prevId) : -1;
+    if (this.species === "parrot" && this.state === "flying" && this._flightCurve && this._flightCurve.active && !this._flightCurve.isDismiss && !this._flightCurve.isEntering) {
+      const tgtId = this._flightCurve.dstPerchId || "";
+      const newTgtIdx = tgtId ? this.perchPoints.findIndex((pt) => pt.id === tgtId) : -1;
+      if (newTgtIdx >= 0) {
+        this._flightCurve.targetIdx = newTgtIdx;
+      } else {
+        this._startFlightTo(this.perchPoints[0], 0);
+      }
+      return;
+    }
+    if (matchedIdx >= 0) {
+      this.activePerchIdx = matchedIdx;
+      const cur = this.perchPoints[matchedIdx];
+      const movedDist = Math.hypot(cur.x - prevX, cur.barY - prevY, cur.z - prevZ);
+      this.activePerchId = cur.id;
+      this.activePerchHopHalfW = cur.hopHalfW;
+      if (this.species === "parrot" && this.state !== "flying" && this.state !== "entering" && this.state !== "leaving") {
+        if (movedDist > 0.18 && matchedIdx !== 0) {
+          this._startFlightTo(this.perchPoints[0], 0);
+        } else {
+          this.perchAnchor = { x: cur.x, barY: cur.barY, z: cur.z };
+          this.x = cur.x;
+          this.y = cur.barY;
+          this.z = this.mode === "floor2d" ? Math.max(-0.06, cur.z) : cur.z;
+          this._syncPosition();
+          this._applyPoseTexture();
+        }
+      }
+      return;
+    }
+    this.activePerchIdx = 0;
+    const primary = this.perchPoints[0];
+    if (this.species === "parrot" && prevId && (this.state === "perched" || this.state === "sleeping")) {
+      this.activePerchId = primary.id;
+      this.activePerchHopHalfW = primary.hopHalfW;
+      this._startFlightTo(primary, 0);
+      return;
+    }
+    this.activePerchId = primary.id;
+    this.activePerchHopHalfW = primary.hopHalfW;
+    if (primary && this.species === "parrot" && this.state !== "flying" && this.state !== "entering" && this.state !== "leaving") {
+      this.perchAnchor = { x: primary.x, barY: primary.barY, z: primary.z };
+      this.x = primary.x;
+      this.y = primary.barY;
+      this.z = this.mode === "floor2d" ? Math.max(-0.06, primary.z) : primary.z;
       this._syncPosition();
       this._applyPoseTexture();
     }
@@ -2424,23 +2540,114 @@ export class SanctuaryPetRig {
     const dist = Math.hypot(dx, dy);
     const speedDiv = this.flapHz ? (1.8 + this.flapHz * 0.14) : 2.4;
     const dur = opts.dur || Math.max(0.95, Math.min(2.55, dist / speedDiv + 0.52));
-    const flyZ = this.mode === "floor2d" ? 0.18 : (sz + ez) * 0.5;
+    const flyZDefault = this.mode === "floor2d" ? 0.18 : (sz + ez) * 0.5;
     const endZ = this.mode === "floor2d" ? Math.max(-0.06, ez) : ez;
 
-    let p1x, p1y, p2x, p2y;
-    if (opts.isEntering) {
-      // Swooping curved approach from upper entry edge down into upward landing flare
+    const srcPerch = this.perchPoints && this.perchPoints[this.activePerchIdx];
+    const dstIdx = typeof opts.targetIdx === "number" ? opts.targetIdx : this.activePerchIdx;
+    const dstPerch = this.perchPoints && this.perchPoints[dstIdx];
+    const srcObsId = opts.srcObsId || (!opts.isEntering && srcPerch ? (srcPerch.obstacleId || "") : "");
+    const dstObsId = opts.dstObsId || (!opts.isDismiss && dstPerch ? (dstPerch.obstacleId || "") : "");
+
+    let p1x;
+    let p1y;
+    let p1z = flyZDefault;
+    let p2x;
+    let p2y;
+    let p2z = flyZDefault;
+
+    if (this.mode === "desk3d") {
+      const wingDropMargin = Math.max(0.30, (this.clawsFlyV + 0.16) * effSize);
+      const wingHalfW = Math.max(0.32, effSize * 0.46);
+      const topPad = effSize * 0.58;
+      const zPad = 0.20;
+      const rb = this.flightRoomBox || { minX: -4.45, maxX: 4.65, minY: 0.48, maxY: 2.35, minZ: -3.15, maxZ: 1.45 };
+      const safeMinX = rb.minX + wingHalfW;
+      const safeMaxX = rb.maxX - wingHalfW;
+      const safeCruiseMaxY = Math.min(rb.maxY, 1.88);
+
+      if (opts.isEntering) {
+        p1x = Math.max(safeMinX, Math.min(safeMaxX, sx + dx * 0.34));
+        p1y = Math.min(rb.maxY, Math.max(sy, ey + 0.65));
+        p2x = Math.max(safeMinX, Math.min(safeMaxX, sx + dx * 0.78));
+        p2y = Math.min(rb.maxY, ey + 0.32);
+        p1z = Math.max(rb.minZ, Math.min(rb.maxZ, Math.max(sz, ez + 0.35)));
+        p2z = Math.max(rb.minZ, Math.min(rb.maxZ, ez + 0.18));
+      } else if (opts.isDismiss) {
+        p1x = Math.max(safeMinX, Math.min(safeMaxX, sx + dx * 0.25));
+        p1y = sy + 1.15;
+        p1z = Math.max(rb.minZ, Math.min(rb.maxZ, sz + 0.45));
+        p2x = Math.max(safeMinX, Math.min(safeMaxX, sx + dx * 0.68));
+        p2y = Math.max(ey - 0.45, sy + 2.25);
+        p2z = Math.max(rb.minZ, Math.min(rb.maxZ, ez));
+      } else {
+        const openZ = Math.max(Math.max(sz, ez) + 0.42, -0.45);
+        const flyZ = Math.max(rb.minZ, Math.min(0.45, openZ));
+        p1x = Math.max(safeMinX, Math.min(safeMaxX, sx + dx * 0.24));
+        p2x = Math.max(safeMinX, Math.min(safeMaxX, sx + dx * 0.76));
+        p1z = Math.max(sz, flyZ);
+        p2z = Math.max(ez, flyZ);
+        const hiY = Math.max(sy, ey);
+        p1y = Math.min(safeCruiseMaxY, Math.max(sy + 0.34, hiY + Math.min(0.55, 0.28 + dist * 0.08)));
+        p2y = Math.min(safeCruiseMaxY, Math.max(ey + 0.34, hiY + Math.min(0.58, 0.30 + dist * 0.08)));
+
+        // 8-pass 16-sample 3D AABB collision clearance solver
+        const obstacles = this.flightObstacles || [];
+        const tmpCurve = { p0x: sx, p0y: sy, p0z: sz, p1x, p1y, p1z, p2x, p2y, p2z, p3x: ex, p3y: ey, p3z: endZ };
+        const maxLiftY = rb.maxY + 0.25;
+        for (let pass = 0; pass < 8; pass++) {
+          let adjusted = false;
+          tmpCurve.p1x = p1x; tmpCurve.p1y = p1y; tmpCurve.p1z = p1z;
+          tmpCurve.p2x = p2x; tmpCurve.p2y = p2y; tmpCurve.p2z = p2z;
+          for (let i = 1; i <= 15; i++) {
+            const t = i / 16;
+            const pt = this._evalCubicBezier(tmpCurve, t);
+            if (pt.y < rb.minY) {
+              const lift = Math.max(0.08, (rb.minY - pt.y) * 1.4);
+              p1y = Math.min(maxLiftY, p1y + lift * (1.0 - t));
+              p2y = Math.min(maxLiftY, p2y + lift * t);
+              adjusted = true;
+            }
+            for (const obs of obstacles) {
+              if ((t <= 0.10 && obs.id === srcObsId) || (t >= 0.90 && obs.id === dstObsId)) continue;
+              const hitX = (pt.x + wingHalfW > obs.minX) && (pt.x - wingHalfW < obs.maxX);
+              const hitY = (pt.y + topPad > obs.minY) && (pt.y - wingDropMargin < obs.maxY);
+              const hitZ = (pt.z + zPad > obs.minZ) && (pt.z - zPad < obs.maxZ);
+              if (!hitX || !hitY || !hitZ) continue;
+              const reqY = obs.maxY + wingDropMargin + 0.08;
+              if (pt.y < reqY && reqY <= maxLiftY) {
+                const lift = Math.max(0.10, (reqY - pt.y) * 1.35);
+                p1y = Math.min(maxLiftY, p1y + lift * (1.0 - t));
+                p2y = Math.min(maxLiftY, p2y + lift * t);
+                adjusted = true;
+              }
+              const reqZ = obs.maxZ + zPad + 0.10;
+              if (pt.z < obs.maxZ + zPad + 0.06 && reqZ <= rb.maxZ) {
+                const nudge = Math.max(0.08, (reqZ - pt.z) * 1.25);
+                p1z = Math.min(rb.maxZ, p1z + nudge * (1.0 - t));
+                p2z = Math.min(rb.maxZ, p2z + nudge * t);
+                adjusted = true;
+              }
+            }
+          }
+          p1x = Math.max(safeMinX, Math.min(safeMaxX, p1x));
+          p2x = Math.max(safeMinX, Math.min(safeMaxX, p2x));
+          if (!adjusted) break;
+        }
+      }
+    } else if (opts.isEntering) {
+      // Swooping curved approach from upper entry edge down into smooth landing flare (never dips below ey)
       p1x = sx + dx * 0.35;
       p1y = Math.min(maxApexY, Math.max(sy, ey + 0.45));
       p2x = sx + dx * 0.78;
-      p2y = Math.min(maxApexY, ey - 0.16);
+      p2y = Math.min(maxApexY, ey + 0.05);
     } else if (opts.isDismiss) {
       p1x = sx + dx * 0.25;
       p1y = sy + Math.max(0.75, (ey - sy) * 0.55);
       p2x = sx + dx * 0.70;
       p2y = Math.max(ey - 0.35, sy + 1.45);
     } else {
-      // Check if flying between two high crown perches -> curve gracefully in a downward swoop valley!
+      // Check if flying between two high crown perches -> curve gracefully in a downward swoop valley
       const bothHigh = Math.min(sy, ey) > roomHalfH * 0.38 || (Math.max(sy, ey) + 0.42 > maxApexY);
       if (bothHigh) {
         const floorMinY = (this.bounds.baseY || -3.8) + effSize * 0.75;
@@ -2462,10 +2669,13 @@ export class SanctuaryPetRig {
     fc.active = true;
     fc.isEntering = Boolean(opts.isEntering);
     fc.isDismiss = Boolean(opts.isDismiss);
-    fc.targetIdx = typeof opts.targetIdx === "number" ? opts.targetIdx : this.activePerchIdx;
+    fc.targetIdx = dstIdx;
+    fc.srcObsId = srcObsId;
+    fc.dstObsId = dstObsId;
+    fc.dstPerchId = dstPerch ? dstPerch.id : "";
     fc.p0x = sx; fc.p0y = sy; fc.p0z = this.mode === "floor2d" ? 0.18 : sz;
-    fc.p1x = p1x; fc.p1y = p1y; fc.p1z = flyZ;
-    fc.p2x = p2x; fc.p2y = p2y; fc.p2z = flyZ;
+    fc.p1x = p1x; fc.p1y = p1y; fc.p1z = p1z;
+    fc.p2x = p2x; fc.p2y = p2y; fc.p2z = p2z;
     fc.p3x = ex; fc.p3y = ey; fc.p3z = endZ;
     fc.u = 0.0;
     fc.dur = dur;
@@ -3652,12 +3862,18 @@ export class SanctuaryPetRig {
     this.blinkAmt = 0.0;
 
     if (this.species === "parrot") {
-      // Smooth Cubic Bezier swooping entry arc into landing flare & touchdown (ZERO straight-line entry!)
+      // Smooth Cubic Bezier swooping entry arc into landing flare & touchdown (inside walls in desk3d)
       const { roomHalfW, roomHalfH } = this._getExitFrustumBounds();
       this.walkDir = this.perchAnchor.x >= 0 ? 1 : -1;
-      const sx = this.perchAnchor.x - this.walkDir * Math.max(3.2, roomHalfW * 0.52);
-      const sy = Math.min(roomHalfH - 0.65, this.perchAnchor.barY + 1.55);
-      const sz = this.mode === "floor2d" ? 0.18 : this.perchAnchor.z;
+      const sx = this.mode === "desk3d"
+        ? Math.max(-3.4, Math.min(3.4, this.perchAnchor.x - this.walkDir * 2.6))
+        : (this.perchAnchor.x - this.walkDir * Math.max(3.2, roomHalfW * 0.52));
+      const sy = this.mode === "desk3d"
+        ? Math.min(2.35, Math.max(1.85, this.perchAnchor.barY + 1.15))
+        : Math.min(roomHalfH - 0.65, this.perchAnchor.barY + 1.55);
+      const sz = this.mode === "desk3d"
+        ? Math.max(-1.4, Math.min(0.45, this.perchAnchor.z + 0.50))
+        : 0.18;
       this.x = sx;
       this.y = sy;
       this.z = sz;
@@ -3772,18 +3988,34 @@ export class SanctuaryPetRig {
     const effSize = this._getEffectiveSize();
 
     if (this.species === "parrot") {
-      this.walkDir = this.mode === "desk3d" ? (this.x >= 0 ? 1 : -1) : -1;
-      this.dismissStartX = this.x;
-      this.dismissStartY = this.y;
-      this.dismissStartZ = this.mode === "floor2d" ? 0.20 : this.z;
-      this.targetX = this.walkDir * (roomHalfW + effSize * 1.75);
-      this.targetY = roomHalfH + effSize * 1.45;
-      const dist = Math.hypot(this.targetX - this.x, this.targetY - this.y);
-      const dur = Math.max(1.65, Math.min(2.55, dist / 5.2));
-      this._buildParrotCubicFlight(this.x, this.y, this.dismissStartZ, this.targetX, this.targetY, this.dismissStartZ, {
-        isDismiss: true,
-        dur,
-      });
+      if (this.mode === "desk3d") {
+        this.walkDir = this.x >= 0 ? -1 : 1;
+        this.dismissStartX = this.x;
+        this.dismissStartY = this.y;
+        this.dismissStartZ = this.z;
+        this.targetX = Math.max(-3.1, Math.min(3.1, this.x + this.walkDir * 1.15));
+        this.targetY = Math.max(4.6, this.y + 3.1);
+        const exitZ = Math.max(-1.2, Math.min(1.1, this.z + 0.75));
+        const dist = Math.hypot(this.targetX - this.x, this.targetY - this.y);
+        const dur = Math.max(1.55, Math.min(2.35, dist / 4.4));
+        this._buildParrotCubicFlight(this.x, this.y, this.dismissStartZ, this.targetX, this.targetY, exitZ, {
+          isDismiss: true,
+          dur,
+        });
+      } else {
+        this.walkDir = -1;
+        this.dismissStartX = this.x;
+        this.dismissStartY = this.y;
+        this.dismissStartZ = 0.20;
+        this.targetX = this.walkDir * (roomHalfW + effSize * 1.75);
+        this.targetY = roomHalfH + effSize * 1.45;
+        const dist = Math.hypot(this.targetX - this.x, this.targetY - this.y);
+        const dur = Math.max(1.65, Math.min(2.55, dist / 5.2));
+        this._buildParrotCubicFlight(this.x, this.y, this.dismissStartZ, this.targetX, this.targetY, this.dismissStartZ, {
+          isDismiss: true,
+          dur,
+        });
+      }
       this.dismissArc = this._flightCurve;
       this.state = "leaving";
       this.dismissStage = "prepare";
@@ -3947,8 +4179,8 @@ export class SanctuaryPetRig {
         this.floorReflMesh.visible = false;
 
         // Soft altitude-faded ground shadow beneath flying parrots during takeoff/landing!
-        const groundY = (this.mode === "desk3d" && this.surfaceCtx && Number.isFinite(this.surfaceCtx.seatY))
-          ? this.surfaceCtx.seatY
+        const groundY = (this.mode === "desk3d")
+          ? ((this.surfaceCtx && this.surfaceCtx.surface === "on_bed") ? 0.0 : Math.max(0.0, (this.surfaceCtx && Number.isFinite(this.surfaceCtx.seatY)) ? this.surfaceCtx.seatY : 0.0))
           : (Number.isFinite(this.bounds.baseY) ? this.bounds.baseY : -3.8);
         const altitude = Math.max(0.0, this.y - groundY);
         const airOpacity = Math.exp(-altitude * 0.9) * 0.42 * this.curOpacity;
@@ -4691,14 +4923,15 @@ export class SanctuaryPetRig {
     } else if (this.idleState === "perch_hop") {
       if (isParrot && !this._isWalkPoseActive()) {
         const hs = this._hopState;
+        const hopHalf = Math.max(0.025, Math.min(0.14, this.activePerchHopHalfW || 0.095));
         if (!hs.active) {
-          const hopDelta = (Math.random() < 0.5 ? 1 : -1) * (0.045 + Math.random() * 0.045);
+          const hopDelta = (Math.random() < 0.5 ? 1 : -1) * hopHalf * (0.45 + Math.random() * 0.45);
           hs.active = true;
           hs.hopsLeft = 2 + (Math.random() < 0.5 ? 1 : 0);
           hs.phase = "crouch";
           hs.timer = 0.0;
           hs.startX = this.perchHopOffsetX;
-          hs.targetX = Math.max(-0.095, Math.min(0.095, this.perchHopOffsetX + hopDelta));
+          hs.targetX = Math.max(-hopHalf, Math.min(hopHalf, this.perchHopOffsetX + hopDelta));
           hs.liftY = 0.0;
         }
         hs.timer += stepDt;
@@ -4728,11 +4961,11 @@ export class SanctuaryPetRig {
           if (hs.timer >= 0.14) {
             hs.hopsLeft -= 1;
             if (hs.hopsLeft > 0) {
-              const hopDelta = (Math.random() < 0.5 ? 1 : -1) * (0.045 + Math.random() * 0.045);
+              const hopDelta = (Math.random() < 0.5 ? 1 : -1) * hopHalf * (0.45 + Math.random() * 0.45);
               hs.phase = "crouch";
               hs.timer = 0.0;
               hs.startX = nextHopOffsetX;
-              hs.targetX = Math.max(-0.095, Math.min(0.095, nextHopOffsetX + hopDelta));
+              hs.targetX = Math.max(-hopHalf, Math.min(hopHalf, nextHopOffsetX + hopDelta));
             } else {
               hs.active = false;
               this.idleState = "relaxed";
@@ -4887,7 +5120,9 @@ export class SanctuaryPetRig {
             this._syncPosition();
             const { roomHalfW, roomHalfH } = this._getExitFrustumBounds();
             const effSize = this._getEffectiveSize();
-            const offScreen = Math.abs(this.x) > (roomHalfW + effSize * 1.5) || this.y > (roomHalfH + effSize * 1.3);
+            const offScreen = this.mode === "desk3d"
+              ? (this.y > 4.2 || fc.u >= 1.0)
+              : (Math.abs(this.x) > (roomHalfW + effSize * 1.5) || this.y > (roomHalfH + effSize * 1.3));
             if (offScreen || fc.u >= 1.0) {
               fc.active = false;
               this.flightArc = null;
@@ -4967,7 +5202,12 @@ export class SanctuaryPetRig {
             this.y = pt.y;
             this.z = this.mode === "floor2d" ? 0.18 : pt.z;
             if (fc.u >= 1.0) {
-              this.activePerchIdx = fc.targetIdx;
+              this.activePerchIdx = Math.max(0, Math.min(fc.targetIdx, Math.max(0, (this.perchPoints || []).length - 1)));
+              const landedPt = this.perchPoints && this.perchPoints[this.activePerchIdx];
+              if (landedPt) {
+                this.activePerchId = landedPt.id || "";
+                this.activePerchHopHalfW = landedPt.hopHalfW || 0.095;
+              }
               this.perchAnchor = { x: fc.p3x, barY: fc.p3y, z: endZ };
               this.x = fc.p3x;
               this.y = fc.p3y;

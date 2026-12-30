@@ -1627,7 +1627,7 @@ class BookCanvasPaginator {
         if (pdfjs.GlobalWorkerOptions) pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdf.worker.min.mjs";
         const doc = await pdfjs.getDocument({ url }).promise;
         if (this._pdfDestroyed) {
-          if (doc && typeof doc.destroy === "function") doc.destroy().catch(() => {});
+          if (doc && typeof doc.destroy === "function") doc.destroy().catch((e) => _logBookCatch("pdfDestroy", e));
           return;
         }
         this._pdfDoc = doc;
@@ -4773,6 +4773,171 @@ class SanctuaryBookEngine {
     return { x: 2.95, z: -2.35, r: PET_OTTOMAN_POS.r, topY: PET_OTTOMAN_POS.topY };
   }
 
+  _computeSolidBox3(root) {
+    if (!root) return null;
+    root.updateWorldMatrix(true, true);
+    const box = new THREE.Box3();
+    let hasSolid = false;
+    const tmpBox = new THREE.Box3();
+    root.traverse((o) => {
+      if (!o || !o.isMesh || !o.visible) return;
+      if (o.isLight || (o.userData && (o.userData.isFX || o.userData.isContactAO || o.userData.ignoreFlightBox))) return;
+      // Skip hidden ancestors
+      let cur = o;
+      while (cur) {
+        if (!cur.visible) return;
+        cur = cur.parent;
+      }
+      if (!o.geometry) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      if (!o.geometry.boundingBox) return;
+      tmpBox.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+      if (!Number.isFinite(tmpBox.min.x) || !Number.isFinite(tmpBox.max.x)) return;
+      if (!hasSolid) {
+        box.copy(tmpBox);
+        hasSolid = true;
+      } else {
+        box.union(tmpBox);
+      }
+    });
+    return hasSolid ? box : null;
+  }
+
+  _buildLiveDesk3DPerches(id, seatId, standH, perchX, perchY, perchZ) {
+    const isBedInHands = (id === "in_hands" && seatId === "bed");
+    const isBedSurf = (id === "on_bed" || isBedInHands);
+    const primaryId = isBedSurf ? "nightstand_stand" : (id === "in_hands" ? "hand_table_r" : (id === "side_table" ? "table_perch" : "desk_perch"));
+    const baseSurfaceY = Number.isFinite(perchY) ? perchY : 0.0;
+    const minTailBarY = baseSurfaceY + 0.46;
+    const perches = [
+      {
+        id: primaryId,
+        x: perchX,
+        barY: Math.max(minTailBarY, baseSurfaceY + standH),
+        z: perchZ + 0.036,
+        hopHalfW: 0.14,
+        obstacleId: "parrot_perch",
+      },
+    ];
+
+    // Live Banker's Lamp Top Crest perch (ONLY when lamp is visible and not actively dragged)
+    const lampNode = this.propNodes && this.propNodes.get("lamp");
+    const draggingLamp = Boolean(this.propDrag && this.propDrag.id === "lamp");
+    if (lampNode && lampNode.grp && lampNode.grp.visible && !draggingLamp) {
+      const lampBox = this._computeSolidBox3(lampNode.grp);
+      if (lampBox) {
+        const lx = lampNode.phys && Number.isFinite(lampNode.phys.x) ? lampNode.phys.x : lampNode.grp.position.x;
+        const ly = lampNode.phys && Number.isFinite(lampNode.phys.surfaceY) ? lampNode.phys.surfaceY : lampNode.grp.position.y;
+        const lz = lampNode.phys && Number.isFinite(lampNode.phys.z) ? lampNode.phys.z : lampNode.grp.position.z;
+        // Exact emerald shade top ridge center from buildLampProp shadeGrp (local 0.502, 1.055, 0.264)
+        // Project slightly forward along the desk camera ray to lampBox.max.z + 0.02 so claws sit
+        // visually dead-center on the curved green crest with zero Z-buffer clipping on the tail.
+        const ax = lx + 0.502;
+        const ay = ly + 1.055;
+        const az = lz + 0.264;
+        const pz = Math.max(az + 0.24, lampBox.max.z + 0.02);
+        const rt = Math.max(0.0, Math.min(0.10, (pz - az) / Math.max(1.0, 4.75 - az)));
+        const px = ax + rt * (0.0 - ax);
+        const py = ay + rt * (2.95 - ay);
+        const inSafeZone = (px >= -3.95 && px <= 3.95 && pz >= -2.15 && pz <= 1.25 && (py - ly) >= 0.50);
+        if (inSafeZone) {
+          const pMinX = px - 0.30; const pMaxX = px + 0.30;
+          const pMinY = py - 0.42; const pMaxY = py + 0.72;
+          const pMinZ = pz - 0.18; const pMaxZ = pz + 0.18;
+          let blocked = false;
+          this.propNodes.forEach((n, oid) => {
+            if (blocked || oid === "lamp" || !n || !n.grp || !n.grp.visible) return;
+            const b = this._computeSolidBox3(n.grp);
+            if (!b) return;
+            const hit = (pMaxX > b.min.x && pMinX < b.max.x)
+              && (pMaxY > b.min.y && pMinY < b.max.y)
+              && (pMaxZ > b.min.z && pMinZ < b.max.z);
+            if (hit) blocked = true;
+          });
+          if (!blocked) {
+            perches.push({
+              id: "lamp_crest",
+              x: px,
+              barY: py,
+              z: pz,
+              hopHalfW: 0.04,
+              obstacleId: "lamp",
+            });
+          }
+        }
+      }
+    }
+
+    // Carved wooden bed headboard crest perches (clear above pillows & front face of headboard)
+    if (isBedSurf) {
+      perches.push(
+        { id: "headboard_left", x: -1.65, barY: 1.045, z: -2.01, hopHalfW: 0.14, obstacleId: "headboard" },
+        { id: "headboard_right", x: 1.65, barY: 1.045, z: -2.01, hopHalfW: 0.14, obstacleId: "headboard" }
+      );
+    }
+
+    return perches;
+  }
+
+  _collectDesk3DFlightObstacles(id, seatId, placement) {
+    const isBedInHands = (id === "in_hands" && seatId === "bed");
+    const isBedSurf = (id === "on_bed" || isBedInHands);
+    const obstacles = [];
+    const addBox = (obsId, box, pad = 0.0) => {
+      if (!box) return;
+      obstacles.push({
+        id: obsId,
+        minX: box.min.x - pad,
+        maxX: box.max.x + pad,
+        minY: box.min.y,
+        maxY: box.max.y + pad * 0.5,
+        minZ: box.min.z - pad,
+        maxZ: box.max.z + pad,
+      });
+    };
+
+    if (this.propNodes) {
+      this.propNodes.forEach((node, pid) => {
+        if (!node || !node.grp || !node.grp.visible) return;
+        const b = this._computeSolidBox3(node.grp);
+        if (b) addBox(pid, b, 0.02);
+      });
+    }
+    if (this.deskPerch && this.deskPerch.visible) {
+      addBox("parrot_perch", this._computeSolidBox3(this.deskPerch), 0.02);
+    }
+    if (this.bookRoot && this.bookRoot.visible) {
+      const bb = this._computeSolidBox3(this.bookRoot);
+      if (bb) addBox("open_book", bb, 0.04);
+    }
+    if (isBedSurf) {
+      obstacles.push({
+        id: "headboard",
+        minX: -2.92,
+        maxX: 2.92,
+        minY: -0.2,
+        maxY: 1.03,
+        minZ: -2.30,
+        maxZ: -2.04,
+      });
+    }
+
+    let minZ = -2.55;
+    if (isBedSurf) minZ = -2.02;
+    else if (seatId === "chair" || seatId === "armchair") minZ = -3.15;
+    else if (seatId === "hearth_rug") minZ = -2.88;
+
+    const roomBox = {
+      minX: -4.45,
+      maxX: 4.65,
+      minY: isBedSurf ? 0.52 : 0.50,
+      maxY: 2.35,
+      minZ,
+      maxZ: 1.45,
+    };
+    return { obstacles, roomBox };
+  }
+
   _getPetSurfacePlacement(surfaceId, speciesOverride) {
     const id = surfaceId || this.getSurfDef().id;
     const seatId = this.getSeatDef().id;
@@ -4787,6 +4952,9 @@ class SanctuaryBookEngine {
     const ottBounds = { minX: ox - ottSpan, maxX: ox + ottSpan, minZ: oz - ottSpan, maxZ: oz + ottSpan };
 
     if (id === "on_bed" || isBedInHands) {
+      const perchX = 3.62;
+      const perchY = 0.22;
+      const perchZ = -1.35;
       return {
         petX: 1.68, petY: 0.0, petZ: -1.08, petSize: 1.15,
         surfaceContext: {
@@ -4798,16 +4966,15 @@ class SanctuaryBookEngine {
           avoidBox: isBedInHands ? null : { minX: -1.32, maxX: 1.32, minZ: BOOK_Z - 0.92, maxZ: BOOK_Z + 0.92 },
           bounds: { minX: -2.56, maxX: 2.56, minZ: -1.92, maxZ: 2.85 },
         },
-        perchX: 3.62, perchY: 0.22, perchZ: -1.35,
-        perches: [
-          { id: "nightstand_stand", x: 3.62, barY: 0.22 + standH, z: -1.35 },
-          { id: "window_sill", x: -4.85, barY: 0.32, z: -1.15 },
-          { id: "nightstand_left", x: -3.62, barY: 0.34, z: -1.25 },
-          { id: "bed_corner", x: 1.85, barY: 0.12, z: -1.18 },
-        ],
+        perchX, perchY, perchZ,
+        perches: this._buildLiveDesk3DPerches(id, seatId, standH, perchX, perchY, perchZ),
       };
     }
     if (id === "in_hands") {
+      const perchX = 3.50;
+      const perchY = 0.0;
+      const perchZ = -0.95;
+      const perches = this._buildLiveDesk3DPerches(id, seatId, standH, perchX, perchY, perchZ);
       if (sp === "cat") {
         return {
           petX: 1.48, petY: -0.42, petZ: 0.96, petSize: 1.15,
@@ -4818,11 +4985,8 @@ class SanctuaryBookEngine {
             pitchRad: -0.50,
             bounds: { minX: -1.96, maxX: 1.96, minZ: -1.50, maxZ: 2.30 },
           },
-          perchX: 3.50, perchY: 0.0, perchZ: -0.95,
-          perches: [
-            { id: "hand_table_r", x: 3.50, barY: standH, z: -0.95 },
-            { id: "window_sill", x: -4.85, barY: 0.32, z: -1.15 },
-          ],
+          perchX, perchY, perchZ,
+          perches,
         };
       }
       return {
@@ -4834,16 +4998,14 @@ class SanctuaryBookEngine {
           pitchRad: -0.50,
           bounds: ottBounds,
         },
-        perchX: 3.50, perchY: 0.0, perchZ: -0.95,
-        perches: [
-          { id: "hand_table_r", x: 3.50, barY: standH, z: -0.95 },
-          { id: "window_sill", x: -4.85, barY: 0.32, z: -1.15 },
-        ],
+        perchX, perchY, perchZ,
+        perches,
       };
     }
     if (id === "side_table") {
       const tableOffX = seatId === "window_seat" ? 0.40 : 0.0;
       const perchX = seatId === "hearth_rug" ? 1.42 : (1.84 + tableOffX);
+      const perchY = 0.0;
       const perchZ = seatId === "hearth_rug" ? -0.78 : -0.88;
       return {
         petX: ox, petY: ottY, petZ: oz, petSize: 1.38,
@@ -4854,12 +5016,8 @@ class SanctuaryBookEngine {
           pitchRad: -0.50,
           bounds: ottBounds,
         },
-        perchX, perchY: 0.0, perchZ,
-        perches: [
-          { id: "table_perch", x: perchX, barY: standH, z: perchZ },
-          { id: "window_sill", x: -4.85, barY: 0.32, z: -1.15 },
-          { id: "book_edge", x: 1.38 + tableOffX, barY: 0.22, z: -0.92 },
-        ],
+        perchX, perchY, perchZ,
+        perches: this._buildLiveDesk3DPerches(id, seatId, standH, perchX, perchY, perchZ),
       };
     }
     return {
@@ -4872,12 +5030,7 @@ class SanctuaryBookEngine {
         bounds: ottBounds,
       },
       perchX: PERCH_POS.x, perchY: 0.0, perchZ: PERCH_POS.z,
-      perches: [
-        { id: "desk_perch", x: PERCH_POS.x, barY: standH, z: PERCH_POS.z },
-        { id: "window_sill", x: -4.85, barY: 0.32, z: -1.15 },
-        { id: "desk_lamp_side", x: -2.65, barY: 0.62, z: -0.86 },
-        { id: "book_edge", x: 1.62, barY: 0.22, z: -1.04 },
-      ],
+      perches: this._buildLiveDesk3DPerches(id, seatId, standH, PERCH_POS.x, 0.0, PERCH_POS.z),
     };
   }
 
@@ -4908,6 +5061,9 @@ class SanctuaryBookEngine {
     if (this.props3d) {
       const surfId = this.getSurfDef().id;
       syncMultiPlants(this.props3d, this.settings.plants || [], surfId, this.settings.prop_positions, this._getSurfaceLayout(surfId));
+    }
+    if (this.petRig && this.petRig.species === "parrot" && !this._inSyncPerchAnchor) {
+      this._syncPerchAnchor();
     }
     this._markShadowsDirty(2);
   }
@@ -4967,13 +5123,13 @@ class SanctuaryBookEngine {
       this.wallGroup.visible = true;
     }
     this._syncBookTransform();
-    this._syncPerchAnchor();
-    if (this.petRig && typeof this.petRig.clearParticles === "function") {
-      this.petRig.clearParticles();
-    }
     if (this.props3d) {
       this._syncPropVisibility();
       resetPropLayout(this.props3d.nodes, id, this.settings.prop_positions, this._getSurfaceLayout(id));
+    }
+    this._syncPerchAnchor();
+    if (this.petRig && typeof this.petRig.clearParticles === "function") {
+      this.petRig.clearParticles();
     }
     this._markShadowsDirty(2);
   }
@@ -7308,42 +7464,54 @@ class SanctuaryBookEngine {
   }
 
   _syncPerchAnchor() {
-    const isParrot = this.settings.pet_enabled !== false && this.settings.pet_species === "parrot";
-    const placement = this._getPetSurfacePlacement(this.getSurfDef().id);
-    if (this.deskPerch) {
-      const parrotLeaving = Boolean(this.petRig && this.petRig.species === "parrot" && this.petRig.state === "leaving");
-      this.deskPerch.visible = isParrot || parrotLeaving;
-      this.deskPerch.position.set(placement.perchX, placement.perchY, placement.perchZ);
-    }
-    if (this.petRig) {
-      this.petRig.bounds.baseY = placement.petY;
-      this.petRig.bounds.restX = placement.petX;
-      this.petRig.bounds.restZ = placement.petZ;
-      this.petRig.bounds.z = placement.petZ;
-      this.petRig.size = isParrot ? 1.15 : (placement.petSize || 1.55);
-      if (this.deskPerch && typeof this.petRig.setPerchAnchor === "function") {
-        const localBarY = Number(this.deskPerch.userData && this.deskPerch.userData.perchBarY) || 0.78;
-        this.petRig.setPerchAnchor(placement.perchX, placement.perchY + localBarY, placement.perchZ);
-        if (Array.isArray(placement.perches) && placement.perches[0]) {
-          placement.perches[0].barY = placement.perchY + localBarY;
+    if (this._inSyncPerchAnchor) return;
+    this._inSyncPerchAnchor = true;
+    try {
+      const isParrot = this.settings.pet_enabled !== false && this.settings.pet_species === "parrot";
+      const surfId = this.getSurfDef().id;
+      const seatId = this.getSeatDef().id;
+      const placement = this._getPetSurfacePlacement(surfId);
+      if (this.deskPerch) {
+        const parrotLeaving = Boolean(this.petRig && this.petRig.species === "parrot" && this.petRig.state === "leaving");
+        this.deskPerch.visible = isParrot || parrotLeaving;
+        this.deskPerch.position.set(placement.perchX, placement.perchY, placement.perchZ);
+      }
+      if (this.petRig) {
+        this.petRig.bounds.baseY = placement.petY;
+        this.petRig.bounds.restX = placement.petX;
+        this.petRig.bounds.restZ = placement.petZ;
+        this.petRig.bounds.z = placement.petZ;
+        this.petRig.size = isParrot ? 1.15 : (placement.petSize || 1.55);
+        if (typeof this.petRig.setFlightObstacles === "function") {
+          const obsData = this._collectDesk3DFlightObstacles(surfId, seatId, placement);
+          this.petRig.setFlightObstacles(obsData.obstacles, obsData.roomBox);
+        }
+        if (Array.isArray(placement.perches) && placement.perches.length && typeof this.petRig.setPerchPoints === "function") {
+          this.petRig.setPerchPoints(placement.perches);
+        }
+        if (Array.isArray(placement.perches) && placement.perches[0] && typeof this.petRig.setPerchAnchor === "function") {
+          const p0 = placement.perches[0];
+          this.petRig.setPerchAnchor(p0.x, p0.barY, p0.z);
+        } else if (this.deskPerch && typeof this.petRig.setPerchAnchor === "function") {
+          const localBarY = Number(this.deskPerch.userData && this.deskPerch.userData.perchBarY) || 0.78;
+          this.petRig.setPerchAnchor(placement.perchX, placement.perchY + localBarY, placement.perchZ + 0.036);
+        }
+        if (placement.surfaceContext && typeof this.petRig.setSurfaceContext === "function") {
+          this.petRig.setSurfaceContext(Object.assign({}, placement.surfaceContext, {
+            x: placement.petX,
+            z: placement.petZ,
+            size: isParrot ? 1.15 : (placement.petSize || 1.55),
+          }));
+        } else if (!isParrot && this.petRig.state !== "entering" && this.petRig.state !== "leaving" && this.petRig.state !== "gone") {
+          this.petRig.x = placement.petX;
+          this.petRig.y = placement.petY;
+          this.petRig.z = placement.petZ;
+          if (typeof this.petRig._applyPoseTexture === "function") this.petRig._applyPoseTexture();
+          if (typeof this.petRig._syncPosition === "function") this.petRig._syncPosition();
         }
       }
-      if (Array.isArray(placement.perches) && typeof this.petRig.setPerchPoints === "function") {
-        this.petRig.setPerchPoints(placement.perches);
-      }
-      if (placement.surfaceContext && typeof this.petRig.setSurfaceContext === "function") {
-        this.petRig.setSurfaceContext(Object.assign({}, placement.surfaceContext, {
-          x: placement.petX,
-          z: placement.petZ,
-          size: isParrot ? 1.15 : (placement.petSize || 1.55),
-        }));
-      } else if (!isParrot && this.petRig.state !== "entering" && this.petRig.state !== "leaving" && this.petRig.state !== "gone") {
-        this.petRig.x = placement.petX;
-        this.petRig.y = placement.petY;
-        this.petRig.z = placement.petZ;
-        if (typeof this.petRig._applyPoseTexture === "function") this.petRig._applyPoseTexture();
-        if (typeof this.petRig._syncPosition === "function") this.petRig._syncPosition();
-      }
+    } finally {
+      this._inSyncPerchAnchor = false;
     }
   }
 
@@ -8029,7 +8197,7 @@ class SanctuaryBookEngine {
       method: "POST",
       headers,
       body: JSON.stringify(this.sketches),
-    }).catch(() => {});
+    }).catch((e) => _logBookCatch("flushSketchesNow", e));
   }
 
   _pushUndo() {
@@ -8665,6 +8833,9 @@ class SanctuaryBookEngine {
             grabOffX = px - this._dragHit.x;
             grabOffZ = pz - this._dragHit.z;
           }
+          if (ph.id === "lamp" && this.petRig && this.petRig.species === "parrot" && this.petRig.activePerchId === "lamp_crest") {
+            this.petRig.flyToNextPerch(0);
+          }
           this.propDrag = {
             id: ph.id,
             node: ph.node,
@@ -8886,6 +9057,7 @@ class SanctuaryBookEngine {
             });
           }
           this.app && this.app.updateSanctuarySettings({ prop_positions: this.settings.prop_positions }, true);
+          this._syncPerchAnchor();
           if (window.STORM_SANCTUARY_AUDIO) {
             window.STORM_SANCTUARY_AUDIO.playPropPlace(d.node.def.mat);
           }
@@ -9845,6 +10017,7 @@ class SanctuaryBookEngine {
         this._syncPropVisibility();
         resetPropLayout(this.props3d.nodes, surfId, this.settings.prop_positions, this._getSurfaceLayout(surfId));
       }
+      this._syncPerchAnchor();
       this.app && this.app.updateSanctuarySettings({ prop_positions: this.settings.prop_positions }, true);
     };
 
