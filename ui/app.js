@@ -162,7 +162,7 @@
 
   const APP = {
     state: {
-      version: "1.0.33",
+      version: "1.0.34",
       platform: "windows",
       os_language: "",
       settings: {
@@ -450,7 +450,9 @@
         : (cur.startsWith("ser:") || ["menu", "favorites", "to_read", "postponed", "finished", "dropped", "trash", "authors", "series", "folders", "quotes", "stats", "guide"].includes(cur)) ? "menu"
         : "all";
       dock.querySelectorAll(".mdock-btn").forEach((b) => {
-        b.classList.toggle("active", b.dataset.mdock === mapped);
+        const isAct = b.dataset.mdock === mapped;
+        b.classList.toggle("active", isAct);
+        b.setAttribute("aria-selected", isAct ? "true" : "false");
       });
     },
 
@@ -843,6 +845,11 @@
       }
       const accList = window.STORM_ACCENTS || [];
       const acc = accList.find((a) => a.hex.toLowerCase() === (s.accent || "").toLowerCase()) || accList[0] || { hex: "#8b5cf6", rgb: "139, 92, 246" };
+      if (window.StormAndroid && typeof window.StormAndroid.syncTheme === "function") {
+        try {
+          window.StormAndroid.syncTheme(normThemeId, acc.hex || "#8b5cf6", lang);
+        } catch (err) { if (typeof globalThis !== "undefined" && globalThis.__STORM_DEBUG_LOG && typeof console !== "undefined") console.debug("[StormAndroid:syncTheme]", err); }
+      }
       document.documentElement.style.setProperty("--accent", acc.hex);
       document.documentElement.style.setProperty("--accent-rgb", acc.rgb);
       const ACCENT_BTN_GRADS = {
@@ -918,6 +925,27 @@
       });
       this.syncHorizNav();
       this.syncMobileDock();
+      // Keep active Settings chips synchronized whenever theme/accent/font updates live
+      const tcWrap = document.getElementById("themeChips");
+      if (tcWrap) {
+        tcWrap.querySelectorAll(".theme-chip").forEach((el) => {
+          el.classList.toggle("active", normalizeThemeId(el.dataset.theme) === normThemeId);
+        });
+      }
+      const adWrap = document.getElementById("accentDots");
+      if (adWrap) {
+        const activeHex = (acc.hex || "").toLowerCase();
+        adWrap.querySelectorAll(".accent-dot").forEach((el) => {
+          el.classList.toggle("active", (el.dataset.accent || "").toLowerCase() === activeHex);
+        });
+      }
+      const fpWrap = document.getElementById("fontPills");
+      if (fpWrap) {
+        const activeFontId = (typeof resolveUiFont === "function" ? resolveUiFont(s.font) : null)?.id || s.font || "Century Gothic";
+        fpWrap.querySelectorAll(".font-pill").forEach((el) => {
+          el.classList.toggle("active", (el.dataset.font || "") === activeFontId);
+        });
+      }
       if (typeof this.syncSnapMaxRect === "function") this.syncSnapMaxRect();
 
       if (window.STORM_READER) window.STORM_READER.applyVisualSettings();
@@ -1014,7 +1042,7 @@
         stTh.textContent = thObj ? thObj.label : "STORM DAY";
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.33").replace(/^[vV]/, "");
+      if (stVer) stVer.textContent = String(this.state.version || "1.0.34").replace(/^[vV]/, "");
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -4181,6 +4209,7 @@
     },
 
     openBookMenuModal(b) {
+      if (window.StormContextMenu && typeof window.StormContextMenu.close === "function") window.StormContextMenu.close();
       const cols = this.state.collections || [];
       const authors = (b.authors || []).join(", ") || "-";
       const cov = b.has_cover ? `<img class="bm-cover" src="/api/cover/${encodeURIComponent(b.id)}?v=${this._coverEpoch}" alt=""/>` : `<div class="bm-cover bm-cov-empty">${this.esc(String(b.format || "").toUpperCase())}</div>`;
@@ -4802,21 +4831,31 @@
               <span class="preview-state-badge" id="previewStateBadge">STORM DAY</span>
             </div>
             <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="${this.esc(normalizeThemeId(s.theme || "day"))}">
-              <div class="ap-specimen">
-                <div class="ap-main-top">
-                  <div style="min-width:0">
-                    <div class="ap-eyebrow">${this.esc(this.t("continue_reading"))}</div>
-                    <div class="ap-book-title">STORM READER</div>
-                  </div>
-                  <span class="ap-font-sample" id="previewFontSample">Century Gothic</span>
+              <div class="ap-titlebar">
+                <span class="ap-tb-left"><span class="ap-logo-dot"></span><span>STORM READER</span><span class="ap-live-pill">LIVE</span></span>
+                <span class="ap-win-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+              </div>
+              <div class="ap-body">
+                <div class="ap-sidebar">
+                  <div class="ap-nav active"><span class="ap-nav-dot"></span><span>${this.esc(this.t("nav_all"))}</span></div>
+                  <div class="ap-nav"><span class="ap-nav-dot"></span><span>${this.esc(this.t("nav_reading"))}</span></div>
                 </div>
-                <div class="ap-bar-track"><div class="ap-bar-fill"></div></div>
-                <div class="ap-actions">
-                  <div class="ap-btn-group">
-                    <span class="ap-btn-primary">${this.esc(this.t("preview_sample_read"))}</span>
-                    <span class="ap-btn-ghost">${this.esc(this.t("preview_sample_details"))}</span>
+                <div class="ap-main">
+                  <div class="ap-main-top">
+                    <div style="min-width:0">
+                      <div class="ap-eyebrow">${this.esc(this.t("continue_reading"))}</div>
+                      <div class="ap-book-title">STORM READER</div>
+                    </div>
+                    <span class="ap-font-sample" id="previewFontSample">Century Gothic</span>
                   </div>
-                  <span class="ap-meta tabular">EPUB - 68%</span>
+                  <div class="ap-bar-track"><div class="ap-bar-fill"></div></div>
+                  <div class="ap-actions">
+                    <div class="ap-btn-group">
+                      <span class="ap-btn-primary">${this.esc(this.t("preview_sample_read"))}</span>
+                      <span class="ap-btn-ghost">${this.esc(this.t("preview_sample_details"))}</span>
+                    </div>
+                    <span class="ap-meta tabular">EPUB - 68%</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -6840,6 +6879,8 @@
     }
 
     function openAt(x, y, spec) {
+      const legacyCtx = document.getElementById("ctxMenu");
+      if (legacyCtx) legacyCtx.classList.add("hidden");
       const m = ensureMenu();
       m.innerHTML = "";
       if (spec && spec.header) {
@@ -6943,7 +6984,7 @@
         return {
           header: lbl || "STORM READER",
           items: [
-            { label: tSafe("nav_all", "All books"), icon: "table", action: () => { if (APP.setNav) APP.setNav("all"); } },
+            { label: tSafe("nav_all", "All books"), icon: "table", action: () => { if (APP.clearSeriesSortOverride) APP.clearSeriesSortOverride(); APP.nav = "all"; if (APP.selectedIds) APP.selectedIds.clear(); if (APP.render) APP.render(); } },
             { label: tSafe("nav_sanctuary", "3D Shelf"), icon: "shelf", action: () => { if (APP.openSanctuaryShelf) APP.openSanctuaryShelf(); } },
             { label: tSafe("settings_title", "Settings"), icon: "settings", kbd: "Ctrl+,", action: () => { if (APP.openSettingsModal) APP.openSettingsModal(); } },
             { sep: true },

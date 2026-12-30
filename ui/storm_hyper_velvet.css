@@ -453,7 +453,7 @@ input[type="checkbox"].hv-switch-input {
   height: 19px;
   min-width: 34px;
   margin: 0;
-  border-radius: 999px;
+  border-radius: 5px;
   background: var(--bg);
   border: 1px solid var(--s-border-hi);
   box-shadow: inset 2px 2px 4px var(--s-shadow-soft), inset -1px -1px 3px var(--s-hi);
@@ -473,7 +473,7 @@ input[type="checkbox"].hv-switch-input::after {
   left: 2px;
   width: 13px;
   height: 13px;
-  border-radius: 999px;
+  border-radius: 3px;
   background: #ffffff;
   box-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.45);
   transition: transform 0.17s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -509,7 +509,7 @@ input[type="radio"] {
   min-width: 16px;
   min-height: 16px;
   margin: 0;
-  border-radius: 999px;
+  border-radius: 6px;
   border: 1.5px solid var(--s-border-hi);
   background: var(--bg);
   box-shadow: inset 1.5px 1.5px 3px var(--s-shadow-soft);
@@ -528,7 +528,7 @@ input[type="radio"]::after {
   content: "";
   width: 6px;
   height: 6px;
-  border-radius: 999px;
+  border-radius: 3px;
   background: #ffffff;
   transform: scale(0);
   transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -783,7 +783,7 @@ input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 16px;
   height: 16px;
-  border-radius: 999px;
+  border-radius: 4px;
   background: #ffffff;
   border: 2px solid var(--accent);
   box-shadow: 0 1.5px 5px var(--s-shadow), 0 0 8px -1px rgba(var(--accent-rgb), 0.65);
@@ -801,7 +801,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
 input[type="range"]::-moz-range-thumb {
   width: 16px;
   height: 16px;
-  border-radius: 999px;
+  border-radius: 4px;
   background: #ffffff;
   border: 2px solid var(--accent);
   box-shadow: 0 1.5px 5px var(--s-shadow), 0 0 8px -1px rgba(var(--accent-rgb), 0.65);
@@ -895,7 +895,7 @@ meter:not(.hv-raw)::-webkit-meter-even-less-good-value {
 .hv-status-dot {
   width: 8px;
   height: 8px;
-  border-radius: 999px;
+  border-radius: 4px;
   display: inline-block;
   flex-shrink: 0;
   background: var(--ico-emerald);

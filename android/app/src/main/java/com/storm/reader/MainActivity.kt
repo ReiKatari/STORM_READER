@@ -61,6 +61,49 @@ class MainActivity : Activity() {
         private const val PREF_SAF_FOLDERS = "storm_saf_folders"
         private const val KEY_SAF_LIST = "folders"
         private const val DEFAULT_DAY_BG_HEX = "#F8FAFD"
+        private const val MONOLITH_PREFS = "storm_monolith_prefs"
+        private const val PREF_THEME = "theme_id"
+        private const val PREF_ACCENT = "accent_hex"
+        private const val PREF_LANG = "lang_code"
+
+        fun normalizeMonolithTheme(raw: String?): String {
+            val k = (raw ?: "day").trim().lowercase(Locale.ROOT).replace("-", "_")
+            return when (k) {
+                "day", "t01", "storm_day" -> "day"
+                "night", "t02", "storm_night" -> "night"
+                "midnight", "t03", "storm_midnight" -> "midnight"
+                "dream", "t04", "storm_dream" -> "dream"
+                "elements", "t05", "storm_elements" -> "elements"
+                "gothic", "t06", "storm_gothic" -> "gothic"
+                "energy", "t07", "storm_energy" -> "energy"
+                "blade", "t08", "storm_blade" -> "blade"
+                "electro", "t09", "storm_electro" -> "electro"
+                "fantasy", "t10", "storm_fantasy" -> "fantasy"
+                "cyberpunk_2077", "cyberpunk", "t11", "storm_cyberpunk_2077" -> "cyberpunk_2077"
+                "warhammer_40k", "warhammer", "t12", "storm_warhammer_40k" -> "warhammer_40k"
+                "city", "t13", "storm_city" -> "city"
+                else -> "day"
+            }
+        }
+
+        fun resolveMonolithBgColor(themeId: String): Int {
+            return when (normalizeMonolithTheme(themeId)) {
+                "day" -> Color.parseColor("#F8FAFD")
+                "night" -> Color.parseColor("#06070A")
+                "midnight" -> Color.parseColor("#0A091C")
+                "dream" -> Color.parseColor("#E4D2FC")
+                "elements" -> Color.parseColor("#EFEDE4")
+                "gothic" -> Color.parseColor("#100B14")
+                "energy" -> Color.parseColor("#09121E")
+                "blade" -> Color.parseColor("#0F1216")
+                "electro" -> Color.parseColor("#061522")
+                "fantasy" -> Color.parseColor("#130E24")
+                "cyberpunk_2077" -> Color.parseColor("#08070C")
+                "warhammer_40k" -> Color.parseColor("#0B0908")
+                "city" -> Color.parseColor("#B9C3D1")
+                else -> Color.parseColor("#F8FAFD")
+            }
+        }
 
         private val BOOK_EXTENSIONS = setOf(
             "epub", "fb2", "zip", "pdf", "djvu", "djv",
@@ -75,6 +118,9 @@ class MainActivity : Activity() {
         val recursive: Boolean
     )
 
+    private var currentThemeId: String = "day"
+    private var currentAccentHex: String = "#8B5CF6"
+    private var currentLangCode: String = "en"
     private lateinit var webView: WebView
     @Volatile private var serverPort: Int = 0
     @Volatile private var sessionToken: String = ""
@@ -165,8 +211,13 @@ class MainActivity : Activity() {
         val filesDirPath = filesDir.absolutePath
         val langCode = detectOsLanguage()
 
+        val prefs = getSharedPreferences(MONOLITH_PREFS, Context.MODE_PRIVATE)
+        currentThemeId = normalizeMonolithTheme(prefs.getString(PREF_THEME, "day"))
+        currentAccentHex = prefs.getString(PREF_ACCENT, "#8B5CF6") ?: "#8B5CF6"
+        currentLangCode = prefs.getString(PREF_LANG, detectOsLanguage()) ?: detectOsLanguage()
+
         webView = WebView(this)
-        webView.setBackgroundColor(Color.parseColor(DEFAULT_DAY_BG_HEX))
+        webView.setBackgroundColor(resolveMonolithBgColor(currentThemeId))
         val ws = webView.settings
         ws.javaScriptEnabled = true
         ws.domStorageEnabled = true
@@ -1286,6 +1337,26 @@ class MainActivity : Activity() {
             }
             val list = loadSafFolders().filterNot { it.uri == uri }
             saveSafFolders(list)
+        }
+
+        @JavascriptInterface
+        fun syncTheme(theme: String, accent: String, lang: String) {
+            val normTheme = normalizeMonolithTheme(theme)
+            val normAccent = if (Regex("^#[0-9a-fA-F]{6}$").matches(accent.trim())) accent.trim() else "#8B5CF6"
+            val normLang = lang.trim().ifBlank { detectOsLanguage() }
+            currentThemeId = normTheme
+            currentAccentHex = normAccent
+            currentLangCode = normLang
+            getSharedPreferences(MONOLITH_PREFS, Context.MODE_PRIVATE).edit()
+                .putString(PREF_THEME, normTheme)
+                .putString(PREF_ACCENT, normAccent)
+                .putString(PREF_LANG, normLang)
+                .apply()
+            runOnUiThread {
+                if (::webView.isInitialized) {
+                    webView.setBackgroundColor(resolveMonolithBgColor(normTheme))
+                }
+            }
         }
 
         @JavascriptInterface
