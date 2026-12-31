@@ -166,7 +166,7 @@ body.theme-energy .app-shell, body.theme-electro .app-shell { border-color: rgba
 }
 :is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .titlebar { background: rgba(255, 255, 255, 0.85); }
 .titlebar-left { display: flex; align-items: center; gap: 10px; }
-.title-icon { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; }
+.title-icon { width: 22px; height: 22px; border-radius: 5px; object-fit: contain; flex-shrink: 0; }
 .title-text { font-size: 12.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--text); white-space: nowrap; }
 .live-pill {
   display: inline-flex; align-items: center; gap: 6px;
@@ -229,13 +229,19 @@ body.theme-energy .app-shell, body.theme-electro .app-shell { border-color: rgba
 }
 
 .tb-icon-btn {
-  width: 32px; height: 32px; border-radius: 6px;
-  border: 1px solid transparent; background: transparent; color: var(--muted);
+  width: 30px; height: 30px; border-radius: 6px;
+  border: 1px solid var(--s-border-hi, var(--border)); background: var(--surface-2); color: var(--text);
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
   transition: transform 0.16s var(--ease-smooth), opacity 0.16s var(--ease-smooth), background-color 0.16s var(--ease-smooth), border-color 0.16s var(--ease-smooth), box-shadow 0.16s var(--ease-smooth), color 0.16s var(--ease-smooth);
 }
-.tb-icon-btn svg { width: 15px; height: 15px; }
-.tb-icon-btn:hover { background: var(--hover); color: var(--text); border-color: var(--border); }
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .tb-icon-btn {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(15, 23, 42, 0.20);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+.tb-icon-btn svg { width: 16px; height: 16px; }
+.tb-icon-btn:hover { background: var(--hover); color: var(--text); border-color: var(--accent); }
 .tb-search-btn {
   display: inline-flex;
   align-items: center;
@@ -285,7 +291,7 @@ body.theme-energy .app-shell, body.theme-electro .app-shell { border-color: rgba
 }
 .win-btn {
   width: 34px;
-  height: 28px;
+  height: 30px;
   border-radius: 6px;
   border: 1px solid var(--s-border-hi, var(--border));
   background: var(--surface-2);
@@ -382,8 +388,8 @@ body.theme-day .sidebar, body.theme-dream .sidebar, body.theme-elements .sidebar
   cursor: pointer; text-align: left; width: 100%; min-width: 0; overflow: hidden;
   transition: transform 0.14s ease, opacity 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, color 0.14s ease;
 }
-.nav-pill svg { width: 17px; height: 17px; flex-shrink: 0; }
-.nav-pill > svg.storm-ico[data-storm-pack] { width: 18px; height: 18px; opacity: 1 !important; }
+.nav-pill svg { width: 18px; height: 18px; flex-shrink: 0; }
+.nav-pill > svg.storm-ico[data-storm-pack] { width: 20px; height: 20px; opacity: 1 !important; }
 .nav-pill span.nav-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-pill:hover { background: var(--hover); color: var(--text); }
 .nav-pill.active {
@@ -2097,8 +2103,8 @@ body.is-android .reader-bottombar {
   }
   .titlebar-left { gap: 6px; min-width: 0; }
   .title-text { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
-  .titlebar-actions { gap: 2px; }
-  .tb-icon-btn { width: 38px; height: 38px; }
+  .titlebar-actions { gap: 3px; }
+  .tb-icon-btn { width: 30px; height: 30px; }
   .live-pill { padding: 2px 7px; font-size: 10px; }
   .live-pill [data-i18n="live_books"] { display: none; }
   .workspace { position: relative; }
@@ -6365,13 +6371,13 @@ body:not(.theme-day):not(.theme-dream):not(.theme-elements):not(.theme-city) .pu
 }
 @media (max-width: 640px) {
   .tb-search-lbl, .tb-kbd { display: none !important; }
-  .tb-search-btn { width: 32px; padding: 0; justify-content: center; }
+  .tb-search-btn { width: 30px; height: 30px; padding: 0; justify-content: center; }
   .titlebar-left { flex: 1 1 auto; min-width: 0; overflow: hidden; gap: 6px; }
   .titlebar-drag { flex: 0 0 4px; }
   .titlebar-actions { gap: 3px; flex-shrink: 0; }
   .tb-icon-btn { width: 30px; height: 30px; }
   .win-controls { margin-left: 2px; padding-left: 5px; gap: 3px; }
-  .win-btn { width: 26px; height: 24px; }
+  .win-btn { width: 26px; height: 30px; }
   body.is-android .win-controls { display: none !important; }
   .pub-check-grid { grid-template-columns: minmax(0, 1fr) !important; }
   .hero-resume { flex-wrap: wrap; }
@@ -6435,7 +6441,7 @@ body:not(.theme-day):not(.theme-dream):not(.theme-elements):not(.theme-city) .pu
   background: rgba(var(--accent-rgb), 0.24);
   border-color: var(--accent);
 }
-.tb-sanc-btn .storm-ico { width: 15px; height: 15px; }
+.tb-sanc-btn .storm-ico { width: 18px; height: 18px; }
 .nav-pill-sanctuary .nav-badge-3d {
   background: rgba(var(--accent-rgb), 0.22);
   border: 1px solid rgba(var(--accent-rgb), 0.48);
@@ -8115,7 +8121,7 @@ body.st-no-glass .lib-toolbar:not(.landscape-toolbar) {
   font-size: 12px;
 }
 .sidebar.collapsed .nav-pill {
-  width: 42px;
+  width: 38px;
   height: 34px;
   padding: 0;
   justify-content: center;
@@ -8301,8 +8307,10 @@ body.reduced-motion .btn-3d {
   .titlebar-left { gap: 4px; }
   .titlebar .title-text { font-size: 10.5px; letter-spacing: 0.01em; }
   .titlebar .storm-version-badge { font-size: 9px; padding: 1px 4px; letter-spacing: 0; }
-  .titlebar .win-controls .win-btn { width: 22px; }
-  .titlebar-actions .tb-icon-btn { width: 26px; height: 26px; }
+  .titlebar .win-controls .win-btn { width: 24px; height: 28px; }
+  .titlebar-actions .tb-icon-btn,
+  .titlebar-actions .tb-search-btn,
+  .titlebar-actions .tb-sanc-btn { width: 28px; height: 28px; min-height: 28px; padding: 0; justify-content: center; }
   .storm-legal-footer {
     position: static;
     padding: 4px 10px calc(4px + env(safe-area-inset-bottom, 0px));
@@ -8373,4 +8381,60 @@ body.reduced-motion .btn-3d {
 @keyframes sv-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
 @media (prefers-reduced-motion: reduce) { .storm-ico .si-spin, .storm-ico .si-orbit, .storm-ico .si-swing, .storm-ico .si-lid, .storm-ico .si-flap, .storm-ico .si-shackle, .storm-ico .si-zoom, .storm-ico .si-dip, .storm-ico .si-nudge, .storm-ico .si-rocket, .storm-ico .si-pages, .storm-ico .si-bar-1, .storm-ico .si-bar-2, .storm-ico .si-bar-3, .storm-ico .si-sheen, .storm-ico .si-twinkle, .storm-ico .si-pulse, .storm-ico .si-cursor { animation: none !important; transition: none !important; } }
 body.reduced-motion :is(.storm-ico .si-spin, .storm-ico .si-orbit, .storm-ico .si-swing, .storm-ico .si-lid, .storm-ico .si-flap, .storm-ico .si-shackle, .storm-ico .si-zoom, .storm-ico .si-dip, .storm-ico .si-nudge, .storm-ico .si-rocket, .storm-ico .si-pages, .storm-ico .si-bar-1, .storm-ico .si-bar-2, .storm-ico .si-bar-3, .storm-ico .si-sheen, .storm-ico .si-twinkle, .storm-ico .si-pulse, .storm-ico .si-cursor) { animation: none !important; transition: none !important; }
+
+/* 1.0.36: Crisp pixel-aligned StormPrismIcons sizing (strictly even integers, zero clipping) */
+.storm-ico[data-storm-pack] {
+  shape-rendering: geometricPrecision;
+  overflow: visible;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.sidebar:not(.collapsed) .nav-pill {
+  height: 27px;
+  padding: 0 8px;
+  gap: 8px;
+  overflow: visible;
+}
+.hyp-horiz-nav .nav-pill > svg.storm-ico[data-storm-pack] {
+  width: 18px;
+  height: 18px;
+}
+.tb-icon-btn svg.storm-ico[data-storm-pack],
+.tb-search-btn svg.storm-ico[data-storm-pack],
+.tb-sanc-btn svg.storm-ico[data-storm-pack],
+.btn-3d svg.storm-ico[data-storm-pack],
+.storm-sq-btn.storm-sq-sm svg.storm-ico[data-storm-pack] {
+  width: 18px;
+  height: 18px;
+}
+:is(body.icon-only-nav, body.sidebar-collapsed, body[data-struct="s3"]) .sidebar .nav-pill svg.storm-ico[data-storm-pack],
+.sidebar.collapsed .nav-pill svg.storm-ico[data-storm-pack],
+:is(body.icon-only-nav, body.sidebar-collapsed, body[data-struct="s3"]) .sidebar .sidebar-footer .btn-3d svg.storm-ico[data-storm-pack],
+.sidebar.collapsed .sidebar-footer .btn-3d svg.storm-ico[data-storm-pack] {
+  width: 20px;
+  height: 20px;
+}
+.mdock-btn > svg.storm-ico[data-storm-pack] {
+  width: 20px;
+  height: 20px;
+}
+#iconPackGrid .hyp-opt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 6px 9px;
+  text-align: left;
+}
+#iconPackGrid .hyp-opt-btn > svg.storm-ico[data-storm-pack] {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+#iconPackGrid .hyp-opt-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 

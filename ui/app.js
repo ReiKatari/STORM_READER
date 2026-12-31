@@ -177,7 +177,7 @@
 
   const APP = {
     state: {
-      version: "1.0.35",
+      version: "1.0.36",
       platform: "windows",
       os_language: "",
       settings: {
@@ -997,7 +997,7 @@
         const ico = p.querySelector("svg");
         let icoHtml = "";
         if (prismKey && api && typeof api.render === "function") {
-          icoHtml = api.render(prismKey, 17, pk);
+          icoHtml = api.render(prismKey, 18, pk);
         } else if (ico) {
           const cl = ico.cloneNode(true);
           cl.querySelectorAll("defs, [id]").forEach((n) => n.removeAttribute("id"));
@@ -1007,7 +1007,7 @@
         const badge = p.querySelector(".nav-badge");
         const txt = lbl ? lbl.textContent.trim() : navId;
         const isActive = navId === this.nav || (navId === "series" && this.nav.startsWith("ser:"));
-        const prismAttr = prismKey ? ` data-prism-icon="${this.esc(prismKey)}" data-prism-size="17"` : "";
+        const prismAttr = prismKey ? ` data-prism-icon="${this.esc(prismKey)}" data-prism-size="18"` : "";
         html.push(`<button class="nav-pill ${isActive ? "active" : ""}" data-hnav="${this.esc(navId)}"${prismAttr} data-tip="${this.esc(txt)}" title="${this.esc(txt)}" type="button">${icoHtml}<span class="nav-label">${this.esc(txt)}</span>${badge ? `<span class="nav-badge">${this.esc(badge.textContent)}</span>` : ""}</button>`);
       });
       listEl.innerHTML = html.join("");
@@ -1073,7 +1073,7 @@
       }
       const stVer = document.getElementById("stBarVersion");
       if (stVer) {
-        const cleanVer = String(this.state.version || "1.0.35").replace(/^[vV]/, "");
+        const cleanVer = String(this.state.version || "1.0.36").replace(/^[vV]/, "");
         stVer.textContent = cleanVer;
         stVer.setAttribute("data-app-version", cleanVer);
       }
@@ -4374,7 +4374,7 @@
       scope.querySelectorAll("[data-prism-icon]").forEach((el) => {
         const key = el.getAttribute("data-prism-icon");
         if (!key) return;
-        const size = Number(el.getAttribute("data-prism-size")) || (el.classList.contains("nav-pill") ? 17 : 18);
+        const size = Number(el.getAttribute("data-prism-size")) || (el.classList.contains("nav-pill") ? 20 : 18);
         const existing = el.querySelector(":scope > svg");
         if (existing && existing.getAttribute("data-storm-icon") === key && existing.getAttribute("data-storm-pack") === pk) {
           return;
@@ -4963,7 +4963,7 @@
             <div class="settings-form-row">
               <label class="settings-form-label">${ICO.palette}<span>${this.esc(this.t("set_icon_pack"))}</span></label>
               <div class="hyp-option-grid hyp-grid-4" id="iconPackGrid">
-                ${PRISM_ICON_PACKS.map((ip) => `<button class="hyp-opt-btn ${normalizeIconPack(s.icon_pack) === ip ? "active" : ""}" data-icon-pack="${ip}" type="button">${this.esc(this.t("ipack_" + ip))}</button>`).join("")}
+                ${PRISM_ICON_PACKS.map((ip) => `<button class="hyp-opt-btn ${normalizeIconPack(s.icon_pack) === ip ? "active" : ""}" data-icon-pack="${ip}" type="button">${(window.STORM_PRISM && window.STORM_PRISM.PrismIcons && typeof window.STORM_PRISM.PrismIcons.render === "function") ? window.STORM_PRISM.PrismIcons.render("reader", 20, ip) : ""}<span>${this.esc(this.t("ipack_" + ip))}</span></button>`).join("")}
               </div>
             </div>
             <div class="settings-form-row">

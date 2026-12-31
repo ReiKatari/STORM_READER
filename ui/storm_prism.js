@@ -3616,7 +3616,18 @@ const PROGRAM_ICON_CATALOG = [
   { key: "trash",     label: "Корзина",         program: "Очистка",              anim: "lid" },
   { key: "sync",      label: "Синхрон",         program: "Синхронизация",        anim: "orbit" },
   { key: "download",  label: "Скачать",         program: "Загрузка файлов",      anim: "dip" },
-  { key: "sparkles",  label: "Оптимум",         program: "STORM OPTIMIZER",      anim: "twinkle" }
+  { key: "sparkles",  label: "Оптимум",         program: "STORM OPTIMIZER",      anim: "twinkle" },
+  { key: "books",     label: "Библиотека",      program: "Все книги",            anim: "pages" },
+  { key: "star",      label: "Избранное",       program: "Избранные книги",      anim: "twinkle" },
+  { key: "bookmark",  label: "Закладка",        program: "Хочу прочитать",       anim: "dip" },
+  { key: "clock",     label: "Отложено",        program: "Таймер и очередь",     anim: "spin" },
+  { key: "author",    label: "Авторы",          program: "Картотека авторов",    anim: "sheen" },
+  { key: "quote",     label: "Цитаты",          program: "Цитаты и заметки",     anim: "pages" },
+  { key: "bookshelf", label: "3D Шкаф",         program: "Живой кабинет 3D",     anim: "hover-lift" },
+  { key: "guide",     label: "Инструкция",      program: "Справка и руководство", anim: "pulse" },
+  { key: "sidebar",   label: "Панель",          program: "Боковая панель",       anim: "nudge" },
+  { key: "plus",      label: "Добавить",        program: "Создать или добавить", anim: "zoom" },
+  { key: "menu",      label: "Меню",            program: "Навигация и меню",     anim: "sheen" }
 ];
 
 const StormPrismIcons = (function () {
@@ -3662,7 +3673,18 @@ const StormPrismIcons = (function () {
     trash:     ["#fb7185", "#475569", "#dc2626"],
     sync:      ["#34d399", "#0284c7", "#6366f1"],
     download:  ["#22d3ee", "#059669", "#38bdf8"],
-    sparkles:  ["#f472b6", "#6366f1", "#fde047"]
+    sparkles:  ["#f472b6", "#6366f1", "#fde047"],
+    books:     ["#6366f1", "#2563eb", "#38bdf8"],
+    star:      ["#fbbf24", "#d97706", "#fef08a"],
+    bookmark:  ["#38bdf8", "#4f46e5", "#fde047"],
+    clock:     ["#fb923c", "#b45309", "#fde047"],
+    author:    ["#a78bfa", "#6d28d9", "#38bdf8"],
+    quote:     ["#2dd4bf", "#0f766e", "#38bdf8"],
+    bookshelf: ["#818cf8", "#312e81", "#fbbf24"],
+    guide:     ["#38bdf8", "#1d4ed8", "#34d399"],
+    sidebar:   ["#60a5fa", "#1e3a8a", "#22d3ee"],
+    plus:      ["#34d399", "#059669", "#22d3ee"],
+    menu:      ["#818cf8", "#4338ca", "#38bdf8"]
   };
 
   const APPROVED_PACK_IDS = [
@@ -3854,6 +3876,17 @@ const StormPrismIcons = (function () {
       case "sync": return renderPackShell(pk, p, "sync", pal[0], pal[1], pal[2], `<g class="si-orbit"><path d="M6.4 11A5.8 5.8 0 0 1 16.8 7.8" stroke="url(#${p}1)" stroke-width="2.2" stroke-linecap="round"/><path d="M14.4 7.8h2.9V4.9" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 13A5.8 5.8 0 0 1 7.2 16.2" stroke="url(#${p}2)" stroke-width="2.2" stroke-linecap="round"/><path d="M9.6 16.2H6.7v2.9" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>`, `${lg(p+"b","#064e3b","#082f49")}${lg(p+"1","#34d399","#06b6d4")}${lg(p+"2","#38bdf8","#6366f1")}`);
       case "download": return renderPackShell(pk, p, "download", pal[0], pal[1], pal[2], `<g class="si-dip"><path d="M12 5.2v9m0 0-3.4-3.4M12 14.2l3.4-3.4" stroke="url(#${p}a)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M5.6 16.4v1.8a1.4 1.4 0 0 0 1.4 1.4h10a1.4 1.4 0 0 0 1.4-1.4v-1.8" stroke="#e0f2fe" stroke-width="1.8" stroke-linecap="round"/>`, `${lg(p+"b","#082f49","#064e3b")}${lg(p+"a","#34d399","#22d3ee")}`);
       case "sparkles": return renderPackShell(pk, p, "sparkles", pal[0], pal[1], pal[2], `<g class="si-twinkle"><path d="M12 4.2l1.6 4.8L18.4 10.6l-4.8 1.6L12 17l-1.6-4.8-4.8-1.6 4.8-1.6L12 4.2Z" fill="url(#${p}s)"/><path d="M17.8 14.2l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" fill="url(#${p}c)"/></g>`, `${lg(p+"b","#3b0764","#1e1b4b")}${lg(p+"s","#fde047","#f472b6")}${lg(p+"c","#38bdf8","#818cf8")}`);
+      case "books": return renderPackShell(pk, p, "books", pal[0], pal[1], pal[2], `<g class="si-pages"><rect x="4.6" y="6.2" width="4.0" height="11.4" rx="1" fill="url(#${p}b1)"/><rect x="5.4" y="8.2" width="2.4" height="0.9" rx="0.4" fill="#ffffff" fill-opacity="0.72"/><rect x="10.0" y="4.8" width="4.0" height="12.8" rx="1" fill="url(#${p}b2)"/><rect x="10.8" y="7.0" width="2.4" height="0.9" rx="0.4" fill="#fef08a"/><rect x="15.4" y="7.2" width="4.0" height="10.4" rx="1" fill="url(#${p}b3)"/><rect x="16.2" y="9.2" width="2.4" height="0.9" rx="0.4" fill="#ffffff" fill-opacity="0.72"/><rect x="4.0" y="18.0" width="16.0" height="1.8" rx="0.9" fill="#e2e8f0" fill-opacity="0.9"/></g>`, `${lg(p+"b1","#60a5fa","#2563eb")}${lg(p+"b2","#c084fc","#6d28d9")}${lg(p+"b3","#34d399","#059669")}`);
+      case "star": return renderPackShell(pk, p, "star", pal[0], pal[1], pal[2], `<g class="si-twinkle"><polygon points="12.0,4.2 14.3,8.9 19.4,9.6 15.7,13.2 16.6,18.4 12.0,15.9 7.4,18.4 8.3,13.2 4.6,9.6 9.7,8.9" fill="url(#${p}st)" stroke="#fef9c3" stroke-width="0.75" stroke-linejoin="round"/><polygon points="12.0,6.2 13.5,9.4 17.0,9.9 12.0,12.2" fill="#ffffff" fill-opacity="0.30"/></g>`, `${lg(p+"st","#fde047","#d97706")}`);
+      case "bookmark": return renderPackShell(pk, p, "bookmark", pal[0], pal[1], pal[2], `<g class="si-dip"><path d="M6.8 5.4A1.6 1.6 0 0 1 8.4 3.8h7.2a1.6 1.6 0 0 1 1.6 1.6v14.8L12 16.5l-5.2 3.7V5.4Z" fill="url(#${p}bm)" stroke="#e0f2fe" stroke-width="0.75" stroke-linejoin="round"/><path d="M12 7.8v5.2M9.4 10.4h5.2" stroke="#fde047" stroke-width="1.9" stroke-linecap="round"/></g>`, `${lg(p+"bm","#38bdf8","#4f46e5")}`);
+      case "clock": return renderPackShell(pk, p, "clock", pal[0], pal[1], pal[2], `<g class="si-spin"><circle cx="12" cy="12" r="7.4" fill="url(#${p}ck)" stroke="#fef3c7" stroke-width="1.0"/><circle cx="12" cy="12" r="5.6" fill="#0f172a" fill-opacity="0.72"/><path d="M12 7.8v4.2l2.9 2.0" stroke="#fde047" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="1.1" fill="#ffffff"/></g>`, `${lg(p+"ck","#fbbf24","#ea580c")}`);
+      case "author": return renderPackShell(pk, p, "author", pal[0], pal[1], pal[2], `<g class="si-sheen"><circle cx="12" cy="8.8" r="3.4" fill="url(#${p}ah)" stroke="#ede9fe" stroke-width="0.7"/><path d="M5.6 19.0c0-3.4 2.8-5.8 6.4-5.8s6.4 2.4 6.4 5.8v.6H5.6v-.6Z" fill="url(#${p}ab)" stroke="#e0f2fe" stroke-width="0.6" stroke-linejoin="round"/></g>`, `${lg(p+"ah","#fde68a","#f59e0b")}${lg(p+"ab","#a78bfa","#4f46e5")}`);
+      case "quote": return renderPackShell(pk, p, "quote", pal[0], pal[1], pal[2], `<g class="si-pages"><rect x="4.8" y="5.0" width="14.4" height="14.0" rx="2.6" fill="url(#${p}qc)" stroke="#ccfbf1" stroke-width="0.8"/><path d="M8.0 9.4h8.0M8.0 12.6h8.0M8.0 15.8h5.2" stroke="#f0fdfa" stroke-width="1.7" stroke-linecap="round"/></g>`, `${lg(p+"qc","#2dd4bf","#0284c7")}`);
+      case "bookshelf": return renderPackShell(pk, p, "bookshelf", pal[0], pal[1], pal[2], `<g class="si-flap"><rect x="4.4" y="4.4" width="15.2" height="15.2" rx="2.0" fill="#0f172a" stroke="url(#${p}sf)" stroke-width="1.3"/><rect x="4.8" y="11.3" width="14.4" height="1.4" rx="0.4" fill="url(#${p}sf)"/><rect x="6.4" y="6.0" width="2.4" height="5.3" rx="0.5" fill="#c084fc"/><rect x="9.6" y="6.6" width="2.4" height="4.7" rx="0.5" fill="#38bdf8"/><rect x="12.8" y="5.8" width="2.4" height="5.5" rx="0.5" fill="#34d399"/><rect x="15.8" y="7.0" width="2.0" height="4.3" rx="0.5" fill="#fbbf24"/><rect x="6.4" y="13.4" width="2.6" height="4.8" rx="0.5" fill="#fb7185"/><rect x="9.8" y="14.0" width="2.4" height="4.2" rx="0.5" fill="#60a5fa"/><rect x="13.0" y="13.2" width="2.6" height="5.0" rx="0.5" fill="#fde047"/></g>`, `${lg(p+"sf","#fbbf24","#d97706")}`);
+      case "guide": return renderPackShell(pk, p, "guide", pal[0], pal[1], pal[2], `<g class="si-pulse"><circle cx="12" cy="12" r="7.5" fill="url(#${p}gd)" stroke="#e0f2fe" stroke-width="0.9"/><circle cx="12" cy="8.0" r="1.25" fill="#fef08a"/><rect x="10.8" y="10.8" width="2.4" height="5.8" rx="1.1" fill="#ffffff"/></g>`, `${lg(p+"gd","#38bdf8","#2563eb")}`);
+      case "sidebar": return renderPackShell(pk, p, "sidebar", pal[0], pal[1], pal[2], `<g class="si-nudge"><rect x="4.0" y="5.2" width="16.0" height="13.6" rx="2.2" fill="#0f172a" stroke="url(#${p}sb)" stroke-width="1.25"/><rect x="4.8" y="6.0" width="5.2" height="12.0" rx="1.2" fill="url(#${p}sbl)"/><path d="M12.2 9.2h5.2M12.2 12.2h5.2M12.2 15.2h3.6" stroke="#bae6fd" stroke-width="1.35" stroke-linecap="round"/></g>`, `${lg(p+"sb","#60a5fa","#22d3ee")}${lg(p+"sbl","#38bdf8","#4f46e5")}`);
+      case "plus": return renderPackShell(pk, p, "plus", pal[0], pal[1], pal[2], `<g class="si-zoom"><path d="M12 6.0v12.0M6.0 12h12.0" stroke="url(#${p}pl)" stroke-width="3.2" stroke-linecap="round"/><path d="M12 6.0v12.0M6.0 12h12.0" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" stroke-opacity="0.82"/></g>`, `${lg(p+"pl","#a7f3d0","#22d3ee")}`);
+      case "menu": return renderPackShell(pk, p, "menu", pal[0], pal[1], pal[2], `<g class="si-sheen"><rect x="5.4" y="6.5" width="13.2" height="2.4" rx="1.2" fill="url(#${p}m1)"/><rect x="5.4" y="10.8" width="13.2" height="2.4" rx="1.2" fill="url(#${p}m2)"/><rect x="5.4" y="15.1" width="13.2" height="2.4" rx="1.2" fill="url(#${p}m3)"/></g>`, `${lg(p+"m1","#fde047","#fb923c")}${lg(p+"m2","#f472b6","#a855f7")}${lg(p+"m3","#38bdf8","#34d399")}`);
       default: return buildVolumetric("home", uid, pk);
     }
   }
