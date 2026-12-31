@@ -1,4 +1,3 @@
-use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -499,9 +498,12 @@ where
     }
 
     use sha2::{Digest, Sha256};
+    use tokio::io::AsyncWriteExt;
     let mut hasher = Sha256::new();
     let total = resp.content_length().unwrap_or(0);
-    let mut file = std::fs::File::create(&part).map_err(|e| format!("Cannot create update file: {e}"))?;
+    let mut file = tokio::fs::File::create(&part)
+        .await
+        .map_err(|e| format!("Cannot create update file: {e}"))?;
     let mut stream = resp.bytes_stream();
     let mut downloaded: u64 = 0;
     let mut last_pct: u8 = 255;
@@ -514,6 +516,7 @@ where
             }
             hasher.update(&bytes);
             file.write_all(&bytes)
+                .await
                 .map_err(|e| format!("Write error: {e}"))?;
             downloaded += bytes.len() as u64;
             let pct = if total > 0 {
@@ -526,34 +529,38 @@ where
                 on_progress(downloaded, total, pct);
             }
         }
-        file.flush().map_err(|e| e.to_string())?;
-        let _ = file.sync_all();
+        file.flush().await.map_err(|e| e.to_string())?;
+        let _ = file.sync_all().await;
         Ok(())
     }
     .await;
     drop(file);
     if let Err(e) = download_res {
-        let _ = std::fs::remove_file(&part);
+        let _ = tokio::fs::remove_file(&part).await;
         return Err(e);
     }
 
     let actual_hex: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if actual_hex != expected_hex {
-        let _ = std::fs::remove_file(&part);
+        let _ = tokio::fs::remove_file(&part).await;
         return Err("SHA-256 verification failed for downloaded update".to_string());
     }
-    if !verify_authenticode(&part) {
-        let _ = std::fs::remove_file(&part);
+    let part_for_verify = part.clone();
+    let sig_ok = tokio::task::spawn_blocking(move || verify_authenticode(&part_for_verify))
+        .await
+        .map_err(|e| format!("Authenticode task failed: {e}"))?;
+    if !sig_ok {
+        let _ = tokio::fs::remove_file(&part).await;
         return Err("Authenticode signature verification failed for downloaded update".to_string());
     }
 
-    if dest.exists() {
-        let _ = std::fs::remove_file(&dest);
+    if tokio::fs::try_exists(&dest).await.unwrap_or(false) {
+        let _ = tokio::fs::remove_file(&dest).await;
     }
-    std::fs::rename(&part, &dest).map_err(|e| {
-        let _ = std::fs::remove_file(&part);
-        format!("Failed to finalize update file: {e}")
-    })?;
+    if let Err(e) = tokio::fs::rename(&part, &dest).await {
+        let _ = tokio::fs::remove_file(&part).await;
+        return Err(format!("Failed to finalize update file: {e}"));
+    }
 
     on_progress(downloaded, total.max(downloaded), 100);
     Ok(dest)

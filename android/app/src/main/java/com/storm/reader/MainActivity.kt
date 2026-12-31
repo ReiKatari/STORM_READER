@@ -67,7 +67,7 @@ class MainActivity : Activity() {
         private const val PREF_LANG = "lang_code"
 
         fun normalizeMonolithTheme(raw: String?): String {
-            val k = (raw ?: "day").trim().lowercase(Locale.ROOT).replace("-", "_")
+            val k = (raw ?: "midnight").trim().lowercase(Locale.ROOT).replace("-", "_")
             return when (k) {
                 "day", "t01", "storm_day" -> "day"
                 "night", "t02", "storm_night" -> "night"
@@ -82,7 +82,7 @@ class MainActivity : Activity() {
                 "cyberpunk_2077", "cyberpunk", "t11", "storm_cyberpunk_2077" -> "cyberpunk_2077"
                 "warhammer_40k", "warhammer", "t12", "storm_warhammer_40k" -> "warhammer_40k"
                 "city", "t13", "storm_city" -> "city"
-                else -> "day"
+                else -> "midnight"
             }
         }
 
@@ -118,7 +118,7 @@ class MainActivity : Activity() {
         val recursive: Boolean
     )
 
-    private var currentThemeId: String = "day"
+    private var currentThemeId: String = "midnight"
     private var currentAccentHex: String = "#8B5CF6"
     private var currentLangCode: String = "en"
     private lateinit var webView: WebView
@@ -212,7 +212,7 @@ class MainActivity : Activity() {
         val langCode = detectOsLanguage()
 
         val prefs = getSharedPreferences(MONOLITH_PREFS, Context.MODE_PRIVATE)
-        currentThemeId = normalizeMonolithTheme(prefs.getString(PREF_THEME, "day"))
+        currentThemeId = normalizeMonolithTheme(prefs.getString(PREF_THEME, "midnight"))
         currentAccentHex = prefs.getString(PREF_ACCENT, "#8B5CF6") ?: "#8B5CF6"
         currentLangCode = prefs.getString(PREF_LANG, detectOsLanguage()) ?: detectOsLanguage()
 

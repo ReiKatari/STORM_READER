@@ -45,6 +45,7 @@ namespace StormReader.Installer
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28)));
+            InstallerForm.PaintOpticalDotGrid(g, this, IsDayTheme);
 
             int offset = _pressed ? 2 : (_hover ? -1 : 0);
             Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
@@ -154,6 +155,7 @@ namespace StormReader.Installer
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28)));
+            InstallerForm.PaintOpticalDotGrid(g, this, IsDayTheme);
 
             int boxSize = 16;
             int by = (Height - boxSize) / 2;
@@ -226,6 +228,7 @@ namespace StormReader.Installer
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28)));
+            InstallerForm.PaintOpticalDotGrid(g, this, IsDayTheme);
 
             int size = 16;
             int cy = (Height - size) / 2;
@@ -352,6 +355,7 @@ namespace StormReader.Installer
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28)));
+            InstallerForm.PaintOpticalDotGrid(g, this, IsDayTheme);
 
             Rectangle rect = new Rectangle(1, 2, Width - 3, Height - 5);
             using var path = InstallerForm.GetRoundedRectPath(rect, 6);
@@ -619,6 +623,7 @@ namespace StormReader.Installer
 
             Color parentBg = InstallerForm.ResolveOpaqueBackColor(Parent, BackColor);
             g.Clear(parentBg);
+            InstallerForm.PaintOpticalDotGrid(g, this, _isDayTheme);
 
             if (Width < 8 || Height < 6) return;
 
@@ -1534,7 +1539,7 @@ namespace StormReader.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM READER";
-        private const string AppVersion = "1.0.34";
+        private const string AppVersion = "1.0.35";
         private const string AppFolderName = "STORM READER";
         private const string ExeName = "STORM READER.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1546,6 +1551,7 @@ namespace StormReader.Installer
         private Panel bodyPanel = null!;
         private Panel bottomPanel = null!;
         private Label lblTitle = null!;
+        private Label lblPrismMeta = null!;
         private Label lblSubtitle = null!;
         private Label lblModeTitle = null!;
         private StormRadioButton rbStandard = null!;
@@ -1570,7 +1576,7 @@ namespace StormReader.Installer
         private readonly List<Font> _chromeFonts = new();
         private readonly Dictionary<int, Font> _dropdownFontCache = new();
         private int _committedLangIndex = 1;
-        private string _committedTheme = "STORM DAY";
+        private string _committedTheme = "STORM MIDNIGHT";
         private int _committedAccentIndex = 0;
         private string _committedFont = "Century Gothic";
         private bool _uiInitialized = false;
@@ -2203,7 +2209,7 @@ namespace StormReader.Installer
             InitializeComponent();
             DetectAndApplyDefaultLanguage();
             ApplyFont("Century Gothic", isPreview: false);
-            ApplyTheme("STORM DAY", isPreview: false);
+            ApplyTheme("STORM MIDNIGHT", isPreview: false);
             ApplyAccent(0, isPreview: false);
             LoadEcosystemAppearanceReadOnly();
             if (!string.IsNullOrWhiteSpace(initialInstallDir))
@@ -2385,7 +2391,7 @@ namespace StormReader.Installer
                 obj["accent"] = AccentHexPalette[Math.Clamp(_committedAccentIndex, 0, AccentHexPalette.Length - 1)].ToLowerInvariant();
                 obj["font"] = _committedFont;
                 obj["language"] = currentPack.Code;
-                obj["design_system"] = "STORM MONOLITH";
+                obj["design_system"] = "STORM PRISM";
                 obj["design_system_version"] = "4.0.0";
                 obj["source_app"] = "STORM READER Installer";
                 obj["updated_by"] = "STORM READER Installer";
@@ -2733,6 +2739,37 @@ namespace StormReader.Installer
             base.WndProc(ref m);
         }
 
+        internal const int OpticalDotGridStepPx = 22;
+
+        internal static void PaintOpticalDotGrid(Graphics g, Control ctrl, bool isLight)
+        {
+            if (ctrl == null || ctrl.ClientSize.Width <= 0 || ctrl.ClientSize.Height <= 0) return;
+            Form? f = ctrl.FindForm();
+            int offX = 0;
+            int offY = 0;
+            if (f != null && f != ctrl)
+            {
+                Point pCtrl = ctrl.PointToScreen(Point.Empty);
+                Point pForm = f.PointToScreen(Point.Empty);
+                offX = pCtrl.X - pForm.X;
+                offY = pCtrl.Y - pForm.Y;
+            }
+            int step = OpticalDotGridStepPx;
+            int startX = (((11 - offX) % step) + step) % step;
+            int startY = (((11 - offY) % step) + step) % step;
+            Color dotCol = isLight ? Color.FromArgb(18, 15, 23, 42) : Color.FromArgb(14, 255, 255, 255);
+            using var dotBrush = new SolidBrush(dotCol);
+            int w = ctrl.ClientSize.Width;
+            int h = ctrl.ClientSize.Height;
+            for (int y = startY; y < h; y += step)
+            {
+                for (int x = startX; x < w; x += step)
+                {
+                    g.FillRectangle(dotBrush, x, y, 2, 2);
+                }
+            }
+        }
+
         public static Color ResolveOpaqueBackColor(Control? control, Color fallback)
         {
             for (Control? cur = control; cur != null; cur = cur.Parent)
@@ -2784,7 +2821,11 @@ namespace StormReader.Installer
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                // STORM MONOLITH ambient radial accent tint + top glass rim
+                e.Graphics.Clear(ResolveOpaqueBackColor(headerPanel.Parent, headerPanel.BackColor));
+                using (var bgBrush = new SolidBrush(headerPanel.BackColor))
+                    e.Graphics.FillRectangle(bgBrush, headerPanel.ClientRectangle);
+                PaintOpticalDotGrid(e.Graphics, headerPanel, isDayTheme);
+                // STORM PRISM ambient radial accent tint + 1px specular rim
                 using (var glowPath = new GraphicsPath())
                 {
                     glowPath.AddEllipse(-60, -70, 520, 210);
@@ -2799,9 +2840,12 @@ namespace StormReader.Installer
                 {
                     e.Graphics.DrawImage(_headerLogoBitmap, new Rectangle(20, 18, 54, 54));
                 }
+                using (var rim = new Pen(Color.FromArgb(isDayTheme ? 150 : 48, 255, 255, 255), 1f))
+                    e.Graphics.DrawLine(rim, 0, 0, headerPanel.Width, 0);
                 using var p = new Pen(currentAccent, 2f);
                 e.Graphics.DrawLine(p, 0, headerPanel.Height - 1, headerPanel.Width, headerPanel.Height - 1);
             };
+            typeof(Panel).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(headerPanel, true, null);
 
             lblTitle = new Label
             {
@@ -2859,7 +2903,7 @@ namespace StormReader.Installer
                 ApplyTheme(cmbTheme.Items[idx]?.ToString() ?? _committedTheme, isPreview: true);
             cmbTheme.CommittedIndexChanged += idx =>
             {
-                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "STORM DAY";
+                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "STORM MIDNIGHT";
                 ApplyTheme(_committedTheme, isPreview: false);
                 WriteExplicitEcosystemProfile();
             };
@@ -2925,19 +2969,11 @@ namespace StormReader.Installer
             };
             bodyPanel.Paint += (s, e) =>
             {
-                // STORM MONOLITH 22x22 px optical dot-field
-                Color dotCol = isDayTheme ? Color.FromArgb(18, 15, 23, 42) : Color.FromArgb(14, 255, 255, 255);
-                using var dotBrush = new SolidBrush(dotCol);
-                int w = bodyPanel.ClientSize.Width;
-                int h = bodyPanel.ClientSize.Height;
-                for (int y = 11; y < h; y += 22)
-                {
-                    for (int x = 11; x < w; x += 22)
-                    {
-                        e.Graphics.FillRectangle(dotBrush, x, y, 2, 2);
-                    }
-                }
+                // STORM PRISM 22x22 px phase-aligned optical dot-field (Law 89 / DEF-043)
+                e.Graphics.Clear(ResolveOpaqueBackColor(bodyPanel.Parent, bodyPanel.BackColor));
+                PaintOpticalDotGrid(e.Graphics, bodyPanel, isDayTheme);
             };
+            typeof(Panel).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(bodyPanel, true, null);
 
             lblModeTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblModeTitle);
@@ -3024,7 +3060,29 @@ namespace StormReader.Installer
             };
             this.Controls.Add(bodyPanel);
 
-            bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(20, 16, 38) };
+            bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(18, 16, 48) };
+            bottomPanel.Paint += (s, e) =>
+            {
+                e.Graphics.Clear(ResolveOpaqueBackColor(bottomPanel.Parent, bottomPanel.BackColor));
+                using (var bgBrush = new SolidBrush(bottomPanel.BackColor))
+                    e.Graphics.FillRectangle(bgBrush, bottomPanel.ClientRectangle);
+                PaintOpticalDotGrid(e.Graphics, bottomPanel, isDayTheme);
+                using var rim = new Pen(Color.FromArgb(isDayTheme ? 120 : 42, 255, 255, 255), 1f);
+                e.Graphics.DrawLine(rim, 0, 0, bottomPanel.Width, 0);
+            };
+            typeof(Panel).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(bottomPanel, true, null);
+            lblPrismMeta = new Label
+            {
+                Text = $"STORM PRISM | {AppVersion} | STORM TEAM",
+                Font = new Font("Century Gothic", 8.2f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(185, 198, 224),
+                AutoSize = false,
+                Size = new Size(480, 22),
+                Location = new Point(22, 21),
+                TextAlign = ContentAlignment.MiddleLeft,
+                UseMnemonic = false
+            };
+            bottomPanel.Controls.Add(lblPrismMeta);
             btnCancel = new VolumetricButton { Location = new Point(516, 13), Size = new Size(130, 38), ForeColor = Color.White };
             btnCancel.Click += (s, e) => this.Close();
             bottomPanel.Controls.Add(btnCancel);
@@ -3106,7 +3164,7 @@ namespace StormReader.Installer
                 "STORM CYBERPUNK 2077" => (Color.FromArgb(8, 7, 12), Color.FromArgb(20, 8, 14), Color.White, Color.FromArgb(29, 12, 20)),
                 "STORM WARHAMMER 40K" => (Color.FromArgb(11, 9, 8), Color.FromArgb(22, 16, 14), Color.White, Color.FromArgb(31, 22, 19)),
                 "STORM CITY" => (Color.FromArgb(185, 195, 209), Color.FromArgb(168, 180, 197), Color.Black, Color.FromArgb(211, 220, 231)),
-                _ => (Color.FromArgb(248, 250, 253), Color.FromArgb(237, 242, 248), Color.Black, Color.White)
+                _ => (Color.FromArgb(10, 9, 28), Color.FromArgb(18, 16, 48), Color.White, Color.FromArgb(24, 22, 62))
             };
             currentHeaderBg = hdr;
             currentForeColor = fg;
@@ -3117,6 +3175,7 @@ namespace StormReader.Installer
             lblTitle.ForeColor = fg; lblModeTitle.ForeColor = fg; lblPathTitle.ForeColor = fg; lblOptionsTitle.ForeColor = fg;
             lblDropHint.ForeColor = isDayTheme ? Color.Black : Color.FromArgb(125, 211, 252);
             lblSubtitle.ForeColor = isDayTheme ? Color.Black : DarkSubtitleSecondaryColor;
+            lblPrismMeta.ForeColor = isDayTheme ? Color.Black : DarkSubtitleSecondaryColor;
             txtInstallPath.BackColor = bg;
             txtInstallPath.InputBackColor = inputBg;
             txtInstallPath.IsDayTheme = isDayTheme;

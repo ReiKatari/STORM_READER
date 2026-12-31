@@ -96,7 +96,22 @@ fn default_nav_structure() -> String {
 }
 
 fn default_icon_pack() -> String {
-    "vivid".to_string()
+    "prism_crystal_3d".to_string()
+}
+
+pub fn normalize_icon_pack(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "prism_crystal_3d" => "prism_crystal_3d",
+        "isometric_diorama_3d" => "isometric_diorama_3d",
+        "candy_lacquer_studio" => "candy_lacquer_studio",
+        "stained_glass_facets" => "stained_glass_facets",
+        "cyber_hologram_tube" => "cyber_hologram_tube",
+        "tactile_clay_soft3d" => "tactile_clay_soft3d",
+        "horology_microgear" => "horology_microgear",
+        "obsidian_plasma_core" => "obsidian_plasma_core",
+        _ => "prism_crystal_3d",
+    }
+    .to_string()
 }
 
 fn default_layout_view() -> String {
@@ -176,7 +191,7 @@ pub fn normalize_theme_name(raw: &str) -> String {
         "warhammer_40k" | "warhammer-40k" | "warhammer 40k" | "warhammer40k" | "warhammer"
         | "t12" => "warhammer_40k".to_string(),
         "city" | "t13" => "city".to_string(),
-        _ => "day".to_string(),
+        _ => "midnight".to_string(),
     }
 }
 
@@ -617,13 +632,13 @@ impl Default for SanctuarySettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            theme: "day".to_string(),
+            theme: "midnight".to_string(),
             accent: "#8b5cf6".to_string(),
             font: "Century Gothic".to_string(),
             language: "auto".to_string(),
             ui_scale: 1.0,
             nav_structure: "s1".to_string(),
-            icon_pack: "vivid".to_string(),
+            icon_pack: "prism_crystal_3d".to_string(),
             layout_view: "flagship".to_string(),
             icon_only_nav: false,
             sidebar_width: 268,
@@ -1689,5 +1704,29 @@ mod tests {
         }
         sanitize_parrot_memory(&mut big);
         assert_eq!(big.entries.len(), 32);
+    }
+
+    #[test]
+    fn prism_defaults_and_icon_pack_normalization() {
+        let def = AppSettings::default();
+        assert_eq!(def.theme, "midnight");
+        assert_eq!(def.icon_pack, "prism_crystal_3d");
+        assert_eq!(normalize_theme_name("unknown_theme_xyz"), "midnight");
+        assert_eq!(normalize_theme_name("STORM DAY"), "day");
+        for pack in [
+            "prism_crystal_3d",
+            "isometric_diorama_3d",
+            "candy_lacquer_studio",
+            "stained_glass_facets",
+            "cyber_hologram_tube",
+            "tactile_clay_soft3d",
+            "horology_microgear",
+            "obsidian_plasma_core",
+        ] {
+            assert_eq!(normalize_icon_pack(pack), pack);
+        }
+        for legacy in ["vivid", "minimal", "neon", "glass", "royal", "sovereign_3d", ""] {
+            assert_eq!(normalize_icon_pack(legacy), "prism_crystal_3d");
+        }
     }
 }

@@ -3,14 +3,15 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
-  <meta name="color-scheme" content="only light"/>
-  <meta name="theme-color" content="#f5f7fb"/>
+  <meta name="color-scheme" content="only dark"/>
+  <meta name="theme-color" content="#0a091c"/>
   <title>STORM READER</title>
   <link rel="stylesheet" href="fonts.css"/>
   <link rel="stylesheet" href="storm_hyper_velvet.css"/>
   <link rel="stylesheet" href="styles.css"/>
 </head>
-<body class="theme-day" data-struct="s1" data-icon-pack="vivid" data-layout-view="flagship" data-design-system="STORM MONOLITH">
+<body class="theme-midnight" data-struct="s1" data-icon-pack="prism_crystal_3d" data-layout-view="flagship">
+  <a class="storm-skip-link" href="#mainView" data-i18n="skip_to_content">Перейти к содержимому</a>
   <!-- 8-edge invisible frameless resize grips -->
   <div class="resize-grip rg-n" data-dir="n"></div>
   <div class="resize-grip rg-s" data-dir="s"></div>
@@ -30,29 +31,30 @@
         </button>
         <img class="title-icon" src="/icon.png" alt="STORM READER"/>
         <span class="title-text" id="titleText">STORM READER</span>
+        <span class="tabular mono storm-version-badge" id="stBarVersion" data-app-version="1.0.35">1.0.35</span>
         <button class="update-pill hidden" id="btnUpdatePill" type="button"></button>
       </div>
       <div class="titlebar-drag" id="titleDragMid"></div>
       <div class="titlebar-actions">
-        <button class="tb-sanc-btn" id="btnTitleSanctuary" type="button" data-i18n-title="tip_sanctuary_mode" data-i18n-aria="tip_sanctuary_mode" title="">
+        <button class="tb-sanc-btn" id="btnTitleSanctuary" data-prism-icon="layers" type="button" data-i18n-title="tip_sanctuary_mode" data-i18n-aria="tip_sanctuary_mode" title="">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-amber)" fill-opacity="0.16" stroke="var(--ico-orange)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-amber)"/><rect x="5.5" y="5.2" width="3" height="6.8" rx="0.6" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/><rect x="9.8" y="6.2" width="3" height="5.8" rx="0.6" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-sky)"/><path d="M14.4 5.8l2.6 5.8" stroke="var(--ico-emerald)" stroke-width="2.1"/><rect x="5.5" y="13.8" width="3.2" height="5.2" rx="0.6" fill="var(--ico-cyan)" fill-opacity="0.32" stroke="var(--ico-cyan)"/><rect x="10.2" y="14.5" width="3.2" height="4.5" rx="0.6" fill="var(--ico-rose)" fill-opacity="0.32" stroke="var(--ico-rose)"/><circle cx="17.2" cy="16.4" r="1.7" fill="var(--ico-amber)" fill-opacity="0.45" stroke="var(--ico-amber)"/></svg>
           <span class="tb-sanc-lbl" data-i18n="nav_sanctuary_cta">3D Шкаф</span>
         </button>
-        <button class="tb-search-btn" id="btnCmdPalette" type="button" data-i18n-title="tip_cmd_palette" data-i18n-aria="tip_cmd_palette" title="">
+        <button class="tb-search-btn" id="btnCmdPalette" data-prism-icon="search" type="button" data-i18n-title="tip_cmd_palette" data-i18n-aria="tip_cmd_palette" title="">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><path d="M8.2 8.2a4.5 4.5 0 0 1 5.6 0" stroke="var(--ico-cyan)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-indigo)" stroke-width="2.2"/></svg>
           <span class="tb-search-lbl" data-i18n="cmd_search_short">Поиск</span>
           <kbd class="tb-kbd">Ctrl+K</kbd>
         </button>
-        <button class="tb-icon-btn" id="btnToggleSidebar" type="button" data-i18n-title="tip_toggle_sidebar" data-i18n-aria="tip_toggle_sidebar" title="">
+        <button class="tb-icon-btn" id="btnToggleSidebar" data-prism-icon="home" type="button" data-i18n-title="tip_toggle_sidebar" data-i18n-aria="tip_toggle_sidebar" title="">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><rect x="3" y="4" width="6" height="16" rx="1.5" fill="var(--ico-indigo)" fill-opacity="0.30" stroke="var(--ico-indigo)"/></svg>
         </button>
-        <button class="tb-icon-btn" id="btnCompactMode" type="button" data-i18n-title="tip_compact_mode" data-i18n-aria="tip_compact_mode" title="">
+        <button class="tb-icon-btn" id="btnCompactMode" data-prism-icon="remote" type="button" data-i18n-title="tip_compact_mode" data-i18n-aria="tip_compact_mode" title="">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2" fill="var(--ico-indigo)" fill-opacity="0.20" stroke="var(--ico-indigo)"/><line x1="9.5" y1="6.5" x2="14.5" y2="6.5" stroke="var(--ico-violet)"/><circle cx="12" cy="17.5" r="1.1" fill="var(--ico-sky)" stroke="none"/></svg>
         </button>
-        <button class="tb-icon-btn mobile-only" id="btnMobileAdd" type="button" data-i18n-title="add_books" data-i18n-aria="add_books" title="">
+        <button class="tb-icon-btn mobile-only" id="btnMobileAdd" data-prism-icon="download" type="button" data-i18n-title="add_books" data-i18n-aria="add_books" title="">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="M12 8v8M8 12h8" stroke="var(--ico-lime)"/></svg>
         </button>
-        <button class="tb-icon-btn" id="btnOpenSettings" type="button" data-i18n-title="settings_title" data-i18n-aria="settings_title" title="">
+        <button class="tb-icon-btn" id="btnOpenSettings" data-prism-icon="settings" type="button" data-i18n-title="settings_title" data-i18n-aria="settings_title" title="">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.34" stroke="var(--ico-cyan)"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="var(--ico-violet)" fill-opacity="0.18" stroke="var(--ico-violet)"/></svg>
         </button>
         <div class="win-controls">
@@ -84,42 +86,42 @@
           <div>
             <div class="sidebar-section-head"><span data-i18n="section_library">БИБЛИОТЕКА</span></div>
             <nav class="nav-group" style="margin-top:4px">
-              <button class="nav-pill" data-nav="reading" type="button">
+              <button class="nav-pill" data-nav="reading" data-prism-icon="reader" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6.5A3.5 3.5 0 0 1 12 7.5V20a2.5 2.5 0 0 0-2.5-2.5H2z" fill="var(--ico-cyan)" fill-opacity="0.24" stroke="var(--ico-cyan)"/><path d="M22 4h-6.5A3.5 3.5 0 0 0 12 7.5V20a2.5 2.5 0 0 1 2.5-2.5H22z" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><line x1="5" y1="9" x2="9" y2="9" stroke="var(--ico-amber)"/><line x1="15" y1="9" x2="19" y2="9" stroke="var(--ico-amber)"/></svg>
                 <span class="nav-label" data-i18n="nav_reading">Читаю сейчас</span>
                 <span class="nav-badge" id="badgeReading">0</span>
               </button>
-              <button class="nav-pill active" data-nav="all" type="button">
+              <button class="nav-pill active" data-nav="all" data-prism-icon="home" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" stroke="var(--ico-cyan)"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" fill="var(--ico-violet)" fill-opacity="0.24" stroke="var(--ico-violet)"/><line x1="9" y1="7" x2="16" y2="7" stroke="var(--ico-amber)"/></svg>
                 <span class="nav-label" data-i18n="nav_all">Все книги</span>
                 <span class="nav-badge" id="badgeAll">0</span>
               </button>
-              <button class="nav-pill" data-nav="favorites" type="button">
+              <button class="nav-pill" data-nav="favorites" data-prism-icon="sparkles" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="12" cy="11.5" r="1.5" fill="var(--ico-orange)" stroke="none"/></svg>
                 <span class="nav-label" data-i18n="nav_favorites">Избранное</span>
                 <span class="nav-badge" id="badgeFav">0</span>
               </button>
-              <button class="nav-pill" data-nav="to_read" type="button">
+              <button class="nav-pill" data-nav="to_read" data-prism-icon="tags" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 21l-6-4.5L6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><path d="M12 7.5v5M9.5 10h5" stroke="var(--ico-indigo)"/></svg>
                 <span class="nav-label" data-i18n="nav_toread">Хочу прочитать</span>
                 <span class="nav-badge" id="badgeToRead">0</span>
               </button>
-              <button class="nav-pill" data-nav="postponed" type="button">
+              <button class="nav-pill" data-nav="postponed" data-prism-icon="bell" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-orange)" fill-opacity="0.22" stroke="var(--ico-orange)"/><polyline points="12 6 12 12 16 14" stroke="var(--ico-amber)"/><circle cx="12" cy="12" r="1.2" fill="var(--ico-rose)" stroke="none"/></svg>
                 <span class="nav-label" data-i18n="nav_postponed">Отложено</span>
                 <span class="nav-badge" id="badgePostponed">0</span>
               </button>
-              <button class="nav-pill" data-nav="finished" type="button">
+              <button class="nav-pill" data-nav="finished" data-prism-icon="shield" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><polyline points="22 4 12 14.01 9 11.01" stroke="var(--ico-lime)"/></svg>
                 <span class="nav-label" data-i18n="nav_finished">Прочитано</span>
                 <span class="nav-badge" id="badgeFinished">0</span>
               </button>
-              <button class="nav-pill" data-nav="dropped" type="button">
+              <button class="nav-pill" data-nav="dropped" data-prism-icon="lock" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-pink)" fill-opacity="0.22" stroke="var(--ico-pink)"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" stroke="var(--ico-rose)"/></svg>
                 <span class="nav-label" data-i18n="nav_dropped">Не буду читать</span>
                 <span class="nav-badge" id="badgeDropped">0</span>
               </button>
-              <button class="nav-pill" data-nav="trash" type="button">
+              <button class="nav-pill" data-nav="trash" data-prism-icon="trash" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" stroke="var(--ico-amber)"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" fill="var(--ico-rose)" fill-opacity="0.24" stroke="var(--ico-rose)"/><path d="M10 11v6M14 11v6" stroke="var(--ico-pink)"/></svg>
                 <span class="nav-label" data-i18n="nav_trash">Корзина</span>
                 <span class="nav-badge" id="badgeTrash">0</span>
@@ -130,37 +132,37 @@
           <div>
             <div class="sidebar-section-head"><span data-i18n="section_discover">РАЗДЕЛЫ</span></div>
             <nav class="nav-group" style="margin-top:4px">
-              <button class="nav-pill" data-nav="authors" type="button">
+              <button class="nav-pill" data-nav="authors" data-prism-icon="minerva" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" fill="var(--ico-pink)" fill-opacity="0.22" stroke="var(--ico-pink)"/><circle cx="12" cy="7" r="4" fill="var(--ico-violet)" fill-opacity="0.26" stroke="var(--ico-violet)"/></svg>
                 <span class="nav-label" data-i18n="nav_authors">Авторы</span>
               </button>
-              <button class="nav-pill" data-nav="series" type="button">
+              <button class="nav-pill" data-nav="series" data-prism-icon="layers" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" fill="var(--ico-indigo)" fill-opacity="0.28" stroke="var(--ico-indigo)"/><polyline points="2 12 12 17 22 12" stroke="var(--ico-violet)"/><polyline points="2 17 12 22 22 17" stroke="var(--ico-sky)"/></svg>
                 <span class="nav-label" data-i18n="nav_series">Серии</span>
               </button>
-              <button class="nav-pill" data-nav="folders" type="button">
+              <button class="nav-pill" data-nav="folders" data-prism-icon="folder" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="8" y1="13" x2="16" y2="13" stroke="var(--ico-orange)"/></svg>
                 <span class="nav-label" data-i18n="nav_folders">Папки</span>
               </button>
-              <button class="nav-pill" data-nav="quotes" type="button">
+              <button class="nav-pill" data-nav="quotes" data-prism-icon="legal" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" fill="var(--ico-teal)" fill-opacity="0.24" stroke="var(--ico-teal)"/><line x1="8" y1="8.5" x2="16" y2="8.5" stroke="var(--ico-cyan)"/><line x1="8" y1="12" x2="13" y2="12" stroke="var(--ico-sky)"/></svg>
                 <span class="nav-label" data-i18n="nav_quotes">Цитаты и заметки</span>
                 <span class="nav-badge" id="badgeQuotes">0</span>
               </button>
-              <button class="nav-pill" data-nav="stats" type="button">
+              <button class="nav-pill" data-nav="stats" data-prism-icon="chart" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7" rx="1" fill="var(--ico-cyan)" fill-opacity="0.26" stroke="var(--ico-cyan)"/><rect x="10" y="4" width="4" height="16" rx="1" fill="var(--ico-emerald)" fill-opacity="0.26" stroke="var(--ico-emerald)"/><rect x="16" y="9" width="4" height="11" rx="1" fill="var(--ico-lime)" fill-opacity="0.26" stroke="var(--ico-lime)"/></svg>
                 <span class="nav-label" data-i18n="nav_stats">Статистика</span>
               </button>
-              <button class="nav-pill" data-nav="publish" type="button">
+              <button class="nav-pill" data-nav="publish" data-prism-icon="cloud" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" fill="var(--ico-cyan)" fill-opacity="0.24" stroke="var(--ico-cyan)"/><path d="M12 12v9" stroke="var(--ico-sky)"/><path d="m16 16-4-4-4 4" stroke="var(--ico-indigo)"/></svg>
                 <span class="nav-label" data-i18n="nav_publish">Публикация</span>
               </button>
-              <button class="nav-pill nav-pill-sanctuary" data-nav="sanctuary" type="button" data-i18n-title="tip_sanctuary_mode">
+              <button class="nav-pill nav-pill-sanctuary" data-nav="sanctuary" data-prism-icon="emulator" type="button" data-i18n-title="tip_sanctuary_mode">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-amber)" fill-opacity="0.16" stroke="var(--ico-orange)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-amber)"/><rect x="5.5" y="5.2" width="3" height="6.8" rx="0.6" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/><rect x="9.8" y="6.2" width="3" height="5.8" rx="0.6" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-sky)"/><path d="M14.4 5.8l2.6 5.8" stroke="var(--ico-emerald)" stroke-width="2.1"/><rect x="5.5" y="13.8" width="3.2" height="5.2" rx="0.6" fill="var(--ico-cyan)" fill-opacity="0.32" stroke="var(--ico-cyan)"/><rect x="10.2" y="14.5" width="3.2" height="4.5" rx="0.6" fill="var(--ico-rose)" fill-opacity="0.32" stroke="var(--ico-rose)"/><circle cx="17.2" cy="16.4" r="1.7" fill="var(--ico-amber)" fill-opacity="0.45" stroke="var(--ico-amber)"/></svg>
                 <span class="nav-label" data-i18n="nav_sanctuary">Живой кабинет</span>
                 <span class="nav-badge nav-badge-3d">3D</span>
               </button>
-              <button class="nav-pill" data-nav="guide" type="button">
+              <button class="nav-pill" data-nav="guide" data-prism-icon="database" type="button">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" fill="var(--ico-teal)" fill-opacity="0.24" stroke="var(--ico-teal)"/></svg>
                 <span class="nav-label" data-i18n="nav_guide">Инструкция</span>
               </button>
@@ -170,7 +172,7 @@
           <div>
             <div class="sidebar-section-head">
               <span data-i18n="section_collections">КОЛЛЕКЦИИ</span>
-              <button class="storm-sq-btn storm-sq-sm storm-sq-add" id="btnNewCollectionSide" type="button" data-i18n-title="new_collection" data-i18n-aria="new_collection" title="">
+              <button class="storm-sq-btn storm-sq-sm storm-sq-add" id="btnNewCollectionSide" data-prism-icon="sparkles" data-prism-size="14" type="button" data-i18n-title="new_collection" data-i18n-aria="new_collection" title="">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="M12 8v8M8 12h8" stroke="var(--ico-cyan)"/></svg>
               </button>
             </div>
@@ -179,15 +181,15 @@
         </div>
 
         <div class="sidebar-footer">
-          <button class="btn-3d btn-primary full-width" id="btnAddBooks" type="button" data-i18n-title="add_books">
+          <button class="btn-3d btn-primary full-width" id="btnAddBooks" data-prism-icon="download" data-prism-size="18" type="button" data-i18n-title="add_books">
             <svg class="storm-ico" data-solid-btn-icon="1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
             <span class="sb-btn-text" data-i18n="add_books">Добавить книги</span>
           </button>
-          <button class="btn-3d btn-ghost btn-sm full-width" id="btnScanFolder" type="button" data-i18n-title="scan_folder">
+          <button class="btn-3d btn-ghost btn-sm full-width" id="btnScanFolder" data-prism-icon="folder" data-prism-size="16" type="button" data-i18n-title="scan_folder">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4.5l2 2.5H18a2 2 0 0 1 2 2z" fill="var(--ico-orange)" fill-opacity="0.22" stroke="var(--ico-orange)"/><path d="M11 11v6M8 14h6" stroke="var(--ico-amber)"/></svg>
             <span class="sb-btn-text" data-i18n="scan_folder">Сканировать папку</span>
           </button>
-          <button class="btn-3d btn-ghost btn-sm full-width" id="btnSyncFolders" type="button" data-i18n-title="sync_folders_btn">
+          <button class="btn-3d btn-ghost btn-sm full-width" id="btnSyncFolders" data-prism-icon="sync" data-prism-size="16" type="button" data-i18n-title="sync_folders_btn">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" stroke="var(--ico-cyan)"/><path d="M3 3v5h5" stroke="var(--ico-sky)"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" stroke="var(--ico-emerald)"/><path d="M16 16h5v5" stroke="var(--ico-teal)"/></svg>
             <span class="sb-btn-text" data-i18n="sync_folders_btn">Синхронизировать папки</span>
           </button>
@@ -201,19 +203,19 @@
 
       <!-- Mobile Floating Glass Bottom Spatial Dock -->
       <nav class="mobile-dock" id="mobileBottomDock" role="tablist" data-i18n-aria="mobile_nav_menu" aria-label="">
-        <button class="mdock-btn active" role="tab" aria-selected="true" data-mdock="all" type="button">
+        <button class="mdock-btn active" role="tab" aria-selected="true" data-mdock="all" data-prism-icon="home" data-prism-size="18" type="button">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" stroke="var(--ico-cyan)"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" fill="var(--ico-violet)" fill-opacity="0.24" stroke="var(--ico-violet)"/><line x1="9" y1="7" x2="16" y2="7" stroke="var(--ico-amber)"/></svg>
           <span data-i18n="mobile_nav_library">Библиотека</span>
         </button>
-        <button class="mdock-btn" role="tab" aria-selected="false" data-mdock="reading" type="button">
+        <button class="mdock-btn" role="tab" aria-selected="false" data-mdock="reading" data-prism-icon="reader" data-prism-size="18" type="button">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6.5A3.5 3.5 0 0 1 12 7.5V20a2.5 2.5 0 0 0-2.5-2.5H2z" fill="var(--ico-cyan)" fill-opacity="0.24" stroke="var(--ico-cyan)"/><path d="M22 4h-6.5A3.5 3.5 0 0 0 12 7.5V20a2.5 2.5 0 0 1 2.5-2.5H22z" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><line x1="5" y1="9" x2="9" y2="9" stroke="var(--ico-amber)"/><line x1="15" y1="9" x2="19" y2="9" stroke="var(--ico-amber)"/></svg>
           <span data-i18n="mobile_nav_reading">Читаю</span>
         </button>
-        <button class="mdock-btn" role="tab" aria-selected="false" data-mdock="collections" type="button">
+        <button class="mdock-btn" role="tab" aria-selected="false" data-mdock="collections" data-prism-icon="layers" data-prism-size="18" type="button">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" fill="var(--ico-indigo)" fill-opacity="0.28" stroke="var(--ico-indigo)"/><polyline points="2 12 12 17 22 12" stroke="var(--ico-violet)"/><polyline points="2 17 12 22 22 17" stroke="var(--ico-sky)"/></svg>
           <span data-i18n="mobile_nav_collections">Коллекции</span>
         </button>
-        <button class="mdock-btn" role="tab" aria-selected="false" data-mdock="publish" type="button">
+        <button class="mdock-btn" role="tab" aria-selected="false" data-mdock="publish" data-prism-icon="cloud" data-prism-size="18" type="button">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" fill="var(--ico-cyan)" fill-opacity="0.24" stroke="var(--ico-cyan)"/><path d="M12 12v9" stroke="var(--ico-sky)"/><path d="m16 16-4-4-4 4" stroke="var(--ico-indigo)"/></svg>
           <span data-i18n="mobile_nav_publish">Публикация</span>
         </button>
@@ -230,7 +232,7 @@
       <section class="sanctuary-book-shell hidden" id="sanctuaryBookShell" role="region" aria-label="3D Open Book"></section>
 
       <!-- Reader Workspace Overlay (Multi-Book Tabs) -->
-      <section class="reader-shell paper-sync hidden" id="readerShell">
+      <section class="reader-shell paper-sync hidden" id="readerShell" data-allow-copy="1">
         <header class="reader-topbar" id="readerTopbar">
           <button class="reader-btn" id="btnReaderBack" type="button">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" stroke="var(--ico-sky)"/><polyline points="12 19 5 12 12 5" stroke="var(--ico-cyan)"/><line x1="4" y1="6" x2="4" y2="18" stroke="var(--ico-indigo)"/></svg>
@@ -353,7 +355,7 @@
       </section>
     </div>
 
-    <!-- Canonical 28px 3-Zone STORM MONOLITH Statusbar -->
+    <!-- Canonical 28px 3-Zone STORM PRISM Statusbar -->
     <footer class="statusbar desktop-only" id="appStatusbar" role="status" aria-live="polite">
       <div class="sb-zone sb-left">
         <span class="sb-dot"></span>
@@ -366,13 +368,13 @@
         <span id="stBarContext">STORM READER</span>
       </div>
       <div class="sb-zone sb-right">
-        <span id="stBarTheme" class="tabular">STORM DAY</span>
-        <span class="sb-sep">|</span>
-        <span class="tabular" id="stBarDesign">STORM MONOLITH</span>
-        <span class="sb-sep">|</span>
-        <span class="tabular mono" id="stBarVersion">1.0.34</span>
+        <span id="stBarTheme" class="tabular">STORM MIDNIGHT</span>
+        <span class="hidden" data-settings-panel="1"><span class="tabular storm-design-badge" id="stBarDesign" data-design-system="STORM PRISM">STORM PRISM</span></span>
       </div>
     </footer>
+    <div class="storm-legal-footer" id="stormLegalFooter">
+      <span class="storm-legal-copy" data-i18n="legal_footer_rights">Разработано STORM TEAM | © 2026 STORM TEAM. Все права защищены.</span>
+    </div>
   </div>
 
   <!-- Dynamic Modal Container -->
@@ -405,6 +407,7 @@
 
   <script src="vendor/djvu.js"></script>
   <script src="storm_uniform_icon_grid.js"></script>
+  <script src="storm_prism.js"></script>
   <script src="i18n.js"></script>
   <script src="guide.js"></script>
   <script src="soundscape.js"></script>

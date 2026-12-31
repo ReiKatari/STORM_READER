@@ -583,11 +583,16 @@
             box.scrollTop = Math.floor((box.scrollHeight - box.clientHeight) * tab.scrollRatio);
           }
         });
+        let scrollRaf = 0;
         box.addEventListener("scroll", () => {
-          const max = Math.max(1, box.scrollHeight - box.clientHeight);
-          tab.scrollRatio = Math.min(1, Math.max(0, box.scrollTop / max));
-          this.updateBottomBar(tab);
-        });
+          if (scrollRaf) return;
+          scrollRaf = requestAnimationFrame(() => {
+            scrollRaf = 0;
+            const max = Math.max(1, box.scrollHeight - box.clientHeight);
+            tab.scrollRatio = Math.min(1, Math.max(0, box.scrollTop / max));
+            this.updateBottomBar(tab);
+          });
+        }, { passive: true });
       } else {
         root.innerHTML = `<div class="reader-content-paged" id="rPagedBox"><div class="reader-cols-clip"><div class="reader-columns reader-prose ${mode === "spread" ? "spread-2" : ""}" id="rCols">${htmlWithHighlights}</div></div></div>`;
         this.bindColumnImageRecalc(tab, mode === "spread" ? 2 : 1);

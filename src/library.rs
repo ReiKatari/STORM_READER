@@ -1294,7 +1294,10 @@ pub fn recompute_streaks(stats: &mut ReadingStats) {
 
     let today = Local::now().date_naive();
     let yesterday = today - Duration::days(1);
-    let last = *active_dates.last().unwrap();
+    let Some(&last) = active_dates.last() else {
+        stats.current_streak_days = 0;
+        return;
+    };
     if last != today && last != yesterday {
         stats.current_streak_days = 0;
     } else {
@@ -1621,5 +1624,13 @@ mod tests {
 
         storage::clear_data_dir_override();
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn recompute_streaks_handles_empty_dates_without_panic() {
+        let mut st = ReadingStats::default();
+        st.current_streak_days = 5;
+        recompute_streaks(&mut st);
+        assert_eq!(st.current_streak_days, 0);
     }
 }

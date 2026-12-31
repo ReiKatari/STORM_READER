@@ -21,7 +21,7 @@
   }
 
   function normalizeThemeId(rawId) {
-    const raw0 = String(rawId || "day").trim().toLowerCase();
+    const raw0 = String(rawId || "midnight").trim().toLowerCase();
     const raw = raw0
       .replace(/^storm[\s_-]+/, "")
       .replace(/^theme-/, "")
@@ -37,7 +37,22 @@
     const mapped = legacy[raw] || raw;
     const list = window.STORM_THEMES || [];
     if (!list.length || list.some((t) => t.id === mapped)) return mapped;
-    return "day";
+    return "midnight";
+  }
+
+  const PRISM_ICON_PACKS = [
+    "prism_crystal_3d",
+    "isometric_diorama_3d",
+    "candy_lacquer_studio",
+    "stained_glass_facets",
+    "cyber_hologram_tube",
+    "tactile_clay_soft3d",
+    "horology_microgear",
+    "obsidian_plasma_core",
+  ];
+  function normalizeIconPack(rawPack) {
+    const p = String(rawPack || "").trim().toLowerCase();
+    return PRISM_ICON_PACKS.includes(p) ? p : "prism_crystal_3d";
   }
 
   function normalizeBookTitle(raw) {
@@ -162,17 +177,17 @@
 
   const APP = {
     state: {
-      version: "1.0.34",
+      version: "1.0.35",
       platform: "windows",
       os_language: "",
       settings: {
-        theme: "day",
+        theme: "midnight",
         accent: "#8b5cf6",
         font: "Century Gothic",
         language: "auto",
         ui_scale: 1.0,
         nav_structure: "s1",
-        icon_pack: "vivid",
+        icon_pack: "prism_crystal_3d",
         layout_view: "flagship",
         icon_only_nav: false,
         sidebar_width: 268,
@@ -774,13 +789,13 @@
       const isAnd = this.isAndroid();
       const isLs = this.isMobileLandscape();
       const themeSig = [
-        s.theme || "day",
+        s.theme || "midnight",
         s.accent || "",
         s.font || "",
         lang,
         s.ui_scale || 0,
         s.nav_structure || "s1",
-        s.icon_pack || "vivid",
+        normalizeIconPack(s.icon_pack),
         s.layout_view || "flagship",
         s.icon_only_nav ? 1 : 0,
         s.sidebar_collapsed ? 1 : 0,
@@ -830,14 +845,17 @@
       document.documentElement.style.setProperty("--st-glass-blur", glassBlur + "px");
       document.body.classList.toggle("st-no-glass", s.glass_enabled === false);
       document.body.classList.toggle("st-no-dots", s.dot_grid_enabled === false);
-      document.body.dataset.designSystem = "STORM MONOLITH";
+      document.body.removeAttribute("data-design-system");
       document.body.dataset.struct = s.nav_structure || "s1";
-      document.body.dataset.iconPack = s.icon_pack || "vivid";
+      document.body.dataset.iconPack = normalizeIconPack(s.icon_pack);
       document.body.dataset.layoutView = s.layout_view || "flagship";
       const stThNow = document.getElementById("stBarTheme");
-      if (stThNow) stThNow.textContent = activeThemeObj ? activeThemeObj.label : "STORM DAY";
+      if (stThNow) stThNow.textContent = activeThemeObj ? activeThemeObj.label : "STORM MIDNIGHT";
       const stDes = document.getElementById("stBarDesign");
-      if (stDes) stDes.textContent = "STORM MONOLITH";
+      if (stDes) stDes.textContent = "STORM PRISM";
+      const modalBlurPx = Math.max(10, Math.min(28, glassBlur));
+      document.documentElement.style.setProperty("--st-modal-blur", modalBlurPx + "px");
+      this.refreshPrismIcons(normalizeIconPack(s.icon_pack));
       if (window.StormAndroid && window.StormAndroid.setSystemBarTheme && activeThemeObj) {
         try {
           window.StormAndroid.setSystemBarTheme(activeThemeObj.bg || "#f8fafd", Boolean(activeThemeObj.isLight));
@@ -970,15 +988,27 @@
       const listEl = document.getElementById("hypHorizList");
       if (!listEl) return;
       const srcPills = document.querySelectorAll(".sidebar .nav-pill[data-nav]");
+      const api = window.STORM_PRISM && (window.STORM_PRISM.PrismIcons || window.STORM_PRISM.SovereignIcons);
+      const pk = normalizeIconPack(this.state && this.state.settings && this.state.settings.icon_pack);
       const html = [];
       srcPills.forEach((p) => {
         const navId = p.dataset.nav;
+        const prismKey = p.getAttribute("data-prism-icon") || "";
         const ico = p.querySelector("svg");
+        let icoHtml = "";
+        if (prismKey && api && typeof api.render === "function") {
+          icoHtml = api.render(prismKey, 17, pk);
+        } else if (ico) {
+          const cl = ico.cloneNode(true);
+          cl.querySelectorAll("defs, [id]").forEach((n) => n.removeAttribute("id"));
+          icoHtml = cl.outerHTML;
+        }
         const lbl = p.querySelector(".nav-label");
         const badge = p.querySelector(".nav-badge");
         const txt = lbl ? lbl.textContent.trim() : navId;
         const isActive = navId === this.nav || (navId === "series" && this.nav.startsWith("ser:"));
-        html.push(`<button class="nav-pill ${isActive ? "active" : ""}" data-hnav="${this.esc(navId)}" data-tip="${this.esc(txt)}" title="${this.esc(txt)}" type="button">${ico ? ico.outerHTML : ""}<span class="nav-label">${this.esc(txt)}</span>${badge ? `<span class="nav-badge">${this.esc(badge.textContent)}</span>` : ""}</button>`);
+        const prismAttr = prismKey ? ` data-prism-icon="${this.esc(prismKey)}" data-prism-size="17"` : "";
+        html.push(`<button class="nav-pill ${isActive ? "active" : ""}" data-hnav="${this.esc(navId)}"${prismAttr} data-tip="${this.esc(txt)}" title="${this.esc(txt)}" type="button">${icoHtml}<span class="nav-label">${this.esc(txt)}</span>${badge ? `<span class="nav-badge">${this.esc(badge.textContent)}</span>` : ""}</button>`);
       });
       listEl.innerHTML = html.join("");
       listEl.querySelectorAll("[data-hnav]").forEach((btn) => {
@@ -1042,7 +1072,11 @@
         stTh.textContent = thObj ? thObj.label : "STORM DAY";
       }
       const stVer = document.getElementById("stBarVersion");
-      if (stVer) stVer.textContent = String(this.state.version || "1.0.34").replace(/^[vV]/, "");
+      if (stVer) {
+        const cleanVer = String(this.state.version || "1.0.35").replace(/^[vV]/, "");
+        stVer.textContent = cleanVer;
+        stVer.setAttribute("data-app-version", cleanVer);
+      }
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -3555,7 +3589,7 @@
             <div class="pub-error-head">
               <strong class="pub-error-title">${this.esc(this.t("sp_push_error_title"))}</strong>
               <button class="pub-error-close" id="btnPubDismissErr" type="button" title="${this.esc(this.t("close"))}" aria-label="${this.esc(this.t("close"))}">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor"/><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-pink)"/></svg>
               </button>
             </div>
             <div class="pub-error-msg" id="pubErrorMsg">${this.esc(this.pub.lastError)}</div>
@@ -4212,7 +4246,7 @@
       if (window.StormContextMenu && typeof window.StormContextMenu.close === "function") window.StormContextMenu.close();
       const cols = this.state.collections || [];
       const authors = (b.authors || []).join(", ") || "-";
-      const cov = b.has_cover ? `<img class="bm-cover" src="/api/cover/${encodeURIComponent(b.id)}?v=${this._coverEpoch}" alt=""/>` : `<div class="bm-cover bm-cov-empty">${this.esc(String(b.format || "").toUpperCase())}</div>`;
+      const cov = b.has_cover ? `<img class="bm-cover" src="/api/cover/${encodeURIComponent(b.id)}?v=${this._coverEpoch}" alt="" loading="lazy" decoding="async"/>` : `<div class="bm-cover bm-cov-empty">${this.esc(String(b.format || "").toUpperCase())}</div>`;
       this.openModal(`<div class="modal-head book-menu-head">
           ${cov}
           <div class="bm-meta">
@@ -4332,6 +4366,28 @@
       });
     },
 
+    refreshPrismIcons(packId, root) {
+      const api = window.STORM_PRISM && (window.STORM_PRISM.PrismIcons || window.STORM_PRISM.SovereignIcons);
+      if (!api || typeof api.render !== "function") return;
+      const pk = normalizeIconPack(packId || (this.state && this.state.settings && this.state.settings.icon_pack));
+      const scope = root || document;
+      scope.querySelectorAll("[data-prism-icon]").forEach((el) => {
+        const key = el.getAttribute("data-prism-icon");
+        if (!key) return;
+        const size = Number(el.getAttribute("data-prism-size")) || (el.classList.contains("nav-pill") ? 17 : 18);
+        const existing = el.querySelector(":scope > svg");
+        if (existing && existing.getAttribute("data-storm-icon") === key && existing.getAttribute("data-storm-pack") === pk) {
+          return;
+        }
+        const tpl = document.createElement("template");
+        tpl.innerHTML = api.render(key, size, pk);
+        const nextSvg = tpl.content.firstElementChild;
+        if (!nextSvg) return;
+        if (existing) existing.replaceWith(nextSvg);
+        else el.prepend(nextSvg);
+      });
+    },
+
     openModal(html, sizeClass) {
       this.cleanupModalListeners();
       if (this._modalCloseTimer) { clearTimeout(this._modalCloseTimer); this._modalCloseTimer = 0; }
@@ -4354,6 +4410,12 @@
       bd.classList.remove("hidden");
       void card.offsetWidth;
       if (window.stormSyncAllSelects) window.stormSyncAllSelects(card);
+      if (window.STORM_PRISM && window.STORM_PRISM.ModalStack && typeof window.STORM_PRISM.ModalStack.push === "function") {
+        window.STORM_PRISM.ModalStack.push("storm-main-modal", () => {
+          this.closeModal();
+          return true;
+        });
+      }
 
       // Focus trap (Tab / Shift+Tab stays inside active modal card)
       const onTrapKey = (ev) => {
@@ -4408,6 +4470,9 @@
     closeModal(immediate) {
       this.cleanupModalListeners();
       this._exitModalOpen = false;
+      if (window.STORM_PRISM && window.STORM_PRISM.ModalStack && typeof window.STORM_PRISM.ModalStack.remove === "function") {
+        window.STORM_PRISM.ModalStack.remove("storm-main-modal");
+      }
       window.stormCloseSelectMenu && window.stormCloseSelectMenu();
       const bd = document.getElementById("modalBackdrop");
       const card = document.getElementById("modalCard");
@@ -4828,9 +4893,12 @@
           <div class="settings-section-card" id="appearancePreviewWrap">
             <div class="settings-section-head">
               <span class="settings-section-title">${ICO.monitor}<span>${this.esc(this.t("preview_title"))}</span></span>
-              <span class="preview-state-badge" id="previewStateBadge">STORM DAY</span>
+              <span style="display:inline-flex;align-items:center;gap:6px">
+                <span class="tabular storm-design-badge" data-design-system="STORM PRISM">STORM PRISM</span>
+                <span class="preview-state-badge" id="previewStateBadge">STORM MIDNIGHT</span>
+              </span>
             </div>
-            <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="${this.esc(normalizeThemeId(s.theme || "day"))}">
+            <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="${this.esc(normalizeThemeId(s.theme || "midnight"))}">
               <div class="ap-titlebar">
                 <span class="ap-tb-left"><span class="ap-logo-dot"></span><span>STORM READER</span><span class="ap-live-pill">LIVE</span></span>
                 <span class="ap-win-dots" aria-hidden="true"><span></span><span></span><span></span></span>
@@ -4894,8 +4962,8 @@
             </div>
             <div class="settings-form-row">
               <label class="settings-form-label">${ICO.palette}<span>${this.esc(this.t("set_icon_pack"))}</span></label>
-              <div class="hyp-option-grid hyp-grid-5" id="iconPackGrid">
-                ${["minimal", "vivid", "neon", "glass", "royal"].map((ip) => `<button class="hyp-opt-btn ${(s.icon_pack || "vivid") === ip ? "active" : ""}" data-icon-pack="${ip}" type="button">${this.esc(this.t("ipack_" + ip))}</button>`).join("")}
+              <div class="hyp-option-grid hyp-grid-4" id="iconPackGrid">
+                ${PRISM_ICON_PACKS.map((ip) => `<button class="hyp-opt-btn ${normalizeIconPack(s.icon_pack) === ip ? "active" : ""}" data-icon-pack="${ip}" type="button">${this.esc(this.t("ipack_" + ip))}</button>`).join("")}
               </div>
             </div>
             <div class="settings-form-row">
@@ -5213,12 +5281,20 @@
           };
         });
         document.querySelectorAll("#iconPackGrid [data-icon-pack]").forEach((b) => {
+          const previewPack = () => this.refreshPrismIcons(b.dataset.iconPack);
+          const revertPack = () => this.refreshPrismIcons(this.state.settings.icon_pack);
+          b.addEventListener("mouseenter", previewPack);
+          b.addEventListener("focus", previewPack);
+          b.addEventListener("mouseleave", revertPack);
+          b.addEventListener("blur", revertPack);
           b.onclick = () => {
             this.state.settings.icon_pack = b.dataset.iconPack;
             document.querySelectorAll("#iconPackGrid [data-icon-pack]").forEach((x) => x.classList.toggle("active", x === b));
+            this.refreshPrismIcons(b.dataset.iconPack);
             save(true);
           };
         });
+        this.refreshPrismIcons(this.state.settings.icon_pack);
         document.querySelectorAll("#layoutViewGrid [data-layout-view]").forEach((b) => {
           b.onclick = () => {
             this.state.settings.layout_view = b.dataset.layoutView;
@@ -6035,15 +6111,29 @@
       } else {
         setTimeout(() => { if (!this._stateReceived) this.ipc("ui_ready"); }, 600);
       }
+      if (window.STORM_PRISM) {
+        if (window.STORM_PRISM.SiteShield && typeof window.STORM_PRISM.SiteShield.enable === "function") {
+          window.STORM_PRISM.SiteShield.enable({ hostEl: document.documentElement, allowAppSave: true });
+        }
+        if (window.STORM_PRISM.CrashShield && typeof window.STORM_PRISM.CrashShield.install === "function") {
+          window.STORM_PRISM.CrashShield.install();
+        }
+        if (window.STORM_PRISM.ModalStack && typeof window.STORM_PRISM.ModalStack.installGlobalEscapeListener === "function") {
+          window.STORM_PRISM.ModalStack.installGlobalEscapeListener();
+        }
+        this.refreshPrismIcons(this.state.settings && this.state.settings.icon_pack);
+      }
       this._scheduleSanctuaryPrewarm();
     },
   };
 
-  window.StormMonolith = {
-    DESIGN_SYSTEM_NAME: "STORM MONOLITH",
-    version: "4.0.0",
-    preset: "STORM MONOLITH",
-  };
+  if (!window.STORM_PRISM) {
+    window.STORM_PRISM = {
+      DESIGN_SYSTEM_NAME: "STORM PRISM",
+      version: "5.0.0",
+      preset: "STORM PRISM",
+    };
+  }
   window.stormSyncRange = function (el) {
     if (!el || el.type !== "range") return;
     const min = el.min !== "" ? Number(el.min) : 0;
@@ -6994,7 +7084,7 @@
       }
       const sel = String(window.getSelection ? window.getSelection() : "").trim();
       return {
-        header: "STORM MONOLITH",
+        header: "STORM PRISM",
         items: [
           { label: tSafe("hl_copy", "Copy"), icon: "copy", kbd: "Ctrl+C", disabled: !sel, action: () => safeCopy(sel) },
           { label: tSafe("nav_sanctuary", "3D Shelf"), icon: "shelf", action: () => { if (APP.openSanctuaryShelf) APP.openSanctuaryShelf(); } },

@@ -3228,12 +3228,14 @@ impl SelfPubClient {
             }
         }
         let catalog = self.fetch_catalog_genres().await;
-        let cover_raw = formats::extract_original_cover(book_path, book_format)
-            .or_else(|| {
-                let p = storage::cover_path_for(book_local_id);
-                std::fs::read(p).ok()
-            })
-            .or_else(|| extract_cover_from_chapters(book_path, book_format, content));
+        let cover_path_fallback = storage::cover_path_for(book_local_id);
+        let cover_raw = match formats::extract_original_cover(book_path, book_format) {
+            Some(b) => Some(b),
+            None => match tokio::fs::read(&cover_path_fallback).await {
+                Ok(b) => Some(b),
+                Err(_) => extract_cover_from_chapters(book_path, book_format, content),
+            },
+        };
         let prepared_cover = match cover_raw.as_deref() {
             Some(b) => prepare_selfpub_cover(b).ok(),
             None => None,
@@ -7205,13 +7207,14 @@ fn trim_inline_frontmatter_and_annotation(html: &str, book_desc: Option<&str>) -
     ).expect("r"));
     let max_open = ((work.len() as f64) * 0.40) as usize;
     if let Some(m) = re_cont.captures(&work) {
-        let whole = m.get(0).unwrap();
-        let tag = m.get(1).unwrap().as_str();
-        if whole.start() <= max_open {
-            if let Some(end_pos) = find_matching_close_tag(&work, whole.end(), tag) {
-                let rest = work[end_pos..].to_string();
-                if has_meaningful_content(&rest) {
-                    work = rest;
+        if let (Some(whole), Some(tag_m)) = (m.get(0), m.get(1)) {
+            let tag = tag_m.as_str();
+            if whole.start() <= max_open {
+                if let Some(end_pos) = find_matching_close_tag(&work, whole.end(), tag) {
+                    let rest = work[end_pos..].to_string();
+                    if has_meaningful_content(&rest) {
+                        work = rest;
+                    }
                 }
             }
         }
@@ -7225,8 +7228,8 @@ fn trim_inline_frontmatter_and_annotation(html: &str, book_desc: Option<&str>) -
     let toks: Vec<(usize, usize, String, String)> = re_tok
         .captures_iter(&work)
         .take(25)
-        .map(|c| {
-            let m = c.get(0).unwrap();
+        .filter_map(|c| {
+            let m = c.get(0)?;
             let raw = m.as_str().to_string();
             let tag = if raw.to_ascii_lowercase().starts_with("<figure") {
                 "figure".to_string()
@@ -7236,7 +7239,7 @@ fn trim_inline_frontmatter_and_annotation(html: &str, book_desc: Option<&str>) -
                 c.get(1).map(|x| x.as_str().to_ascii_lowercase()).unwrap_or_default()
             };
             let inner = c.get(2).map(|x| x.as_str().to_string()).unwrap_or_default();
-            (m.start(), m.end(), tag, inner)
+            Some((m.start(), m.end(), tag, inner))
         })
         .collect();
 

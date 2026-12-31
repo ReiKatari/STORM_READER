@@ -34,7 +34,43 @@ use crate::storage;
 const ICON_PNG_BYTES: &[u8] = include_bytes!("../assets/icon_128.png");
 const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_HYPER_VELVET_CSS: &str = include_str!("../ui/storm_hyper_velvet.css");
+const UI_STORM_PRISM_JS: &str = include_str!("../ui/storm_prism.js");
 const UI_UNIFORM_ICON_GRID_JS: &str = include_str!("../ui/storm_uniform_icon_grid.js");
+const UI_ASSET_ETAG: &str = concat!("W/\"sr-", env!("CARGO_PKG_VERSION"), "\"");
+
+fn asset_matches_etag(headers: &axum::http::HeaderMap, etag: &str) -> bool {
+    headers
+        .get(axum::http::header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .map(|val| val.split(',').any(|t| t.trim() == etag || t.trim() == "*"))
+        .unwrap_or(false)
+}
+
+fn serve_cached_text_asset(
+    headers: &axum::http::HeaderMap,
+    content_type: &'static str,
+    body: &'static str,
+) -> Response {
+    if asset_matches_etag(headers, UI_ASSET_ETAG) {
+        return (
+            StatusCode::NOT_MODIFIED,
+            [
+                (axum::http::header::ETAG, UI_ASSET_ETAG),
+                (CACHE_CONTROL, "public, max-age=3600, must-revalidate"),
+            ],
+        )
+            .into_response();
+    }
+    (
+        [
+            (CONTENT_TYPE, content_type),
+            (axum::http::header::ETAG, UI_ASSET_ETAG),
+            (CACHE_CONTROL, "public, max-age=3600, must-revalidate"),
+        ],
+        body,
+    )
+        .into_response()
+}
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
 const UI_GUIDE_JS: &str = include_str!("../ui/guide.js");
@@ -257,6 +293,14 @@ async fn security_middleware(
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     h.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    h.insert(
+        "permissions-policy",
+        HeaderValue::from_static("camera=(), geolocation=(), payment=(), usb=(), microphone=(self)"),
+    );
+    h.insert(
+        "content-security-policy",
+        HeaderValue::from_static("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"),
+    );
     resp
 }
 
@@ -309,6 +353,7 @@ async fn start_local_server_on(
         .route("/fonts/{file}", get(serve_embedded_font))
         .route("/assets/fonts/woff2/{file}", get(serve_embedded_font))
         .route("/storm_hyper_velvet.css", get(serve_hyper_velvet_css))
+        .route("/storm_prism.js", get(serve_storm_prism_js))
         .route("/storm_uniform_icon_grid.js", get(serve_uniform_icon_grid_js))
         .route("/styles.css", get(serve_css))
         .route("/i18n.js", get(serve_i18n))
@@ -570,59 +615,35 @@ async fn serve_embedded_font(AxumPath(file): AxumPath<String>) -> Response {
     }
     StatusCode::NOT_FOUND.into_response()
 }
-async fn serve_hyper_velvet_css() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "text/css; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
-        UI_HYPER_VELVET_CSS,
-    )
+async fn serve_hyper_velvet_css(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "text/css; charset=utf-8", UI_HYPER_VELVET_CSS)
 }
-async fn serve_uniform_icon_grid_js() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
-        UI_UNIFORM_ICON_GRID_JS,
-    )
+async fn serve_storm_prism_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_STORM_PRISM_JS)
 }
-async fn serve_css() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "text/css; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
-        UI_STYLES_CSS,
-    )
+async fn serve_uniform_icon_grid_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_UNIFORM_ICON_GRID_JS)
 }
-async fn serve_i18n() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
-        UI_I18N_JS,
-    )
+async fn serve_css(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "text/css; charset=utf-8", UI_STYLES_CSS)
 }
-async fn serve_guide_js() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
-        UI_GUIDE_JS,
-    )
+async fn serve_i18n(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_I18N_JS)
 }
-async fn serve_soundscape_js() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
-        UI_SOUNDSCAPE_JS,
-    )
+async fn serve_guide_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_GUIDE_JS)
 }
-async fn serve_tts_prosody_js() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
-        UI_TTS_PROSODY_JS,
-    )
+async fn serve_soundscape_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_SOUNDSCAPE_JS)
 }
-async fn serve_tts_engine_js() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
-        UI_TTS_ENGINE_JS,
-    )
+async fn serve_tts_prosody_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_TTS_PROSODY_JS)
 }
-async fn serve_tts_worker_js() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
-        UI_TTS_WORKER_JS,
-    )
+async fn serve_tts_engine_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_TTS_ENGINE_JS)
+}
+async fn serve_tts_worker_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_TTS_WORKER_JS)
 }
 async fn serve_three_mjs() -> Response {
     (
@@ -634,65 +655,23 @@ async fn serve_three_mjs() -> Response {
     )
         .into_response()
 }
-async fn serve_sanctuary_audio_js() -> Response {
-    (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "no-cache"),
-        ],
-        UI_SANCTUARY_AUDIO_JS,
-    )
-        .into_response()
+async fn serve_sanctuary_audio_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_SANCTUARY_AUDIO_JS)
 }
-async fn serve_sanctuary_interiors_js() -> Response {
-    (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "no-cache"),
-        ],
-        UI_SANCTUARY_INTERIORS_JS,
-    )
-        .into_response()
+async fn serve_sanctuary_interiors_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_SANCTUARY_INTERIORS_JS)
 }
-async fn serve_sanctuary_shelf_js() -> Response {
-    (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "no-cache"),
-        ],
-        UI_SANCTUARY_SHELF_JS,
-    )
-        .into_response()
+async fn serve_sanctuary_shelf_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_SANCTUARY_SHELF_JS)
 }
-async fn serve_sanctuary_pets_js() -> Response {
-    (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "no-cache"),
-        ],
-        UI_SANCTUARY_PETS_JS,
-    )
-        .into_response()
+async fn serve_sanctuary_pets_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_SANCTUARY_PETS_JS)
 }
-async fn serve_sanctuary_props_3d_js() -> Response {
-    (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "no-cache"),
-        ],
-        UI_SANCTUARY_PROPS_3D_JS,
-    )
-        .into_response()
+async fn serve_sanctuary_props_3d_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_SANCTUARY_PROPS_3D_JS)
 }
-async fn serve_sanctuary_book_js() -> Response {
-    (
-        [
-            (CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (CACHE_CONTROL, "no-cache"),
-        ],
-        UI_SANCTUARY_BOOK_JS,
-    )
-        .into_response()
+async fn serve_sanctuary_book_js(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_SANCTUARY_BOOK_JS)
 }
 async fn serve_parrot_mic_worklet() -> Response {
     (
@@ -1054,17 +1033,11 @@ async fn stream_static_file(path: &Path, mime: &'static str, cache: &'static str
         .body(Body::from_stream(stream))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
-async fn serve_reader() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
-        UI_READER_JS,
-    )
+async fn serve_reader(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_READER_JS)
 }
-async fn serve_app() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8"), (CACHE_CONTROL, "no-cache")],
-        UI_APP_JS,
-    )
+async fn serve_app(headers: axum::http::HeaderMap) -> Response {
+    serve_cached_text_asset(&headers, "application/javascript; charset=utf-8", UI_APP_JS)
 }
 async fn serve_icon() -> impl IntoResponse {
     ([(CONTENT_TYPE, "image/png")], ICON_PNG_BYTES)
@@ -1912,6 +1885,35 @@ mod tests {
         let worklet_body = worklet.text().await.unwrap();
         assert!(worklet_body.contains("StormParrotMicProcessor"));
         assert!(worklet_body.contains("storm-parrot-mic"));
+
+        // Verify STORM PRISM asset route, ETag/304 caching, CSP & Permissions-Policy
+        let prism = client
+            .get(format!("http://127.0.0.1:{}/storm_prism.js", srv.port))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(prism.status(), StatusCode::OK);
+        let etag = prism
+            .headers()
+            .get(axum::http::header::ETAG)
+            .and_then(|v| v.to_str().ok())
+            .expect("storm_prism.js must emit ETag")
+            .to_string();
+        assert!(
+            prism.headers().get("content-security-policy").is_some(),
+            "CSP header must be present"
+        );
+        assert!(
+            prism.headers().get("permissions-policy").is_some(),
+            "Permissions-Policy header must be present"
+        );
+        let prism_304 = client
+            .get(format!("http://127.0.0.1:{}/storm_prism.js", srv.port))
+            .header(axum::http::header::IF_NONE_MATCH, etag)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(prism_304.status(), StatusCode::NOT_MODIFIED);
 
         for bad_path in [
             "/sanctuary/audio/..%2Frooms_meta.json",

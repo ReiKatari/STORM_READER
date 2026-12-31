@@ -826,6 +826,11 @@ pub fn normalize_loaded_settings(parsed: &mut AppSettings) -> bool {
         parsed.glass_blur = clamped_blur;
         changed = true;
     }
+    let norm_pack = crate::models::normalize_icon_pack(&parsed.icon_pack);
+    if parsed.icon_pack != norm_pack {
+        parsed.icon_pack = norm_pack;
+        changed = true;
+    }
     changed
 }
 
