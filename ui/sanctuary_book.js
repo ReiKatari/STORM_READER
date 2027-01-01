@@ -9294,7 +9294,7 @@ class SanctuaryBookEngine {
     const wallVal = (this.settings.wall_color || "").trim() || intDef.wall;
     const woodVal = (this.settings.wood_color || "").trim() || intDef.wood;
     const camView = CAMERA_VIEWS.find((v) => v.id === (this.settings.camera_view || "standard")) || CAMERA_VIEWS[1];
-    const closeSvg = '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>';
+    const closeSvg = window.stormMonolithIcon ? window.stormMonolithIcon("close", 14) : "";
 
     // Build live interactive action controls for EVERY currently active item on table/desk
     const activeControls = [];
@@ -9343,15 +9343,15 @@ class SanctuaryBookEngine {
       <div class="sanc-hud-top">
         <div class="sanc-pill">
           <button class="sanc-btn" id="sbBackShelf" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6" stroke="var(--ico-violet)"/><line x1="9" y1="12" x2="20" y2="12" stroke="var(--ico-indigo)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("arrow_left", 16) : ""}
             <span>${this.esc(this.t("sanc_back_shelf_short"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "toc" ? "active" : ""}" id="sbBtnToc" type="button" title="${this.esc(this.t("reader_toc"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6" stroke="var(--ico-sky)"/><line x1="8" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/><line x1="8" y1="18" x2="21" y2="18" stroke="var(--ico-sky)"/><circle cx="4" cy="6" r="1.2" fill="var(--ico-violet)" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="var(--ico-violet)" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="var(--ico-violet)" stroke="none"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("view_compact", 16) : ""}
           </button>
-          <button class="sanc-btn" id="sbBtn2d" type="button" title="${this.esc(this.t("sanc_open_2d"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><line x1="8" y1="8" x2="16" y2="8" stroke="var(--ico-teal)"/><line x1="8" y1="12" x2="16" y2="12" stroke="var(--ico-indigo)"/><line x1="8" y1="16" x2="13" y2="16" stroke="var(--ico-teal)"/></svg><span>2D</span></button>
+          <button class="sanc-btn" id="sbBtn2d" type="button" title="${this.esc(this.t("sanc_open_2d"))}">${window.stormMonolithIcon ? window.stormMonolithIcon("file_doc", 16) : ""}<span>2D</span></button>
           <button class="sanc-btn ${this.viewMode === "window" ? "active" : ""}" id="sbBtnWin" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><line x1="12" y1="3" x2="12" y2="21" stroke="var(--ico-cyan)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("window_vista", 16) : ""}
             <span>${this.esc(this.t(this.viewMode === "window" ? "sanc_back_book" : "sanc_window_view"))}</span>
           </button>
         </div>
@@ -9362,27 +9362,27 @@ class SanctuaryBookEngine {
 
         <div class="sanc-pill">
           <button class="sanc-btn ${this.openPopover === "book" ? "active" : ""}" id="sbBtnBook" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h6A3.5 3.5 0 0 1 12 7.5v13a3 3 0 0 0-3-3H2.5z" fill="var(--ico-violet)" fill-opacity="0.24" stroke="var(--ico-violet)"/><path d="M21.5 4h-6A3.5 3.5 0 0 0 12 7.5v13a3 3 0 0 1 3-3h6.5z" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("reader", 16) : ""}
             <span>${this.esc(this.t("sanc_tab_book"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "seat" ? "active" : ""}" id="sbBtnSeat" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><polyline points="9 21 9 13 15 13 15 21" stroke="var(--ico-amber)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("home", 16) : ""}
             <span>${this.esc(this.t("sanc_tab_seat"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "props" ? "active" : ""}" id="sbBtnProps" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1" stroke="var(--ico-orange)"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="6" y1="2" x2="6" y2="5" stroke="var(--ico-cyan)"/><line x1="10" y1="2" x2="10" y2="5" stroke="var(--ico-cyan)"/><line x1="14" y1="2" x2="14" y2="5" stroke="var(--ico-cyan)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("coffee", 16) : ""}
             <span>${this.esc(this.t("sanc_tab_props"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "atmo" ? "active" : ""}" id="sbBtnAtmo" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke="var(--ico-orange)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("lamp", 16) : ""}
             <span>${this.esc(this.t("sanc_light_btn"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "pet" ? "active" : ""}" id="sbBtnPet" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="4" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="18" cy="8" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="20" cy="16" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z" fill="var(--ico-emerald)" fill-opacity="0.24" stroke="var(--ico-emerald)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("pet", 16) : ""}
             <span>${this.esc(this.t("sanc_tab_pet"))}</span>
           </button>
           <button class="sanc-btn sanc-sq-sound ${soundOn ? "" : "muted"}" id="sbBtnSound" type="button" title="${this.esc(this.t(soundOn ? "sanc_sound_on" : "sanc_sound_off"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${soundOn ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-cyan)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/>' : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-rose)" fill-opacity="0.20" stroke="var(--ico-rose)"/><line x1="23" y1="9" x2="17" y2="15" stroke="var(--ico-orange)"/><line x1="17" y1="9" x2="23" y2="15" stroke="var(--ico-orange)"/>'}</svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon(soundOn ? "volume" : "volume_mute", 16) : ""}
           </button>
         </div>
       </div>
@@ -9403,7 +9403,7 @@ class SanctuaryBookEngine {
       ${this.openPopover === "book" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h6A3.5 3.5 0 0 1 12 7.5v13a3 3 0 0 0-3-3H2.5z" fill="var(--ico-violet)" fill-opacity="0.24" stroke="var(--ico-violet)"/><path d="M21.5 4h-6A3.5 3.5 0 0 0 12 7.5v13a3 3 0 0 1 3-3h6.5z" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("reader", 16) : ""}
             <span>${this.esc(this.t("sanc_tab_book"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -9447,7 +9447,7 @@ class SanctuaryBookEngine {
       ${this.openPopover === "seat" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><polyline points="9 21 9 13 15 13 15 21" stroke="var(--ico-amber)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("home", 16) : ""}
             <span>${this.esc(this.t("sanc_tab_seat"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -9483,7 +9483,7 @@ class SanctuaryBookEngine {
       ${this.openPopover === "props" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1" stroke="var(--ico-orange)"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="6" y1="2" x2="6" y2="5" stroke="var(--ico-cyan)"/><line x1="10" y1="2" x2="10" y2="5" stroke="var(--ico-cyan)"/><line x1="14" y1="2" x2="14" y2="5" stroke="var(--ico-cyan)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("coffee", 16) : ""}
             <span>${this.esc(this.t("sanc_tab_props"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -9520,7 +9520,7 @@ class SanctuaryBookEngine {
       ${this.openPopover === "atmo" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke="var(--ico-orange)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("lamp", 16) : ""}
             <span>${this.esc(this.t("sanc_light_btn"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -9546,7 +9546,7 @@ class SanctuaryBookEngine {
       ${this.openPopover === "pet" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="4" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="18" cy="8" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="20" cy="16" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z" fill="var(--ico-emerald)" fill-opacity="0.24" stroke="var(--ico-emerald)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("pet", 16) : ""}
             <span>${this.esc(this.t("sanc_tab_pet"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sb-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -9578,7 +9578,7 @@ class SanctuaryBookEngine {
             </div>
             <div class="sanc-parrot-mic-row">
               <button type="button" class="sanc-parrot-mic-btn ${this._isParrotMicActive() ? "recording" : ""}" id="sbBtnParrotMic">
-                <svg class="storm-ico sanc-ico-inline" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" fill="var(--ico-violet, var(--ico-accent, #a78bfa))" fill-opacity="0.26" stroke="var(--ico-violet, var(--ico-accent, #a78bfa))"/><path d="M5 10a7 7 0 0 0 14 0" stroke="var(--ico-rose, #f43f5e)"/><line x1="12" y1="17" x2="12" y2="22" stroke="var(--ico-amber, var(--ico-gold, #fbbf24))"/><line x1="8" y1="22" x2="16" y2="22" stroke="var(--ico-amber, var(--ico-gold, #fbbf24))"/></svg>
+                ${window.stormMonolithIcon ? window.stormMonolithIcon("mic", 14, false, "sanc-ico-inline") : ""}
                 <span id="sbParrotMicLbl">${this.esc(this._isParrotMicActive() ? this.tf("sanc_parrot_listening", "Слушаю...") : this.tf("sanc_parrot_listen", "Слушать меня"))}</span>
               </button>
               <button type="button" class="sanc-mini-btn" id="sbBtnParrotMicStop" style="${this._isParrotMicActive() ? "" : "display:none"}">${this.esc(this.tf("sanc_parrot_stop_listen", "Стоп"))}</button>
@@ -9614,52 +9614,52 @@ class SanctuaryBookEngine {
       <div class="sanc-tool-bar">
         <div class="sanc-tool-group">
           <button class="sanc-tool-btn" id="sbFirst" type="button" title="${this.esc(this.t("sanc_page_first"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7" stroke="var(--ico-sky)"/><polyline points="18 17 13 12 18 7" stroke="var(--ico-teal)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("chev_first", 16) : ""}
           </button>
           <button class="sanc-tool-btn" id="sbPrev" type="button" title="${this.esc(this.t("reader_prev"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6" stroke="var(--ico-cyan)"/><line x1="9" y1="12" x2="19" y2="12" stroke="var(--ico-sky)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("chev_prev", 16) : ""}
           </button>
           ${this.pageJumpOpen
             ? `<input type="number" class="sanc-page-jump-inp tabular" id="sbPageJumpInp" min="0" max="${contentTotal}" value="${curContentPage}" title="${this.esc(this.t("sanc_page_jump"))}"/>`
             : `<button class="sanc-page-lbl tabular" id="sbPageLbl" type="button" title="${this.esc(this.t("sanc_page_jump"))}">${this.esc(pageRangeLabel)}</button>`}
           <button class="sanc-tool-btn" id="sbNext" type="button" title="${this.esc(this.t("reader_next"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6" stroke="var(--ico-cyan)"/><line x1="5" y1="12" x2="15" y2="12" stroke="var(--ico-sky)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("chev_next", 16) : ""}
           </button>
           <button class="sanc-tool-btn" id="sbLast" type="button" title="${this.esc(this.t("sanc_page_last"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 18 12 13 7" stroke="var(--ico-sky)"/><polyline points="6 17 11 12 6 7" stroke="var(--ico-teal)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("chev_last", 16) : ""}
           </button>
         </div>
 
         <div class="sanc-tool-group">
           <button class="sanc-tool-btn ${this.activeTool === "cursor" ? "active" : ""}" data-sb-tool="cursor" type="button" title="${this.esc(this.t("sanc_tool_turn"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-7 2-3 7-4-18z" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><circle cx="15" cy="15" r="1.3" fill="var(--ico-cyan)" stroke="none"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("cursor", 16) : ""}
           </button>
           <button class="sanc-tool-btn ${this.activeTool === "pen" ? "active" : ""}" data-sb-tool="pen" type="button" title="${this.esc(this.t("sanc_tool_pen"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z" fill="var(--ico-violet)" fill-opacity="0.26" stroke="var(--ico-violet)"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-indigo)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("pen", 16) : ""}
           </button>
           <button class="sanc-tool-btn ${this.activeTool === "pencil" ? "active" : ""}" data-sb-tool="pencil" type="button" title="${this.esc(this.t("sanc_tool_pencil"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/><line x1="15" y1="5" x2="19" y2="9" stroke="var(--ico-orange)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("edit", 16) : ""}
           </button>
           <button class="sanc-tool-btn ${this.activeTool === "highlighter" ? "active" : ""}" data-sb-tool="highlighter" type="button" title="${this.esc(this.t("sanc_tool_marker"))}" style="color:${this.markerColor}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="12" rx="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M8 16h8l-1.5 5h-5z" fill="var(--ico-orange)" fill-opacity="0.30" stroke="var(--ico-orange)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("highlighter", 16) : ""}
           </button>
           <button class="sanc-tool-btn ${this.activeTool === "highlighter2" ? "active" : ""}" data-sb-tool="highlighter2" type="button" title="${this.esc(this.t("sanc_tool_marker2"))}" style="color:${this.marker2Color}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17L15 7l4 4-10 10H5v-4z" fill="var(--ico-pink)" fill-opacity="0.28" stroke="var(--ico-pink)"/><path d="M13 9l4-4 3 3-4 4" fill="var(--ico-violet)" fill-opacity="0.28" stroke="var(--ico-violet)"/><line x1="4" y1="21" x2="14" y2="21" stroke="var(--ico-amber)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("sparkles", 16) : ""}
           </button>
           <button class="sanc-tool-btn ${this.activeTool === "eraser" ? "active" : ""}" data-sb-tool="eraser" type="button" title="${this.esc(this.t("sanc_tool_eraser"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l10-10c.6-.6 1.5-.6 2.1 0l5 5c.6.6.6 1.5 0 2.1L11 20" fill="var(--ico-rose)" fill-opacity="0.24" stroke="var(--ico-rose)"/><line x1="9" y1="10" x2="15" y2="16" stroke="var(--ico-pink)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("eraser", 16) : ""}
           </button>
           <button class="sanc-tool-btn" id="sbUndo" type="button" title="${this.esc(this.t("sanc_tool_undo"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6" fill="var(--ico-emerald)" fill-opacity="0.24" stroke="var(--ico-emerald)"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" stroke="var(--ico-teal)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("undo", 16) : ""}
           </button>
           <button class="sanc-tool-btn" id="sbClearNotes" type="button" title="${this.esc(this.t("sanc_tool_clear"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" stroke="var(--ico-amber)"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" fill="var(--ico-rose)" fill-opacity="0.24" stroke="var(--ico-rose)"/><path d="M10 11v6M14 11v6" stroke="var(--ico-pink)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("trash", 16) : ""}
           </button>
         </div>
 
         <div class="sanc-tool-group">
           <button class="sanc-tool-btn ${this.magnifierOn ? "active" : ""}" id="sbMag" type="button" title="${this.esc(this.t("sanc_tool_magnifier"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-orange)" stroke-width="2.2"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("zoom_in", 16) : ""}
           </button>
           <button class="sanc-tool-btn" id="sbToolZoomOut" type="button" title="-">-</button>
           <button class="sanc-tool-btn wide tabular" id="sbToolZoomPct" type="button" title="100%">${Math.round(this.zoom * 100)}%</button>

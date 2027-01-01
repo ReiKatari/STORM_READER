@@ -6760,17 +6760,17 @@ class LivingBookshelfEngine {
       ? this.books.filter((b) => String(b.title || "").toLowerCase().includes(this.searchQuery.trim().toLowerCase()) || (b.authors || []).join(" ").toLowerCase().includes(this.searchQuery.trim().toLowerCase())).slice(0, 8)
       : [];
     const takenBk = this.takenBook ? this.takenBook.userData.book : null;
-    const closeSvg = '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>';
+    const closeSvg = window.stormMonolithIcon ? window.stormMonolithIcon("close", 14) : "";
 
     this.hudLayer.innerHTML = `
       <div class="sanc-hud-top">
         <div class="sanc-pill">
           <button class="sanc-btn" id="sancBtnBack" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6" stroke="var(--ico-violet)"/><line x1="9" y1="12" x2="20" y2="12" stroke="var(--ico-indigo)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("arrow_left", 16) : ""}
             <span>${this.esc(this.t("sanc_back_library"))}</span>
           </button>
           <div class="sanc-search-wrap">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><path d="M8.2 8.2a4.5 4.5 0 0 1 5.6 0" stroke="var(--ico-cyan)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-indigo)" stroke-width="2.2"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("search", 16) : ""}
             <input type="search" id="sancSearchInp" value="${this.esc(this.searchQuery)}" placeholder="${this.esc(this.t("sanc_search_ph"))}"/>
             ${searchMatches.length ? `<div class="sanc-search-drop">${searchMatches.map((b) => `<button type="button" data-sanc-pick="${b.id}">${this.esc(b.title)}</button>`).join("")}</div>` : ""}
           </div>
@@ -6779,19 +6779,19 @@ class LivingBookshelfEngine {
 
         <div class="sanc-pill">
           <button class="sanc-btn ${this.viewMode === "window" ? "active" : ""}" id="sancBtnWindow" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><line x1="12" y1="3" x2="12" y2="21" stroke="var(--ico-cyan)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("window_vista", 16) : ""}
             <span>${this.esc(this.t(this.viewMode === "window" ? "sanc_back_shelf" : "sanc_window_view"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "interior" ? "active" : ""}" id="sancBtnInterior" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" fill="var(--ico-violet)" fill-opacity="0.26" stroke="var(--ico-violet)"/><path d="M9.5 14.5a3 3 0 0 0 3 2.5" stroke="var(--ico-pink)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("home", 16) : ""}
             <span>${this.esc(this.t("sanc_interior_btn"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "pet" ? "active" : ""}" id="sancBtnPet" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="4" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="18" cy="8" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="20" cy="16" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z" fill="var(--ico-emerald)" fill-opacity="0.24" stroke="var(--ico-emerald)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("pet", 16) : ""}
             <span>${this.esc(this.t("sanc_tab_pet"))}</span>
           </button>
           <button class="sanc-btn ${this.openPopover === "light" ? "active" : ""}" id="sancBtnLight" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke="var(--ico-orange)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("lamp", 16) : ""}
             <span>${this.esc(this.t("sanc_light_btn"))}</span>
           </button>
           <span class="sanc-sep" aria-hidden="true"></span>
@@ -6800,7 +6800,7 @@ class LivingBookshelfEngine {
           <button class="sanc-mini-icon" id="sancShelfZoomIn" type="button" title="${this.esc(this.tf("sanc_zoom_in", "Приблизить (+)"))}">+</button>
           <span class="sanc-sep" aria-hidden="true"></span>
           <button class="sanc-btn sanc-sq-sound ${soundOn ? "" : "muted"}" id="sancBtnSound" type="button" title="${this.esc(this.t(soundOn ? "sanc_sound_on" : "sanc_sound_off"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${soundOn ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-sky)" fill-opacity="0.26" stroke="var(--ico-sky)"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke="var(--ico-cyan)"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke="var(--ico-teal)"/>' : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="var(--ico-rose)" fill-opacity="0.20" stroke="var(--ico-rose)"/><line x1="23" y1="9" x2="17" y2="15" stroke="var(--ico-orange)"/><line x1="17" y1="9" x2="23" y2="15" stroke="var(--ico-orange)"/>'}</svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon(soundOn ? "volume" : "volume_mute", 16) : ""}
           </button>
         </div>
       </div>
@@ -6808,7 +6808,7 @@ class LivingBookshelfEngine {
       ${this.openPopover === "interior" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" fill="var(--ico-violet)" fill-opacity="0.26" stroke="var(--ico-violet)"/><path d="M9.5 14.5a3 3 0 0 0 3 2.5" stroke="var(--ico-pink)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("home", 16) : ""}
             <span>${this.esc(this.t("sanc_interior_btn"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sanc-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -6834,7 +6834,7 @@ class LivingBookshelfEngine {
       ${this.openPopover === "light" ? `<div class="sanc-popover sanc-pop-right">
         <div class="sanc-pop-head">
           <div class="sanc-pop-title">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke="var(--ico-orange)"/></svg>
+            ${window.stormMonolithIcon ? window.stormMonolithIcon("lamp", 16) : ""}
             <span>${this.esc(this.t("sanc_light_btn"))}</span>
           </div>
           <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sanc-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -6877,7 +6877,7 @@ class LivingBookshelfEngine {
         return `<div class="sanc-popover sanc-pop-right">
           <div class="sanc-pop-head">
             <div class="sanc-pop-title">
-              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="4" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="18" cy="8" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="20" cy="16" r="2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z" fill="var(--ico-emerald)" fill-opacity="0.24" stroke="var(--ico-emerald)"/></svg>
+              ${window.stormMonolithIcon ? window.stormMonolithIcon("pet", 16) : ""}
               <span>${this.esc(this.t("sanc_tab_pet"))}</span>
             </div>
             <button type="button" class="storm-sq-btn storm-sq-sm storm-sq-close" data-sanc-close title="${this.esc(this.t("close"))}">${closeSvg}</button>
@@ -6921,7 +6921,7 @@ class LivingBookshelfEngine {
               <div id="sancParrotMicBox" style="display:flex;flex-direction:column;gap:4px;">
                 <div class="sanc-parrot-mic-row">
                   <button type="button" class="sanc-parrot-mic-btn" id="sancBtnParrotListen">
-                    <svg class="storm-ico sanc-ico-inline" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" fill="var(--ico-violet, var(--ico-accent, #a78bfa))" fill-opacity="0.26" stroke="var(--ico-violet, var(--ico-accent, #a78bfa))"/><path d="M5 10a7 7 0 0 0 14 0" stroke="var(--ico-rose, #f43f5e)"/><line x1="12" y1="17" x2="12" y2="22" stroke="var(--ico-amber, var(--ico-gold, #fbbf24))"/><line x1="8" y1="22" x2="16" y2="22" stroke="var(--ico-amber, var(--ico-gold, #fbbf24))"/></svg>
+                    ${window.stormMonolithIcon ? window.stormMonolithIcon("mic", 14, false, "sanc-ico-inline") : ""}
                     <span id="sancParrotListenLbl">${this.esc(this.tf("sanc_parrot_listen", "Слушать меня"))}</span>
                     <span id="sancParrotMicTimer" class="tabular hidden" style="flex:0 0 auto;font-size:11px;">7.0s</span>
                   </button>
@@ -6964,7 +6964,7 @@ class LivingBookshelfEngine {
         </div>
         <div class="sanc-bb-actions">
           <button type="button" class="btn-3d btn-sm btn-primary" id="sancBtnRead">${this.esc(this.t("sanc_btn_read"))}</button>
-          <button type="button" class="btn-3d btn-sm btn-ghost" id="sancBtnRead2d" title="${this.esc(this.t("sanc_open_2d"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><line x1="8" y1="8" x2="16" y2="8" stroke="var(--ico-teal)"/><line x1="8" y1="12" x2="16" y2="12" stroke="var(--ico-indigo)"/><line x1="8" y1="16" x2="13" y2="16" stroke="var(--ico-teal)"/></svg><span>2D</span></button>
+          <button type="button" class="btn-3d btn-sm btn-ghost" id="sancBtnRead2d" title="${this.esc(this.t("sanc_open_2d"))}">${window.stormMonolithIcon ? window.stormMonolithIcon("file_doc", 16) : ""}<span>2D</span></button>
           <button type="button" class="btn-3d btn-sm btn-ghost" id="sancBtnDetails">${this.esc(this.t("sanc_btn_details"))}</button>
           <button type="button" class="btn-3d btn-sm btn-ghost" id="sancBtnPutBack">${this.esc(this.t("sanc_btn_put_back"))}</button>
         </div>

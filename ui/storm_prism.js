@@ -3623,7 +3623,57 @@ const PROGRAM_ICON_CATALOG = [
   { key: "guide",     label: "Инструкция",      program: "Справка и руководство", anim: "pulse" },
   { key: "sidebar",   label: "Панель",          program: "Боковая панель",       anim: "nudge" },
   { key: "plus",      label: "Добавить",        program: "Создать или добавить", anim: "zoom" },
-  { key: "menu",      label: "Меню",            program: "Навигация и меню",     anim: "sheen" }
+  { key: "menu",      label: "Меню",            program: "Навигация и меню",     anim: "sheen" },
+  { key: "sliders",       label: "Ползунки",        program: "Параметры системы",    anim: "hover-lift" },
+  { key: "info",          label: "Инфо",            program: "О программе",          anim: "pulse" },
+  { key: "languages",     label: "Языки",           program: "Локализация",          anim: "sheen" },
+  { key: "zoom_in",       label: "Масштаб",         program: "Увеличение UI",        anim: "zoom" },
+  { key: "monitor",       label: "Экран",           program: "Предпросмотр",         anim: "sheen" },
+  { key: "moon_star",     label: "Тема",            program: "Ночной режим",         anim: "twinkle" },
+  { key: "droplet",       label: "Акцент",          program: "Цвет акцента",         anim: "dip" },
+  { key: "type_font",     label: "Шрифт",           program: "Типографика",          anim: "sheen" },
+  { key: "activity",      label: "Активность",      program: "Поведение и пульс",    anim: "pulse" },
+  { key: "upload",        label: "Экспорт",         program: "Выгрузка данных",      anim: "hover-lift" },
+  { key: "server",        label: "Сервер",          program: "Сеть и хранилище",     anim: "pulse" },
+  { key: "heart",         label: "Благодарность",   program: "Поддержка проекта",    anim: "pulse" },
+  { key: "globe",         label: "Сеть",            program: "Веб-ресурсы",          anim: "orbit" },
+  { key: "external_link", label: "Открыть",         program: "Внешняя ссылка",       anim: "nudge" },
+  { key: "wrench",        label: "Сервис",          program: "Диагностика",          anim: "spin" },
+  { key: "target",        label: "Цель",            program: "Фокус и рентген",      anim: "zoom" },
+  { key: "copy",          label: "Копировать",      program: "Буфер и дубликаты",    anim: "nudge" },
+  { key: "link",          label: "Ссылка",          program: "Привязка",             anim: "sheen" },
+  { key: "file_doc",      label: "Документ",        program: "Файл и текст",         anim: "pages" },
+  { key: "view_grid",     label: "Плитки",          program: "Вид сеткой",           anim: "hover-lift" },
+  { key: "view_table",    label: "Таблица",         program: "Табличный вид",        anim: "sheen" },
+  { key: "view_compact",  label: "Список",          program: "Компактный список",    anim: "nudge" },
+  { key: "arrow_left",    label: "Назад",           program: "Возврат",              anim: "nudge" },
+  { key: "arrow_right",   label: "Вперёд",          program: "Переход",              anim: "nudge" },
+  { key: "close",         label: "Закрыть",         program: "Закрытие окна",        anim: "zoom" },
+  { key: "check_circle",  label: "Готово",          program: "Выполнено",            anim: "pulse" },
+  { key: "ban_circle",    label: "Пропуск",         program: "Не буду читать",       anim: "sheen" },
+  { key: "edit",          label: "Править",         program: "Редактирование",       anim: "nudge" },
+  { key: "calendar",      label: "Дата",            program: "Расписание и релиз",   anim: "sheen" },
+  { key: "logout",        label: "Выход",           program: "Отключение сессии",    anim: "nudge" },
+  { key: "bolt",          label: "RSVP",            program: "Скорочтение",          anim: "twinkle" },
+  { key: "volume",        label: "Звук",            program: "Озвучка и аудио",      anim: "pulse" },
+  { key: "volume_mute",   label: "Без звука",       program: "Отключить звук",       anim: "sheen" },
+  { key: "scroll_down",   label: "Прокрутка",       program: "Автопрокрутка",        anim: "dip" },
+  { key: "cube_3d",       label: "3D Режим",        program: "Объемная сцена",       anim: "orbit" },
+  { key: "fullscreen",    label: "Полный экран",    program: "Дзен и F11",           anim: "zoom" },
+  { key: "window_vista",  label: "Окно",            program: "Вид из окна",          anim: "sheen" },
+  { key: "lamp",          label: "Свет",            program: "Освещение комнаты",    anim: "twinkle" },
+  { key: "pet",           label: "Питомец",         program: "Питомцы кабинета",     anim: "pulse" },
+  { key: "coffee",        label: "Предметы",        program: "Атрибуты стола",       anim: "hover-lift" },
+  { key: "mic",           label: "Микрофон",        program: "Голос для попугая",    anim: "pulse" },
+  { key: "cursor",        label: "Курсор",          program: "Выбор и чтение",       anim: "nudge" },
+  { key: "pen",           label: "Перо",            program: "Заметки пером",        anim: "nudge" },
+  { key: "highlighter",   label: "Маркер",          program: "Выделение текста",     anim: "sheen" },
+  { key: "eraser",        label: "Ластик",          program: "Стереть пометку",      anim: "nudge" },
+  { key: "undo",          label: "Отмена",          program: "Отменить действие",    anim: "orbit" },
+  { key: "chev_first",    label: "В начало",        program: "Первая страница",      anim: "nudge" },
+  { key: "chev_prev",     label: "Предыдущая",      program: "Назад на лист",        anim: "nudge" },
+  { key: "chev_next",     label: "Следующая",       program: "Вперед на лист",       anim: "nudge" },
+  { key: "chev_last",     label: "В конец",         program: "Последняя страница",   anim: "nudge" }
 ];
 
 const StormPrismIcons = (function () {
@@ -3648,7 +3698,20 @@ const StormPrismIcons = (function () {
     trash: "#ef4444", sync: "#14b8a6", download: "#06b6d4", sparkles: "#ec4899",
     books: "#6366f1", star: "#f59e0b", bookmark: "#3b82f6", clock: "#ea580c",
     author: "#8b5cf6", quote: "#0d9488", bookshelf: "#7c3aed", guide: "#0284c7",
-    sidebar: "#2563eb", plus: "#10b981", menu: "#6366f1"
+    sidebar: "#2563eb", plus: "#10b981", menu: "#6366f1",
+    sliders: "#0ea5e9", info: "#38bdf8", languages: "#8b5cf6", zoom_in: "#14b8a6",
+    monitor: "#6366f1", moon_star: "#f59e0b", droplet: "#ec4899", type_font: "#f97316",
+    activity: "#10b981", upload: "#06b6d4", server: "#6366f1", heart: "#f43f5e",
+    globe: "#14b8a6", external_link: "#3b82f6", wrench: "#0d9488", target: "#f97316",
+    copy: "#0ea5e9", link: "#14b8a6", file_doc: "#6366f1", view_grid: "#8b5cf6",
+    view_table: "#06b6d4", view_compact: "#3b82f6", arrow_left: "#38bdf8", arrow_right: "#10b981",
+    close: "#ef4444", check_circle: "#10b981", ban_circle: "#f43f5e", edit: "#f59e0b",
+    calendar: "#0ea5e9", logout: "#ef4444", bolt: "#f59e0b", volume: "#0ea5e9",
+    volume_mute: "#f43f5e", scroll_down: "#10b981", cube_3d: "#8b5cf6", fullscreen: "#14b8a6",
+    window_vista: "#38bdf8", lamp: "#f59e0b", pet: "#10b981", coffee: "#d97706",
+    mic: "#ec4899", cursor: "#6366f1", pen: "#3b82f6", highlighter: "#eab308",
+    eraser: "#f472b6", undo: "#06b6d4", chev_first: "#6366f1", chev_prev: "#38bdf8",
+    chev_next: "#38bdf8", chev_last: "#6366f1"
   };
 
   const ENAMEL_PAL = {
@@ -3694,7 +3757,57 @@ const StormPrismIcons = (function () {
     guide:     { bg: "#0369a1", dark: "#0c4a6e", hi: "#7dd3fc", a: "#34d399" },
     sidebar:   { bg: "#1d4ed8", dark: "#1e3a8a", hi: "#93c5fd", a: "#22d3ee" },
     plus:      { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fef08a" },
-    menu:      { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#38bdf8" }
+    menu:      { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#38bdf8" },
+    sliders:   { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#fbbf24" },
+    info:      { bg: "#0369a1", dark: "#0c4a6e", hi: "#7dd3fc", a: "#fde047" },
+    languages: { bg: "#6d28d9", dark: "#4c1d95", hi: "#ddd6fe", a: "#38bdf8" },
+    zoom_in:   { bg: "#0f766e", dark: "#134e4a", hi: "#99f6e4", a: "#fde047" },
+    monitor:   { bg: "#4338ca", dark: "#312e81", hi: "#a5b4fc", a: "#22d3ee" },
+    moon_star: { bg: "#4f46e5", dark: "#1e1b4b", hi: "#c7d2fe", a: "#fde047" },
+    droplet:   { bg: "#db2777", dark: "#831843", hi: "#fbcfe8", a: "#22d3ee" },
+    type_font: { bg: "#ea580c", dark: "#9a3412", hi: "#fed7aa", a: "#fde047" },
+    activity:  { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#38bdf8" },
+    upload:    { bg: "#0891b2", dark: "#155e75", hi: "#a5f3fc", a: "#34d399" },
+    server:    { bg: "#4338ca", dark: "#1e1b4b", hi: "#a5b4fc", a: "#34d399" },
+    heart:     { bg: "#e11d48", dark: "#881337", hi: "#fecdd3", a: "#fde047" },
+    globe:     { bg: "#0f766e", dark: "#115e59", hi: "#99f6e4", a: "#38bdf8" },
+    external_link: { bg: "#1d4ed8", dark: "#1e3a8a", hi: "#93c5fd", a: "#22d3ee" },
+    wrench:    { bg: "#0d9488", dark: "#134e4a", hi: "#99f6e4", a: "#fbbf24" },
+    target:    { bg: "#ea580c", dark: "#7c2d12", hi: "#fdba74", a: "#fde047" },
+    copy:      { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#34d399" },
+    link:      { bg: "#0f766e", dark: "#134e4a", hi: "#5eead4", a: "#38bdf8" },
+    file_doc:  { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#38bdf8" },
+    view_grid: { bg: "#6d28d9", dark: "#4c1d95", hi: "#ddd6fe", a: "#38bdf8" },
+    view_table:{ bg: "#0891b2", dark: "#155e75", hi: "#a5f3fc", a: "#fde047" },
+    view_compact: { bg: "#1d4ed8", dark: "#1e3a8a", hi: "#93c5fd", a: "#22d3ee" },
+    arrow_left:{ bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#fde047" },
+    arrow_right:{ bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fde047" },
+    close:     { bg: "#dc2626", dark: "#7f1d1d", hi: "#fca5a5", a: "#fde047" },
+    check_circle: { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fef08a" },
+    ban_circle:{ bg: "#be123c", dark: "#881337", hi: "#fda4af", a: "#fde68a" },
+    edit:      { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#38bdf8" },
+    calendar:  { bg: "#0284c7", dark: "#0c4a6e", hi: "#bae6fd", a: "#fbbf24" },
+    logout:    { bg: "#b91c1c", dark: "#7f1d1d", hi: "#fca5a5", a: "#fde047" },
+    bolt:      { bg: "#d97706", dark: "#92400e", hi: "#fef08a", a: "#38bdf8" },
+    volume:    { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#34d399" },
+    volume_mute: { bg: "#be123c", dark: "#881337", hi: "#fda4af", a: "#fbbf24" },
+    scroll_down: { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fde047" },
+    cube_3d:   { bg: "#6d28d9", dark: "#312e81", hi: "#ddd6fe", a: "#22d3ee" },
+    fullscreen:{ bg: "#0f766e", dark: "#134e4a", hi: "#99f6e4", a: "#fde047" },
+    window_vista: { bg: "#0284c7", dark: "#0c4a6e", hi: "#bae6fd", a: "#fde047" },
+    lamp:      { bg: "#d97706", dark: "#92400e", hi: "#fef08a", a: "#ffffff" },
+    pet:       { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fbbf24" },
+    coffee:    { bg: "#b45309", dark: "#78350f", hi: "#fcd34d", a: "#e0f2fe" },
+    mic:       { bg: "#db2777", dark: "#831843", hi: "#fbcfe8", a: "#38bdf8" },
+    cursor:    { bg: "#4338ca", dark: "#312e81", hi: "#a5b4fc", a: "#fde047" },
+    pen:       { bg: "#2563eb", dark: "#1e40af", hi: "#93c5fd", a: "#fbbf24" },
+    highlighter: { bg: "#ca8a04", dark: "#713f12", hi: "#fef08a", a: "#f472b6" },
+    eraser:    { bg: "#db2777", dark: "#831843", hi: "#fbcfe8", a: "#e2e8f0" },
+    undo:      { bg: "#0891b2", dark: "#155e75", hi: "#a5f3fc", a: "#fde047" },
+    chev_first:{ bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#22d3ee" },
+    chev_prev: { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#fde047" },
+    chev_next: { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#fde047" },
+    chev_last: { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#22d3ee" }
   };
 
   const ICON_PAL = {
@@ -3740,7 +3853,57 @@ const StormPrismIcons = (function () {
     guide:     ["#38bdf8", "#1d4ed8", "#34d399"],
     sidebar:   ["#60a5fa", "#1e3a8a", "#22d3ee"],
     plus:      ["#34d399", "#059669", "#22d3ee"],
-    menu:      ["#818cf8", "#4338ca", "#38bdf8"]
+    menu:      ["#818cf8", "#4338ca", "#38bdf8"],
+    sliders:   ["#38bdf8", "#0284c7", "#fbbf24"],
+    info:      ["#38bdf8", "#0369a1", "#fde047"],
+    languages: ["#a78bfa", "#6d28d9", "#38bdf8"],
+    zoom_in:   ["#2dd4bf", "#0f766e", "#fde047"],
+    monitor:   ["#818cf8", "#312e81", "#22d3ee"],
+    moon_star: ["#fbbf24", "#4f46e5", "#fde047"],
+    droplet:   ["#f472b6", "#db2777", "#22d3ee"],
+    type_font: ["#fb923c", "#c2410c", "#fde047"],
+    activity:  ["#34d399", "#059669", "#38bdf8"],
+    upload:    ["#22d3ee", "#0284c7", "#34d399"],
+    server:    ["#818cf8", "#1e3a8a", "#34d399"],
+    heart:     ["#fb7185", "#e11d48", "#fde047"],
+    globe:     ["#2dd4bf", "#0284c7", "#34d399"],
+    external_link: ["#60a5fa", "#1d4ed8", "#22d3ee"],
+    wrench:    ["#2dd4bf", "#0f766e", "#fbbf24"],
+    target:    ["#fb923c", "#ea580c", "#fde047"],
+    copy:      ["#38bdf8", "#2563eb", "#34d399"],
+    link:      ["#2dd4bf", "#0f766e", "#38bdf8"],
+    file_doc:  ["#818cf8", "#4338ca", "#38bdf8"],
+    view_grid: ["#a855f7", "#3b82f6", "#10b981"],
+    view_table:["#22d3ee", "#0284c7", "#fde047"],
+    view_compact: ["#60a5fa", "#2563eb", "#22d3ee"],
+    arrow_left:["#38bdf8", "#2563eb", "#fde047"],
+    arrow_right:["#34d399", "#059669", "#fde047"],
+    close:     ["#fb7185", "#dc2626", "#fbbf24"],
+    check_circle: ["#34d399", "#059669", "#fef08a"],
+    ban_circle:["#fb7185", "#be123c", "#fde68a"],
+    edit:      ["#fbbf24", "#d97706", "#38bdf8"],
+    calendar:  ["#38bdf8", "#0284c7", "#fbbf24"],
+    logout:    ["#fb7185", "#b91c1c", "#fde047"],
+    bolt:      ["#fde047", "#ea580c", "#38bdf8"],
+    volume:    ["#38bdf8", "#0284c7", "#34d399"],
+    volume_mute: ["#fb7185", "#be123c", "#fbbf24"],
+    scroll_down: ["#34d399", "#059669", "#fde047"],
+    cube_3d:   ["#a855f7", "#2563eb", "#22d3ee"],
+    fullscreen:["#2dd4bf", "#0f766e", "#38bdf8"],
+    window_vista: ["#38bdf8", "#0369a1", "#fde047"],
+    lamp:      ["#fde047", "#f59e0b", "#fb923c"],
+    pet:       ["#34d399", "#059669", "#fbbf24"],
+    coffee:    ["#fbbf24", "#b45309", "#e0f2fe"],
+    mic:       ["#f472b6", "#db2777", "#38bdf8"],
+    cursor:    ["#818cf8", "#4338ca", "#fde047"],
+    pen:       ["#60a5fa", "#2563eb", "#fbbf24"],
+    highlighter: ["#fde047", "#eab308", "#f472b6"],
+    eraser:    ["#f472b6", "#db2777", "#cbd5e1"],
+    undo:      ["#22d3ee", "#0284c7", "#fde047"],
+    chev_first:["#818cf8", "#4f46e5", "#22d3ee"],
+    chev_prev: ["#38bdf8", "#0284c7", "#fde047"],
+    chev_next: ["#38bdf8", "#0284c7", "#fde047"],
+    chev_last: ["#818cf8", "#4f46e5", "#22d3ee"]
   };
 
   /* 5 RESTORED STORM MONOLITH PACKS (studio_3d default; prism_* / sovereign_3d normalized to studio_3d) */
@@ -3781,7 +3944,57 @@ const StormPrismIcons = (function () {
     guide: `<g class="si-pulse"><circle cx="12" cy="12" r="9.4" fill="#0284c7"/><circle cx="12" cy="12" r="7.8" fill="#38bdf8"/><circle cx="12" cy="7.2" r="1.5" fill="#fef08a"/><rect x="10.6" y="10.2" width="2.8" height="7.4" rx="1.4" fill="#ffffff"/></g>`,
     sidebar: `<g class="si-nudge"><rect x="2.6" y="4.0" width="18.8" height="16.0" rx="2.6" fill="#1e293b" stroke="#38bdf8" stroke-width="1.4"/><rect x="3.6" y="5.0" width="6.2" height="14.0" rx="1.5" fill="#3b82f6"/><path d="M12.2 8.8h6.4M12.2 12.2h6.4M12.2 15.6h4.4" stroke="#bae6fd" stroke-width="1.7" stroke-linecap="round"/></g>`,
     plus: `<g class="si-zoom"><path d="M12 4.0v16.0M4.0 12h16.0" stroke="#10b981" stroke-width="4.2" stroke-linecap="round"/><path d="M12 4.0v16.0M4.0 12h16.0" stroke="#6ee7b7" stroke-width="2.0" stroke-linecap="round"/></g>`,
-    menu: `<g class="si-sheen"><rect x="3.6" y="5.0" width="16.8" height="3.0" rx="1.5" fill="#f59e0b"/><rect x="3.6" y="10.5" width="16.8" height="3.0" rx="1.5" fill="#a855f7"/><rect x="3.6" y="16.0" width="16.8" height="3.0" rx="1.5" fill="#38bdf8"/></g>`
+    menu: `<g class="si-sheen"><rect x="3.6" y="5.0" width="16.8" height="3.0" rx="1.5" fill="#f59e0b"/><rect x="3.6" y="10.5" width="16.8" height="3.0" rx="1.5" fill="#a855f7"/><rect x="3.6" y="16.0" width="16.8" height="3.0" rx="1.5" fill="#38bdf8"/></g>`,
+    sliders: `<g class="si-hover-lift"><rect x="3.2" y="5.2" width="17.6" height="2.4" rx="1.2" fill="#334155"/><rect x="3.2" y="5.2" width="10.8" height="2.4" rx="1.2" fill="#38bdf8"/><circle cx="14.2" cy="6.4" r="2.7" fill="#0284c7"/><circle cx="14.2" cy="6.4" r="1.4" fill="#e0f2fe"/><rect x="3.2" y="10.8" width="17.6" height="2.4" rx="1.2" fill="#334155"/><rect x="3.2" y="10.8" width="6.2" height="2.4" rx="1.2" fill="#f59e0b"/><circle cx="9.4" cy="12.0" r="2.7" fill="#ea580c"/><circle cx="9.4" cy="12.0" r="1.4" fill="#fef08a"/><rect x="3.2" y="16.4" width="17.6" height="2.4" rx="1.2" fill="#334155"/><rect x="3.2" y="16.4" width="12.6" height="2.4" rx="1.2" fill="#10b981"/><circle cx="15.8" cy="17.6" r="2.7" fill="#059669"/><circle cx="15.8" cy="17.6" r="1.4" fill="#d1fae5"/></g>`,
+    info: `<g class="si-pulse"><circle cx="12" cy="12" r="9.4" fill="#1d4ed8"/><circle cx="12" cy="12" r="7.8" fill="#0ea5e9"/><path d="M5.4 9.0a7.6 7.6 0 0 1 13.2 0" fill="#bae6fd" fill-opacity="0.32"/><circle cx="12" cy="7.4" r="1.6" fill="#fde047"/><rect x="10.5" y="10.4" width="3.0" height="7.4" rx="1.5" fill="#ffffff"/></g>`,
+    languages: `<g class="si-sheen"><rect x="2.6" y="3.4" width="12.2" height="10.8" rx="2.6" fill="#0284c7"/><rect x="3.6" y="4.4" width="10.2" height="8.8" rx="1.8" fill="#38bdf8"/><path d="M5.6 7.2h6.2M8.7 5.8v1.4M6.6 11.4c1.6-.8 3.2-2.4 3.8-4.2M6.8 8.2c1.2 1.2 2.4 2.3 3.6 3.0" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/><rect x="9.2" y="9.8" width="12.2" height="10.8" rx="2.6" fill="#6d28d9"/><rect x="10.2" y="10.8" width="10.2" height="8.8" rx="1.8" fill="#8b5cf6"/><path d="m12.8 18.0 2.5-5.6 2.5 5.6M13.8 16.0h3.0" stroke="#fef08a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+    zoom_in: `<g class="si-zoom"><path d="m14.8 14.8 6.0 6.0-2.1 2.1-6.0-6.0 2.1-2.1Z" fill="#0f766e"/><path d="m16.4 16.4 4.4 4.4-1.0 1.0-4.4-4.4 1.0-1.0Z" fill="#fbbf24"/><circle cx="10.4" cy="10.4" r="7.4" fill="#0d9488"/><circle cx="10.4" cy="10.4" r="5.6" fill="#2dd4bf"/><circle cx="10.4" cy="10.4" r="4.4" fill="#ccfbf1"/><path d="M10.4 7.8v5.2M7.8 10.4h5.2" stroke="#0f766e" stroke-width="2.0" stroke-linecap="round"/></g>`,
+    monitor: `<g class="si-sheen"><rect x="7.4" y="18.6" width="9.2" height="2.2" rx="1.1" fill="#64748b"/><rect x="10.4" y="15.8" width="3.2" height="3.2" fill="#94a3b8"/><rect x="2.6" y="3.4" width="18.8" height="13.2" rx="2.6" fill="#312e81"/><rect x="3.8" y="4.6" width="16.4" height="10.8" rx="1.6" fill="#0f172a"/><rect x="5.2" y="6.0" width="13.6" height="8.0" rx="1.0" fill="#2563eb"/><path d="M5.2 6.0h13.6L5.2 14.0V6.0Z" fill="#38bdf8" fill-opacity="0.52"/><circle cx="12" cy="15.5" r="0.7" fill="#34d399"/></g>`,
+    moon_star: `<g class="si-twinkle"><path d="M13.2 2.8a9.2 9.2 0 1 0 7.6 13.6 7.4 7.4 0 1 1-7.6-13.6Z" fill="#4f46e5"/><path d="M12.6 3.2a8.6 8.6 0 1 0 7.8 12.6 7.2 7.2 0 0 1-7.8-12.6Z" fill="#fbbf24"/><path d="M12.6 3.2a7.6 7.6 0 0 0-6.2 10.6 8.0 8.0 0 0 1 6.2-10.6Z" fill="#fef08a" fill-opacity="0.65"/><polygon points="18.2,4.4 19.0,6.6 21.2,7.4 19.0,8.2 18.2,10.4 17.4,8.2 15.2,7.4 17.4,6.6" fill="#fde047"/></g>`,
+    droplet: `<g class="si-dip"><path d="M12 2.6c3.8 4.4 7.4 8.0 7.4 11.8a7.4 7.4 0 1 1-14.8 0c0-3.8 3.6-7.4 7.4-11.8Z" fill="#db2777"/><path d="M12 2.6v19.2a7.4 7.4 0 0 0 7.4-7.4c0-3.8-3.6-7.4-7.4-11.8Z" fill="#be185d"/><path d="M8.6 13.6a3.4 3.4 0 0 0 3.0 4.0" stroke="#fbcfe8" stroke-width="1.9" stroke-linecap="round"/><circle cx="14.8" cy="11.2" r="1.4" fill="#fde047" fill-opacity="0.72"/></g>`,
+    type_font: `<g class="si-sheen"><rect x="3.0" y="3.0" width="18.0" height="4.0" rx="1.6" fill="#ea580c"/><rect x="3.0" y="3.0" width="18.0" height="2.0" rx="1.0" fill="#fb923c"/><rect x="9.6" y="4.2" width="4.8" height="15.8" rx="1.4" fill="#f59e0b"/><rect x="12.0" y="4.2" width="2.4" height="15.8" rx="0.8" fill="#d97706"/><rect x="7.0" y="18.2" width="10.0" height="3.0" rx="1.5" fill="#fb7185"/><circle cx="12" cy="11.8" r="1.1" fill="#fef08a"/></g>`,
+    activity: `<g class="si-pulse"><rect x="2.6" y="3.4" width="18.8" height="17.2" rx="3.4" fill="#065f46"/><rect x="3.8" y="4.6" width="16.4" height="14.8" rx="2.4" fill="#0f172a"/><path d="M4.8 12.2h3.0l2.1-5.2 3.2 10.0 2.4-6.2 1.4 1.4h2.3" stroke="#34d399" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17.0" cy="12.2" r="1.4" fill="#fde047"/></g>`,
+    upload: `<g class="si-hover-lift"><path d="M4.6 15.8v2.6a2.0 2.0 0 0 0 2.0 2.0h10.8a2.0 2.0 0 0 0 2.0-2.0v-2.6" stroke="#0284c7" stroke-width="2.8" stroke-linecap="round"/><path d="M4.6 15.8v2.6a2.0 2.0 0 0 0 2.0 2.0h10.8a2.0 2.0 0 0 0 2.0-2.0v-2.6" stroke="#38bdf8" stroke-width="1.3" stroke-linecap="round"/><path d="M12 15.2V4.6m0 0L7.4 9.2M12 4.6l4.6 4.6" stroke="#10b981" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 15.2V4.6m0 0L7.4 9.2M12 4.6l4.6 4.6" stroke="#d1fae5" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+    server: `<g class="si-pulse"><rect x="2.8" y="3.2" width="18.4" height="7.6" rx="2.2" fill="#4338ca"/><rect x="3.8" y="4.2" width="16.4" height="2.6" rx="1.0" fill="#818cf8" fill-opacity="0.48"/><circle cx="6.8" cy="7.0" r="1.4" fill="#34d399"/><rect x="10.0" y="6.2" width="8.6" height="1.6" rx="0.8" fill="#c7d2fe"/><rect x="2.8" y="13.2" width="18.4" height="7.6" rx="2.2" fill="#0284c7"/><rect x="3.8" y="14.2" width="16.4" height="2.6" rx="1.0" fill="#7dd3fc" fill-opacity="0.48"/><circle cx="6.8" cy="17.0" r="1.4" fill="#fbbf24"/><rect x="10.0" y="16.2" width="8.6" height="1.6" rx="0.8" fill="#e0f2fe"/></g>`,
+    heart: `<g class="si-pulse"><path d="M12 20.6S3.2 15.0 3.2 8.8A4.8 4.8 0 0 1 12 6.0a4.8 4.8 0 0 1 8.8 2.8c0 6.2-8.8 11.8-8.8 11.8Z" fill="#e11d48"/><path d="M12 6.0a4.8 4.8 0 0 1 8.8 2.8c0 6.2-8.8 11.8-8.8 11.8V6.0Z" fill="#be123c"/><circle cx="8.4" cy="8.4" r="2.0" fill="#fda4af" fill-opacity="0.72"/></g>`,
+    globe: `<g class="si-orbit"><circle cx="12" cy="12" r="9.2" fill="#0284c7"/><circle cx="12" cy="12" r="7.8" fill="#0d9488"/><path d="M3.2 12h17.6M12 3.0c2.8 2.6 2.8 15.4 0 18.0M12 3.0c-2.8 2.6-2.8 15.4 0 18.0" stroke="#bae6fd" stroke-width="1.3"/><path d="M5.4 7.4c4.0 1.4 9.2 1.4 13.2 0M5.4 16.6c4.0-1.4 9.2-1.4 13.2 0" stroke="#99f6e4" stroke-width="1.2"/></g>`,
+    external_link: `<g class="si-nudge"><rect x="3.2" y="5.6" width="15.2" height="15.2" rx="3.0" fill="#1e3a8a" stroke="#38bdf8" stroke-width="1.3"/><rect x="4.6" y="7.0" width="12.4" height="12.4" rx="2.0" fill="#1e293b"/><path d="M13.6 3.6h6.8v6.8" stroke="#34d399" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M20.2 3.8 10.6 13.4" stroke="#22d3ee" stroke-width="2.6" stroke-linecap="round"/></g>`,
+    wrench: `<g class="si-spin"><path d="M15.4 3.4a5.4 5.4 0 0 0-5.1 7.1l-6.4 6.4a2.2 2.2 0 0 0 3.1 3.1l6.4-6.4a5.4 5.4 0 0 0 7.1-5.1l-2.9 2.9-2.8-.6-.6-2.8 2.9-2.9a5.4 5.4 0 0 0-1.7-1.7Z" fill="#0d9488"/><path d="M15.4 3.4a5.4 5.4 0 0 0-5.1 7.1l-6.4 6.4 1.5 1.5 7.4-7.4 2.8-2.8 1.5-3.1a5.4 5.4 0 0 0-1.7-1.7Z" fill="#2dd4bf" fill-opacity="0.55"/><circle cx="6.2" cy="17.8" r="1.3" fill="#fde047"/></g>`,
+    target: `<g class="si-zoom"><circle cx="12" cy="12" r="9.4" fill="#ea580c"/><circle cx="12" cy="12" r="7.0" fill="#f8fafc"/><circle cx="12" cy="12" r="4.8" fill="#ef4444"/><circle cx="12" cy="12" r="2.6" fill="#fef08a"/><circle cx="12" cy="12" r="1.2" fill="#dc2626"/></g>`,
+    copy: `<g class="si-nudge"><rect x="3.2" y="3.2" width="12.2" height="14.2" rx="2.4" fill="#4f46e5"/><rect x="4.6" y="4.6" width="9.4" height="11.4" rx="1.4" fill="#818cf8" fill-opacity="0.45"/><rect x="8.6" y="6.6" width="12.2" height="14.2" rx="2.4" fill="#0284c7" stroke="#e0f2fe" stroke-width="0.8"/><path d="M11.2 10.6h7.0M11.2 13.8h7.0M11.2 17.0h4.6" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/></g>`,
+    link: `<g class="si-sheen"><rect x="2.8" y="8.6" width="11.4" height="6.8" rx="3.4" transform="rotate(-35 8.5 12)" fill="none" stroke="#38bdf8" stroke-width="2.8"/><rect x="9.8" y="8.6" width="11.4" height="6.8" rx="3.4" transform="rotate(-35 15.5 12)" fill="none" stroke="#2dd4bf" stroke-width="2.8"/><path d="M9.4 13.8 14.6 10.2" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/></g>`,
+    file_doc: `<g class="si-pages"><path d="M5.2 3.2A2.0 2.0 0 0 1 7.2 1.8h6.8l5.2 5.2v13.2a2.0 2.0 0 0 1-2.0 2.0H7.2a2.0 2.0 0 0 1-2.0-2.0V3.2Z" fill="#4f46e5"/><path d="M14.0 1.8l5.2 5.2h-3.6a1.6 1.6 0 0 1-1.6-1.6V1.8Z" fill="#38bdf8"/><rect x="7.8" y="10.4" width="8.4" height="1.8" rx="0.9" fill="#e0f2fe"/><rect x="7.8" y="13.8" width="8.4" height="1.8" rx="0.9" fill="#c7d2fe"/><rect x="7.8" y="17.2" width="5.4" height="1.8" rx="0.9" fill="#fde047"/></g>`,
+    view_grid: `<g class="si-hover-lift"><rect x="3.2" y="3.2" width="7.8" height="7.8" rx="2.0" fill="#8b5cf6"/><rect x="4.4" y="4.4" width="5.4" height="2.4" rx="1.0" fill="#ddd6fe" fill-opacity="0.60"/><rect x="13.0" y="3.2" width="7.8" height="7.8" rx="2.0" fill="#38bdf8"/><rect x="14.2" y="4.4" width="5.4" height="2.4" rx="1.0" fill="#e0f2fe" fill-opacity="0.60"/><rect x="3.2" y="13.0" width="7.8" height="7.8" rx="2.0" fill="#10b981"/><rect x="4.4" y="14.2" width="5.4" height="2.4" rx="1.0" fill="#d1fae5" fill-opacity="0.60"/><rect x="13.0" y="13.0" width="7.8" height="7.8" rx="2.0" fill="#f59e0b"/><rect x="14.2" y="14.2" width="5.4" height="2.4" rx="1.0" fill="#fef08a" fill-opacity="0.60"/></g>`,
+    view_table: `<g class="si-sheen"><rect x="2.8" y="3.6" width="18.4" height="16.8" rx="2.6" fill="#1e293b" stroke="#38bdf8" stroke-width="1.3"/><rect x="3.6" y="4.4" width="16.8" height="4.2" rx="1.6" fill="#0284c7"/><line x1="3.4" y1="12.6" x2="20.6" y2="12.6" stroke="#38bdf8" stroke-width="1.2"/><line x1="3.4" y1="16.4" x2="20.6" y2="16.4" stroke="#22d3ee" stroke-width="1.2"/><line x1="9.6" y1="8.6" x2="9.6" y2="19.8" stroke="#38bdf8" stroke-width="1.2"/><circle cx="6.6" cy="6.5" r="0.9" fill="#fde047"/><circle cx="15.0" cy="6.5" r="0.9" fill="#34d399"/></g>`,
+    view_compact: `<g class="si-nudge"><circle cx="4.8" cy="6.4" r="2.0" fill="#f59e0b"/><rect x="8.8" y="4.8" width="12.2" height="3.2" rx="1.6" fill="#38bdf8"/><circle cx="4.8" cy="12.0" r="2.0" fill="#a855f7"/><rect x="8.8" y="10.4" width="12.2" height="3.2" rx="1.6" fill="#818cf8"/><circle cx="4.8" cy="17.6" r="2.0" fill="#10b981"/><rect x="8.8" y="16.0" width="12.2" height="3.2" rx="1.6" fill="#2dd4bf"/></g>`,
+    arrow_left: `<g class="si-nudge"><circle cx="12" cy="12" r="9.4" fill="#1d4ed8"/><circle cx="12" cy="12" r="7.8" fill="#0ea5e9"/><path d="M16.4 12H7.8m0 0 3.8-3.8M7.8 12l3.8 3.8" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+    arrow_right: `<g class="si-nudge"><circle cx="12" cy="12" r="9.4" fill="#047857"/><circle cx="12" cy="12" r="7.8" fill="#10b981"/><path d="M7.6 12h8.6m0 0-3.8-3.8M16.2 12l-3.8 3.8" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+    close: `<g class="si-zoom"><circle cx="12" cy="12" r="9.4" fill="#b91c1c"/><circle cx="12" cy="12" r="7.8" fill="#ef4444"/><path d="M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/></g>`,
+    check_circle: `<g class="si-pulse"><circle cx="12" cy="12" r="9.4" fill="#047857"/><circle cx="12" cy="12" r="7.8" fill="#10b981"/><path d="M5.4 9.0a7.6 7.6 0 0 1 13.2 0" fill="#a7f3d0" fill-opacity="0.34"/><path d="m7.8 12.2 2.9 2.9 5.6-5.8" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+    ban_circle: `<g class="si-sheen"><circle cx="12" cy="12" r="9.4" fill="#9f1239"/><circle cx="12" cy="12" r="6.8" fill="#1e293b" stroke="#fb7185" stroke-width="2.2"/><path d="M7.2 7.2l9.6 9.6" stroke="#f43f5e" stroke-width="2.8" stroke-linecap="round"/></g>`,
+    edit: `<g class="si-nudge"><path d="M16.2 3.2a2.6 2.6 0 0 1 3.7 3.7L9.4 17.4 4.0 19.2l1.8-5.4L16.2 3.2Z" fill="#f59e0b"/><path d="M14.4 5.0l3.7 3.7 1.8-1.8a2.6 2.6 0 0 0-3.7-3.7L14.4 5.0Z" fill="#fb7185"/><path d="M5.8 13.8l3.6 3.6-5.4 1.8 1.8-5.4Z" fill="#fde68a"/><path d="M4.0 19.2l2.1-.7-1.4-1.4-.7 2.1Z" fill="#1e293b"/></g>`,
+    calendar: `<g class="si-sheen"><rect x="2.8" y="4.6" width="18.4" height="16.4" rx="2.8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/><path d="M2.8 7.4a2.8 2.8 0 0 1 2.8-2.8h12.8a2.8 2.8 0 0 1 2.8 2.8v2.8H2.8V7.4Z" fill="#0284c7"/><rect x="7.0" y="2.4" width="2.4" height="4.4" rx="1.2" fill="#fbbf24"/><rect x="14.6" y="2.4" width="2.4" height="4.4" rx="1.2" fill="#fbbf24"/><rect x="5.8" y="12.6" width="3.2" height="2.6" rx="0.7" fill="#34d399"/><rect x="10.4" y="12.6" width="3.2" height="2.6" rx="0.7" fill="#38bdf8"/><rect x="15.0" y="12.6" width="3.2" height="2.6" rx="0.7" fill="#c084fc"/><rect x="5.8" y="16.4" width="3.2" height="2.6" rx="0.7" fill="#fbbf24"/><rect x="10.4" y="16.4" width="3.2" height="2.6" rx="0.7" fill="#fb7185"/></g>`,
+    logout: `<g class="si-nudge"><rect x="3.2" y="3.2" width="10.6" height="17.6" rx="2.6" fill="#334155" stroke="#fb7185" stroke-width="1.3"/><rect x="4.6" y="4.6" width="7.8" height="14.8" rx="1.6" fill="#0f172a"/><path d="M9.8 12h10.2m0 0-3.4-3.4M20.0 12l-3.4 3.4" stroke="#ef4444" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.8 12h10.2m0 0-3.4-3.4M20.0 12l-3.4 3.4" stroke="#fecaca" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+    bolt: `<g class="si-twinkle"><polygon points="13.8,2.2 4.4,13.4 11.4,13.4 10.2,21.8 19.6,10.6 12.6,10.6" fill="#f59e0b" stroke="#fde68a" stroke-width="0.9" stroke-linejoin="round"/><polygon points="13.8,2.2 4.4,13.4 11.4,13.4 12.6,10.6" fill="#fef08a" fill-opacity="0.78"/></g>`,
+    volume: `<g class="si-pulse"><path d="M3.6 9.0h3.8l4.8-4.2v14.4L7.4 15.0H3.6a1.4 1.4 0 0 1-1.4-1.4v-3.2a1.4 1.4 0 0 1 1.4-1.4Z" fill="#2563eb"/><path d="M7.4 9.0 12.2 4.8v14.4L7.4 15.0V9.0Z" fill="#38bdf8"/><path d="M15.4 8.6a4.8 4.8 0 0 1 0 6.8" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/><path d="M18.6 5.6a9.0 9.0 0 0 1 0 12.8" stroke="#22d3ee" stroke-width="2.1" stroke-linecap="round"/></g>`,
+    volume_mute: `<g class="si-sheen"><path d="M3.6 9.0h3.8l4.8-4.2v14.4L7.4 15.0H3.6a1.4 1.4 0 0 1-1.4-1.4v-3.2a1.4 1.4 0 0 1 1.4-1.4Z" fill="#64748b"/><path d="M7.4 9.0 12.2 4.8v14.4L7.4 15.0V9.0Z" fill="#94a3b8"/><path d="M16.0 9.0l5.4 6.0M21.4 9.0l-5.4 6.0" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/></g>`,
+    scroll_down: `<g class="si-dip"><rect x="6.4" y="2.6" width="11.2" height="18.8" rx="5.6" fill="#065f46" stroke="#34d399" stroke-width="1.4"/><rect x="8.0" y="4.2" width="8.0" height="15.6" rx="4.0" fill="#0f172a"/><path d="M12 7.2v9.4m0 0-3.2-3.2M12 16.6l3.2-3.2" stroke="#34d399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+    cube_3d: `<g class="si-orbit"><polygon points="12.0,2.4 20.6,7.2 12.0,12.0 3.4,7.2" fill="#a855f7"/><polygon points="3.4,7.2 12.0,12.0 12.0,21.6 3.4,16.8" fill="#2563eb"/><polygon points="20.6,7.2 12.0,12.0 12.0,21.6 20.6,16.8" fill="#06b6d4"/><path d="M12.0 2.4 20.6 7.2 12.0 12.0 3.4 7.2Z" stroke="#ede9fe" stroke-opacity="0.55" stroke-width="0.9"/></g>`,
+    fullscreen: `<g class="si-zoom"><rect x="6.8" y="6.8" width="10.4" height="10.4" rx="2.0" fill="#0f172a" fill-opacity="0.35" stroke="#a855f7" stroke-width="1.3"/><path d="M3.4 9.0V4.6a1.2 1.2 0 0 1 1.2-1.2H9.0M20.6 9.0V4.6a1.2 1.2 0 0 0-1.2-1.2H15.0M3.4 15.0v4.4a1.2 1.2 0 0 0 1.2 1.2H9.0M20.6 15.0v4.4a1.2 1.2 0 0 1-1.2 1.2H15.0" stroke="#22d3ee" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+    window_vista: `<g class="si-sheen"><rect x="2.8" y="2.8" width="18.4" height="18.4" rx="2.6" fill="#0369a1"/><rect x="4.4" y="4.4" width="6.8" height="6.8" rx="1.2" fill="#7dd3fc"/><rect x="12.8" y="4.4" width="6.8" height="6.8" rx="1.2" fill="#fde68a"/><rect x="4.4" y="12.8" width="6.8" height="6.8" rx="1.2" fill="#38bdf8"/><rect x="12.8" y="12.8" width="6.8" height="6.8" rx="1.2" fill="#34d399"/><circle cx="16.2" cy="7.6" r="1.8" fill="#f59e0b"/></g>`,
+    lamp: `<g class="si-twinkle"><path d="M7.2 20.6h9.6M12 16.0v4.6" stroke="#94a3b8" stroke-width="2.3" stroke-linecap="round"/><path d="M5.4 14.0 8.2 4.6h7.6l2.8 9.4H5.4Z" fill="#f59e0b"/><path d="M8.2 4.6h7.6l1.4 4.7H6.8l1.4-4.7Z" fill="#fef08a" fill-opacity="0.72"/><rect x="10.2" y="14.0" width="3.6" height="2.4" rx="1.0" fill="#fbbf24"/></g>`,
+    pet: `<g class="si-pulse"><circle cx="6.2" cy="9.6" r="2.3" fill="#f59e0b"/><circle cx="9.8" cy="5.6" r="2.3" fill="#fbbf24"/><circle cx="14.2" cy="5.6" r="2.3" fill="#fbbf24"/><circle cx="17.8" cy="9.6" r="2.3" fill="#f59e0b"/><path d="M12.0 10.6c3.8 0 6.4 3.0 6.4 5.8 0 2.2-1.8 3.8-4.0 3.4-.9-.2-1.6-.6-2.4-.6s-1.5.4-2.4.6c-2.2.4-4.0-1.2-4.0-3.4 0-2.8 2.6-5.8 6.4-5.8Z" fill="#10b981"/><path d="M12.0 10.6c3.8 0 6.4 3.0 6.4 5.8 0 2.2-1.8 3.8-4.0 3.4-.9-.2-1.6-.6-2.4-.6v-8.6Z" fill="#059669"/></g>`,
+    coffee: `<g class="si-hover-lift"><path d="M17.2 10.0h1.6a3.0 3.0 0 0 1 0 6.0h-1.6" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round"/><path d="M4.0 8.6h13.2v6.6a5.4 5.4 0 0 1-5.4 5.4H9.4a5.4 5.4 0 0 1-5.4-5.4V8.6Z" fill="#d97706"/><path d="M4.0 8.6h13.2v2.4H4.0V8.6Z" fill="#fde68a" fill-opacity="0.58"/><path d="M7.6 3.6c-.8 1.2.8 2.0 0 3.2M10.8 2.8c-.8 1.2.8 2.0 0 3.2M14.0 3.6c-.8 1.2.8 2.0 0 3.2" stroke="#bae6fd" stroke-width="1.5" stroke-linecap="round"/></g>`,
+    mic: `<g class="si-pulse"><rect x="8.2" y="2.8" width="7.6" height="11.4" rx="3.8" fill="#ec4899"/><rect x="9.6" y="4.2" width="4.8" height="4.8" rx="2.4" fill="#fbcfe8" fill-opacity="0.55"/><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/><path d="M12 17.8v3.4M8.4 21.2h7.2" stroke="#94a3b8" stroke-width="2.2" stroke-linecap="round"/></g>`,
+    cursor: `<g class="si-nudge"><path d="M5.4 3.2 19.2 10.6l-6.0 1.8-2.0 6.8L5.4 3.2Z" fill="#6366f1" stroke="#e0e7ff" stroke-width="1.0" stroke-linejoin="round"/><path d="M13.2 12.4l5.4 5.4-1.8 1.8-5.4-5.4 1.8-1.8Z" fill="#fbbf24"/></g>`,
+    pen: `<g class="si-nudge"><path d="M16.8 2.8a2.8 2.8 0 0 1 4.0 4.0L12.6 15.0 7.6 16.4l1.4-5.0L16.8 2.8Z" fill="#3b82f6"/><path d="M4.2 19.8 10.6 13.4" stroke="#93c5fd" stroke-width="1.8" stroke-linecap="round"/><path d="M4.2 19.8l4.4-1.2-3.2-3.2-1.2 4.4Z" fill="#fbbf24"/></g>`,
+    highlighter: `<g class="si-sheen"><path d="M15.4 3.0 21.0 8.6l-8.8 8.8-5.6-5.6L15.4 3.0Z" fill="#eab308"/><path d="M14.2 4.2l5.6 5.6-2.2 2.2-5.6-5.6 2.2-2.2Z" fill="#f472b6"/><path d="M6.6 11.8l5.6 5.6-4.0 2.6-4.2-1.2 2.6-7.0Z" fill="#fef08a"/><rect x="3.2" y="19.6" width="17.6" height="2.0" rx="1.0" fill="#fde047"/></g>`,
+    eraser: `<g class="si-nudge"><path d="m14.8 3.6 5.6 5.6a2.0 2.0 0 0 1 0 2.8L12.0 20.4H6.2l-2.6-2.6a2.0 2.0 0 0 1 0-2.8L12.0 3.6a2.0 2.0 0 0 1 2.8 0Z" fill="#ec4899"/><path d="m9.2 9.2 5.6 5.6-2.8 2.8-5.6-5.6 2.8-2.8Z" fill="#f8fafc"/><path d="M12.0 20.4h8.6" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/></g>`,
+    undo: `<g class="si-orbit"><path d="M4.2 6.8v5.4h5.4" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.4 11.6A7.6 7.6 0 1 1 8.8 19.2" stroke="#06b6d4" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="12" r="2.0" fill="#fde047"/></g>`,
+    chev_first: `<g class="si-nudge"><rect x="4.8" y="5.0" width="2.8" height="14.0" rx="1.4" fill="#818cf8"/><path d="M18.2 5.4 11.2 12l7.0 6.6" stroke="#38bdf8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+    chev_prev: `<g class="si-nudge"><path d="M15.6 5.0 8.4 12l7.2 7.0" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.6 5.0 8.4 12l7.2 7.0" stroke="#e0f2fe" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+    chev_next: `<g class="si-nudge"><path d="M8.4 5.0 15.6 12l-7.2 7.0" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.4 5.0 15.6 12l-7.2 7.0" stroke="#e0f2fe" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+    chev_last: `<g class="si-nudge"><path d="M5.8 5.4 12.8 12l-7.0 6.6" stroke="#38bdf8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="16.4" y="5.0" width="2.8" height="14.0" rx="1.4" fill="#818cf8"/></g>`
     };
     return m[key] || "";
   }
@@ -3810,7 +4023,57 @@ const StormPrismIcons = (function () {
     guide: `<circle cx="12" cy="12" r="6.4" fill="#ffffff"/><circle cx="12" cy="8.6" r="1.0" fill="${pal.dark}"/><rect x="11.0" y="10.8" width="2.0" height="5.0" rx="1.0" fill="${pal.dark}"/>`,
     sidebar: `<rect x="5.4" y="6.4" width="13.2" height="11.2" rx="1.8" fill="none" stroke="#ffffff" stroke-width="1.6"/><rect x="6.2" y="7.2" width="4.4" height="9.6" rx="1.0" fill="${pal.a}"/>`,
     plus: `<path d="M12 6.8v10.4M6.8 12h10.4" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>`,
-    menu: `<path d="M7.0 8.2h10.0M7.0 12h10.0M7.0 15.8h10.0" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>`
+    menu: `<path d="M7.0 8.2h10.0M7.0 12h10.0M7.0 15.8h10.0" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>`,
+    sliders: `<path d="M6.4 8.0h11.2M6.4 12.0h11.2M6.4 16.0h11.2" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/><circle cx="14.0" cy="8.0" r="1.8" fill="${pal.a}"/><circle cx="9.6" cy="12.0" r="1.8" fill="${pal.a}"/><circle cx="14.4" cy="16.0" r="1.8" fill="${pal.a}"/>`,
+    info: `<circle cx="12" cy="12" r="6.2" fill="#ffffff"/><circle cx="12" cy="8.6" r="1.0" fill="${pal.dark}"/><rect x="11.0" y="10.8" width="2.0" height="4.8" rx="1.0" fill="${pal.dark}"/>`,
+    languages: `<path d="M6.6 8.2h6.8M10.0 6.6v1.6M7.6 12.8c1.4-.6 2.8-2.0 3.6-4.0M13.2 17.4l2.4-5.4 2.4 5.4M14.1 15.6h3.0" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
+    zoom_in: `<circle cx="10.8" cy="10.8" r="4.6" fill="none" stroke="#ffffff" stroke-width="2.0"/><path d="M10.8 8.6v4.4M8.6 10.8h4.4" stroke="${pal.a}" stroke-width="1.8" stroke-linecap="round"/><path d="m14.4 14.4 3.4 3.4" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round"/>`,
+    monitor: `<rect x="5.6" y="6.2" width="12.8" height="8.8" rx="1.6" fill="#ffffff"/><path d="M9.0 17.6h6.0M12 15.0v2.6" stroke="${pal.a}" stroke-width="2.0" stroke-linecap="round"/>`,
+    moon_star: `<path d="M13.2 6.0a6.0 6.0 0 1 0 4.6 9.0 4.8 4.8 0 1 1-4.6-9.0Z" fill="#ffffff"/><circle cx="16.8" cy="7.4" r="1.3" fill="${pal.a}"/>`,
+    droplet: `<path d="M12 5.6c2.8 3.2 5.2 5.6 5.2 8.2a5.2 5.2 0 1 1-10.4 0c0-2.6 2.4-5.0 5.2-8.2Z" fill="#ffffff"/><circle cx="10.6" cy="14.2" r="1.1" fill="${pal.a}"/>`,
+    type_font: `<path d="M6.8 7.2h10.4M12 7.2v9.8M9.0 17.0h6.0" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round"/>`,
+    activity: `<path d="M5.6 12.2h2.8l1.8-4.2 2.8 8.4 2.0-5.2 1.2 1.0h2.2" stroke="#ffffff" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
+    upload: `<path d="M12 15.2V7.2m0 0-3.0 3.0M12 7.2l3.0 3.0" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.0 17.2h10.0" stroke="${pal.a}" stroke-width="2.1" stroke-linecap="round"/>`,
+    server: `<rect x="6.0" y="6.6" width="12.0" height="4.4" rx="1.2" fill="#ffffff"/><rect x="6.0" y="13.0" width="12.0" height="4.4" rx="1.2" fill="#ffffff"/><circle cx="8.6" cy="8.8" r="1.0" fill="${pal.a}"/><circle cx="8.6" cy="15.2" r="1.0" fill="${pal.dark}"/>`,
+    heart: `<path d="M12 18.0S6.2 14.2 6.2 10.2a3.1 3.1 0 0 1 5.8-1.6 3.1 3.1 0 0 1 5.8 1.6c0 4.0-5.8 7.8-5.8 7.8Z" fill="#ffffff"/>`,
+    globe: `<circle cx="12" cy="12" r="5.8" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M6.4 12h11.2M12 6.2c2.0 1.8 2.0 9.8 0 11.6M12 6.2c-2.0 1.8-2.0 9.8 0 11.6" stroke="${pal.a}" stroke-width="1.3"/>`,
+    external_link: `<path d="M10.4 7.2H7.0v9.8h9.8v-3.4" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.2 6.6h4.2v4.2M17.2 6.8l-5.6 5.6" stroke="${pal.a}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
+    wrench: `<path d="M14.4 6.4a3.6 3.6 0 0 0-3.4 4.8l-4.2 4.2a1.5 1.5 0 0 0 2.1 2.1l4.2-4.2a3.6 3.6 0 0 0 4.8-3.4l-2.0 2.0-2.0-2.0 2.0-2.0a3.6 3.6 0 0 0-1.5-1.5Z" fill="#ffffff"/>`,
+    target: `<circle cx="12" cy="12" r="6.0" fill="none" stroke="#ffffff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="${pal.a}" stroke-width="1.6"/><circle cx="12" cy="12" r="1.2" fill="#ffffff"/>`,
+    copy: `<rect x="6.6" y="6.6" width="7.2" height="8.4" rx="1.2" fill="none" stroke="${pal.a}" stroke-width="1.6"/><rect x="10.0" y="9.0" width="7.4" height="8.4" rx="1.2" fill="#ffffff"/>`,
+    link: `<path d="M10.0 13.8a3.0 3.0 0 0 0 4.2 0l2.2-2.2a3.0 3.0 0 0 0-4.2-4.2l-1.0 1.0M14.0 10.2a3.0 3.0 0 0 0-4.2 0l-2.2 2.2a3.0 3.0 0 0 0 4.2 4.2l1.0-1.0" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round"/>`,
+    file_doc: `<path d="M7.6 5.6h5.8l3.2 3.2v9.6H7.6V5.6Z" fill="#ffffff"/><path d="M9.6 11.4h4.8M9.6 14.2h4.8" stroke="${pal.dark}" stroke-width="1.6" stroke-linecap="round"/>`,
+    view_grid: `<rect x="6.2" y="6.2" width="4.8" height="4.8" rx="1.1" fill="#ffffff"/><rect x="13.0" y="6.2" width="4.8" height="4.8" rx="1.1" fill="${pal.a}"/><rect x="6.2" y="13.0" width="4.8" height="4.8" rx="1.1" fill="${pal.a}"/><rect x="13.0" y="13.0" width="4.8" height="4.8" rx="1.1" fill="#ffffff"/>`,
+    view_table: `<rect x="5.8" y="6.4" width="12.4" height="11.2" rx="1.4" fill="none" stroke="#ffffff" stroke-width="1.6"/><path d="M6.0 10.2h12.0M6.0 14.0h12.0M10.2 10.2v7.2" stroke="${pal.a}" stroke-width="1.5"/>`,
+    view_compact: `<circle cx="7.4" cy="8.2" r="1.2" fill="${pal.a}"/><path d="M10.2 8.2h6.8M10.2 12.0h6.8M10.2 15.8h6.8" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round"/><circle cx="7.4" cy="12.0" r="1.2" fill="${pal.a}"/><circle cx="7.4" cy="15.8" r="1.2" fill="${pal.a}"/>`,
+    arrow_left: `<path d="M16.2 12H8.0m0 0 3.6-3.6M8.0 12l3.6 3.6" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+    arrow_right: `<path d="M7.8 12h8.2m0 0-3.6-3.6M16.0 12l-3.6 3.6" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+    close: `<path d="M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>`,
+    check_circle: `<circle cx="12" cy="12" r="6.2" fill="#ffffff"/><path d="m9.2 12.2 2.0 2.0 3.8-4.0" stroke="${pal.dark}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
+    ban_circle: `<circle cx="12" cy="12" r="5.8" fill="none" stroke="#ffffff" stroke-width="2.0"/><path d="M8.0 8.0l8.0 8.0" stroke="${pal.a}" stroke-width="2.2" stroke-linecap="round"/>`,
+    edit: `<path d="M14.8 6.4a1.8 1.8 0 0 1 2.6 2.6L10.0 16.4l-3.4 1.0 1.0-3.4 7.2-7.6Z" fill="#ffffff"/>`,
+    calendar: `<rect x="6.0" y="7.2" width="12.0" height="10.8" rx="1.6" fill="#ffffff"/><path d="M6.0 10.6h12.0" stroke="${pal.dark}" stroke-width="1.6"/><path d="M9.0 5.6v2.8M15.0 5.6v2.8" stroke="${pal.a}" stroke-width="1.8" stroke-linecap="round"/>`,
+    logout: `<path d="M10.8 6.6H7.0v10.8h3.8" stroke="#ffffff" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.8 12h6.8m0 0-2.8-2.8M17.6 12l-2.8 2.8" stroke="${pal.a}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
+    bolt: `<polygon points="13.4,5.4 7.2,12.8 11.6,12.8 10.6,18.6 16.8,11.2 12.4,11.2" fill="#ffffff"/>`,
+    volume: `<path d="M6.6 10.0h2.6l3.4-3.0v10.0L9.2 14.0H6.6v-4.0Z" fill="#ffffff"/><path d="M15.0 9.4a3.4 3.4 0 0 1 0 5.2M17.2 7.2a6.4 6.4 0 0 1 0 9.6" stroke="${pal.a}" stroke-width="1.7" stroke-linecap="round"/>`,
+    volume_mute: `<path d="M6.4 10.0h2.4l3.2-2.8v9.6L8.8 14.0H6.4v-4.0Z" fill="#ffffff"/><path d="M14.4 9.8l4.0 4.4M18.4 9.8l-4.0 4.4" stroke="${pal.a}" stroke-width="2.0" stroke-linecap="round"/>`,
+    scroll_down: `<rect x="8.2" y="5.6" width="7.6" height="12.8" rx="3.8" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M12 8.6v6.2m0 0-2.2-2.2M12 14.8l2.2-2.2" stroke="${pal.a}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
+    cube_3d: `<polygon points="12.0,5.6 17.6,8.8 12.0,12.0 6.4,8.8" fill="#ffffff"/><polygon points="6.4,8.8 12.0,12.0 12.0,18.4 6.4,15.2" fill="${pal.a}" fill-opacity="0.82"/><polygon points="17.6,8.8 12.0,12.0 12.0,18.4 17.6,15.2" fill="#ffffff" fill-opacity="0.68"/>`,
+    fullscreen: `<path d="M6.4 10.0V6.8h3.2M17.6 10.0V6.8h-3.2M6.4 14.0v3.2h3.2M17.6 14.0v3.2h-3.2" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
+    window_vista: `<rect x="6.0" y="6.0" width="12.0" height="12.0" rx="1.6" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M12 6.0v12.0M6.0 12h12.0" stroke="${pal.a}" stroke-width="1.7"/>`,
+    lamp: `<path d="M8.6 17.8h6.8M12 14.2v3.6" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round"/><path d="M7.6 13.6 9.6 6.8h4.8l2.0 6.8H7.6Z" fill="#ffffff"/>`,
+    pet: `<circle cx="8.2" cy="10.2" r="1.5" fill="${pal.a}"/><circle cx="10.8" cy="7.4" r="1.5" fill="#ffffff"/><circle cx="13.2" cy="7.4" r="1.5" fill="#ffffff"/><circle cx="15.8" cy="10.2" r="1.5" fill="${pal.a}"/><ellipse cx="12" cy="14.6" rx="4.0" ry="3.2" fill="#ffffff"/>`,
+    coffee: `<path d="M6.4 9.0h8.8v4.8a3.8 3.8 0 0 1-3.8 3.8h-1.2a3.8 3.8 0 0 1-3.8-3.8V9.0Z" fill="#ffffff"/><path d="M15.2 10.0h1.2a2.0 2.0 0 0 1 0 4.0h-1.2" stroke="${pal.a}" stroke-width="1.8" stroke-linecap="round"/>`,
+    mic: `<rect x="9.6" y="5.8" width="4.8" height="7.6" rx="2.4" fill="#ffffff"/><path d="M7.6 11.4a4.4 4.4 0 0 0 8.8 0M12 15.8v2.6M9.6 18.4h4.8" stroke="${pal.a}" stroke-width="1.8" stroke-linecap="round"/>`,
+    cursor: `<path d="M7.4 5.8 16.8 11.0l-4.0 1.2-1.4 4.8L7.4 5.8Z" fill="#ffffff"/>`,
+    pen: `<path d="M15.2 6.0a2.0 2.0 0 0 1 2.8 2.8L11.6 15.2l-4.4 1.2 1.2-4.4 6.8-6.0Z" fill="#ffffff"/><path d="M6.6 17.4l2.8-.8-2.0-2.0-.8 2.8Z" fill="${pal.a}"/>`,
+    highlighter: `<path d="M14.4 6.2l3.8 3.8-6.2 6.2-3.8-3.8 6.2-6.2Z" fill="#ffffff"/><path d="M6.2 17.8h11.6" stroke="${pal.a}" stroke-width="2.0" stroke-linecap="round"/>`,
+    eraser: `<path d="m14.0 6.4 3.8 3.8-6.2 6.2H7.6l-1.4-1.4 7.8-8.6Z" fill="#ffffff"/><path d="M10.4 16.4h7.4" stroke="${pal.a}" stroke-width="2.0" stroke-linecap="round"/>`,
+    undo: `<path d="M6.8 8.2v3.8h3.8" stroke="${pal.a}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.6 11.6a5.2 5.2 0 1 1 2.0 5.4" stroke="#ffffff" stroke-width="2.0" stroke-linecap="round"/>`,
+    chev_first: `<path d="M7.4 7.6v8.8" stroke="${pal.a}" stroke-width="2.2" stroke-linecap="round"/><path d="M16.2 7.8 11.0 12l5.2 4.2" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_prev: `<path d="M14.4 7.4 9.4 12l5.0 4.6" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_next: `<path d="M9.6 7.4 14.6 12l-5.0 4.6" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_last: `<path d="M7.8 7.8 13.0 12l-5.2 4.2" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.6 7.6v8.8" stroke="${pal.a}" stroke-width="2.2" stroke-linecap="round"/>`
     };
     return m[key] || "";
   }
@@ -3840,7 +4103,57 @@ const StormPrismIcons = (function () {
     guide: `<circle cx="12" cy="12" r="9.0" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><circle cx="12" cy="7.5" r="1.4" fill="#fde047" stroke="${ink}" stroke-width="1.0"/><rect x="10.6" y="10.4" width="2.8" height="7.0" rx="1.2" fill="#ffffff" stroke="${ink}" stroke-width="1.1"/>`,
     sidebar: `<rect x="2.8" y="4.2" width="18.4" height="15.6" rx="2.4" fill="#e0f2fe" stroke="${ink}" stroke-width="1.5"/><rect x="3.2" y="4.6" width="6.2" height="14.8" rx="1.8" fill="#60a5fa" stroke="${ink}" stroke-width="1.4"/><path d="M12.2 9.0h6.0M12.2 12.2h6.0M12.2 15.4h4.0" stroke="${ink}" stroke-width="1.6" stroke-linecap="round"/>`,
     plus: `<path d="M12 4.6v14.8M4.6 12h14.8" stroke="${ink}" stroke-width="4.8" stroke-linecap="round"/><path d="M12 4.6v14.8M4.6 12h14.8" stroke="#34d399" stroke-width="2.8" stroke-linecap="round"/>`,
-    menu: `<rect x="3.8" y="5.0" width="16.4" height="2.8" rx="1.4" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><rect x="3.8" y="10.6" width="16.4" height="2.8" rx="1.4" fill="#c084fc" stroke="${ink}" stroke-width="1.2"/><rect x="3.8" y="16.2" width="16.4" height="2.8" rx="1.4" fill="#38bdf8" stroke="${ink}" stroke-width="1.2"/>`
+    menu: `<rect x="3.8" y="5.0" width="16.4" height="2.8" rx="1.4" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><rect x="3.8" y="10.6" width="16.4" height="2.8" rx="1.4" fill="#c084fc" stroke="${ink}" stroke-width="1.2"/><rect x="3.8" y="16.2" width="16.4" height="2.8" rx="1.4" fill="#38bdf8" stroke="${ink}" stroke-width="1.2"/>`,
+    sliders: `<path d="M4 6.5h16M4 12h16M4 17.5h16" stroke="${ink}" stroke-width="3.6" stroke-linecap="round"/><path d="M4 6.5h16M4 12h16M4 17.5h16" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"/><circle cx="14.5" cy="6.5" r="2.6" fill="#38bdf8" stroke="${ink}" stroke-width="1.4"/><circle cx="9.2" cy="12" r="2.6" fill="#fbbf24" stroke="${ink}" stroke-width="1.4"/><circle cx="15.4" cy="17.5" r="2.6" fill="#34d399" stroke="${ink}" stroke-width="1.4"/>`,
+    info: `<circle cx="12" cy="12" r="9.0" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><circle cx="12" cy="7.5" r="1.4" fill="#fde047" stroke="${ink}" stroke-width="1.0"/><rect x="10.6" y="10.4" width="2.8" height="7.0" rx="1.2" fill="#ffffff" stroke="${ink}" stroke-width="1.1"/>`,
+    languages: `<rect x="2.8" y="3.8" width="11.8" height="10.2" rx="2.4" fill="#38bdf8" stroke="${ink}" stroke-width="1.4"/><path d="M5.6 7.4h6.2M8.7 6.0v1.4M6.6 11.4c1.4-.8 2.8-2.2 3.6-4.0" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/><rect x="9.4" y="10.0" width="11.8" height="10.2" rx="2.4" fill="#c084fc" stroke="${ink}" stroke-width="1.4"/><path d="m12.8 18.0 2.5-5.4 2.5 5.4M13.8 16.0h3.0" stroke="#fef08a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+    zoom_in: `<path d="m15 15 5.6 5.6-2 2-5.6-5.6 2-2Z" fill="#fbbf24" stroke="${ink}" stroke-width="1.3"/><circle cx="10.5" cy="10.5" r="7.0" fill="#2dd4bf" stroke="${ink}" stroke-width="1.5"/><path d="M10.5 7.8v5.4M7.8 10.5h5.4" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>`,
+    monitor: `<rect x="3.0" y="3.8" width="18.0" height="12.6" rx="2.4" fill="#818cf8" stroke="${ink}" stroke-width="1.5"/><rect x="5.0" y="5.8" width="14.0" height="8.6" rx="1.2" fill="#38bdf8" stroke="${ink}" stroke-width="1.1"/><path d="M8.4 19.8h7.2M12 16.4v3.4" stroke="${ink}" stroke-width="3.4" stroke-linecap="round"/><path d="M8.4 19.8h7.2M12 16.4v3.4" stroke="#cbd5e1" stroke-width="1.5" stroke-linecap="round"/>`,
+    moon_star: `<path d="M13.2 3.0a9.0 9.0 0 1 0 7.4 13.2 7.2 7.2 0 1 1-7.4-13.2Z" fill="#fbbf24" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><polygon points="18.2,4.4 19.0,6.6 21.2,7.4 19.0,8.2 18.2,10.4 17.4,8.2 15.2,7.4 17.4,6.6" fill="#fde047" stroke="${ink}" stroke-width="1.0"/>`,
+    droplet: `<path d="M12 3.0c3.6 4.2 7.0 7.6 7.0 11.4a7.0 7.0 0 1 1-14.0 0c0-3.8 3.4-7.2 7.0-11.4Z" fill="#f472b6" stroke="${ink}" stroke-width="1.5"/><path d="M8.8 13.8a3.2 3.2 0 0 0 2.8 3.6" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>`,
+    type_font: `<path d="M4.2 4.2h15.6v3.4H14.2v12.2H9.8V7.6H4.2V4.2Z" fill="#fb923c" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><rect x="7.4" y="18.4" width="9.2" height="2.4" rx="1.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/>`,
+    activity: `<rect x="3.0" y="3.8" width="18.0" height="16.4" rx="3.0" fill="#a7f3d0" stroke="${ink}" stroke-width="1.5"/><path d="M5.0 12.2h3.0l2.0-5.0 3.0 9.6 2.4-6.0 1.2 1.4h2.4" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    upload: `<path d="M4.8 16.0v2.4a1.8 1.8 0 0 0 1.8 1.8h10.8a1.8 1.8 0 0 0 1.8-1.8V16.0" stroke="${ink}" stroke-width="3.8" stroke-linecap="round"/><path d="M4.8 16.0v2.4a1.8 1.8 0 0 0 1.8 1.8h10.8a1.8 1.8 0 0 0 1.8-1.8V16.0" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"/><path d="M12 15.0V4.8m0 0L7.6 9.2M12 4.8l4.4 4.4" stroke="${ink}" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 15.0V4.8m0 0L7.6 9.2M12 4.8l4.4 4.4" stroke="#34d399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+    server: `<rect x="3.0" y="3.6" width="18.0" height="7.2" rx="2.0" fill="#818cf8" stroke="${ink}" stroke-width="1.5"/><circle cx="7.0" cy="7.2" r="1.4" fill="#34d399" stroke="${ink}" stroke-width="0.9"/><rect x="3.0" y="13.2" width="18.0" height="7.2" rx="2.0" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><circle cx="7.0" cy="16.8" r="1.4" fill="#fbbf24" stroke="${ink}" stroke-width="0.9"/>`,
+    heart: `<path d="M12 20.4S3.6 15.0 3.6 9.0A4.6 4.6 0 0 1 12 6.2a4.6 4.6 0 0 1 8.4 2.8c0 6.0-8.4 11.4-8.4 11.4Z" fill="#fb7185" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8.6" cy="8.6" r="1.6" fill="#ffffff" fill-opacity="0.72"/>`,
+    globe: `<circle cx="12" cy="12" r="8.8" fill="#2dd4bf" stroke="${ink}" stroke-width="1.5"/><path d="M3.4 12h17.2M12 3.2c2.6 2.4 2.6 15.2 0 17.6M12 3.2c-2.6 2.4-2.6 15.2 0 17.6" stroke="${ink}" stroke-width="1.3"/>`,
+    external_link: `<rect x="3.4" y="5.8" width="14.6" height="14.6" rx="2.6" fill="#e0f2fe" stroke="${ink}" stroke-width="1.5"/><path d="M13.6 3.8h6.6v6.6M20.0 4.0l-9.2 9.2" stroke="${ink}" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.6 3.8h6.6v6.6M20.0 4.0l-9.2 9.2" stroke="#34d399" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
+    wrench: `<path d="M15.4 3.6a5.2 5.2 0 0 0-4.9 6.8l-6.2 6.2a2.1 2.1 0 0 0 3.0 3.0l6.2-6.2a5.2 5.2 0 0 0 6.8-4.9l-2.8 2.8-2.6-.6-.6-2.6 2.8-2.8a5.2 5.2 0 0 0-1.7-1.7Z" fill="#2dd4bf" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`,
+    target: `<circle cx="12" cy="12" r="9.0" fill="#fb923c" stroke="${ink}" stroke-width="1.5"/><circle cx="12" cy="12" r="5.6" fill="#f8fafc" stroke="${ink}" stroke-width="1.4"/><circle cx="12" cy="12" r="2.4" fill="#ef4444" stroke="${ink}" stroke-width="1.2"/>`,
+    copy: `<rect x="3.4" y="3.4" width="11.8" height="13.8" rx="2.2" fill="#c084fc" stroke="${ink}" stroke-width="1.4"/><rect x="8.8" y="6.8" width="11.8" height="13.8" rx="2.2" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><path d="M11.6 11.4h6.2M11.6 15.0h6.2" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>`,
+    link: `<rect x="2.8" y="8.8" width="11.0" height="6.4" rx="3.2" transform="rotate(-35 8.5 12)" fill="none" stroke="${ink}" stroke-width="4.0"/><rect x="2.8" y="8.8" width="11.0" height="6.4" rx="3.2" transform="rotate(-35 8.5 12)" fill="none" stroke="#38bdf8" stroke-width="2.2"/><rect x="10.2" y="8.8" width="11.0" height="6.4" rx="3.2" transform="rotate(-35 15.5 12)" fill="none" stroke="${ink}" stroke-width="4.0"/><rect x="10.2" y="8.8" width="11.0" height="6.4" rx="3.2" transform="rotate(-35 15.5 12)" fill="none" stroke="#2dd4bf" stroke-width="2.2"/>`,
+    file_doc: `<path d="M5.4 3.4A1.8 1.8 0 0 1 7.2 2.0h6.8l4.8 4.8v13.4a1.8 1.8 0 0 1-1.8 1.8H7.2a1.8 1.8 0 0 1-1.8-1.8V3.4Z" fill="#e0e7ff" stroke="${ink}" stroke-width="1.5"/><path d="M14.0 2.0l4.8 4.8H14.0V2.0Z" fill="#818cf8" stroke="${ink}" stroke-width="1.3"/><path d="M8.4 11.2h7.2M8.4 14.8h7.2M8.4 18.2h4.6" stroke="${ink}" stroke-width="1.7" stroke-linecap="round"/>`,
+    view_grid: `<rect x="3.4" y="3.4" width="7.4" height="7.4" rx="1.8" fill="#c084fc" stroke="${ink}" stroke-width="1.4"/><rect x="13.2" y="3.4" width="7.4" height="7.4" rx="1.8" fill="#38bdf8" stroke="${ink}" stroke-width="1.4"/><rect x="3.4" y="13.2" width="7.4" height="7.4" rx="1.8" fill="#34d399" stroke="${ink}" stroke-width="1.4"/><rect x="13.2" y="13.2" width="7.4" height="7.4" rx="1.8" fill="#fbbf24" stroke="${ink}" stroke-width="1.4"/>`,
+    view_table: `<rect x="3.0" y="3.8" width="18.0" height="16.4" rx="2.4" fill="#f8fafc" stroke="${ink}" stroke-width="1.5"/><rect x="3.4" y="4.2" width="17.2" height="4.4" rx="1.8" fill="#38bdf8" stroke="${ink}" stroke-width="1.2"/><path d="M3.4 12.6h17.2M3.4 16.4h17.2M9.8 8.6v11.2" stroke="${ink}" stroke-width="1.4"/>`,
+    view_compact: `<circle cx="5.0" cy="6.6" r="2.0" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><rect x="9.0" y="5.0" width="11.6" height="3.2" rx="1.6" fill="#38bdf8" stroke="${ink}" stroke-width="1.2"/><circle cx="5.0" cy="12.0" r="2.0" fill="#c084fc" stroke="${ink}" stroke-width="1.2"/><rect x="9.0" y="10.4" width="11.6" height="3.2" rx="1.6" fill="#818cf8" stroke="${ink}" stroke-width="1.2"/><circle cx="5.0" cy="17.4" r="2.0" fill="#34d399" stroke="${ink}" stroke-width="1.2"/><rect x="9.0" y="15.8" width="11.6" height="3.2" rx="1.6" fill="#2dd4bf" stroke="${ink}" stroke-width="1.2"/>`,
+    arrow_left: `<circle cx="12" cy="12" r="9.0" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><path d="M16.2 12H8.0m0 0 3.6-3.6M8.0 12l3.6 3.6" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+    arrow_right: `<circle cx="12" cy="12" r="9.0" fill="#34d399" stroke="${ink}" stroke-width="1.5"/><path d="M7.8 12h8.2m0 0-3.6-3.6M16.0 12l-3.6 3.6" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+    close: `<circle cx="12" cy="12" r="9.0" fill="#fb7185" stroke="${ink}" stroke-width="1.5"/><path d="M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>`,
+    check_circle: `<circle cx="12" cy="12" r="9.0" fill="#34d399" stroke="${ink}" stroke-width="1.5"/><path d="m8.0 12.2 2.8 2.8 5.2-5.4" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+    ban_circle: `<circle cx="12" cy="12" r="9.0" fill="#fb7185" stroke="${ink}" stroke-width="1.5"/><circle cx="12" cy="12" r="5.6" fill="#f8fafc" stroke="${ink}" stroke-width="1.3"/><path d="M8.0 8.0l8.0 8.0" stroke="#e11d48" stroke-width="2.6" stroke-linecap="round"/>`,
+    edit: `<path d="M16.2 3.4a2.4 2.4 0 0 1 3.4 3.4L9.4 17.0 4.2 18.8l1.8-5.2L16.2 3.4Z" fill="#fbbf24" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><path d="M14.2 5.4l3.4 3.4" stroke="#fb7185" stroke-width="2.4"/>`,
+    calendar: `<rect x="3.0" y="4.8" width="18.0" height="16.0" rx="2.6" fill="#f8fafc" stroke="${ink}" stroke-width="1.5"/><path d="M3.0 7.4a2.6 2.6 0 0 1 2.6-2.6h12.8a2.6 2.6 0 0 1 2.6 2.6v3.0H3.0V7.4Z" fill="#38bdf8" stroke="${ink}" stroke-width="1.3"/><rect x="7.0" y="2.6" width="2.4" height="4.2" rx="1.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.1"/><rect x="14.6" y="2.6" width="2.4" height="4.2" rx="1.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.1"/><rect x="6.4" y="13.0" width="3.0" height="2.4" fill="#34d399"/><rect x="10.5" y="13.0" width="3.0" height="2.4" fill="#c084fc"/><rect x="14.6" y="13.0" width="3.0" height="2.4" fill="#fb7185"/>`,
+    logout: `<rect x="3.4" y="3.6" width="10.2" height="16.8" rx="2.4" fill="#cbd5e1" stroke="${ink}" stroke-width="1.5"/><path d="M9.6 12h10.2m0 0-3.4-3.4M19.8 12l-3.4 3.4" stroke="${ink}" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.6 12h10.2m0 0-3.4-3.4M19.8 12l-3.4 3.4" stroke="#fb7185" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    bolt: `<polygon points="13.8,2.6 4.8,13.2 11.4,13.2 10.2,21.4 19.2,10.8 12.6,10.8" fill="#fde047" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`,
+    volume: `<path d="M3.8 9.0h3.6l4.8-4.0v14.0L7.4 15.0H3.8a1.2 1.2 0 0 1-1.2-1.2v-3.6a1.2 1.2 0 0 1 1.2-1.2Z" fill="#38bdf8" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><path d="M15.4 8.6a4.8 4.8 0 0 1 0 6.8M18.6 5.6a9.0 9.0 0 0 1 0 12.8" stroke="#10b981" stroke-width="2.2" stroke-linecap="round"/>`,
+    volume_mute: `<path d="M3.8 9.0h3.6l4.8-4.0v14.0L7.4 15.0H3.8a1.2 1.2 0 0 1-1.2-1.2v-3.6a1.2 1.2 0 0 1 1.2-1.2Z" fill="#94a3b8" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><path d="M16.0 9.0l5.0 6.0M21.0 9.0l-5.0 6.0" stroke="#e11d48" stroke-width="2.5" stroke-linecap="round"/>`,
+    scroll_down: `<rect x="6.4" y="2.8" width="11.2" height="18.4" rx="5.6" fill="#a7f3d0" stroke="${ink}" stroke-width="1.5"/><path d="M12 7.2v9.4m0 0-3.2-3.2M12 16.6l3.2-3.2" stroke="${ink}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+    cube_3d: `<polygon points="12.0,2.8 20.2,7.4 12.0,12.0 3.8,7.4" fill="#c084fc" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><polygon points="3.8,7.4 12.0,12.0 12.0,21.2 3.8,16.6" fill="#60a5fa" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><polygon points="20.2,7.4 12.0,12.0 12.0,21.2 20.2,16.6" fill="#22d3ee" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/>`,
+    fullscreen: `<rect x="7.0" y="7.0" width="10.0" height="10.0" rx="1.8" fill="#c4b5fd" stroke="${ink}" stroke-width="1.3"/><path d="M3.6 9.0V4.6a1.0 1.0 0 0 1 1.0-1.0H9.0M20.4 9.0V4.6a1.0 1.0 0 0 0-1.0-1.0H15.0M3.6 15.0v4.4a1.0 1.0 0 0 0 1.0 1.0H9.0M20.4 15.0v4.4a1.0 1.0 0 0 1-1.0 1.0H15.0" stroke="${ink}" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.6 9.0V4.6a1.0 1.0 0 0 1 1.0-1.0H9.0M20.4 9.0V4.6a1.0 1.0 0 0 0-1.0-1.0H15.0M3.6 15.0v4.4a1.0 1.0 0 0 0 1.0 1.0H9.0M20.4 15.0v4.4a1.0 1.0 0 0 1-1.0 1.0H15.0" stroke="#22d3ee" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
+    window_vista: `<rect x="3.0" y="3.0" width="18.0" height="18.0" rx="2.4" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><rect x="12.0" y="3.0" width="9.0" height="9.0" fill="#fde68a" stroke="${ink}" stroke-width="1.3"/><rect x="12.0" y="12.0" width="9.0" height="9.0" fill="#34d399" stroke="${ink}" stroke-width="1.3"/><path d="M12 3.0v18.0M3.0 12h18.0" stroke="${ink}" stroke-width="1.5"/>`,
+    lamp: `<path d="M7.2 20.4h9.6M12 15.8v4.6" stroke="${ink}" stroke-width="3.6" stroke-linecap="round"/><path d="M7.2 20.4h9.6M12 15.8v4.6" stroke="#cbd5e1" stroke-width="1.7" stroke-linecap="round"/><path d="M5.6 14.0 8.2 4.6h7.6l2.6 9.4H5.6Z" fill="#fde047" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`,
+    pet: `<circle cx="6.2" cy="9.6" r="2.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><circle cx="9.8" cy="5.6" r="2.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><circle cx="14.2" cy="5.6" r="2.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><circle cx="17.8" cy="9.6" r="2.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><ellipse cx="12" cy="15.2" rx="6.0" ry="4.6" fill="#34d399" stroke="${ink}" stroke-width="1.5"/>`,
+    coffee: `<path d="M17.0 10.0h1.6a2.8 2.8 0 0 1 0 5.6h-1.6" stroke="${ink}" stroke-width="3.6" stroke-linecap="round"/><path d="M17.0 10.0h1.6a2.8 2.8 0 0 1 0 5.6h-1.6" stroke="#fbbf24" stroke-width="1.7" stroke-linecap="round"/><path d="M4.2 8.6h12.8v6.4a5.2 5.2 0 0 1-5.2 5.2H9.4a5.2 5.2 0 0 1-5.2-5.2V8.6Z" fill="#fbbf24" stroke="${ink}" stroke-width="1.5"/><path d="M8.0 3.6c-.8 1.2.8 2.0 0 3.2M12.0 3.0c-.8 1.2.8 2.0 0 3.2" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round"/>`,
+    mic: `<rect x="8.2" y="3.0" width="7.6" height="11.2" rx="3.8" fill="#f472b6" stroke="${ink}" stroke-width="1.5"/><path d="M5.6 11.2a6.4 6.4 0 0 0 12.8 0M12 17.6v3.4M8.6 21.0h6.8" stroke="${ink}" stroke-width="3.6" stroke-linecap="round"/><path d="M5.6 11.2a6.4 6.4 0 0 0 12.8 0M12 17.6v3.4M8.6 21.0h6.8" stroke="#38bdf8" stroke-width="1.7" stroke-linecap="round"/>`,
+    cursor: `<path d="M5.6 3.6 19.0 10.8l-5.8 1.8-2.0 6.4L5.6 3.6Z" fill="#818cf8" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`,
+    pen: `<path d="M16.8 3.0a2.6 2.6 0 0 1 3.7 3.7L12.6 14.6 7.8 16.0l1.4-4.8L16.8 3.0Z" fill="#60a5fa" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><path d="M4.4 19.6l4.4-1.2-3.2-3.2-1.2 4.4Z" fill="#fbbf24" stroke="${ink}" stroke-width="1.3"/>`,
+    highlighter: `<path d="M15.4 3.2 20.8 8.6l-8.6 8.6-5.4-5.4L15.4 3.2Z" fill="#fde047" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><rect x="3.4" y="19.4" width="17.2" height="2.2" rx="1.1" fill="#f472b6" stroke="${ink}" stroke-width="1.2"/>`,
+    eraser: `<path d="m14.8 3.8 5.4 5.4a1.8 1.8 0 0 1 0 2.6L12.0 20.0H6.4l-2.6-2.6a1.8 1.8 0 0 1 0-2.6L12.2 3.8a1.8 1.8 0 0 1 2.6 0Z" fill="#f472b6" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><path d="M11.6 20.0h8.6" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/>`,
+    undo: `<path d="M4.6 6.8v5.2h5.2" stroke="${ink}" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.6 6.8v5.2h5.2" stroke="#38bdf8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.6 11.4A7.4 7.4 0 1 1 8.8 18.8" stroke="#22d3ee" stroke-width="2.6" stroke-linecap="round"/>`,
+    chev_first: `<rect x="5.0" y="5.2" width="2.8" height="13.6" rx="1.4" fill="#818cf8" stroke="${ink}" stroke-width="1.2"/><path d="M18.0 5.4 11.2 12l6.8 6.6" stroke="${ink}" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.0 5.4 11.2 12l6.8 6.6" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_prev: `<path d="M15.6 5.2 8.6 12l7.0 6.8" stroke="${ink}" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.6 5.2 8.6 12l7.0 6.8" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_next: `<path d="M8.4 5.2 15.4 12l-7.0 6.8" stroke="${ink}" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.4 5.2 15.4 12l-7.0 6.8" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_last: `<path d="M6.0 5.4 12.8 12l-6.8 6.6" stroke="${ink}" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.0 5.4 12.8 12l-6.8 6.6" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="16.2" y="5.2" width="2.8" height="13.6" rx="1.4" fill="#818cf8" stroke="${ink}" stroke-width="1.2"/>`
     };
     return m[key] || "";
   }
@@ -3890,6 +4203,56 @@ const StormPrismIcons = (function () {
     sidebar: `<rect x="3.2" y="4.5" width="17.6" height="15" rx="2.2" fill="none" stroke="${col}" stroke-width="2"/><rect x="4" y="5.4" width="5.4" height="13.2" rx="1.2" fill="${col}"/>`,
     plus: `<path d="M12 5.0v14.0M5.0 12h14.0" stroke="${col}" stroke-width="2.6" stroke-linecap="round"/>`,
     menu: `<path d="M4.5 7.0h15.0M4.5 12h15.0M4.5 17.0h15.0" stroke="${col}" stroke-width="2.3" stroke-linecap="round"/>`,
+    sliders: `<path d="M4 7.0h16M4 12h16M4 17.0h16" stroke="${col}" stroke-width="2.0" stroke-linecap="round"/><circle cx="14.5" cy="7.0" r="2.2" fill="${col}"/><circle cx="9.2" cy="12" r="2.2" fill="${col}"/><circle cx="15.0" cy="17.0" r="2.2" fill="${col}"/>`,
+    info: `<circle cx="12" cy="12" r="8.8" fill="${col}"/><circle cx="12" cy="7.6" r="1.3" fill="#ffffff"/><rect x="10.8" y="10.4" width="2.4" height="6.8" rx="1.2" fill="#ffffff"/>`,
+    languages: `<path d="M4 7.0h9.0M8.5 4.8v2.2M5.4 13.8c2.2-1.2 4.2-3.2 5.4-6.8M13.2 19.2l3.4-8.0 3.4 8.0M14.4 16.4h4.4" stroke="${col}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
+    zoom_in: `<circle cx="10.5" cy="10.5" r="6.6" fill="none" stroke="${col}" stroke-width="2.2"/><path d="M10.5 7.6v5.8M7.6 10.5h5.8M15.4 15.4l4.6 4.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
+    monitor: `<rect x="3.2" y="4.0" width="17.6" height="12.2" rx="2.2" fill="${col}"/><path d="M8.4 19.6h7.2M12 16.2v3.4" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
+    moon_star: `<path d="M13.4 3.4a8.6 8.6 0 1 0 7.0 12.6 6.8 6.8 0 1 1-7.0-12.6Z" fill="${col}"/><circle cx="18.2" cy="7.0" r="1.6" fill="${col}"/>`,
+    droplet: `<path d="M12 3.2c3.5 4.0 6.8 7.4 6.8 11.2a6.8 6.8 0 1 1-13.6 0c0-3.8 3.3-7.2 6.8-11.2Z" fill="${col}"/>`,
+    type_font: `<path d="M4.8 4.8h14.4M12 4.8v14.4M8.0 19.2h8.0" stroke="${col}" stroke-width="2.6" stroke-linecap="round"/>`,
+    activity: `<path d="M3.4 12.2h3.8l2.2-6.0 3.6 11.6 2.8-7.4 1.6 1.8h3.2" stroke="${col}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+    upload: `<path d="M12 15.4V4.8m0 0-3.6 3.6M12 4.8l3.6 3.6M4.8 16.8v2.0a1.4 1.4 0 0 0 1.4 1.4h11.6a1.4 1.4 0 0 0 1.4-1.4v-2.0" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    server: `<rect x="3.4" y="4.0" width="17.2" height="6.8" rx="1.8" fill="${col}"/><rect x="3.4" y="13.2" width="17.2" height="6.8" rx="1.8" fill="${col}"/><circle cx="7.4" cy="7.4" r="1.3" fill="#ffffff"/><circle cx="7.4" cy="16.6" r="1.3" fill="#ffffff"/>`,
+    heart: `<path d="M12 20.2S3.8 14.8 3.8 9.0a4.5 4.5 0 0 1 8.2-2.6 4.5 4.5 0 0 1 8.2 2.6c0 5.8-8.2 11.2-8.2 11.2Z" fill="${col}"/>`,
+    globe: `<circle cx="12" cy="12" r="8.6" fill="none" stroke="${col}" stroke-width="2.0"/><path d="M3.6 12h16.8M12 3.4c2.6 2.4 2.6 14.8 0 17.2M12 3.4c-2.6 2.4-2.6 14.8 0 17.2" stroke="${col}" stroke-width="1.6"/>`,
+    external_link: `<path d="M10.4 6.2H5.6a1.6 1.6 0 0 0-1.6 1.6v10.6a1.6 1.6 0 0 0 1.6 1.6h10.6a1.6 1.6 0 0 0 1.6-1.6v-4.8M14.2 4.4h5.4v5.4M19.4 4.6l-8.4 8.4" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    wrench: `<path d="M15.4 3.6a5.2 5.2 0 0 0-4.9 6.8l-6.2 6.2a2.1 2.1 0 0 0 3.0 3.0l6.2-6.2a5.2 5.2 0 0 0 6.8-4.9l-2.8 2.8-2.6-.6-.6-2.6 2.8-2.8a5.2 5.2 0 0 0-1.7-1.7Z" fill="${col}"/>`,
+    target: `<circle cx="12" cy="12" r="8.6" fill="none" stroke="${col}" stroke-width="2.1"/><circle cx="12" cy="12" r="5.0" fill="none" stroke="${col}" stroke-width="1.9"/><circle cx="12" cy="12" r="2.0" fill="${col}"/>`,
+    copy: `<rect x="3.8" y="3.8" width="11.2" height="13.2" rx="2.0" fill="none" stroke="${col}" stroke-width="2.0"/><rect x="9.0" y="7.2" width="11.2" height="13.0" rx="2.0" fill="${col}"/>`,
+    link: `<path d="M9.8 14.2a3.8 3.8 0 0 0 5.4 0l2.6-2.6a3.8 3.8 0 0 0-5.4-5.4l-1.4 1.4M14.2 9.8a3.8 3.8 0 0 0-5.4 0l-2.6 2.6a3.8 3.8 0 0 0 5.4 5.4l1.4-1.4" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
+    file_doc: `<path d="M5.6 3.2h8.2l4.8 4.8v12.8H5.6V3.2Z" fill="${col}"/><path d="M8.6 11.8h6.8M8.6 15.6h5.0" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round"/>`,
+    view_grid: `<rect x="3.6" y="3.6" width="7.2" height="7.2" rx="1.6" fill="${col}"/><rect x="13.2" y="3.6" width="7.2" height="7.2" rx="1.6" fill="${col}"/><rect x="3.6" y="13.2" width="7.2" height="7.2" rx="1.6" fill="${col}"/><rect x="13.2" y="13.2" width="7.2" height="7.2" rx="1.6" fill="${col}"/>`,
+    view_table: `<rect x="3.4" y="4.2" width="17.2" height="15.6" rx="2.2" fill="none" stroke="${col}" stroke-width="2.1"/><path d="M3.6 9.6h16.8M3.6 14.6h16.8M9.8 9.6v10.0" stroke="${col}" stroke-width="1.9"/>`,
+    view_compact: `<circle cx="5.2" cy="6.8" r="1.6" fill="${col}"/><path d="M9.4 6.8h10.8M9.4 12h10.8M9.4 17.2h10.8" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><circle cx="5.2" cy="12.0" r="1.6" fill="${col}"/><circle cx="5.2" cy="17.2" r="1.6" fill="${col}"/>`,
+    arrow_left: `<path d="M18.6 12H5.6m0 0 5.4-5.4M5.6 12l5.4 5.4" stroke="${col}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+    arrow_right: `<path d="M5.4 12h13.0m0 0-5.4-5.4M18.4 12l-5.4 5.4" stroke="${col}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+    close: `<path d="M6.4 6.4l11.2 11.2M17.6 6.4L6.4 17.6" stroke="${col}" stroke-width="2.6" stroke-linecap="round"/>`,
+    check_circle: `<circle cx="12" cy="12" r="8.8" fill="${col}"/><path d="m8.0 12.2 2.8 2.8 5.2-5.4" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+    ban_circle: `<circle cx="12" cy="12" r="8.6" fill="none" stroke="${col}" stroke-width="2.3"/><path d="M6.2 6.2l11.6 11.6" stroke="${col}" stroke-width="2.3" stroke-linecap="round"/>`,
+    edit: `<path d="M16.2 3.4a2.4 2.4 0 0 1 3.4 3.4L9.4 17.0 4.2 18.8l1.8-5.2L16.2 3.4Z" fill="${col}"/>`,
+    calendar: `<rect x="3.4" y="5.0" width="17.2" height="15.4" rx="2.4" fill="none" stroke="${col}" stroke-width="2.1"/><path d="M3.6 9.8h16.8M7.8 3.2v3.6M16.2 3.2v3.6" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`,
+    logout: `<path d="M10.4 4.2H5.6a1.4 1.4 0 0 0-1.4 1.4v12.8a1.4 1.4 0 0 0 1.4 1.4h4.8M9.8 12h10.0m0 0-3.4-3.4M19.8 12l-3.4 3.4" stroke="${col}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+    bolt: `<polygon points="13.8,2.6 4.8,13.2 11.4,13.2 10.2,21.4 19.2,10.8 12.6,10.8" fill="${col}"/>`,
+    volume: `<path d="M3.8 9.0h3.6l4.8-4.0v14.0L7.4 15.0H3.8v-6.0Z" fill="${col}"/><path d="M15.4 8.6a4.8 4.8 0 0 1 0 6.8M18.6 5.6a9.0 9.0 0 0 1 0 12.8" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`,
+    volume_mute: `<path d="M3.8 9.0h3.6l4.8-4.0v14.0L7.4 15.0H3.8v-6.0Z" fill="${col}"/><path d="M16.0 9.0l5.0 6.0M21.0 9.0l-5.0 6.0" stroke="${col}" stroke-width="2.3" stroke-linecap="round"/>`,
+    scroll_down: `<rect x="6.8" y="3.0" width="10.4" height="18.0" rx="5.2" fill="none" stroke="${col}" stroke-width="2.1"/><path d="M12 7.4v9.0m0 0-3.0-3.0M12 16.4l3.0-3.0" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    cube_3d: `<polygon points="12.0,3.2 19.8,7.6 12.0,12.0 4.2,7.6" fill="${col}"/><path d="M4.2 7.6v8.8l7.8 4.4 7.8-4.4V7.6M12 12v8.8" fill="none" stroke="${col}" stroke-width="2.0" stroke-linejoin="round"/>`,
+    fullscreen: `<path d="M4.2 9.4V4.8a.6.6 0 0 1 .6-.6h4.6M19.8 9.4V4.8a.6.6 0 0 0-.6-.6h-4.6M4.2 14.6v4.6a.6.6 0 0 0 .6.6h4.6M19.8 14.6v4.6a.6.6 0 0 1-.6.6h-4.6" stroke="${col}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+    window_vista: `<rect x="3.4" y="3.4" width="17.2" height="17.2" rx="2.2" fill="none" stroke="${col}" stroke-width="2.1"/><path d="M12 3.6v16.8M3.6 12h16.8" stroke="${col}" stroke-width="2.0"/>`,
+    lamp: `<path d="M7.2 20.2h9.6M12 15.6v4.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><path d="M5.8 14.0 8.4 4.6h7.2l2.6 9.4H5.8Z" fill="${col}"/>`,
+    pet: `<circle cx="6.2" cy="9.6" r="2.1" fill="${col}"/><circle cx="9.8" cy="5.6" r="2.1" fill="${col}"/><circle cx="14.2" cy="5.6" r="2.1" fill="${col}"/><circle cx="17.8" cy="9.6" r="2.1" fill="${col}"/><ellipse cx="12" cy="15.2" rx="5.8" ry="4.4" fill="${col}"/>`,
+    coffee: `<path d="M4.4 8.6h12.6v6.4a5.0 5.0 0 0 1-5.0 5.0H9.4a5.0 5.0 0 0 1-5.0-5.0V8.6Z" fill="${col}"/><path d="M17.0 10.0h1.6a2.6 2.6 0 0 1 0 5.2h-1.6" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`,
+    mic: `<rect x="8.4" y="3.2" width="7.2" height="10.8" rx="3.6" fill="${col}"/><path d="M5.8 11.4a6.2 6.2 0 0 0 12.4 0M12 17.6v3.2M8.6 20.8h6.8" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`,
+    cursor: `<path d="M5.6 3.6 19.0 10.8l-5.8 1.8-2.0 6.4L5.6 3.6Z" fill="${col}"/>`,
+    pen: `<path d="M16.8 3.2a2.6 2.6 0 0 1 3.7 3.7L12.6 14.8 7.8 16.2l1.4-4.8L16.8 3.2Z" fill="${col}"/><path d="M4.4 19.6l4.2-1.2-3.0-3.0-1.2 4.2Z" fill="${col}"/>`,
+    highlighter: `<path d="M15.4 3.2 20.8 8.6l-8.6 8.6-5.4-5.4L15.4 3.2Z" fill="${col}"/><path d="M3.8 20.0h16.4" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
+    eraser: `<path d="m14.8 3.8 5.4 5.4-8.4 10.8H6.4l-2.6-2.6 8.4-13.6h2.6Z" fill="${col}"/><path d="M11.6 20.0h8.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
+    undo: `<path d="M4.6 6.8v5.2h5.2M5.6 11.4A7.4 7.4 0 1 1 8.8 18.8" stroke="${col}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_first: `<path d="M6.4 5.4v13.2M17.6 5.6 11.0 12l6.6 6.4" stroke="${col}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_prev: `<path d="M15.4 5.4 8.6 12l6.8 6.6" stroke="${col}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_next: `<path d="M8.6 5.4 15.4 12l-6.8 6.6" stroke="${col}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_last: `<path d="M6.4 5.6 13.0 12l-6.6 6.4M17.6 5.4v13.2" stroke="${col}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`
     };
     return m[key] || m.home;
   }
@@ -3939,6 +4302,56 @@ const StormPrismIcons = (function () {
     sidebar: `<rect x="3.2" y="4.5" width="17.6" height="15" rx="2.2" fill="none" stroke="${col}" stroke-width="1.75"/><rect x="4.0" y="5.3" width="5.4" height="13.4" rx="1.2" fill="${acc}" fill-opacity="0.32" stroke="${acc}" stroke-width="1.3"/>`,
     plus: `<path d="M12 5.2v13.6M5.2 12h13.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
     menu: `<path d="M4.8 7.0h14.4" stroke="${col}" stroke-width="2.0" stroke-linecap="round"/><path d="M4.8 12h14.4" stroke="${acc}" stroke-width="2.0" stroke-linecap="round"/><path d="M4.8 17.0h14.4" stroke="${col}" stroke-width="2.0" stroke-linecap="round"/>`,
+    sliders: `<path d="M4 7.0h16M4 12h16M4 17.0h16" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><circle cx="14.5" cy="7.0" r="2.2" fill="${acc}" fill-opacity="0.32" stroke="${acc}" stroke-width="1.6"/><circle cx="9.2" cy="12" r="2.2" fill="${acc}" fill-opacity="0.32" stroke="${acc}" stroke-width="1.6"/><circle cx="15.0" cy="17.0" r="2.2" fill="${acc}" fill-opacity="0.32" stroke="${acc}" stroke-width="1.6"/>`,
+    info: `<circle cx="12" cy="12" r="8.6" fill="${acc}" fill-opacity="0.20" stroke="${col}" stroke-width="1.75"/><path d="M12 10.8v5.4" stroke="${acc}" stroke-width="2.0" stroke-linecap="round"/><circle cx="12" cy="7.6" r="1.2" fill="${acc}"/>`,
+    languages: `<path d="M4 7.0h9.0M8.5 4.8v2.2M5.4 13.8c2.2-1.2 4.2-3.2 5.4-6.8" stroke="${col}" stroke-width="1.8" stroke-linecap="round"/><path d="M13.2 19.2l3.4-8.0 3.4 8.0M14.4 16.4h4.4" stroke="${acc}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
+    zoom_in: `<circle cx="10.5" cy="10.5" r="6.6" fill="${acc}" fill-opacity="0.20" stroke="${col}" stroke-width="1.75"/><path d="M10.5 7.8v5.4M7.8 10.5h5.4" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/><path d="M15.4 15.4l4.6 4.6" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`,
+    monitor: `<rect x="3.2" y="4.0" width="17.6" height="12.2" rx="2.2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M8.4 19.6h7.2M12 16.2v3.4" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/>`,
+    moon_star: `<path d="M13.4 3.4a8.6 8.6 0 1 0 7.0 12.6 6.8 6.8 0 1 1-7.0-12.6Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><circle cx="18.2" cy="7.0" r="1.5" fill="${acc}"/>`,
+    droplet: `<path d="M12 3.2c3.5 4.0 6.8 7.4 6.8 11.2a6.8 6.8 0 1 1-13.6 0c0-3.8 3.3-7.2 6.8-11.2Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75"/>`,
+    type_font: `<path d="M4.8 4.8h14.4" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/><path d="M12 4.8v14.4" stroke="${acc}" stroke-width="2.2" stroke-linecap="round"/><path d="M8.0 19.2h8.0" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`,
+    activity: `<rect x="3.0" y="4.0" width="18.0" height="16.0" rx="2.8" fill="${acc}" fill-opacity="0.16" stroke="${col}" stroke-width="1.7"/><path d="M5.2 12.2h2.8l2.0-5.0 3.0 9.6 2.4-6.0 1.2 1.4h2.2" stroke="${acc}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
+    upload: `<path d="M12 15.4V4.8m0 0-3.6 3.6M12 4.8l3.6 3.6" stroke="${acc}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.8 16.8v2.0a1.4 1.4 0 0 0 1.4 1.4h11.6a1.4 1.4 0 0 0 1.4-1.4v-2.0" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/>`,
+    server: `<rect x="3.4" y="4.0" width="17.2" height="6.8" rx="1.8" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><rect x="3.4" y="13.2" width="17.2" height="6.8" rx="1.8" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><circle cx="7.4" cy="7.4" r="1.2" fill="${acc}"/><circle cx="7.4" cy="16.6" r="1.2" fill="${acc}"/>`,
+    heart: `<path d="M12 20.2S3.8 14.8 3.8 9.0a4.5 4.5 0 0 1 8.2-2.6 4.5 4.5 0 0 1 8.2 2.6c0 5.8-8.2 11.2-8.2 11.2Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
+    globe: `<circle cx="12" cy="12" r="8.6" fill="${acc}" fill-opacity="0.18" stroke="${col}" stroke-width="1.75"/><path d="M3.6 12h16.8M12 3.4c2.6 2.4 2.6 14.8 0 17.2M12 3.4c-2.6 2.4-2.6 14.8 0 17.2" stroke="${acc}" stroke-width="1.5"/>`,
+    external_link: `<path d="M10.4 6.2H5.6a1.6 1.6 0 0 0-1.6 1.6v10.6a1.6 1.6 0 0 0 1.6 1.6h10.6a1.6 1.6 0 0 0 1.6-1.6v-4.8" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><path d="M14.2 4.4h5.4v5.4M19.4 4.6l-8.4 8.4" stroke="${acc}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
+    wrench: `<path d="M15.4 3.6a5.2 5.2 0 0 0-4.9 6.8l-6.2 6.2a2.1 2.1 0 0 0 3.0 3.0l6.2-6.2a5.2 5.2 0 0 0 6.8-4.9l-2.8 2.8-2.6-.6-.6-2.6 2.8-2.8a5.2 5.2 0 0 0-1.7-1.7Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
+    target: `<circle cx="12" cy="12" r="8.6" fill="${acc}" fill-opacity="0.16" stroke="${col}" stroke-width="1.75"/><circle cx="12" cy="12" r="5.0" fill="none" stroke="${acc}" stroke-width="1.7"/><circle cx="12" cy="12" r="1.8" fill="${acc}"/>`,
+    copy: `<rect x="3.8" y="3.8" width="11.2" height="13.2" rx="2.0" fill="none" stroke="${col}" stroke-width="1.75"/><rect x="9.0" y="7.2" width="11.2" height="13.0" rx="2.0" fill="${acc}" fill-opacity="0.24" stroke="${acc}" stroke-width="1.75"/>`,
+    link: `<path d="M9.8 14.2a3.8 3.8 0 0 0 5.4 0l2.6-2.6a3.8 3.8 0 0 0-5.4-5.4l-1.4 1.4" stroke="${col}" stroke-width="1.9" stroke-linecap="round"/><path d="M14.2 9.8a3.8 3.8 0 0 0-5.4 0l-2.6 2.6a3.8 3.8 0 0 0 5.4 5.4l1.4-1.4" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/>`,
+    file_doc: `<path d="M5.6 3.2h8.2l4.8 4.8v12.8H5.6V3.2Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M8.6 11.8h6.8M8.6 15.6h5.0" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
+    view_grid: `<rect x="3.6" y="3.6" width="7.2" height="7.2" rx="1.6" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.7"/><rect x="13.2" y="3.6" width="7.2" height="7.2" rx="1.6" fill="${acc}" fill-opacity="0.26" stroke="${acc}" stroke-width="1.7"/><rect x="3.6" y="13.2" width="7.2" height="7.2" rx="1.6" fill="${acc}" fill-opacity="0.26" stroke="${acc}" stroke-width="1.7"/><rect x="13.2" y="13.2" width="7.2" height="7.2" rx="1.6" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.7"/>`,
+    view_table: `<rect x="3.4" y="4.2" width="17.2" height="15.6" rx="2.2" fill="${acc}" fill-opacity="0.16" stroke="${col}" stroke-width="1.75"/><path d="M3.6 9.6h16.8M3.6 14.6h16.8M9.8 9.6v10.0" stroke="${acc}" stroke-width="1.7"/>`,
+    view_compact: `<circle cx="5.2" cy="6.8" r="1.5" fill="${acc}"/><path d="M9.4 6.8h10.8M9.4 12h10.8M9.4 17.2h10.8" stroke="${col}" stroke-width="1.9" stroke-linecap="round"/><circle cx="5.2" cy="12.0" r="1.5" fill="${acc}"/><circle cx="5.2" cy="17.2" r="1.5" fill="${acc}"/>`,
+    arrow_left: `<path d="M18.6 12H5.6" stroke="${acc}" stroke-width="2.1" stroke-linecap="round"/><path d="M11.0 6.6 5.6 12l5.4 5.4" stroke="${col}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
+    arrow_right: `<path d="M5.4 12h13.0" stroke="${acc}" stroke-width="2.1" stroke-linecap="round"/><path d="M13.0 6.6 18.4 12l-5.4 5.4" stroke="${col}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
+    close: `<path d="M6.4 6.4l11.2 11.2" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><path d="M17.6 6.4L6.4 17.6" stroke="${acc}" stroke-width="2.2" stroke-linecap="round"/>`,
+    check_circle: `<circle cx="12" cy="12" r="8.6" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="m8.0 12.2 2.8 2.8 5.2-5.4" stroke="${acc}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    ban_circle: `<circle cx="12" cy="12" r="8.6" fill="${acc}" fill-opacity="0.16" stroke="${col}" stroke-width="1.75"/><path d="M6.2 6.2l11.6 11.6" stroke="${acc}" stroke-width="2.1" stroke-linecap="round"/>`,
+    edit: `<path d="M16.2 3.4a2.4 2.4 0 0 1 3.4 3.4L9.4 17.0 4.2 18.8l1.8-5.2L16.2 3.4Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
+    calendar: `<rect x="3.4" y="5.0" width="17.2" height="15.4" rx="2.4" fill="${acc}" fill-opacity="0.18" stroke="${col}" stroke-width="1.75"/><path d="M3.6 9.8h16.8M7.8 3.2v3.6M16.2 3.2v3.6" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/>`,
+    logout: `<path d="M10.4 4.2H5.6a1.4 1.4 0 0 0-1.4 1.4v12.8a1.4 1.4 0 0 0 1.4 1.4h4.8" stroke="${col}" stroke-width="1.9" stroke-linecap="round"/><path d="M9.8 12h10.0m0 0-3.4-3.4M19.8 12l-3.4 3.4" stroke="${acc}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
+    bolt: `<polygon points="13.8,2.6 4.8,13.2 11.4,13.2 10.2,21.4 19.2,10.8 12.6,10.8" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
+    volume: `<path d="M3.8 9.0h3.6l4.8-4.0v14.0L7.4 15.0H3.8v-6.0Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M15.4 8.6a4.8 4.8 0 0 1 0 6.8M18.6 5.6a9.0 9.0 0 0 1 0 12.8" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/>`,
+    volume_mute: `<path d="M3.8 9.0h3.6l4.8-4.0v14.0L7.4 15.0H3.8v-6.0Z" fill="${acc}" fill-opacity="0.18" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M16.0 9.0l5.0 6.0M21.0 9.0l-5.0 6.0" stroke="${acc}" stroke-width="2.1" stroke-linecap="round"/>`,
+    scroll_down: `<rect x="6.8" y="3.0" width="10.4" height="18.0" rx="5.2" fill="${acc}" fill-opacity="0.18" stroke="${col}" stroke-width="1.75"/><path d="M12 7.4v9.0m0 0-3.0-3.0M12 16.4l3.0-3.0" stroke="${acc}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
+    cube_3d: `<polygon points="12.0,3.2 19.8,7.6 12.0,12.0 4.2,7.6" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.7" stroke-linejoin="round"/><path d="M4.2 7.6v8.8l7.8 4.4 7.8-4.4V7.6" fill="none" stroke="${col}" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 12v8.8" stroke="${acc}" stroke-width="1.8"/>`,
+    fullscreen: `<rect x="7.4" y="7.4" width="9.2" height="9.2" rx="1.6" fill="${acc}" fill-opacity="0.20" stroke="${acc}" stroke-width="1.4"/><path d="M4.2 9.4V4.8a.6.6 0 0 1 .6-.6h4.6M19.8 9.4V4.8a.6.6 0 0 0-.6-.6h-4.6M4.2 14.6v4.6a.6.6 0 0 0 .6.6h4.6M19.8 14.6v4.6a.6.6 0 0 1-.6.6h-4.6" stroke="${col}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
+    window_vista: `<rect x="3.4" y="3.4" width="17.2" height="17.2" rx="2.2" fill="${acc}" fill-opacity="0.18" stroke="${col}" stroke-width="1.75"/><path d="M12 3.6v16.8M3.6 12h16.8" stroke="${acc}" stroke-width="1.8"/>`,
+    lamp: `<path d="M7.2 20.2h9.6M12 15.6v4.6" stroke="${col}" stroke-width="1.9" stroke-linecap="round"/><path d="M5.8 14.0 8.4 4.6h7.2l2.6 9.4H5.8Z" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
+    pet: `<circle cx="6.2" cy="9.6" r="2.0" fill="${acc}" fill-opacity="0.34" stroke="${acc}" stroke-width="1.3"/><circle cx="9.8" cy="5.6" r="2.0" fill="${acc}" fill-opacity="0.34" stroke="${acc}" stroke-width="1.3"/><circle cx="14.2" cy="5.6" r="2.0" fill="${acc}" fill-opacity="0.34" stroke="${acc}" stroke-width="1.3"/><circle cx="17.8" cy="9.6" r="2.0" fill="${acc}" fill-opacity="0.34" stroke="${acc}" stroke-width="1.3"/><ellipse cx="12" cy="15.2" rx="5.8" ry="4.4" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75"/>`,
+    coffee: `<path d="M4.4 8.6h12.6v6.4a5.0 5.0 0 0 1-5.0 5.0H9.4a5.0 5.0 0 0 1-5.0-5.0V8.6Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75"/><path d="M17.0 10.0h1.6a2.6 2.6 0 0 1 0 5.2h-1.6" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
+    mic: `<rect x="8.4" y="3.2" width="7.2" height="10.8" rx="3.6" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.75"/><path d="M5.8 11.4a6.2 6.2 0 0 0 12.4 0M12 17.6v3.2M8.6 20.8h6.8" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/>`,
+    cursor: `<path d="M5.6 3.6 19.0 10.8l-5.8 1.8-2.0 6.4L5.6 3.6Z" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
+    pen: `<path d="M16.8 3.2a2.6 2.6 0 0 1 3.7 3.7L12.6 14.8 7.8 16.2l1.4-4.8L16.8 3.2Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M4.4 19.6l4.2-1.2-3.0-3.0-1.2 4.2Z" fill="${acc}"/>`,
+    highlighter: `<path d="M15.4 3.2 20.8 8.6l-8.6 8.6-5.4-5.4L15.4 3.2Z" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M3.8 20.0h16.4" stroke="${acc}" stroke-width="2.1" stroke-linecap="round"/>`,
+    eraser: `<path d="m14.8 3.8 5.4 5.4-8.4 10.8H6.4l-2.6-2.6 8.4-13.6h2.6Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M11.6 20.0h8.6" stroke="${acc}" stroke-width="2.0" stroke-linecap="round"/>`,
+    undo: `<path d="M4.6 6.8v5.2h5.2" stroke="${acc}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.6 11.4A7.4 7.4 0 1 1 8.8 18.8" stroke="${col}" stroke-width="2.0" stroke-linecap="round"/>`,
+    chev_first: `<path d="M6.4 5.4v13.2" stroke="${acc}" stroke-width="2.2" stroke-linecap="round"/><path d="M17.6 5.6 11.0 12l6.6 6.4" stroke="${col}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_prev: `<path d="M15.4 5.4 8.6 12l6.8 6.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_next: `<path d="M8.6 5.4 15.4 12l-6.8 6.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chev_last: `<path d="M6.4 5.6 13.0 12l-6.6 6.4" stroke="${col}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 5.4v13.2" stroke="${acc}" stroke-width="2.2" stroke-linecap="round"/>`
     };
     return m[key] || m.home;
   }
@@ -4032,15 +4445,69 @@ const StormPrismIcons = (function () {
       case "sidebar": return renderPackShell(pk, p, "sidebar", pal[0], pal[1], pal[2], "", "", onAccent);
       case "plus": return renderPackShell(pk, p, "plus", pal[0], pal[1], pal[2], "", "", onAccent);
       case "menu": return renderPackShell(pk, p, "menu", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "sliders": return renderPackShell(pk, p, "sliders", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "info": return renderPackShell(pk, p, "info", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "languages": return renderPackShell(pk, p, "languages", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "zoom_in": return renderPackShell(pk, p, "zoom_in", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "monitor": return renderPackShell(pk, p, "monitor", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "moon_star": return renderPackShell(pk, p, "moon_star", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "droplet": return renderPackShell(pk, p, "droplet", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "type_font": return renderPackShell(pk, p, "type_font", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "activity": return renderPackShell(pk, p, "activity", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "upload": return renderPackShell(pk, p, "upload", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "server": return renderPackShell(pk, p, "server", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "heart": return renderPackShell(pk, p, "heart", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "globe": return renderPackShell(pk, p, "globe", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "external_link": return renderPackShell(pk, p, "external_link", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "wrench": return renderPackShell(pk, p, "wrench", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "target": return renderPackShell(pk, p, "target", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "copy": return renderPackShell(pk, p, "copy", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "link": return renderPackShell(pk, p, "link", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "file_doc": return renderPackShell(pk, p, "file_doc", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "view_grid": return renderPackShell(pk, p, "view_grid", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "view_table": return renderPackShell(pk, p, "view_table", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "view_compact": return renderPackShell(pk, p, "view_compact", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "arrow_left": return renderPackShell(pk, p, "arrow_left", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "arrow_right": return renderPackShell(pk, p, "arrow_right", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "close": return renderPackShell(pk, p, "close", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "check_circle": return renderPackShell(pk, p, "check_circle", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "ban_circle": return renderPackShell(pk, p, "ban_circle", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "edit": return renderPackShell(pk, p, "edit", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "calendar": return renderPackShell(pk, p, "calendar", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "logout": return renderPackShell(pk, p, "logout", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "bolt": return renderPackShell(pk, p, "bolt", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "volume": return renderPackShell(pk, p, "volume", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "volume_mute": return renderPackShell(pk, p, "volume_mute", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "scroll_down": return renderPackShell(pk, p, "scroll_down", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "cube_3d": return renderPackShell(pk, p, "cube_3d", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "fullscreen": return renderPackShell(pk, p, "fullscreen", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "window_vista": return renderPackShell(pk, p, "window_vista", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "lamp": return renderPackShell(pk, p, "lamp", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "pet": return renderPackShell(pk, p, "pet", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "coffee": return renderPackShell(pk, p, "coffee", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "mic": return renderPackShell(pk, p, "mic", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "cursor": return renderPackShell(pk, p, "cursor", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "pen": return renderPackShell(pk, p, "pen", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "highlighter": return renderPackShell(pk, p, "highlighter", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "eraser": return renderPackShell(pk, p, "eraser", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "undo": return renderPackShell(pk, p, "undo", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "chev_first": return renderPackShell(pk, p, "chev_first", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "chev_prev": return renderPackShell(pk, p, "chev_prev", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "chev_next": return renderPackShell(pk, p, "chev_next", pal[0], pal[1], pal[2], "", "", onAccent);
+      case "chev_last": return renderPackShell(pk, p, "chev_last", pal[0], pal[1], pal[2], "", "", onAccent);
       default: return buildVolumetric("home", uid, pk, onAccent);
     }
   }
 
-  function render(key, size = 20, packId = "studio_3d", onAccent = false) {
-    const pk = normalizePackId(packId);
+  function render(key, size = 20, packId = null, onAccent = false, extraClass = "") {
+    const resolvedPack = packId || ((typeof document !== "undefined" && document.body && document.body.dataset && document.body.dataset.iconPack) ? document.body.dataset.iconPack : "studio_3d");
+    const pk = normalizePackId(resolvedPack);
     const k = PROGRAM_ICON_CATALOG.some(function (x) { return x.key === key; }) ? key : "home";
     const uid = nextUid(pk);
-    return `<svg class="storm-ico si-pack-${pk}" data-storm-icon="${k}" data-storm-pack="${pk}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" style="flex-shrink:0;display:inline-block" aria-hidden="true">${buildVolumetric(k, uid, pk, !!onAccent)}</svg>`;
+    const px = Number(size) || 20;
+    const ext = extraClass ? (" " + String(extraClass).trim()) : "";
+    const onAccFlag = onAccent ? "1" : "0";
+    return `<svg class="storm-ico si-pack-${pk}${ext}" data-storm-icon="${k}" data-storm-pack="${pk}" data-storm-size="${px}" data-storm-on-accent="${onAccFlag}" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" style="flex-shrink:0;display:block" aria-hidden="true">${buildVolumetric(k, uid, pk, !!onAccent)}</svg>`;
   }
 
   function getProgramIconKey(appName) {
@@ -5522,6 +5989,9 @@ const StormCrashShield = (function () {
   globalScope.StormPrismIcons = StormPrismIcons;
   globalScope.StormSovereignIcons = StormPrismIcons;
   globalScope.StormMonolithIcons = StormPrismIcons;
+  globalScope.stormMonolithIcon = function (key, size, onAccent, extraClass) {
+    return StormPrismIcons.render(key, size || 18, null, !!onAccent, extraClass || "");
+  };
   globalScope.StormTooltip = StormTooltip;
   globalScope.StormCombobox = StormCombobox;
   globalScope.StormDialog = StormDialog;

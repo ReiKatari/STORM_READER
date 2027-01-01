@@ -8350,6 +8350,9 @@ body.reduced-motion .btn-3d {
 .storm-ico .si-swing { transform-origin: center top; }
 .storm-ico .si-shackle { transform-origin: left bottom; }
 .storm-ico .si-sheen { opacity: 0.72; }
+.storm-ico g.si-sheen { opacity: 1; }
+.storm-ico .si-hover-lift { transform-box: fill-box; transform-origin: center; transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+:is(button, a, .nav-pill, .tb-icon-btn, .mdock-btn, [role="menuitem"]):hover .storm-ico .si-hover-lift { transform: translateY(-1.2px); }
 :is(button, a, .nav-pill, .tb-icon-btn, .mdock-btn, [role="menuitem"]):hover .storm-ico .si-spin { transform: rotate(90deg); }
 :is(button, a, .nav-pill, .tb-icon-btn, .mdock-btn, [role="menuitem"]):hover .storm-ico .si-orbit { transform: rotate(180deg); }
 :is(button, a, .nav-pill, .tb-icon-btn, .mdock-btn, [role="menuitem"]):hover .storm-ico .si-dip { transform: translateY(2px); }
@@ -8382,7 +8385,7 @@ body.reduced-motion :is(.storm-ico .si-spin, .storm-ico .si-orbit, .storm-ico .s
   display: block;
   flex-shrink: 0;
 }
-:is(.tb-icon-btn, .tb-search-btn, .tb-sanc-btn, .win-btn, .view-btn, .storm-sq-btn, .reader-btn, .mdock-btn) > svg {
+:is(.tb-icon-btn, .tb-search-btn, .tb-sanc-btn, .win-btn, .view-btn, .storm-sq-btn, .reader-btn, .mdock-btn, .rmb-btn, .rtool-ico, .mmenu-ico, .sanc-btn, .sanc-tool-btn, .storm-ctx-ico, .storm-upd-icon-box, .storm-upd-chip, .pub-error-close, .bm-item) > svg {
   display: block;
 }
 .sidebar:not(.collapsed) .nav-pill {
@@ -8413,6 +8416,65 @@ body.reduced-motion :is(.storm-ico .si-spin, .storm-ico .si-orbit, .storm-ico .s
 .mdock-btn > svg.storm-ico[data-storm-pack] {
   width: 20px;
   height: 20px;
+}
+/* 1.0.39: Full-app STORM MONOLITH icon alignment across Reader, Settings, Toolbar & Sanctuary */
+.reader-btn > svg.storm-ico[data-storm-pack] { width: 16px; height: 16px; }
+.rmb-btn > svg.storm-ico[data-storm-pack] { width: 18px; height: 18px; }
+.rtool-ico > svg.storm-ico[data-storm-pack] { width: 22px; height: 22px; }
+.mmenu-ico > svg.storm-ico[data-storm-pack] { width: 20px; height: 20px; }
+.sanc-btn > svg.storm-ico[data-storm-pack],
+.sanc-tool-btn > svg.storm-ico[data-storm-pack],
+.sanc-pop-title > svg.storm-ico[data-storm-pack],
+.sanc-search-wrap > svg.storm-ico[data-storm-pack] { width: 16px; height: 16px; }
+.sanc-parrot-mic-btn > svg.storm-ico[data-storm-pack] { width: 14px; height: 14px; }
+.view-btn > svg.storm-ico[data-storm-pack],
+.search-box > svg.storm-ico[data-storm-pack],
+.ss-search-wrap > svg.storm-ico[data-storm-pack],
+.pub-remote-search-box > svg.storm-ico[data-storm-pack],
+.storm-ctx-ico > svg.storm-ico[data-storm-pack],
+.modal-tab > svg.storm-ico[data-storm-pack] { width: 16px; height: 16px; }
+.ls-head-right .view-btn > svg.storm-ico[data-storm-pack],
+.storm-sq-btn.storm-sq-xs > svg.storm-ico[data-storm-pack],
+.pub-error-close > svg.storm-ico[data-storm-pack],
+.storm-upd-chip > svg.storm-ico[data-storm-pack],
+.storm-upd-link-btn > svg.storm-ico[data-storm-pack] { width: 14px; height: 14px; }
+.settings-form-label > svg.storm-ico[data-storm-pack],
+.settings-card-head > svg.storm-ico[data-storm-pack],
+.ls-pane-head > svg.storm-ico[data-storm-pack],
+.bm-item > svg.storm-ico[data-storm-pack] { width: 18px; height: 18px; }
+.storm-upd-icon-box > svg.storm-ico[data-storm-pack] { width: 22px; height: 22px; }
+.btn-3d.btn-sm > svg.storm-ico[data-storm-pack] { width: 16px; height: 16px; }
+.btn-3d.btn-primary > svg.storm-ico[data-storm-pack="minimal"],
+.btn-3d.btn-emerald > svg.storm-ico[data-storm-pack="minimal"],
+.btn-3d.btn-danger > svg.storm-ico[data-storm-pack="minimal"] { color: #ffffff; }
+.reader-tab-close > svg.storm-ico[data-storm-pack] { width: 12px; height: 12px; }
+.sanc-pop-title,
+.ls-pane-head,
+.series-title-group,
+.bm-item,
+.storm-upd-chip,
+.storm-upd-link-btn,
+.reader-btn,
+.sanc-btn,
+.sanc-tool-btn,
+.sanc-search-wrap,
+.pub-error-close {
+  align-items: center;
+}
+.reader-btn {
+  display: inline-flex;
+  justify-content: center;
+}
+.storm-sq-btn,
+.storm-upd-icon-box,
+.mmenu-ico,
+.rtool-ico,
+.sanc-tool-btn,
+.view-btn,
+.pub-error-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 #iconPackGrid {
   grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
