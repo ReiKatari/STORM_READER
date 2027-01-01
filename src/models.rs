@@ -96,20 +96,17 @@ fn default_nav_structure() -> String {
 }
 
 fn default_icon_pack() -> String {
-    "prism_crystal_3d".to_string()
+    "studio_3d".to_string()
 }
 
 pub fn normalize_icon_pack(raw: &str) -> String {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "prism_crystal_3d" => "prism_crystal_3d",
-        "isometric_diorama_3d" => "isometric_diorama_3d",
-        "candy_lacquer_studio" => "candy_lacquer_studio",
-        "stained_glass_facets" => "stained_glass_facets",
-        "cyber_hologram_tube" => "cyber_hologram_tube",
-        "tactile_clay_soft3d" => "tactile_clay_soft3d",
-        "horology_microgear" => "horology_microgear",
-        "obsidian_plasma_core" => "obsidian_plasma_core",
-        _ => "prism_crystal_3d",
+        "minimal" => "minimal",
+        "studio_3d" => "studio_3d",
+        "neo_enamel" => "neo_enamel",
+        "vector_ink" => "vector_ink",
+        "duotone_pro" => "duotone_pro",
+        _ => "studio_3d",
     }
     .to_string()
 }
@@ -638,7 +635,7 @@ impl Default for AppSettings {
             language: "auto".to_string(),
             ui_scale: 1.0,
             nav_structure: "s1".to_string(),
-            icon_pack: "prism_crystal_3d".to_string(),
+            icon_pack: "studio_3d".to_string(),
             layout_view: "flagship".to_string(),
             icon_only_nav: false,
             sidebar_width: 268,
@@ -1710,10 +1707,18 @@ mod tests {
     fn prism_defaults_and_icon_pack_normalization() {
         let def = AppSettings::default();
         assert_eq!(def.theme, "midnight");
-        assert_eq!(def.icon_pack, "prism_crystal_3d");
+        assert_eq!(def.icon_pack, "studio_3d");
         assert_eq!(normalize_theme_name("unknown_theme_xyz"), "midnight");
         assert_eq!(normalize_theme_name("STORM DAY"), "day");
-        for pack in [
+        for pack in ["minimal", "studio_3d", "neo_enamel", "vector_ink", "duotone_pro"] {
+            assert_eq!(normalize_icon_pack(pack), pack);
+        }
+        for legacy in [
+            "vivid",
+            "neon",
+            "glass",
+            "royal",
+            "sovereign_3d",
             "prism_crystal_3d",
             "isometric_diorama_3d",
             "candy_lacquer_studio",
@@ -1722,11 +1727,9 @@ mod tests {
             "tactile_clay_soft3d",
             "horology_microgear",
             "obsidian_plasma_core",
+            "",
         ] {
-            assert_eq!(normalize_icon_pack(pack), pack);
-        }
-        for legacy in ["vivid", "minimal", "neon", "glass", "royal", "sovereign_3d", ""] {
-            assert_eq!(normalize_icon_pack(legacy), "prism_crystal_3d");
+            assert_eq!(normalize_icon_pack(legacy), "studio_3d");
         }
     }
 }

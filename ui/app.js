@@ -41,18 +41,15 @@
   }
 
   const PRISM_ICON_PACKS = [
-    "prism_crystal_3d",
-    "isometric_diorama_3d",
-    "candy_lacquer_studio",
-    "stained_glass_facets",
-    "cyber_hologram_tube",
-    "tactile_clay_soft3d",
-    "horology_microgear",
-    "obsidian_plasma_core",
+    "minimal",
+    "studio_3d",
+    "neo_enamel",
+    "vector_ink",
+    "duotone_pro",
   ];
   function normalizeIconPack(rawPack) {
     const p = String(rawPack || "").trim().toLowerCase();
-    return PRISM_ICON_PACKS.includes(p) ? p : "prism_crystal_3d";
+    return PRISM_ICON_PACKS.includes(p) ? p : "studio_3d";
   }
 
   function normalizeBookTitle(raw) {
@@ -177,7 +174,7 @@
 
   const APP = {
     state: {
-      version: "1.0.37",
+      version: "1.0.38",
       platform: "windows",
       os_language: "",
       settings: {
@@ -258,7 +255,7 @@
     lastSelectedBookId: null,
     selectionMode: false,
     settingsTab: "appearance",
-    _previewHover: { theme: null, accent: null, font: null },
+    _previewHover: { theme: null, accent: null, font: null, iconPack: null, navStruct: null, layoutView: null },
     _searchTimer: 0,
     _renderLimit: INITIAL_CHUNK,
     _sentinelObserver: null,
@@ -1073,7 +1070,7 @@
       }
       const stVer = document.getElementById("stBarVersion");
       if (stVer) {
-        const cleanVer = String(this.state.version || "1.0.37").replace(/^[vV]/, "");
+        const cleanVer = String(this.state.version || "1.0.38").replace(/^[vV]/, "");
         stVer.textContent = cleanVer;
         stVer.setAttribute("data-app-version", cleanVer);
       }
@@ -4375,14 +4372,17 @@
         const key = el.getAttribute("data-prism-icon");
         if (!key) return;
         const size = Number(el.getAttribute("data-prism-size")) || (el.classList.contains("nav-pill") ? 20 : 18);
+        const onAccent = el.getAttribute("data-prism-on-accent") === "1";
+        const onAccAttr = onAccent ? "1" : "0";
         const existing = el.querySelector(":scope > svg");
-        if (existing && existing.getAttribute("data-storm-icon") === key && existing.getAttribute("data-storm-pack") === pk) {
+        if (existing && existing.getAttribute("data-storm-icon") === key && existing.getAttribute("data-storm-pack") === pk && existing.getAttribute("data-storm-on-accent") === onAccAttr) {
           return;
         }
         const tpl = document.createElement("template");
-        tpl.innerHTML = api.render(key, size, pk);
+        tpl.innerHTML = api.render(key, size, pk, onAccent);
         const nextSvg = tpl.content.firstElementChild;
         if (!nextSvg) return;
+        nextSvg.setAttribute("data-storm-on-accent", onAccAttr);
         if (existing) existing.replaceWith(nextSvg);
         else el.prepend(nextSvg);
       });
@@ -4470,6 +4470,15 @@
     closeModal(immediate) {
       this.cleanupModalListeners();
       this._exitModalOpen = false;
+      // DEF-047: Revert any hovered live-preview overrides cleanly on modal close
+      const stSet = this.state && this.state.settings;
+      if (stSet && this._previewHover && (this._previewHover.iconPack || this._previewHover.navStruct || this._previewHover.layoutView)) {
+        document.body.setAttribute("data-struct", stSet.nav_structure || "s1");
+        document.body.setAttribute("data-layout-view", stSet.layout_view || "flagship");
+        document.body.setAttribute("data-icon-pack", normalizeIconPack(stSet.icon_pack));
+        this.refreshPrismIcons(stSet.icon_pack);
+      }
+      this._previewHover = { theme: null, accent: null, font: null, iconPack: null, navStruct: null, layoutView: null };
       if (window.STORM_PRISM && window.STORM_PRISM.ModalStack && typeof window.STORM_PRISM.ModalStack.remove === "function") {
         window.STORM_PRISM.ModalStack.remove("storm-main-modal");
       }
@@ -4804,10 +4813,11 @@
 
       const badge = document.getElementById("previewStateBadge");
       if (badge) {
-        const isHover = Boolean(hv.theme || hv.accent || hv.font);
+        const isHover = Boolean(hv.theme || hv.accent || hv.font || hv.iconPack || hv.navStruct || hv.layoutView);
         badge.classList.toggle("is-hovering", isHover);
         const prefix = this.t(isHover ? "preview_hover_badge" : "preview_active_badge");
-        badge.textContent = `${prefix}: ${themeObj ? themeObj.label : themeId.toUpperCase()} - ${accentHex} - ${fontObj ? fontObj.label : fontId}`;
+        const effPack = normalizeIconPack(hv.iconPack || s.icon_pack);
+        badge.textContent = `${prefix}: ${themeObj ? themeObj.label : themeId.toUpperCase()} - ${accentHex} - ${fontObj ? fontObj.label : fontId} - ${this.t("ipack_" + effPack)}`;
       }
     },
 
@@ -4817,7 +4827,7 @@
       if (!["appearance", "system", "backup", "about"].includes(this.settingsTab)) {
         this.settingsTab = "appearance";
       }
-      this._previewHover = { theme: null, accent: null, font: null };
+      this._previewHover = { theme: null, accent: null, font: null, iconPack: null, navStruct: null, layoutView: null };
       const tab = this.settingsTab;
       const themes = window.STORM_THEMES || [];
       const accents = window.STORM_ACCENTS || [];
@@ -4962,7 +4972,7 @@
             </div>
             <div class="settings-form-row">
               <label class="settings-form-label">${ICO.palette}<span>${this.esc(this.t("set_icon_pack"))}</span></label>
-              <div class="hyp-option-grid hyp-grid-4" id="iconPackGrid">
+              <div class="hyp-option-grid" id="iconPackGrid">
                 ${PRISM_ICON_PACKS.map((ip) => `<button class="hyp-opt-btn ${normalizeIconPack(s.icon_pack) === ip ? "active" : ""}" data-icon-pack="${ip}" type="button">${(window.STORM_PRISM && window.STORM_PRISM.PrismIcons && typeof window.STORM_PRISM.PrismIcons.render === "function") ? window.STORM_PRISM.PrismIcons.render("reader", 20, ip) : ""}<span>${this.esc(this.t("ipack_" + ip))}</span></button>`).join("")}
               </div>
             </div>
@@ -5274,32 +5284,76 @@
           save(true);
         });
         document.querySelectorAll("#navStructGrid [data-nav-struct]").forEach((b) => {
+          const previewStruct = () => {
+            this._previewHover.navStruct = b.dataset.navStruct;
+            document.body.setAttribute("data-struct", b.dataset.navStruct);
+            this.updateAppearancePreview();
+          };
+          const revertStruct = () => {
+            this._previewHover.navStruct = null;
+            document.body.setAttribute("data-struct", this.state.settings.nav_structure || "s1");
+            this.updateAppearancePreview();
+          };
+          b.addEventListener("mouseenter", previewStruct);
+          b.addEventListener("focus", previewStruct);
+          b.addEventListener("mouseleave", revertStruct);
+          b.addEventListener("blur", revertStruct);
           b.onclick = () => {
             this.state.settings.nav_structure = b.dataset.navStruct;
+            this._previewHover.navStruct = null;
             document.querySelectorAll("#navStructGrid [data-nav-struct]").forEach((x) => x.classList.toggle("active", x === b));
             save(true);
+            this.updateAppearancePreview();
           };
         });
         document.querySelectorAll("#iconPackGrid [data-icon-pack]").forEach((b) => {
-          const previewPack = () => this.refreshPrismIcons(b.dataset.iconPack);
-          const revertPack = () => this.refreshPrismIcons(this.state.settings.icon_pack);
+          const previewPack = () => {
+            this._previewHover.iconPack = b.dataset.iconPack;
+            document.body.setAttribute("data-icon-pack", normalizeIconPack(b.dataset.iconPack));
+            this.refreshPrismIcons(b.dataset.iconPack);
+            this.updateAppearancePreview();
+          };
+          const revertPack = () => {
+            this._previewHover.iconPack = null;
+            document.body.setAttribute("data-icon-pack", normalizeIconPack(this.state.settings.icon_pack));
+            this.refreshPrismIcons(this.state.settings.icon_pack);
+            this.updateAppearancePreview();
+          };
           b.addEventListener("mouseenter", previewPack);
           b.addEventListener("focus", previewPack);
           b.addEventListener("mouseleave", revertPack);
           b.addEventListener("blur", revertPack);
           b.onclick = () => {
             this.state.settings.icon_pack = b.dataset.iconPack;
+            this._previewHover.iconPack = null;
             document.querySelectorAll("#iconPackGrid [data-icon-pack]").forEach((x) => x.classList.toggle("active", x === b));
             this.refreshPrismIcons(b.dataset.iconPack);
             save(true);
+            this.updateAppearancePreview();
           };
         });
         this.refreshPrismIcons(this.state.settings.icon_pack);
         document.querySelectorAll("#layoutViewGrid [data-layout-view]").forEach((b) => {
+          const previewView = () => {
+            this._previewHover.layoutView = b.dataset.layoutView;
+            document.body.setAttribute("data-layout-view", b.dataset.layoutView);
+            this.updateAppearancePreview();
+          };
+          const revertView = () => {
+            this._previewHover.layoutView = null;
+            document.body.setAttribute("data-layout-view", this.state.settings.layout_view || "flagship");
+            this.updateAppearancePreview();
+          };
+          b.addEventListener("mouseenter", previewView);
+          b.addEventListener("focus", previewView);
+          b.addEventListener("mouseleave", revertView);
+          b.addEventListener("blur", revertView);
           b.onclick = () => {
             this.state.settings.layout_view = b.dataset.layoutView;
+            this._previewHover.layoutView = null;
             document.querySelectorAll("#layoutViewGrid [data-layout-view]").forEach((x) => x.classList.toggle("active", x === b));
             save(true);
+            this.updateAppearancePreview();
           };
         });
         const ioChk = document.getElementById("setIconOnly");

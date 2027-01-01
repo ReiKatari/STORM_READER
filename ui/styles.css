@@ -6093,24 +6093,17 @@ body.icon-only-nav[data-struct="s5"] .hyp-horiz-nav .nav-pill[data-tip]:hover::a
   bottom: calc(100% + 6px);
 }
 
-/* 8 Canonical Volumetric Icon Packs (STORM PRISM 5.0.0, Law 89 / DEF-043) */
+/* 5 Restored STORM MONOLITH Icon Packs (studio_3d default, STORM PRISM 5.0.0) */
 /* Never override fill-opacity or distort native gradients inside StormPrismIcons [data-storm-pack] SVGs! */
-body[data-icon-pack="prism_crystal_3d"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.20) brightness(1.04) contrast(1.06); }
-body[data-icon-pack="prism_crystal_3d"] .storm-ico:not([data-storm-pack]) [fill-opacity] { fill-opacity: 0.34 !important; }
-body[data-icon-pack="isometric_diorama_3d"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.16) contrast(1.12); }
-body[data-icon-pack="isometric_diorama_3d"] .storm-ico:not([data-storm-pack]) [fill-opacity] { fill-opacity: 0.42 !important; }
-body[data-icon-pack="candy_lacquer_studio"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.38) brightness(1.08); }
-body[data-icon-pack="candy_lacquer_studio"] .storm-ico:not([data-storm-pack]) [fill-opacity] { fill-opacity: 0.48 !important; }
-body[data-icon-pack="stained_glass_facets"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.30) contrast(1.14); stroke-width: 2.05; }
-body[data-icon-pack="stained_glass_facets"] .storm-ico:not([data-storm-pack]) [fill-opacity] { fill-opacity: 0.38 !important; }
-body[data-icon-pack="cyber_hologram_tube"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.48) brightness(1.10); }
-body[data-icon-pack="cyber_hologram_tube"] .storm-ico:not([data-storm-pack]) [fill-opacity] { fill-opacity: 0.22 !important; }
-body[data-icon-pack="tactile_clay_soft3d"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.06) brightness(1.04) contrast(0.96); }
-body[data-icon-pack="tactile_clay_soft3d"] .storm-ico:not([data-storm-pack]) [fill-opacity] { fill-opacity: 0.46 !important; }
-body[data-icon-pack="horology_microgear"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.12) sepia(0.14) contrast(1.12); }
-body[data-icon-pack="horology_microgear"] .storm-ico:not([data-storm-pack]) [fill-opacity] { fill-opacity: 0.36 !important; }
-body[data-icon-pack="obsidian_plasma_core"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.34) contrast(1.20) brightness(1.02); }
-body[data-icon-pack="obsidian_plasma_core"] .storm-ico:not([data-storm-pack]) [fill-opacity] { fill-opacity: 0.40 !important; }
+body[data-icon-pack="minimal"] .storm-ico:not([data-storm-pack]),
+body[data-icon-pack="minimal"] .storm-ico:not([data-storm-pack]) * { fill: none !important; }
+body[data-icon-pack="minimal"] .storm-ico:not([data-storm-pack]) { stroke-width: 1.8 !important; }
+body[data-icon-pack="studio_3d"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.16) brightness(1.03); }
+body[data-icon-pack="neo_enamel"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.24) contrast(1.08); }
+body[data-icon-pack="neo_enamel"] .storm-ico:not([data-storm-pack]) [fill-opacity] { fill-opacity: 0.36 !important; }
+body[data-icon-pack="vector_ink"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.18) contrast(1.12); stroke-width: 2.05; }
+body[data-icon-pack="duotone_pro"] .storm-ico:not([data-storm-pack]) { filter: saturate(0.85) contrast(1.05); }
+body[data-icon-pack="duotone_pro"] .storm-ico:not([data-storm-pack]) [fill-opacity] { fill-opacity: 0.24 !important; }
 .storm-ico[data-storm-pack] { opacity: 1 !important; filter: none; }
 
 /* 4 Layout Views (flagship, compact, minimal, cybergrid) */
@@ -8421,12 +8414,16 @@ body.reduced-motion :is(.storm-ico .si-spin, .storm-ico .si-orbit, .storm-ico .s
   width: 20px;
   height: 20px;
 }
+#iconPackGrid {
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+}
 #iconPackGrid .hyp-opt-btn {
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
   gap: 8px;
-  padding: 6px 9px;
+  padding: 7px 10px;
+  min-height: 36px;
   text-align: left;
 }
 #iconPackGrid .hyp-opt-btn > svg.storm-ico[data-storm-pack] {
@@ -8436,8 +8433,22 @@ body.reduced-motion :is(.storm-ico .si-spin, .storm-ico .si-orbit, .storm-ico .s
 }
 #iconPackGrid .hyp-opt-btn > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.2;
+}
+.sidebar:not(.collapsed) .nav-pill {
+  height: 26px;
+  padding: 0 8px;
+  gap: 8px;
+  overflow: visible;
+}
+.sidebar:not(.collapsed) .nav-group {
+  gap: 1px;
+  padding: 3px 4px;
+}
+@media (max-width: 640px) {
+  #iconPackGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
