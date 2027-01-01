@@ -177,7 +177,7 @@
 
   const APP = {
     state: {
-      version: "1.0.36",
+      version: "1.0.37",
       platform: "windows",
       os_language: "",
       settings: {
@@ -1073,7 +1073,7 @@
       }
       const stVer = document.getElementById("stBarVersion");
       if (stVer) {
-        const cleanVer = String(this.state.version || "1.0.36").replace(/^[vV]/, "");
+        const cleanVer = String(this.state.version || "1.0.37").replace(/^[vV]/, "");
         stVer.textContent = cleanVer;
         stVer.setAttribute("data-app-version", cleanVer);
       }

@@ -205,7 +205,7 @@ body.theme-energy .app-shell, body.theme-electro .app-shell { border-color: rgba
   cursor: pointer; padding: 0; flex-shrink: 0;
   transition: background 0.16s var(--ease-smooth), border-color 0.16s var(--ease-smooth), color 0.16s var(--ease-smooth), transform 0.12s var(--ease-spring), box-shadow 0.16s var(--ease-smooth);
 }
-.storm-sq-btn svg { width: 15px; height: 15px; pointer-events: none; }
+.storm-sq-btn svg { width: 16px; height: 16px; display: block; pointer-events: none; }
 .storm-sq-btn:hover {
   background: rgba(var(--accent-rgb), 0.18); border-color: var(--accent);
   color: var(--text); transform: translateY(-1px);
@@ -213,9 +213,9 @@ body.theme-energy .app-shell, body.theme-electro .app-shell { border-color: rgba
 }
 .storm-sq-btn:active { transform: scale(0.92); }
 .storm-sq-btn.storm-sq-sm { width: 28px; height: 28px; min-width: 28px; border-radius: 6px; }
-.storm-sq-btn.storm-sq-sm svg { width: 14px; height: 14px; }
+.storm-sq-btn.storm-sq-sm svg { width: 16px; height: 16px; }
 .storm-sq-btn.storm-sq-xs { width: 24px; height: 24px; min-width: 24px; border-radius: 6px; }
-.storm-sq-btn.storm-sq-xs svg { width: 12.5px; height: 12.5px; }
+.storm-sq-btn.storm-sq-xs svg { width: 14px; height: 14px; }
 .storm-sq-btn.storm-sq-add {
   background: rgba(var(--accent-rgb), 0.16); border-color: rgba(var(--accent-rgb), 0.45); color: var(--accent);
 }
@@ -308,7 +308,7 @@ body.theme-energy .app-shell, body.theme-electro .app-shell { border-color: rgba
   background: rgba(255, 255, 255, 0.86);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 2px rgba(15, 23, 42, 0.06);
 }
-.win-btn svg { width: 13px; height: 13px; pointer-events: none; }
+.win-btn svg { width: 14px; height: 14px; display: block; pointer-events: none; }
 .win-btn:hover,
 .win-btn.snap-hover {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
@@ -530,7 +530,7 @@ body.theme-day .sidebar, body.theme-dream .sidebar, body.theme-elements .sidebar
 }
 .storm-select-trigger:disabled { opacity: 0.5; cursor: not-allowed; }
 .ss-trig-left { display: inline-flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
-.ss-trig-left .storm-ico { width: 15px; height: 15px; flex-shrink: 0; }
+.ss-trig-left .storm-ico { width: 16px; height: 16px; flex-shrink: 0; }
 .ss-trig-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss-chev { width: 15px; height: 15px; flex-shrink: 0; color: var(--muted); transition: transform 0.15s ease; }
 .storm-select-trigger.open .ss-chev { transform: rotate(180deg); color: var(--accent); }
@@ -556,7 +556,7 @@ body.theme-day .sidebar, body.theme-dream .sidebar, body.theme-elements .sidebar
   padding: 13px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0;
 }
 .ss-head-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 14.5px; font-weight: 800; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ss-head-title .storm-ico { width: 17px; height: 17px; flex-shrink: 0; }
+.ss-head-title .storm-ico { width: 18px; height: 18px; flex-shrink: 0; }
 .ss-search-wrap {
   display: flex; align-items: center; gap: 8px; padding: 9px 12px;
   border-bottom: 1px solid var(--border); background: var(--bg-2); flex-shrink: 0;
@@ -643,14 +643,14 @@ body.theme-day .sidebar, body.theme-dream .sidebar, body.theme-elements .sidebar
 /* Toolbar */
 .lib-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
 .search-box { flex: 1; min-width: 220px; position: relative; display: flex; align-items: center; }
-.search-box svg { position: absolute; left: 11px; width: 15px; height: 15px; color: var(--muted); pointer-events: none; }
+.search-box svg { position: absolute; left: 11px; width: 16px; height: 16px; color: var(--muted); pointer-events: none; }
 .search-box input { width: 100%; padding-left: 34px; }
 .view-toggle { display: inline-flex; padding: 3px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-2); gap: 2px; }
 .view-btn {
   width: 32px; height: 28px; border-radius: 6px; border: none; background: transparent;
   color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
 }
-.view-btn svg { width: 15px; height: 15px; }
+.view-btn svg { width: 16px; height: 16px; display: block; }
 .view-btn.active { background: color-mix(in srgb, var(--accent) 12%, var(--surface-solid)); border: 1.5px solid var(--accent); color: var(--text); }
 .chip-strip { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
@@ -2654,8 +2654,8 @@ body.is-mobile-landscape .reader-shell {
   padding-inline-start: 30px;
 }
 .lib-toolbar.landscape-toolbar .search-box svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   inset-inline-start: 9px;
 }
 .lib-toolbar.landscape-toolbar .storm-select-wrap {
@@ -2754,7 +2754,7 @@ body.is-mobile-landscape .reader-shell {
 }
 .ls-head-right .view-toggle { padding: 2px; border-radius: 8px; }
 .ls-head-right .view-btn { width: 24px; height: 22px; }
-.ls-head-right .view-btn svg { width: 13px; height: 13px; }
+.ls-head-right .view-btn svg { width: 14px; height: 14px; display: block; }
 .ls-pane-scroll {
   flex: 1;
   min-height: 0;
@@ -3593,7 +3593,7 @@ body.is-mobile-landscape .series-card {
 }
 
 /* ==================== 1.0.14: Semantic Multi-Color Icons (Law #61) ==================== */
-.storm-ico {
+.storm-ico:not([data-storm-pack]) {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
@@ -3657,13 +3657,13 @@ body.is-mobile-landscape .series-card {
   align-items: center;
   gap: 9px;
 }
-.modal-title-ico .storm-ico { width: 19px; height: 19px; }
+.modal-title-ico .storm-ico { width: 20px; height: 20px; }
 .modal-tab {
   display: inline-flex;
   align-items: center;
   gap: 7px;
 }
-.modal-tab .storm-ico { width: 15px; height: 15px; }
+.modal-tab .storm-ico { width: 16px; height: 16px; }
 
 /* Remote SelfPub Search (Screenshot 2) */
 .pub-remote-search-row {
@@ -8386,8 +8386,11 @@ body.reduced-motion :is(.storm-ico .si-spin, .storm-ico .si-orbit, .storm-ico .s
 .storm-ico[data-storm-pack] {
   shape-rendering: geometricPrecision;
   overflow: visible;
-  display: inline-block;
+  display: block;
   flex-shrink: 0;
+}
+:is(.tb-icon-btn, .tb-search-btn, .tb-sanc-btn, .win-btn, .view-btn, .storm-sq-btn, .reader-btn, .mdock-btn) > svg {
+  display: block;
 }
 .sidebar:not(.collapsed) .nav-pill {
   height: 27px;
