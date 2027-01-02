@@ -96,17 +96,22 @@ fn default_nav_structure() -> String {
 }
 
 fn default_icon_pack() -> String {
-    "studio_3d".to_string()
+    "sculpted_toy_hd".to_string()
 }
 
 pub fn normalize_icon_pack(raw: &str) -> String {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "minimal" => "minimal",
-        "studio_3d" => "studio_3d",
-        "neo_enamel" => "neo_enamel",
-        "vector_ink" => "vector_ink",
-        "duotone_pro" => "duotone_pro",
-        _ => "studio_3d",
+        "sculpted_toy_hd" => "sculpted_toy_hd",
+        "ultra_gloss_3d" => "ultra_gloss_3d",
+        "jewel_enamel_chrome" => "jewel_enamel_chrome",
+        "hyper_vector_25d" => "hyper_vector_25d",
+        "studio_cel_vivid" => "studio_cel_vivid",
+        "anodized_neon_precision" => "anodized_neon_precision",
+        "crisp_optical_glass" => "crisp_optical_glass",
+        "vivid_porcelain_3d" => "vivid_porcelain_3d",
+        "premium_ink_vivid" => "premium_ink_vivid",
+        "luxe_electro_3d" => "luxe_electro_3d",
+        _ => "sculpted_toy_hd",
     }
     .to_string()
 }
@@ -635,7 +640,7 @@ impl Default for AppSettings {
             language: "auto".to_string(),
             ui_scale: 1.0,
             nav_structure: "s1".to_string(),
-            icon_pack: "studio_3d".to_string(),
+            icon_pack: "sculpted_toy_hd".to_string(),
             layout_view: "flagship".to_string(),
             icon_only_nav: false,
             sidebar_width: 268,
@@ -663,8 +668,8 @@ impl Default for AppSettings {
             window_h: Some(840),
             window_maximized: false,
             close_to_tray: true,
-            settings_modal_w: Some(920),
-            settings_modal_h: Some(748),
+            settings_modal_w: None,
+            settings_modal_h: None,
             font_default_v2_migrated: true,
             skipped_update_version: None,
             sync_ecosystem_profile: true,
@@ -1707,13 +1712,31 @@ mod tests {
     fn prism_defaults_and_icon_pack_normalization() {
         let def = AppSettings::default();
         assert_eq!(def.theme, "midnight");
-        assert_eq!(def.icon_pack, "studio_3d");
+        assert_eq!(def.icon_pack, "sculpted_toy_hd");
+        assert_eq!(def.settings_modal_w, None);
+        assert_eq!(def.settings_modal_h, None);
         assert_eq!(normalize_theme_name("unknown_theme_xyz"), "midnight");
         assert_eq!(normalize_theme_name("STORM DAY"), "day");
-        for pack in ["minimal", "studio_3d", "neo_enamel", "vector_ink", "duotone_pro"] {
+        for pack in [
+            "sculpted_toy_hd",
+            "ultra_gloss_3d",
+            "jewel_enamel_chrome",
+            "hyper_vector_25d",
+            "studio_cel_vivid",
+            "anodized_neon_precision",
+            "crisp_optical_glass",
+            "vivid_porcelain_3d",
+            "premium_ink_vivid",
+            "luxe_electro_3d",
+        ] {
             assert_eq!(normalize_icon_pack(pack), pack);
         }
         for legacy in [
+            "minimal",
+            "studio_3d",
+            "neo_enamel",
+            "vector_ink",
+            "duotone_pro",
             "vivid",
             "neon",
             "glass",
@@ -1729,7 +1752,7 @@ mod tests {
             "obsidian_plasma_core",
             "",
         ] {
-            assert_eq!(normalize_icon_pack(legacy), "studio_3d");
+            assert_eq!(normalize_icon_pack(legacy), "sculpted_toy_hd");
         }
     }
 }

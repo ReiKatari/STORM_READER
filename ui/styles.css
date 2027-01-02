@@ -1,40 +1,41 @@
 :root {
-  /* Default STORM DAY Theme Tokens (STORM MONOLITH 4.0.0) */
-  --bg: #f8fafd;
-  --bg-2: #edf2f8;
-  --surface: rgba(255, 255, 255, 0.96);
-  --surface-2: rgba(241, 245, 251, 0.96);
-  --surface-solid: #ffffff;
-  --hover: #e6edf7;
-  --text: #000000;
-  --label: #000000;
-  --muted: #000000;
+  /* Default STORM MIDNIGHT Theme Tokens (STORM PRISM 5.0.0, DEF-038) */
+  color-scheme: dark;
+  --bg: #0a091c;
+  --bg-2: #121030;
+  --surface: rgba(24, 22, 62, 0.92);
+  --surface-2: rgba(34, 31, 84, 0.82);
+  --surface-solid: #18163e;
+  --hover: #2d296b;
+  --text: #ffffff;
+  --label: #ffffff;
+  --muted: #ffffff;
   --accent: #8b5cf6;
   --accent-rgb: 139, 92, 246;
   --accent-fg: #ffffff;
   --s-btn-top: #7c3aed;
   --s-btn-bot: #6d28d9;
-  --border: rgba(15, 23, 42, 0.18);
-  --border-strong: rgba(var(--accent-rgb), 0.60);
-  --s-border: rgba(15, 23, 42, 0.18);
-  --s-border-hi: rgba(15, 23, 42, 0.44);
-  --s-hi: rgba(255, 255, 255, 0.72);
-  --s-hi-strong: rgba(255, 255, 255, 0.92);
-  --s-shadow: rgba(15, 23, 42, 0.14);
-  --s-shadow-soft: rgba(15, 23, 42, 0.08);
-  --input-bg: #ffffff;
-  --input-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.08);
-  --slider-track: rgba(15, 23, 42, 0.14);
-  --slider-track-border: rgba(15, 23, 42, 0.22);
-  --slider-thumb-ring: #ffffff;
-  --checkbox-bg: #ffffff;
-  --checkbox-border: rgba(15, 23, 42, 0.36);
-  --emerald: #047857;
-  --ok-color: #047857;
-  --err-color: #be123c;
-  --amber: #b45309;
-  --rose: #be123c;
-  --cyan: #0e7490;
+  --border: rgba(186, 198, 255, 0.26);
+  --border-strong: rgba(var(--accent-rgb), 0.68);
+  --s-border: rgba(186, 198, 255, 0.26);
+  --s-border-hi: rgba(212, 220, 255, 0.52);
+  --s-hi: rgba(255, 255, 255, 0.065);
+  --s-hi-strong: rgba(255, 255, 255, 0.13);
+  --s-shadow: rgba(0, 0, 0, 0.56);
+  --s-shadow-soft: rgba(0, 0, 0, 0.36);
+  --input-bg: #0c0b22;
+  --input-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.42);
+  --slider-track: rgba(255, 255, 255, 0.14);
+  --slider-track-border: rgba(186, 198, 255, 0.28);
+  --slider-thumb-ring: #18163e;
+  --checkbox-bg: #0c0b22;
+  --checkbox-border: rgba(186, 198, 255, 0.48);
+  --emerald: #34d399;
+  --ok-color: #34d399;
+  --err-color: #fb7185;
+  --amber: #fbbf24;
+  --rose: #fb7185;
+  --cyan: #22d3ee;
   --font-family: "Century Gothic", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono-family: "JetBrains Mono", Consolas, monospace;
   --ui-scale: 1;
@@ -187,8 +188,8 @@ body.theme-energy .app-shell, body.theme-electro .app-shell { border-color: rgba
 .titlebar-drag { flex: 1; height: 100%; }
 .titlebar-actions { display: flex; align-items: center; gap: 5px; }
 @keyframes stormFadeIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes stormModalIn { from { opacity: 0; transform: translateY(10px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
-@keyframes stormModalOut { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(8px) scale(0.96); } }
+@keyframes stormModalIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes stormModalOut { from { opacity: 1; } to { opacity: 0; } }
 @keyframes stormCardIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes stormPageNext { from { opacity: 0.45; filter: blur(0.4px); } to { opacity: 1; filter: blur(0); } }
 @keyframes stormPagePrev { from { opacity: 0.45; filter: blur(0.4px); } to { opacity: 1; filter: blur(0); } }
@@ -729,10 +730,12 @@ body.theme-day .sidebar, body.theme-dream .sidebar, body.theme-elements .sidebar
   border: 1px solid rgba(255, 255, 255, 0.18);
 }
 .fav-star-btn {
-  position: absolute; top: 6px; right: 6px;
+  position: absolute; top: 6px; right: 6px; z-index: 3;
   width: 26px; height: 26px; border-radius: 6px;
-  border: none; background: rgba(0, 0, 0, 0.62); color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(8, 10, 22, 0.92); color: #ffffff;
   cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 .fav-star-btn.active { color: #fbbf24; }
 .sel-check {
@@ -1574,7 +1577,7 @@ body.theme-day .sidebar, body.theme-dream .sidebar, body.theme-elements .sidebar
   width: 100%; max-width: 640px; max-height: 88vh;
   display: flex; flex-direction: column;
   background: var(--surface-solid); border: 1px solid var(--border-strong);
-  animation: stormModalIn 0.24s var(--ease-spring) both;
+  animation: stormModalIn 0.16s ease-out both;
   border-radius: 8px; overflow: hidden;
   box-shadow: 0 28px 64px rgba(0, 0, 0, 0.65);
 }
@@ -1903,7 +1906,7 @@ body.theme-day .sidebar, body.theme-dream .sidebar, body.theme-elements .sidebar
   flex: 0 0 auto; white-space: nowrap; font-weight: 700;
 }
 
-.cmd-modal { max-width: 600px !important; }
+.cmd-modal { width: 90%; height: 90%; }
 .cmd-input { width: 100%; height: 42px; font-size: 14px; }
 .cmd-list { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow-y: auto; margin-top: 8px; }
 .cmd-sec { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 6px 8px 2px; }
@@ -2269,23 +2272,19 @@ body.is-android .reader-bottombar {
   .book-title { font-size: 12.6px; }
   .book-author { font-size: 11.2px; }
   .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .modal-backdrop { padding: 14px; align-items: center; justify-content: center; }
+  .modal-backdrop { padding: 0; align-items: center; justify-content: center; }
   .modal-card,
   .modal-card.modal-lg,
   .modal-card.modal-sm,
   .modal-card.modal-settings {
-    width: min(100%, 440px) !important;
-    max-width: calc(100vw - 24px) !important;
+    width: 90% !important;
+    height: 90% !important;
+    max-width: none !important;
+    max-height: none !important;
     min-width: 0 !important;
     min-height: 0 !important;
     border-radius: 8px;
     border: 1px solid var(--border-strong);
-    max-height: 86dvh;
-  }
-  .modal-card.modal-settings {
-    height: min(84dvh, 660px) !important;
-    max-height: 86dvh !important;
-    border-radius: 8px;
   }
   .modal-tabs {
     display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
@@ -2543,15 +2542,12 @@ body.is-mobile-landscape .main-scroll.landscape-library-root {
   gap: 6px;
   padding: 6px calc(10px + var(--sar, env(safe-area-inset-right, 0px))) calc(48px + var(--sab, env(safe-area-inset-bottom, 0px))) calc(10px + var(--sal, env(safe-area-inset-left, 0px)));
 }
-body.is-mobile-landscape .modal-card {
-  max-height: 90dvh !important;
-  min-height: 0 !important;
-  min-width: 0 !important;
-  height: auto !important;
-}
+body.is-mobile-landscape .modal-card,
 body.is-mobile-landscape .modal-card.modal-settings {
-  height: min(90dvh, 520px) !important;
-  max-height: 90dvh !important;
+  width: 90% !important;
+  height: 90% !important;
+  max-width: none !important;
+  max-height: none !important;
   min-height: 0 !important;
   min-width: 0 !important;
 }
@@ -6093,18 +6089,21 @@ body.icon-only-nav[data-struct="s5"] .hyp-horiz-nav .nav-pill[data-tip]:hover::a
   bottom: calc(100% + 6px);
 }
 
-/* 5 Restored STORM MONOLITH Icon Packs (studio_3d default, STORM PRISM 5.0.0) */
-/* Never override fill-opacity or distort native gradients inside StormPrismIcons [data-storm-pack] SVGs! */
-body[data-icon-pack="minimal"] .storm-ico:not([data-storm-pack]),
-body[data-icon-pack="minimal"] .storm-ico:not([data-storm-pack]) * { fill: none !important; }
-body[data-icon-pack="minimal"] .storm-ico:not([data-storm-pack]) { stroke-width: 1.8 !important; }
-body[data-icon-pack="studio_3d"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.16) brightness(1.03); }
-body[data-icon-pack="neo_enamel"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.24) contrast(1.08); }
-body[data-icon-pack="neo_enamel"] .storm-ico:not([data-storm-pack]) [fill-opacity] { fill-opacity: 0.36 !important; }
-body[data-icon-pack="vector_ink"] .storm-ico:not([data-storm-pack]) { filter: saturate(1.18) contrast(1.12); stroke-width: 2.05; }
-body[data-icon-pack="duotone_pro"] .storm-ico:not([data-storm-pack]) { filter: saturate(0.85) contrast(1.05); }
-body[data-icon-pack="duotone_pro"] .storm-ico:not([data-storm-pack]) [fill-opacity] { fill-opacity: 0.24 !important; }
-.storm-ico[data-storm-pack] { opacity: 1 !important; filter: none; }
+/* 10 Crisp Unboxed STORM PRISM 5.0.0 Icon Packs (sculpted_toy_hd default, 0 blur) */
+.storm-ico[data-storm-pack] { opacity: 1 !important; filter: none; shape-rendering: geometricPrecision; }
+.storm-ico.si-pack-sculpted_toy_hd,
+.storm-ico.si-pack-ultra_gloss_3d,
+.storm-ico.si-pack-jewel_enamel_chrome,
+.storm-ico.si-pack-hyper_vector_25d,
+.storm-ico.si-pack-studio_cel_vivid,
+.storm-ico.si-pack-anodized_neon_precision,
+.storm-ico.si-pack-crisp_optical_glass,
+.storm-ico.si-pack-vivid_porcelain_3d,
+.storm-ico.si-pack-premium_ink_vivid,
+.storm-ico.si-pack-luxe_electro_3d {
+  shape-rendering: geometricPrecision;
+  filter: none;
+}
 
 /* 4 Layout Views (flagship, compact, minimal, cybergrid) */
 body[data-layout-view="compact"] .main-scroll,
@@ -7281,11 +7280,33 @@ body[data-layout-view="cybergrid"] :is(.btn-3d, .nav-pill, .card, .book-card, .s
   -webkit-backdrop-filter: blur(22px) saturate(160%) brightness(0.97) !important;
 }
 
-/* 2. Opening Windows Strictly 90% Width x 90% Height of Main Window */
+/* 2. Opening Windows Strictly 90% Width x 90% Height of Main Window (Law 80 / DEF-030) */
+.modal-backdrop,
+.rsvp-overlay,
+.storm-dialog-backdrop,
+.storm-cmdk-backdrop,
+.storm-modal-backdrop,
+.storm-legal-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  padding: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.storm-dialog-backdrop,
+.storm-cmdk-backdrop,
+.storm-legal-modal-backdrop {
+  z-index: 6200;
+}
 .modal-backdrop > .modal-card:not(.is-custom-sized),
 .modal-card.modal-settings:not(.is-custom-sized),
 .modal-card.modal-sm:not(.is-custom-sized),
+.modal-card.modal-md:not(.is-custom-sized),
 .modal-card.modal-lg:not(.is-custom-sized),
+.modal-card.cmd-modal:not(.is-custom-sized),
+.modal-card.hotkey-modal:not(.is-custom-sized),
 .modal-card.storm-upd-modal:not(.is-custom-sized),
 .modal-card.bm-modal:not(.is-custom-sized),
 .modal-card.rtools-modal:not(.is-custom-sized),
@@ -7293,14 +7314,44 @@ body[data-layout-view="cybergrid"] :is(.btn-3d, .nav-pill, .card, .book-card, .s
 .modal-card.xray-modal:not(.is-custom-sized),
 body.is-mobile-landscape .modal-card:not(.is-custom-sized),
 body.is-mobile-landscape .modal-card.modal-settings:not(.is-custom-sized),
-.rsvp-overlay > .rsvp-card {
+.rsvp-overlay > .rsvp-card,
+.storm-dialog-backdrop > .storm-dialog-box,
+.storm-cmdk-backdrop > .storm-cmdk,
+.storm-modal-backdrop > .storm-modal-window,
+.storm-legal-modal-backdrop > .storm-legal-modal-box {
   width: 90% !important;
   height: 90% !important;
   max-width: none !important;
   max-height: none !important;
-  min-width: min(320px, 90%) !important;
-  min-height: min(240px, 90%) !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
   box-sizing: border-box !important;
+  border-radius: 8px !important;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-solid, #18163e);
+  color: var(--text, #ffffff);
+  border: 1px solid var(--border-strong, rgba(var(--accent-rgb), 0.6));
+}
+.storm-dialog-backdrop > .storm-dialog-box,
+.storm-cmdk-backdrop > .storm-cmdk,
+.storm-legal-modal-backdrop > .storm-legal-modal-box {
+  padding: 20px 22px;
+  gap: 12px;
+}
+.storm-dialog-actions {
+  margin-top: auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.storm-cmdk-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .modal-card,
@@ -8180,13 +8231,19 @@ body.st-no-glass .lib-toolbar:not(.landscape-toolbar) {
 
 /* Enforce Law 80 / DEF-042: modal backdrop blur NEVER drops below 10px */
 .modal-backdrop,
-.rsvp-overlay {
-  backdrop-filter: blur(max(12px, var(--st-modal-blur, 18px))) saturate(165%) brightness(0.88) !important;
-  -webkit-backdrop-filter: blur(max(12px, var(--st-modal-blur, 18px))) saturate(165%) brightness(0.88) !important;
+.rsvp-overlay,
+.storm-dialog-backdrop,
+.storm-cmdk-backdrop,
+.storm-modal-backdrop,
+.storm-legal-modal-backdrop {
+  background: radial-gradient(ellipse 85% 85% at 50% 50%, rgba(10, 13, 24, 0.42) 0%, rgba(4, 6, 12, 0.72) 100%) !important;
+  backdrop-filter: blur(max(16px, var(--st-modal-blur, 18px))) saturate(165%) brightness(0.88) !important;
+  -webkit-backdrop-filter: blur(max(16px, var(--st-modal-blur, 18px))) saturate(165%) brightness(0.88) !important;
 }
-:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .modal-backdrop {
-  backdrop-filter: blur(max(12px, var(--st-modal-blur, 18px))) saturate(160%) brightness(0.97) !important;
-  -webkit-backdrop-filter: blur(max(12px, var(--st-modal-blur, 18px))) saturate(160%) brightness(0.97) !important;
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(.modal-backdrop, .storm-dialog-backdrop, .storm-cmdk-backdrop, .storm-modal-backdrop, .storm-legal-modal-backdrop) {
+  background: radial-gradient(ellipse 85% 85% at 50% 50%, rgba(236, 243, 252, 0.36) 0%, rgba(15, 23, 42, 0.30) 100%) !important;
+  backdrop-filter: blur(max(16px, var(--st-modal-blur, 18px))) saturate(160%) brightness(0.97) !important;
+  -webkit-backdrop-filter: blur(max(16px, var(--st-modal-blur, 18px))) saturate(160%) brightness(0.97) !important;
 }
 
 /* 120FPS GPU micro-animations on volumetric icons + reduced-motion kill-switch */
@@ -8267,34 +8324,72 @@ body.reduced-motion .btn-3d {
   color: #000000;
 }
 
-/* Law 84 Compact Single-Line STORM TEAM Rights Footer (static on mobile) */
+/* Law 84 / DEF-049 Compact STORM TEAM Rights Footer (static on mobile, zero overlap) */
 .storm-legal-footer {
   position: static;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
   width: 100%;
   max-width: 100%;
-  min-height: 20px;
-  padding: 2px 12px;
+  min-height: 24px;
+  padding: 3px 14px;
   border-top: 1px solid var(--border, rgba(148, 163, 184, 0.20));
-  background: var(--surface-solid, #0e0d24);
-  color: var(--muted, #cbd5e1);
+  background: var(--surface-solid, #18163e);
+  color: var(--text, #ffffff);
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1.25;
-  text-align: center;
+  text-align: left;
   flex-shrink: 0;
   box-sizing: border-box;
+  z-index: 20;
 }
 .storm-legal-copy {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.storm-copyright-sign {
+  font-family: inherit;
+  font-style: normal;
+  font-weight: 700;
+  display: inline;
+}
+.storm-legal-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.storm-legal-link {
+  border: 1px solid var(--border, rgba(186, 198, 255, 0.26));
+  background: var(--surface-2, rgba(34, 31, 84, 0.82));
+  color: var(--text, #ffffff);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 2px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.storm-legal-link:hover {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.22);
+}
 :is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-legal-footer {
   background: rgba(244, 247, 253, 0.96);
-  color: #0f172a;
+  color: #000000;
   border-top-color: rgba(15, 23, 42, 0.14);
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-legal-link {
+  background: #ffffff;
+  color: #000000;
+  border-color: rgba(15, 23, 42, 0.22);
 }
 @media (max-width: 480px) {
   .titlebar-left { gap: 4px; }
@@ -8306,6 +8401,9 @@ body.reduced-motion .btn-3d {
   .titlebar-actions .tb-sanc-btn { width: 28px; height: 28px; min-height: 28px; padding: 0; justify-content: center; }
   .storm-legal-footer {
     position: static;
+    justify-content: center;
+    text-align: center;
+    gap: 6px;
     padding: 4px 10px calc(4px + env(safe-area-inset-bottom, 0px));
     font-size: 10px;
   }
@@ -8477,26 +8575,33 @@ body.reduced-motion :is(.storm-ico .si-spin, .storm-ico .si-orbit, .storm-ico .s
   justify-content: center;
 }
 #iconPackGrid {
-  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
 }
 #iconPackGrid .hyp-opt-btn {
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
-  padding: 7px 10px;
-  min-height: 36px;
+  gap: 9px;
+  padding: 8px 11px;
+  min-height: 44px;
+  height: auto;
+  overflow: visible;
   text-align: left;
+  border-radius: 6px;
 }
 #iconPackGrid .hyp-opt-btn > svg.storm-ico[data-storm-pack] {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   flex-shrink: 0;
 }
 #iconPackGrid .hyp-opt-btn > span {
   min-width: 0;
   white-space: normal;
-  line-height: 1.2;
+  word-break: normal;
+  overflow-wrap: break-word;
+  overflow: visible;
+  line-height: 1.25;
 }
 .sidebar:not(.collapsed) .nav-pill {
   height: 26px;

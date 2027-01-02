@@ -42,6 +42,7 @@ namespace StormReader.Installer
 
         protected override void OnPaint(PaintEventArgs pevent)
         {
+            if (Width <= 2 || Height <= 2) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28)));
@@ -152,6 +153,7 @@ namespace StormReader.Installer
 
         protected override void OnPaint(PaintEventArgs pevent)
         {
+            if (Width <= 2 || Height <= 2) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28)));
@@ -225,6 +227,7 @@ namespace StormReader.Installer
 
         protected override void OnPaint(PaintEventArgs pevent)
         {
+            if (Width <= 2 || Height <= 2) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28)));
@@ -332,7 +335,7 @@ namespace StormReader.Installer
         protected override void OnFontChanged(EventArgs e)
         {
             base.OnFontChanged(e);
-            if (_inner != null)
+            if (_inner != null && !_inner.IsDisposed)
             {
                 _inner.Font = Font;
                 CenterInnerTextBox();
@@ -341,17 +344,18 @@ namespace StormReader.Installer
         protected override void OnForeColorChanged(EventArgs e)
         {
             base.OnForeColorChanged(e);
-            if (_inner != null) _inner.ForeColor = ForeColor;
+            if (_inner != null && !_inner.IsDisposed) _inner.ForeColor = ForeColor;
         }
         protected override void OnRightToLeftChanged(EventArgs e)
         {
             base.OnRightToLeftChanged(e);
             // Keep file paths strictly LTR so drive letters never reorder
-            if (_inner != null) _inner.RightToLeft = RightToLeft.No;
+            if (_inner != null && !_inner.IsDisposed) _inner.RightToLeft = RightToLeft.No;
         }
 
         protected override void OnPaint(PaintEventArgs pevent)
         {
+            if (Width <= 2 || Height <= 2) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28)));
@@ -1539,7 +1543,7 @@ namespace StormReader.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM READER";
-        private const string AppVersion = "1.0.39";
+        private const string AppVersion = "1.0.40";
         private const string AppFolderName = "STORM READER";
         private const string ExeName = "STORM READER.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1572,9 +1576,10 @@ namespace StormReader.Installer
         private StormComboBox cmbTheme = null!;
         private StormComboBox cmbAccent = null!;
         private StormComboBox cmbFont = null!;
-        private readonly List<Font> _contentFonts = new();
-        private readonly List<Font> _chromeFonts = new();
+        private readonly Dictionary<(string Key, float Size, FontStyle Style), Font> _fontPool = new();
         private readonly Dictionary<int, Font> _dropdownFontCache = new();
+        private System.Windows.Forms.Timer? _fadeTimer;
+        private int _fadeTick = 0;
         private int _committedLangIndex = 1;
         private string _committedTheme = "STORM MIDNIGHT";
         private int _committedAccentIndex = 0;
@@ -1590,14 +1595,14 @@ namespace StormReader.Installer
         private Bitmap? _headerLogoBitmap;
         private bool isInstalling = false;
         private bool isCompleted = false;
-        private bool isDayTheme = true;
+        private bool isDayTheme = false;
         private bool _isFullscreen = false;
         private FormBorderStyle _preFsBorderStyle = FormBorderStyle.FixedDialog;
         private FormWindowState _preFsWindowState = FormWindowState.Normal;
         private Rectangle _preFsBounds = Rectangle.Empty;
         private static readonly Color DarkSubtitleSecondaryColor = Color.FromArgb(216, 224, 238);
-        private Color currentHeaderBg = Color.FromArgb(237, 242, 248);
-        private Color currentForeColor = Color.Black;
+        private Color currentHeaderBg = Color.FromArgb(18, 16, 48);
+        private Color currentForeColor = Color.White;
         private Color currentAccent = Color.FromArgb(139, 92, 246);
         private LangPack currentPack = Languages[1]; // en fallback
         private string? detectedInstallLocation;
@@ -1783,10 +1788,12 @@ namespace StormReader.Installer
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool ChangeWindowMessageFilterEx(IntPtr hWnd, uint message, uint action, IntPtr pChangeFilterStruct);
 
-        [DllImport("shell32.dll")]
-        private static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern void SHChangeNotify(int wEventId, int uFlags, string? dwItem1, string? dwItem2);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool DeleteFileW(string name);
 
@@ -1794,8 +1801,20 @@ namespace StormReader.Installer
         private const uint WM_DROPFILES = 0x0233;
         private const uint WM_COPYDATA = 0x004A;
         private const uint WM_COPYGLOBALDATA = 0x0049;
-        private const int SHCNE_ASSOCCHANGED = 0x08000000;
-        private const int SHCNF_IDLIST = 0x0000;
+        private const int SHCNE_UPDATEDIR = 0x00001000;
+        private const int SHCNF_PATHW = 0x0005;
+
+        private static void NotifyShellPath(string? path)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(path) && (Directory.Exists(path) || File.Exists(path)))
+                {
+                    SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW, path, null);
+                }
+            }
+            catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
+        }
 
         private static LangPack[] BuildLanguages() => new[]
         {
@@ -2204,17 +2223,60 @@ namespace StormReader.Installer
         public InstallerForm(string? initialInstallDir = null)
         {
             try { SetCurrentProcessExplicitAppUserModelID("STORM.READER.INSTALLER"); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
+            this.DoubleBuffered = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
             detectedInstallLocation = DetectExistingInstall();
             LoadEmbeddedAssets();
-            InitializeComponent();
-            DetectAndApplyDefaultLanguage();
-            ApplyFont("Century Gothic", isPreview: false);
-            ApplyTheme("STORM MIDNIGHT", isPreview: false);
-            ApplyAccent(0, isPreview: false);
-            LoadEcosystemAppearanceReadOnly();
-            if (!string.IsNullOrWhiteSpace(initialInstallDir))
-                txtInstallPath.Text = initialInstallDir.Trim();
+            this.SuspendLayout();
+            try
+            {
+                InitializeComponent();
+                DetectAndApplyDefaultLanguage();
+                ApplyFont("Century Gothic", isPreview: false);
+                ApplyTheme("STORM MIDNIGHT", isPreview: false);
+                ApplyAccent(0, isPreview: false);
+                LoadEcosystemAppearanceReadOnly();
+                if (!string.IsNullOrWhiteSpace(initialInstallDir))
+                    txtInstallPath.Text = initialInstallDir.Trim();
+            }
+            finally
+            {
+                this.ResumeLayout(false);
+                this.PerformLayout();
+            }
+            if (!SystemInformation.TerminalServerSession)
+            {
+                this.Opacity = 0.0;
+            }
             _uiInitialized = true;
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (this.Opacity >= 0.99 || IsDisposed) return;
+            try { this.Update(); } catch (Exception stormEx) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {stormEx.Message}"); }
+            _fadeTick = 0;
+            _fadeTimer?.Stop();
+            _fadeTimer?.Dispose();
+            _fadeTimer = new System.Windows.Forms.Timer { Interval = 15 };
+            _fadeTimer.Tick += (_, _) =>
+            {
+                if (IsDisposed) { _fadeTimer?.Stop(); return; }
+                _fadeTick++;
+                const int TotalTicks = 9; // ~135ms smooth ease-out cubic fade-in
+                double t = Math.Min(1.0, (double)_fadeTick / TotalTicks);
+                double eased = 1.0 - Math.Pow(1.0 - t, 3);
+                this.Opacity = eased;
+                if (_fadeTick >= TotalTicks)
+                {
+                    this.Opacity = 1.0;
+                    _fadeTimer?.Stop();
+                    _fadeTimer?.Dispose();
+                    _fadeTimer = null;
+                }
+            };
+            _fadeTimer.Start();
         }
 
         private static readonly string[] CanonicalThemes =
@@ -2239,7 +2301,7 @@ namespace StormReader.Installer
 
         private static string NormalizeThemeDisplay(string? raw)
         {
-            string s = (raw ?? "day").Trim().ToLowerInvariant();
+            string s = (raw ?? "midnight").Trim().ToLowerInvariant();
             if (s.StartsWith("storm ")) s = s.Substring(6).Trim();
             else if (s.StartsWith("storm_")) s = s.Substring(6).Trim();
             else if (s.StartsWith("theme-")) s = s.Substring(6).Trim();
@@ -2258,14 +2320,14 @@ namespace StormReader.Installer
                 "cyberpunk_2077" or "cyberpunk-2077" or "cyberpunk 2077" or "cyberpunk" or "t11" => "STORM CYBERPUNK 2077",
                 "warhammer_40k" or "warhammer-40k" or "warhammer 40k" or "warhammer40k" or "warhammer" or "t12" => "STORM WARHAMMER 40K",
                 "city" or "t13" => "STORM CITY",
-                _ => "STORM DAY"
+                _ => "STORM MIDNIGHT"
             };
         }
 
         private static string ThemeDisplayToSlug(string display)
         {
             int idx = Array.FindIndex(CanonicalThemes, t => t.Equals(display, StringComparison.OrdinalIgnoreCase));
-            return idx >= 0 ? CanonicalThemeSlugs[idx] : "day";
+            return idx >= 0 ? CanonicalThemeSlugs[idx] : "midnight";
         }
 
         private static string NormalizeFontLabel(string? raw)
@@ -2392,7 +2454,7 @@ namespace StormReader.Installer
                 obj["font"] = _committedFont;
                 obj["language"] = currentPack.Code;
                 obj["design_system"] = "STORM PRISM";
-                obj["design_system_version"] = "4.0.0";
+                obj["design_system_version"] = "5.0.0";
                 obj["source_app"] = "STORM READER Installer";
                 obj["updated_by"] = "STORM READER Installer";
                 obj["updated_at"] = nowIso;
@@ -2510,8 +2572,11 @@ namespace StormReader.Installer
             return spec.EmbeddedFamily?.Name ?? spec.SystemName;
         }
 
-        private Font CreateOwnedFont(List<Font> bucket, (FontFamily? EmbeddedFamily, string SystemName) spec, float size, FontStyle style = FontStyle.Regular)
+        private Font GetPooledFont((FontFamily? EmbeddedFamily, string SystemName) spec, float size, FontStyle style = FontStyle.Regular)
         {
+            string famKey = spec.EmbeddedFamily != null ? ("emb:" + spec.EmbeddedFamily.Name) : ("sys:" + spec.SystemName);
+            var key = (famKey, size, style);
+            if (_fontPool.TryGetValue(key, out var cached)) return cached;
             Font f;
             try
             {
@@ -2531,7 +2596,7 @@ namespace StormReader.Installer
             {
                 f = new Font("Segoe UI", size, FontStyle.Regular);
             }
-            bucket.Add(f);
+            _fontPool[key] = f;
             return f;
         }
 
@@ -2539,16 +2604,21 @@ namespace StormReader.Installer
         {
             if (disposing)
             {
-                foreach (var f in _contentFonts) f.Dispose();
-                _contentFonts.Clear();
-                foreach (var f in _chromeFonts) f.Dispose();
-                _chromeFonts.Clear();
+                _fadeTimer?.Stop();
+                _fadeTimer?.Dispose();
+                _fadeTimer = null;
+            }
+            // DEF-048: Dispose base & child controls BEFORE freeing pooled GDI+ fonts/bitmaps
+            base.Dispose(disposing);
+            if (disposing)
+            {
+                foreach (var f in _fontPool.Values) f.Dispose();
+                _fontPool.Clear();
                 foreach (var f in _dropdownFontCache.Values) f.Dispose();
                 _dropdownFontCache.Clear();
                 _headerLogoBitmap?.Dispose();
                 _headerLogoBitmap = null;
             }
-            base.Dispose(disposing);
         }
 
         internal static string MapCultureToLanguageCode(CultureInfo? ui)
@@ -2807,15 +2877,15 @@ namespace StormReader.Installer
             this.MaximizeBox = false;
             this.KeyPreview = true;
             this.AllowDrop = true;
-            this.BackColor = Color.FromArgb(248, 250, 253);
-            this.ForeColor = Color.Black;
+            this.BackColor = Color.FromArgb(10, 9, 28);
+            this.ForeColor = Color.White;
             this.Font = new Font("Century Gothic", 9.3f, FontStyle.Regular);
 
             headerPanel = new Panel
             {
                 Location = new Point(0, 0),
                 Size = new Size(840, 92),
-                BackColor = Color.FromArgb(237, 242, 248)
+                BackColor = Color.FromArgb(18, 16, 48)
             };
             headerPanel.Paint += (s, e) =>
             {
@@ -2844,6 +2914,20 @@ namespace StormReader.Installer
                     e.Graphics.DrawLine(rim, 0, 0, headerPanel.Width, 0);
                 using var p = new Pen(currentAccent, 2f);
                 e.Graphics.DrawLine(p, 0, headerPanel.Height - 1, headerPanel.Width, headerPanel.Height - 1);
+                // Clean-semver version pill immediately right of app title (Law 84 + DEF-045, zero leading v/V)
+                string cleanVer = AppVersion.TrimStart('v', 'V');
+                var vf = GetPooledFont(ResolveFontSpec("Century Gothic"), 7.8f, FontStyle.Bold);
+                var vsz = TextRenderer.MeasureText(cleanVer, vf);
+                int titleRight = lblTitle != null ? (lblTitle.Left + lblTitle.PreferredWidth) : 230;
+                int titleMidY = lblTitle != null ? (lblTitle.Top + (lblTitle.Height / 2)) : 31;
+                var pill = new Rectangle(titleRight + 10, titleMidY - 9, Math.Max(42, vsz.Width + 10), 18);
+                using var pillPath = GetRoundedRectPath(pill, 4);
+                using var pillFill = new SolidBrush(Color.FromArgb(isDayTheme ? 24 : 52, currentAccent));
+                using var pillPen = new Pen(Color.FromArgb(isDayTheme ? 150 : 190, currentAccent), 1f);
+                e.Graphics.FillPath(pillFill, pillPath);
+                e.Graphics.DrawPath(pillPen, pillPath);
+                TextRenderer.DrawText(e.Graphics, cleanVer, vf, pill, isDayTheme ? Color.Black : Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             };
             typeof(Panel).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(headerPanel, true, null);
 
@@ -2893,12 +2977,12 @@ namespace StormReader.Installer
             {
                 Location = new Point(632, 16),
                 Size = new Size(188, 24),
-                BackColor = Color.White,
-                ForeColor = Color.Black,
+                BackColor = Color.FromArgb(30, 24, 56),
+                ForeColor = Color.White,
                 SwatchResolver = idx => (idx >= 0 && idx < ThemeSwatches.Length) ? ThemeSwatches[idx] : null
             };
             cmbTheme.Items.AddRange(CanonicalThemes);
-            cmbTheme.SetCommittedIndex(0);
+            cmbTheme.SetCommittedIndex(2);
             cmbTheme.HoverPreviewChanged += idx =>
                 ApplyTheme(cmbTheme.Items[idx]?.ToString() ?? _committedTheme, isPreview: true);
             cmbTheme.CommittedIndexChanged += idx =>
@@ -3073,9 +3157,9 @@ namespace StormReader.Installer
             typeof(Panel).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(bottomPanel, true, null);
             lblPrismMeta = new Label
             {
-                Text = $"STORM PRISM | {AppVersion} | STORM TEAM",
-                Font = new Font("Century Gothic", 8.2f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(185, 198, 224),
+                Text = $"STORM READER {AppVersion} | Разработано STORM TEAM | © 2027 STORM TEAM",
+                Font = new Font("Century Gothic", 8.0f, FontStyle.Bold),
+                ForeColor = Color.White,
                 AutoSize = false,
                 Size = new Size(480, 22),
                 Location = new Point(22, 21),
@@ -3253,47 +3337,39 @@ namespace StormReader.Installer
         {
             if (!isPreview) _committedFont = fontLabel;
             var spec = ResolveFontSpec(fontLabel);
-            var nextContent = new List<Font>();
-            lblTitle.Font = CreateOwnedFont(nextContent, spec, 15.0f, FontStyle.Bold);
-            lblSubtitle.Font = CreateOwnedFont(nextContent, spec, 9.0f, FontStyle.Regular);
-            var secFont = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Bold);
+            // DEF-048: Never dispose Font objects during ApplyFont; reuse form-lifetime _fontPool
+            lblTitle.Font = GetPooledFont(spec, 15.0f, FontStyle.Bold);
+            lblSubtitle.Font = GetPooledFont(spec, 9.0f, FontStyle.Regular);
+            var secFont = GetPooledFont(spec, 9.5f, FontStyle.Bold);
             lblModeTitle.Font = secFont;
             lblPathTitle.Font = secFont;
             lblOptionsTitle.Font = secFont;
-            var optFont = CreateOwnedFont(nextContent, spec, 9.1f, FontStyle.Regular);
+            var optFont = GetPooledFont(spec, 9.1f, FontStyle.Regular);
             rbStandard.Font = optFont;
             rbPortable.Font = optFont;
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
                 cb.Font = optFont;
-            txtInstallPath.Font = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Regular);
+            txtInstallPath.Font = GetPooledFont(spec, 9.5f, FontStyle.Regular);
             txtInstallPath.CenterInnerTextBox();
-            btnBrowse.Font = CreateOwnedFont(nextContent, spec, 9.3f, FontStyle.Regular);
-            lblDropHint.Font = CreateOwnedFont(nextContent, spec, 8.4f, FontStyle.Italic);
-            lblStatus.Font = CreateOwnedFont(nextContent, spec, 9.0f, FontStyle.Bold);
+            btnBrowse.Font = GetPooledFont(spec, 9.3f, FontStyle.Regular);
+            lblDropHint.Font = GetPooledFont(spec, 8.4f, FontStyle.Italic);
+            lblStatus.Font = GetPooledFont(spec, 9.0f, FontStyle.Bold);
             lblPercent.Font = lblStatus.Font;
-            btnCancel.Font = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Regular);
-            btnInstall.Font = CreateOwnedFont(nextContent, spec, 9.8f, FontStyle.Bold);
-            var renderF = CreateOwnedFont(nextContent, spec, 8.5f, FontStyle.Regular);
+            btnCancel.Font = GetPooledFont(spec, 9.5f, FontStyle.Regular);
+            btnInstall.Font = GetPooledFont(spec, 9.8f, FontStyle.Bold);
+            var renderF = GetPooledFont(spec, 8.5f, FontStyle.Regular);
             foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
                 cmb.RenderFont = renderF;
-
-            foreach (var old in _contentFonts) old.Dispose();
-            _contentFonts.Clear();
-            _contentFonts.AddRange(nextContent);
 
             bool anyDropped = cmbLang.DroppedDown || cmbTheme.DroppedDown || cmbAccent.DroppedDown || cmbFont.DroppedDown;
             if (!isPreview && !anyDropped)
             {
-                var nextChrome = new List<Font>();
-                this.Font = CreateOwnedFont(nextChrome, spec, 9.3f, FontStyle.Regular);
-                var cmbF = CreateOwnedFont(nextChrome, spec, 8.5f, FontStyle.Regular);
+                this.Font = GetPooledFont(spec, 9.3f, FontStyle.Regular);
+                var cmbF = GetPooledFont(spec, 8.5f, FontStyle.Regular);
                 cmbLang.Font = cmbF;
                 cmbTheme.Font = cmbF;
                 cmbAccent.Font = cmbF;
                 cmbFont.Font = cmbF;
-                foreach (var old in _chromeFonts) old.Dispose();
-                _chromeFonts.Clear();
-                _chromeFonts.AddRange(nextChrome);
             }
 
             foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
@@ -3746,7 +3822,14 @@ namespace StormReader.Installer
                 AddFirewallRules(targetExe, AppDisplayName);
             }
 
-            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
+            if (opts.DesktopShortcut)
+            {
+                NotifyShellPath(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+            }
+            if (opts.StartMenuShortcut)
+            {
+                NotifyShellPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppFolderName));
+            }
         }
 
         internal static void PerformUninstall(string installDir, bool silent)
@@ -3834,7 +3917,8 @@ namespace StormReader.Installer
                 }
             }
 
-            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
+            NotifyShellPath(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+            NotifyShellPath(Environment.GetFolderPath(Environment.SpecialFolder.Programs));
             if (!silent)
             {
                 MessageBox.Show(lp.UninstDone, lp.UninstTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);

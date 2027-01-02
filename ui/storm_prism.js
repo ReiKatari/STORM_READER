@@ -61,13 +61,18 @@ const STRUCTURES = [
   { id: "s5", name: "5. Плавающий остров" }
 ];
 
-/* 5 RESTORED STORM MONOLITH ICON PACKS (studio_3d default) */
+/* 10 CRISP UNBOXED STORM PRISM ICON PACKS (sculpted_toy_hd default, 0 blur) */
 const ICON_PACKS = [
-  { id: "minimal",     name: "1. Простой минимал",            desc: "Лаконичные цветные геометрические силуэты (сохраненный набор)" },
-  { id: "studio_3d",   name: "2. Цветной объем (Деталь 3D)",  desc: "По умолчанию: многослойные цветные векторные иконки с объемом, тенями, бликами и микро-деталями" },
-  { id: "neo_enamel",  name: "3. Цветной бейдж (Стекло)",     desc: "Насыщенные цветные эмалево-стеклянные медальоны с верхней световой линзой и детализированным центром" },
-  { id: "vector_ink",  name: "4. Цветной вектор (Контур)",    desc: "Детализированные иллюстративные иконки с четкой обводкой, 4 цветными плоскостями и яркими акцентами" },
-  { id: "duotone_pro", name: "5. Архитектурный дуотон",       desc: "Спокойный двухтональный векторный набор для максимально сдержанных экранов" }
+  { id: "sculpted_toy_hd", name: "1. Точеная 3D-Миниатюра HD", desc: "По умолчанию: сочная коллекционная 3D-миниатюра с цветовым разделением деталей и мгновенным чтением в 16 px" },
+  { id: "ultra_gloss_3d", name: "2. Ультра-четкий Нео-3D Глянец", desc: "Прямая эволюция объема: максимум насыщенности, рояльный глянец, резкие блики без тумана" },
+  { id: "jewel_enamel_chrome", name: "3. Ювелирная Эмаль и Хром", desc: "Глубокая ювелирная эмаль (рубин, сапфир, изумруд, цитрин) в зеркальной хромированной окантовке" },
+  { id: "hyper_vector_25d", name: "4. Кристальный Гипер-Вектор 2.5D", desc: "Инженерная четкость Apple/Linear: резкие многослойные плоскости, фаски и эталонная читаемость в 16 px" },
+  { id: "studio_cel_vivid", name: "5. Нео-Поп Цел-Шейдинг 3D", desc: "Двухтоновый жесткий цел-шейдинг AAA-уровня с контрастным контуром и диагональными бликами" },
+  { id: "anodized_neon_precision", name: "6. Анодированный Титан и Неон", desc: "Темный анодированный металл с лазерными цветными каналами без размытых ореолов" },
+  { id: "crisp_optical_glass", name: "7. Оптический Кристалл", desc: "Прозрачное оптическое стекло объектива с призматическими гранями и точечными бликами без блюра" },
+  { id: "vivid_porcelain_3d", name: "8. Глазурованная 3D-Керамика HD", desc: "Объемный фарфор в насыщенных студийных цветах с резкими дугами влажной глазури" },
+  { id: "premium_ink_vivid", name: "9. Премиум Иллюстрация (Ink & Vivid)", desc: "Плотная AAA-иллюстрация с выразительным индиго-контуром, сочными заливками и четкими деталями" },
+  { id: "luxe_electro_3d", name: "10. Кибер-Золото и Электро", desc: "Зеркальное золото 24K в сочетании с яркими циан-маджента энергетическими ядрами" }
 ];
 
 const ICON_CATALOG = [
@@ -95,11 +100,11 @@ const NAV_DEFS = [
 ];
 
 /* =========================================================================
-   5 RESTORED STORM MONOLITH ICON PACKS (studio_3d default)
-   Removed prism_* / sovereign_3d packs normalize gracefully to studio_3d.
+   10 CRISP UNBOXED STORM PRISM ICON PACKS (sculpted_toy_hd default)
+   Legacy studio_3d/minimal/neo_enamel/vector_ink/duotone_pro/prism_* packs normalize to sculpted_toy_hd.
    ========================================================================= */
 function iconSvg(key, size = 18, onAccent = false, packOverride) {
-  const rawPack = packOverride || (typeof state !== 'undefined' && state && state.iconPack) || 'studio_3d';
+  const rawPack = packOverride || (typeof state !== 'undefined' && state && state.iconPack) || 'sculpted_toy_hd';
   return StormPrismIcons.render(key, size, rawPack, onAccent);
 }
 
@@ -1134,7 +1139,7 @@ function wireHyperionEvents() {
     }
     if (k === "resetAll") {
       HYP.viewMode = "flagship"; HYP.uiScale = 1.0; HYP.lowPower = false; HYP.shaderMode = "aurora"; HYP.glassDepth = 2; HYP.model3d = "crystal"; HYP.mat3d = "titanium";
-      state.themeIdx = 2; state.accentIdx = 0; state.structId = "s2"; state.iconPack = "studio_3d"; state.iconOnly = false;
+      state.themeIdx = 2; state.accentIdx = 0; state.structId = "s2"; state.iconPack = "sculpted_toy_hd"; state.iconOnly = false;
       renderAll(); showToast("Профиль STORM PRISM сброшен"); return;
     }
   });
@@ -1601,28 +1606,8 @@ const StudioTactile = (function () {
     arcGrad.appendChild(ag1);
     arcGrad.appendChild(ag2);
 
-    const glowFilt = document.createElementNS(svgNS, "filter");
-    glowFilt.setAttribute("id", uid + "_glow");
-    glowFilt.setAttribute("x", "-35%");
-    glowFilt.setAttribute("y", "-35%");
-    glowFilt.setAttribute("width", "170%");
-    glowFilt.setAttribute("height", "170%");
-    const blur = document.createElementNS(svgNS, "feGaussianBlur");
-    blur.setAttribute("stdDeviation", "2.2");
-    blur.setAttribute("result", "b");
-    const merge = document.createElementNS(svgNS, "feMerge");
-    const mn1 = document.createElementNS(svgNS, "feMergeNode");
-    mn1.setAttribute("in", "b");
-    const mn2 = document.createElementNS(svgNS, "feMergeNode");
-    mn2.setAttribute("in", "SourceGraphic");
-    merge.appendChild(mn1);
-    merge.appendChild(mn2);
-    glowFilt.appendChild(blur);
-    glowFilt.appendChild(merge);
-
-    defs.appendChild(capGrad);
+defs.appendChild(capGrad);
     defs.appendChild(arcGrad);
-    defs.appendChild(glowFilt);
     svg.appendChild(defs);
 
     const shadow = document.createElementNS(svgNS, "ellipse");
@@ -1672,7 +1657,6 @@ const StudioTactile = (function () {
     arc.setAttribute("stroke", `url(#${uid}_arc)`);
     arc.setAttribute("stroke-width", "2.9");
     arc.setAttribute("stroke-linecap", "round");
-    arc.setAttribute("filter", `url(#${uid}_glow)`);
 
     const cap = document.createElementNS(svgNS, "circle");
     cap.setAttribute("cx", "48");
@@ -2605,22 +2589,22 @@ const StudioTactile = (function () {
    ========================================================================= */
 const StormContextMenu = (function () {
   const ICONS = {
-    copy: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="12.5" height="12.5" rx="2.2" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><path d="M5 15.5H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-indigo)"/><line x1="12" y1="13" x2="17.5" y2="13" stroke="var(--ico-cyan)"/><line x1="12" y1="16.5" x2="16" y2="16.5" stroke="var(--ico-cyan)"/></svg>',
-    paste: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><rect x="8" y="2" width="8" height="4" rx="1" stroke="var(--ico-teal)"/></svg>',
-    cut: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><circle cx="6" cy="18" r="3" fill="var(--ico-orange)" fill-opacity="0.28" stroke="var(--ico-orange)"/><line x1="20" y1="4" x2="8.12" y2="15.88" stroke="var(--ico-sky)"/><line x1="14.47" y1="14.48" x2="20" y2="20" stroke="var(--ico-indigo)"/><line x1="8.12" y1="8.12" x2="12" y2="12" stroke="var(--ico-sky)"/></svg>',
-    selectAll: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-violet)" fill-opacity="0.20" stroke="var(--ico-violet)"/><path d="M8 12h8M12 8v8" stroke="var(--ico-cyan)"/></svg>',
-    refresh: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" stroke="var(--ico-sky)"/><path d="M21 3v5h-5" stroke="var(--ico-cyan)"/></svg>',
-    reset: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke="var(--ico-orange)"/><path d="M3 3v5h5" stroke="var(--ico-amber)"/></svg>',
-    theme: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1" fill="var(--ico-violet)" stroke="none"/><circle cx="17.5" cy="10.5" r="1" fill="var(--ico-sky)" stroke="none"/><circle cx="8.5" cy="7.5" r="1" fill="var(--ico-amber)" stroke="none"/><circle cx="6.5" cy="12.5" r="1" fill="var(--ico-emerald)" stroke="none"/><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2v-.5c0-.6.4-1 1-1h2a5 5 0 0 0 0-10H12" fill="var(--ico-indigo)" fill-opacity="0.18" stroke="var(--ico-violet)"/></svg>',
-    settings: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.34" stroke="var(--ico-cyan)"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z" fill="var(--ico-indigo)" fill-opacity="0.18" stroke="var(--ico-indigo)"/></svg>',
-    hotkeys: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" fill="var(--ico-indigo)" fill-opacity="0.20" stroke="var(--ico-indigo)"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" stroke="var(--ico-cyan)"/></svg>',
-    fullscreen: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" stroke="var(--ico-cyan)"/><rect x="8.5" y="8.5" width="7" height="7" rx="1" fill="var(--ico-sky)" fill-opacity="0.25" stroke="var(--ico-sky)"/></svg>',
-    layout: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-emerald)" fill-opacity="0.18" stroke="var(--ico-emerald)"/><line x1="9" y1="3" x2="9" y2="21" stroke="var(--ico-teal)"/><line x1="9" y1="12" x2="21" y2="12" stroke="var(--ico-teal)"/></svg>',
-    play: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4" fill="var(--ico-emerald)" fill-opacity="0.30" stroke="var(--ico-emerald)"/><circle cx="10.5" cy="12" r="1.4" fill="var(--ico-lime)" stroke="none"/></svg>',
-    table: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><line x1="3" y1="9" x2="21" y2="9" stroke="var(--ico-indigo)"/><line x1="3" y1="15" x2="21" y2="15" stroke="var(--ico-indigo)"/><line x1="9" y1="9" x2="9" y2="21" stroke="var(--ico-cyan)"/></svg>',
-    info: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-cyan)"/><circle cx="12" cy="8.2" r="0.8" fill="var(--ico-indigo)" stroke="none"/></svg>',
-    close: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-pink)"/></svg>',
-    trash: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M9 6V4h6v2" stroke="var(--ico-amber)"/><path d="M6.5 6l1 14a1.5 1.5 0 0 0 1.5 1.4h6a1.5 1.5 0 0 0 1.5-1.4l1-14" fill="var(--ico-rose)" fill-opacity="0.24" stroke="var(--ico-rose)"/><path d="M10.5 10.5v6M13.5 10.5v6" stroke="var(--ico-pink)"/></svg>'
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    paste: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>',
+    cut: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>',
+    selectAll: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12h8M12 8v8"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>',
+    reset: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+    theme: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".8" fill="var(--ico-violet)"/><circle cx="17.5" cy="10.5" r=".8" fill="var(--ico-sky)"/><circle cx="8.5" cy="7.5" r=".8" fill="#f59e0b"/><circle cx="6.5" cy="12.5" r=".8" fill="var(--ico-emerald)"/><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2v-.5c0-.6.4-1 1-1h2a5 5 0 0 0 0-10H12"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z"/></svg>',
+    hotkeys: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-indigo)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>',
+    fullscreen: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>',
+    layout: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="9" y1="12" x2="21" y2="12"/></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+    table: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>'
   };
 
   function safeCopy(text) {
@@ -3359,6 +3343,44 @@ const StormCookieConsent = (function () {
 })();
 
 const StormLegalFooter = (function () {
+  function openBuiltInLegalModal(doc, kind) {
+    const isPrivacy = kind === 'privacy';
+    const title = isPrivacy ? 'Политика конфиденциальности STORM TEAM' : 'Условия использования STORM TEAM';
+    const body = isPrivacy
+      ? 'Приложения и сайты экосистемы STORM TEAM хранят настройки темы, языка, шрифта, масштаба и комплектов иконок локально (localStorage / IndexedDB / cookie). Передача персональных данных третьим лицам не выполняется.'
+      : 'Все интерфейсы, иконки, шаблоны и исходные модули STORM PRISM разработаны STORM TEAM. Все права защищены. Копирование оформления без разрешения запрещено; загрузка и работа с файлами доступны без ограничений.';
+    const old = doc.getElementById('stormBuiltinLegalModal');
+    if (old) old.remove();
+    const overlay = doc.createElement('div');
+    overlay.id = 'stormBuiltinLegalModal';
+    overlay.className = 'storm-modal-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:99990;display:flex;align-items:center;justify-content:center;background:rgba(6,8,18,0.68);backdrop-filter:blur(10px);';
+    const box = doc.createElement('div');
+    box.style.cssText = 'width:min(640px,90vw);max-height:90vh;overflow:auto;border-radius:8px;padding:18px 20px;background:#13132b;color:#ffffff;border:1px solid rgba(167,178,255,0.28);font-family:inherit;box-shadow:0 18px 50px rgba(0,0,0,0.55);';
+    const h = doc.createElement('div');
+    h.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;';
+    const t = doc.createElement('strong');
+    t.textContent = title;
+    const x = doc.createElement('button');
+    x.type = 'button';
+    x.textContent = 'Закрыть';
+    x.style.cssText = 'cursor:pointer;border-radius:6px;padding:4px 10px;border:1px solid rgba(167,178,255,0.34);background:#1f2144;color:#ffffff;font-family:inherit;font-weight:700;';
+    const close = function () { overlay.remove(); if (globalScope.StormModalStack && globalScope.StormModalStack.unregister) globalScope.StormModalStack.unregister(close); };
+    x.addEventListener('click', close);
+    overlay.addEventListener('click', function (ev) { if (ev.target === overlay) close(); });
+    h.appendChild(t); h.appendChild(x);
+    const p = doc.createElement('p');
+    p.style.cssText = 'font-size:13px;line-height:1.5;color:#e2e8f0;margin:0;';
+    p.textContent = body;
+    box.appendChild(h); box.appendChild(p); overlay.appendChild(box);
+    doc.body.appendChild(overlay);
+    if (globalScope.StormModalStack && globalScope.StormModalStack.register) {
+      globalScope.StormModalStack.register(close, overlay);
+    }
+  }
+
   function mount(opts) {
     const cfg = opts && typeof opts === 'object' ? opts : {};
     const doc = globalScope.document;
@@ -3367,8 +3389,20 @@ const StormLegalFooter = (function () {
     const year = cfg.year || new Date().getFullYear();
     const productName = cfg.productName ? String(cfg.productName) : '';
     const version = cfg.version ? StormVersionBadge.normalizeVersion(cfg.version) : '';
-    const onOpenCookies = typeof cfg.onOpenCookies === 'function' ? cfg.onOpenCookies : null;
-    const onOpenLegal = typeof cfg.onOpenLegal === 'function' ? cfg.onOpenLegal : null;
+    const onOpenCookies = typeof cfg.onOpenCookies === 'function'
+      ? cfg.onOpenCookies
+      : function () {
+          if (globalScope.StormCookieConsent && typeof globalScope.StormCookieConsent.reopen === 'function') {
+            globalScope.StormCookieConsent.reopen();
+          } else if (globalScope.StormCookieConsent && typeof globalScope.StormCookieConsent.mount === 'function') {
+            globalScope.StormCookieConsent.mount({ force: true });
+          } else {
+            openBuiltInLegalModal(doc, 'privacy');
+          }
+        };
+    const onOpenLegal = typeof cfg.onOpenLegal === 'function'
+      ? cfg.onOpenLegal
+      : function (kind) { openBuiltInLegalModal(doc, kind); };
     const isWebsite = cfg.isWebsite === undefined ? true : Boolean(cfg.isWebsite);
 
     let footer = hostEl.querySelector(':scope > .storm-legal-footer') || doc.getElementById('stormLegalFooter');
@@ -3382,7 +3416,13 @@ const StormLegalFooter = (function () {
       const copy = doc.createElement('span');
       copy.className = 'storm-legal-copy';
       const labelPrefix = productName ? (productName + (version ? ' ' + version : '') + ' | ') : '';
-      copy.textContent = labelPrefix + 'Разработано STORM TEAM | \u00A9 ' + year + ' STORM TEAM. Все права защищены.';
+      copy.appendChild(doc.createTextNode(labelPrefix + 'Разработано STORM TEAM | '));
+      const cSign = doc.createElement('span');
+      cSign.className = 'storm-copyright-sign';
+      cSign.setAttribute('data-no-emoji-replace', '1');
+      cSign.textContent = '\u00A9';
+      copy.appendChild(cSign);
+      copy.appendChild(doc.createTextNode(' ' + year + ' STORM TEAM. Все права защищены.'));
       footer.appendChild(copy);
 
       const links = doc.createElement('div');
@@ -3396,21 +3436,19 @@ const StormLegalFooter = (function () {
         b.addEventListener('click', fn);
         links.appendChild(b);
       };
-      if (isWebsite && onOpenCookies) {
+      if (isWebsite) {
         addAction('Cookies', onOpenCookies, 'data-legal-action', 'cookies');
       }
-      if (onOpenLegal) {
-        addAction('Конфиденциальность', function () { onOpenLegal('privacy'); }, 'data-legal-action', 'privacy');
-        addAction('Условия', function () { onOpenLegal('terms'); }, 'data-legal-action', 'terms');
-      }
-      if (links.childNodes.length > 0) footer.appendChild(links);
+      addAction('Конфиденциальность', function () { onOpenLegal('privacy'); }, 'data-legal-action', 'privacy');
+      addAction('Условия', function () { onOpenLegal('terms'); }, 'data-legal-action', 'terms');
+      footer.appendChild(links);
       hostEl.appendChild(footer);
     }
     return footer;
   }
 
   return { mount };
-})();
+})();;
 
 const StormSiteShield = (function () {
   const REQUIRED_SECURITY_HEADERS = [
@@ -3613,901 +3651,821 @@ const PROGRAM_ICON_CATALOG = [
   { key: "sync",      label: "Синхрон",         program: "Синхронизация",        anim: "orbit" },
   { key: "download",  label: "Скачать",         program: "Загрузка файлов",      anim: "dip" },
   { key: "sparkles",  label: "Оптимум",         program: "STORM OPTIMIZER",      anim: "twinkle" },
-  { key: "books",     label: "Библиотека",      program: "Все книги",            anim: "pages" },
-  { key: "star",      label: "Избранное",       program: "Избранные книги",      anim: "twinkle" },
-  { key: "bookmark",  label: "Закладка",        program: "Хочу прочитать",       anim: "dip" },
-  { key: "clock",     label: "Отложено",        program: "Таймер и очередь",     anim: "spin" },
-  { key: "author",    label: "Авторы",          program: "Картотека авторов",    anim: "sheen" },
-  { key: "quote",     label: "Цитаты",          program: "Цитаты и заметки",     anim: "pages" },
-  { key: "bookshelf", label: "3D Шкаф",         program: "Живой кабинет 3D",     anim: "hover-lift" },
-  { key: "guide",     label: "Инструкция",      program: "Справка и руководство", anim: "pulse" },
-  { key: "sidebar",   label: "Панель",          program: "Боковая панель",       anim: "nudge" },
-  { key: "plus",      label: "Добавить",        program: "Создать или добавить", anim: "zoom" },
-  { key: "menu",      label: "Меню",            program: "Навигация и меню",     anim: "sheen" },
-  { key: "sliders",       label: "Ползунки",        program: "Параметры системы",    anim: "hover-lift" },
-  { key: "info",          label: "Инфо",            program: "О программе",          anim: "pulse" },
-  { key: "languages",     label: "Языки",           program: "Локализация",          anim: "sheen" },
-  { key: "zoom_in",       label: "Масштаб",         program: "Увеличение UI",        anim: "zoom" },
-  { key: "monitor",       label: "Экран",           program: "Предпросмотр",         anim: "sheen" },
-  { key: "moon_star",     label: "Тема",            program: "Ночной режим",         anim: "twinkle" },
-  { key: "droplet",       label: "Акцент",          program: "Цвет акцента",         anim: "dip" },
-  { key: "type_font",     label: "Шрифт",           program: "Типографика",          anim: "sheen" },
-  { key: "activity",      label: "Активность",      program: "Поведение и пульс",    anim: "pulse" },
-  { key: "upload",        label: "Экспорт",         program: "Выгрузка данных",      anim: "hover-lift" },
-  { key: "server",        label: "Сервер",          program: "Сеть и хранилище",     anim: "pulse" },
-  { key: "heart",         label: "Благодарность",   program: "Поддержка проекта",    anim: "pulse" },
-  { key: "globe",         label: "Сеть",            program: "Веб-ресурсы",          anim: "orbit" },
-  { key: "external_link", label: "Открыть",         program: "Внешняя ссылка",       anim: "nudge" },
-  { key: "wrench",        label: "Сервис",          program: "Диагностика",          anim: "spin" },
-  { key: "target",        label: "Цель",            program: "Фокус и рентген",      anim: "zoom" },
-  { key: "copy",          label: "Копировать",      program: "Буфер и дубликаты",    anim: "nudge" },
-  { key: "link",          label: "Ссылка",          program: "Привязка",             anim: "sheen" },
-  { key: "file_doc",      label: "Документ",        program: "Файл и текст",         anim: "pages" },
-  { key: "view_grid",     label: "Плитки",          program: "Вид сеткой",           anim: "hover-lift" },
-  { key: "view_table",    label: "Таблица",         program: "Табличный вид",        anim: "sheen" },
-  { key: "view_compact",  label: "Список",          program: "Компактный список",    anim: "nudge" },
-  { key: "arrow_left",    label: "Назад",           program: "Возврат",              anim: "nudge" },
-  { key: "arrow_right",   label: "Вперёд",          program: "Переход",              anim: "nudge" },
-  { key: "close",         label: "Закрыть",         program: "Закрытие окна",        anim: "zoom" },
-  { key: "check_circle",  label: "Готово",          program: "Выполнено",            anim: "pulse" },
-  { key: "ban_circle",    label: "Пропуск",         program: "Не буду читать",       anim: "sheen" },
-  { key: "edit",          label: "Править",         program: "Редактирование",       anim: "nudge" },
-  { key: "calendar",      label: "Дата",            program: "Расписание и релиз",   anim: "sheen" },
-  { key: "logout",        label: "Выход",           program: "Отключение сессии",    anim: "nudge" },
-  { key: "bolt",          label: "RSVP",            program: "Скорочтение",          anim: "twinkle" },
-  { key: "volume",        label: "Звук",            program: "Озвучка и аудио",      anim: "pulse" },
-  { key: "volume_mute",   label: "Без звука",       program: "Отключить звук",       anim: "sheen" },
-  { key: "scroll_down",   label: "Прокрутка",       program: "Автопрокрутка",        anim: "dip" },
-  { key: "cube_3d",       label: "3D Режим",        program: "Объемная сцена",       anim: "orbit" },
-  { key: "fullscreen",    label: "Полный экран",    program: "Дзен и F11",           anim: "zoom" },
-  { key: "window_vista",  label: "Окно",            program: "Вид из окна",          anim: "sheen" },
-  { key: "lamp",          label: "Свет",            program: "Освещение комнаты",    anim: "twinkle" },
-  { key: "pet",           label: "Питомец",         program: "Питомцы кабинета",     anim: "pulse" },
-  { key: "coffee",        label: "Предметы",        program: "Атрибуты стола",       anim: "hover-lift" },
-  { key: "mic",           label: "Микрофон",        program: "Голос для попугая",    anim: "pulse" },
-  { key: "cursor",        label: "Курсор",          program: "Выбор и чтение",       anim: "nudge" },
-  { key: "pen",           label: "Перо",            program: "Заметки пером",        anim: "nudge" },
-  { key: "highlighter",   label: "Маркер",          program: "Выделение текста",     anim: "sheen" },
-  { key: "eraser",        label: "Ластик",          program: "Стереть пометку",      anim: "nudge" },
-  { key: "undo",          label: "Отмена",          program: "Отменить действие",    anim: "orbit" },
-  { key: "chev_first",    label: "В начало",        program: "Первая страница",      anim: "nudge" },
-  { key: "chev_prev",     label: "Предыдущая",      program: "Назад на лист",        anim: "nudge" },
-  { key: "chev_next",     label: "Следующая",       program: "Вперед на лист",       anim: "nudge" },
-  { key: "chev_last",     label: "В конец",         program: "Последняя страница",   anim: "nudge" }
+  { key: "books",         label: "Библиотека",       program: "Все книги",             anim: "pages" },
+  { key: "star",          label: "Избранное",        program: "Избранные книги",       anim: "twinkle" },
+  { key: "bookmark",      label: "Закладка",         program: "Хочу прочитать",        anim: "dip" },
+  { key: "clock",         label: "Отложено",         program: "Таймер и очередь",      anim: "spin" },
+  { key: "author",        label: "Авторы",           program: "Картотека авторов",     anim: "sheen" },
+  { key: "quote",         label: "Цитаты",           program: "Цитаты и заметки",      anim: "pages" },
+  { key: "bookshelf",     label: "3D Шкаф",          program: "Живой кабинет 3D",      anim: "hover-lift" },
+  { key: "guide",         label: "Инструкция",       program: "Справка и руководство", anim: "pulse" },
+  { key: "sidebar",       label: "Панель",           program: "Боковая панель",        anim: "nudge" },
+  { key: "plus",          label: "Добавить",         program: "Создать или добавить",  anim: "zoom" },
+  { key: "menu",          label: "Меню",             program: "Навигация",             anim: "nudge" },
+  { key: "sliders",       label: "Параметры",        program: "Точная настройка",      anim: "nudge" },
+  { key: "info",          label: "О программе",      program: "Справка",               anim: "pulse" },
+  { key: "languages",     label: "Языки",            program: "Локализация",           anim: "orbit" },
+  { key: "zoom_in",       label: "Масштаб",          program: "Увеличение",            anim: "zoom" },
+  { key: "monitor",       label: "Экран",            program: "Предпросмотр",          anim: "sheen" },
+  { key: "moon_star",     label: "Тема",             program: "Ночной режим",          anim: "twinkle" },
+  { key: "droplet",       label: "Акцент",           program: "Цветовой акцент",       anim: "dip" },
+  { key: "type_font",     label: "Шрифт",            program: "Типографика",           anim: "hover-lift" },
+  { key: "activity",      label: "Активность",       program: "Показатели чтения",     anim: "bars" },
+  { key: "upload",        label: "Экспорт",          program: "Резервная копия",       anim: "hover-lift" },
+  { key: "server",        label: "Хранилище",        program: "Данные и база",         anim: "pulse" },
+  { key: "heart",         label: "Любимое",          program: "Закладки и оценки",     anim: "pulse" },
+  { key: "globe",         label: "Сайт",             program: "Веб-ресурсы",           anim: "orbit" },
+  { key: "external_link", label: "Открыть",          program: "Внешняя ссылка",        anim: "nudge" },
+  { key: "wrench",        label: "Инструменты",      program: "Утилиты",               anim: "swing" },
+  { key: "target",        label: "Цель",             program: "Цель дня",              anim: "zoom" },
+  { key: "copy",          label: "Копировать",       program: "Буфер обмена",          anim: "pages" },
+  { key: "link",          label: "Связь",            program: "Ассоциации файлов",     anim: "orbit" },
+  { key: "file_doc",      label: "Документ",         program: "Файл и экспорт",        anim: "pages" },
+  { key: "view_grid",     label: "Сетка",            program: "Вид плитками",          anim: "hover-lift" },
+  { key: "view_table",    label: "Таблица",          program: "Вид таблицей",          anim: "bars" },
+  { key: "view_compact",  label: "Компактно",        program: "Компактный список",     anim: "nudge" },
+  { key: "arrow_left",    label: "Назад",            program: "Возврат",               anim: "nudge" },
+  { key: "arrow_right",   label: "Вперед",           program: "Переход",               anim: "nudge" },
+  { key: "close",         label: "Закрыть",          program: "Отмена и закрытие",     anim: "zoom" },
+  { key: "check_circle",  label: "Готово",           program: "Подтверждено",          anim: "pulse" },
+  { key: "ban_circle",    label: "Отклонено",        program: "Блокировка",            anim: "swing" },
+  { key: "edit",          label: "Правка",           program: "Редактирование",        anim: "swing" },
+  { key: "calendar",      label: "Календарь",        program: "Дата и статистика",     anim: "pages" },
+  { key: "logout",        label: "Выход",            program: "Завершение",            anim: "nudge" },
+  { key: "bolt",          label: "RSVP",             program: "Скорочтение",           anim: "twinkle" },
+  { key: "volume",        label: "Звук",             program: "Озвучка и аудио",       anim: "bars" },
+  { key: "volume_mute",   label: "Без звука",        program: "Отключить звук",        anim: "swing" },
+  { key: "scroll_down",   label: "Прокрутка",        program: "Автопрокрутка",         anim: "dip" },
+  { key: "cube_3d",       label: "3D-книга",         program: "Объемный режим",        anim: "orbit" },
+  { key: "fullscreen",    label: "Весь экран",       program: "Полноэкранный режим",   anim: "zoom" },
+  { key: "window_vista",  label: "Интерьер",         program: "Фон кабинета",          anim: "sheen" },
+  { key: "lamp",          label: "Лампа",            program: "Освещение",             anim: "twinkle" },
+  { key: "pet",           label: "Питомец",          program: "Компаньон кабинета",    anim: "swing" },
+  { key: "coffee",        label: "Напиток",          program: "Чай или кофе",          anim: "hover-lift" },
+  { key: "mic",           label: "Микрофон",         program: "Голосовое управление",  anim: "pulse" },
+  { key: "cursor",        label: "Курсор",           program: "Выбор текста",          anim: "nudge" },
+  { key: "pen",           label: "Перо",             program: "Заметки от руки",       anim: "swing" },
+  { key: "highlighter",   label: "Маркер",           program: "Выделение текста",      anim: "sheen" },
+  { key: "eraser",        label: "Ластик",           program: "Очистка пометок",       anim: "nudge" },
+  { key: "undo",          label: "Отменить",         program: "Откат действия",        anim: "spin" },
+  { key: "chev_first",    label: "В начало",         program: "Первая страница",       anim: "nudge" },
+  { key: "chev_prev",     label: "Предыдущая",       program: "Предыдущая страница",   anim: "nudge" },
+  { key: "chev_next",     label: "Следующая",        program: "Следующая страница",    anim: "nudge" },
+  { key: "chev_last",     label: "В конец",          program: "Последняя страница",    anim: "nudge" }
 ];
 
 const StormPrismIcons = (function () {
   let _uidSeq = 0;
   function nextUid(prefix) {
     _uidSeq += 1;
-    return (prefix || "mn") + "-" + _uidSeq;
+    return (prefix || "st") + "-" + _uidSeq;
   }
 
-  function lg(id, c1, c2, x1, y1, x2, y2) {
-    return "<" + "linearGradient id=\"" + id + "\" x1=\"" + (x1 || 0) + "\" y1=\"" + (y1 || 0) + "\" x2=\"" + (x2 !== undefined ? x2 : 1) + "\" y2=\"" + (y2 !== undefined ? y2 : 1) + "\"><stop offset=\"0%\" stop-color=\"" + c1 + "\"/><stop offset=\"100%\" stop-color=\"" + c2 + "\"/></linearGradient>";
-  }
-
-  const MINIMAL_COLORS = {
-    home: "#3b82f6", folder: "#f59e0b", layers: "#8b5cf6", chart: "#06b6d4",
-    shield: "#10b981", settings: "#6366f1", search: "#0ea5e9", play: "#ec4899",
-    cloud: "#0284c7", cpu: "#84cc16", lock: "#d97706", palette: "#f43f5e",
-    torrent: "#06b6d4", reader: "#10b981", launcher: "#6366f1", music: "#ec4899",
-    tags: "#f59e0b", remote: "#3b82f6", archive: "#d97706", installer: "#6366f1",
-    emulator: "#8b5cf6", vpn: "#0ea5e9", minerva: "#7c3aed", keys: "#eab308",
-    terminal: "#10b981", database: "#0284c7", legal: "#d97706", bell: "#f59e0b",
-    trash: "#ef4444", sync: "#14b8a6", download: "#06b6d4", sparkles: "#ec4899",
-    books: "#6366f1", star: "#f59e0b", bookmark: "#3b82f6", clock: "#ea580c",
-    author: "#8b5cf6", quote: "#0d9488", bookshelf: "#7c3aed", guide: "#0284c7",
-    sidebar: "#2563eb", plus: "#10b981", menu: "#6366f1",
-    sliders: "#0ea5e9", info: "#38bdf8", languages: "#8b5cf6", zoom_in: "#14b8a6",
-    monitor: "#6366f1", moon_star: "#f59e0b", droplet: "#ec4899", type_font: "#f97316",
-    activity: "#10b981", upload: "#06b6d4", server: "#6366f1", heart: "#f43f5e",
-    globe: "#14b8a6", external_link: "#3b82f6", wrench: "#0d9488", target: "#f97316",
-    copy: "#0ea5e9", link: "#14b8a6", file_doc: "#6366f1", view_grid: "#8b5cf6",
-    view_table: "#06b6d4", view_compact: "#3b82f6", arrow_left: "#38bdf8", arrow_right: "#10b981",
-    close: "#ef4444", check_circle: "#10b981", ban_circle: "#f43f5e", edit: "#f59e0b",
-    calendar: "#0ea5e9", logout: "#ef4444", bolt: "#f59e0b", volume: "#0ea5e9",
-    volume_mute: "#f43f5e", scroll_down: "#10b981", cube_3d: "#8b5cf6", fullscreen: "#14b8a6",
-    window_vista: "#38bdf8", lamp: "#f59e0b", pet: "#10b981", coffee: "#d97706",
-    mic: "#ec4899", cursor: "#6366f1", pen: "#3b82f6", highlighter: "#eab308",
-    eraser: "#f472b6", undo: "#06b6d4", chev_first: "#6366f1", chev_prev: "#38bdf8",
-    chev_next: "#38bdf8", chev_last: "#6366f1"
-  };
-
-  const ENAMEL_PAL = {
-    home:      { bg: "#2563eb", dark: "#1e40af", hi: "#93c5fd", a: "#fbbf24" },
-    folder:    { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#38bdf8" },
-    layers:    { bg: "#7c3aed", dark: "#4c1d95", hi: "#ddd6fe", a: "#34d399" },
-    chart:     { bg: "#0891b2", dark: "#155e75", hi: "#a5f3fc", a: "#fbbf24" },
-    shield:    { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fde047" },
-    settings:  { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#fb923c" },
-    search:    { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#f472b6" },
-    play:      { bg: "#db2777", dark: "#831843", hi: "#fbcfe8", a: "#fde047" },
-    cloud:     { bg: "#0369a1", dark: "#0c4a6e", hi: "#7dd3fc", a: "#34d399" },
-    cpu:       { bg: "#4d7c0f", dark: "#365314", hi: "#d9f99d", a: "#38bdf8" },
-    lock:      { bg: "#b45309", dark: "#78350f", hi: "#fcd34d", a: "#60a5fa" },
-    palette:   { bg: "#e11d48", dark: "#881337", hi: "#fecdd3", a: "#fde047" },
-    torrent:   { bg: "#0e7490", dark: "#164e63", hi: "#67e8f9", a: "#34d399" },
-    reader:    { bg: "#047857", dark: "#064e3b", hi: "#6ee7b7", a: "#fde047" },
-    launcher:  { bg: "#4338ca", dark: "#312e81", hi: "#a5b4fc", a: "#fb923c" },
-    music:     { bg: "#be185d", dark: "#831843", hi: "#f9a8d4", a: "#22d3ee" },
-    tags:      { bg: "#c2410c", dark: "#7c2d12", hi: "#fdba74", a: "#fde047" },
-    remote:    { bg: "#1d4ed8", dark: "#1e3a8a", hi: "#93c5fd", a: "#34d399" },
-    archive:   { bg: "#b45309", dark: "#78350f", hi: "#fcd34d", a: "#e2e8f0" },
-    installer: { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#34d399" },
-    emulator:  { bg: "#6d28d9", dark: "#4c1d95", hi: "#c4b5fd", a: "#38bdf8" },
-    vpn:       { bg: "#0284c7", dark: "#075985", hi: "#7dd3fc", a: "#34d399" },
-    minerva:   { bg: "#6d28d9", dark: "#2e1065", hi: "#c4b5fd", a: "#fde047" },
-    keys:      { bg: "#ca8a04", dark: "#713f12", hi: "#fef08a", a: "#38bdf8" },
-    terminal:  { bg: "#047857", dark: "#022c22", hi: "#6ee7b7", a: "#fde047" },
-    database:  { bg: "#1e40af", dark: "#172554", hi: "#93c5fd", a: "#34d399" },
-    legal:     { bg: "#065f46", dark: "#022c22", hi: "#6ee7b7", a: "#fde047" },
-    bell:      { bg: "#ea580c", dark: "#7c2d12", hi: "#fdba74", a: "#fef08a" },
-    trash:     { bg: "#b91c1c", dark: "#7f1d1d", hi: "#fca5a5", a: "#e2e8f0" },
-    sync:      { bg: "#0f766e", dark: "#134e4a", hi: "#5eead4", a: "#38bdf8" },
-    download:  { bg: "#0891b2", dark: "#164e63", hi: "#67e8f9", a: "#34d399" },
-    sparkles:  { bg: "#9333ea", dark: "#581c87", hi: "#d8b4fe", a: "#fde047" },
-    books:     { bg: "#4338ca", dark: "#312e81", hi: "#a5b4fc", a: "#34d399" },
-    star:      { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#fef08a" },
-    bookmark:  { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#fde047" },
-    clock:     { bg: "#ea580c", dark: "#9a3412", hi: "#fed7aa", a: "#fde047" },
-    author:    { bg: "#6d28d9", dark: "#4c1d95", hi: "#ddd6fe", a: "#38bdf8" },
-    quote:     { bg: "#0f766e", dark: "#115e59", hi: "#99f6e4", a: "#fde047" },
-    bookshelf: { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#fbbf24" },
-    guide:     { bg: "#0369a1", dark: "#0c4a6e", hi: "#7dd3fc", a: "#34d399" },
-    sidebar:   { bg: "#1d4ed8", dark: "#1e3a8a", hi: "#93c5fd", a: "#22d3ee" },
-    plus:      { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fef08a" },
-    menu:      { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#38bdf8" },
-    sliders:   { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#fbbf24" },
-    info:      { bg: "#0369a1", dark: "#0c4a6e", hi: "#7dd3fc", a: "#fde047" },
-    languages: { bg: "#6d28d9", dark: "#4c1d95", hi: "#ddd6fe", a: "#38bdf8" },
-    zoom_in:   { bg: "#0f766e", dark: "#134e4a", hi: "#99f6e4", a: "#fde047" },
-    monitor:   { bg: "#4338ca", dark: "#312e81", hi: "#a5b4fc", a: "#22d3ee" },
-    moon_star: { bg: "#4f46e5", dark: "#1e1b4b", hi: "#c7d2fe", a: "#fde047" },
-    droplet:   { bg: "#db2777", dark: "#831843", hi: "#fbcfe8", a: "#22d3ee" },
-    type_font: { bg: "#ea580c", dark: "#9a3412", hi: "#fed7aa", a: "#fde047" },
-    activity:  { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#38bdf8" },
-    upload:    { bg: "#0891b2", dark: "#155e75", hi: "#a5f3fc", a: "#34d399" },
-    server:    { bg: "#4338ca", dark: "#1e1b4b", hi: "#a5b4fc", a: "#34d399" },
-    heart:     { bg: "#e11d48", dark: "#881337", hi: "#fecdd3", a: "#fde047" },
-    globe:     { bg: "#0f766e", dark: "#115e59", hi: "#99f6e4", a: "#38bdf8" },
-    external_link: { bg: "#1d4ed8", dark: "#1e3a8a", hi: "#93c5fd", a: "#22d3ee" },
-    wrench:    { bg: "#0d9488", dark: "#134e4a", hi: "#99f6e4", a: "#fbbf24" },
-    target:    { bg: "#ea580c", dark: "#7c2d12", hi: "#fdba74", a: "#fde047" },
-    copy:      { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#34d399" },
-    link:      { bg: "#0f766e", dark: "#134e4a", hi: "#5eead4", a: "#38bdf8" },
-    file_doc:  { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#38bdf8" },
-    view_grid: { bg: "#6d28d9", dark: "#4c1d95", hi: "#ddd6fe", a: "#38bdf8" },
-    view_table:{ bg: "#0891b2", dark: "#155e75", hi: "#a5f3fc", a: "#fde047" },
-    view_compact: { bg: "#1d4ed8", dark: "#1e3a8a", hi: "#93c5fd", a: "#22d3ee" },
-    arrow_left:{ bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#fde047" },
-    arrow_right:{ bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fde047" },
-    close:     { bg: "#dc2626", dark: "#7f1d1d", hi: "#fca5a5", a: "#fde047" },
-    check_circle: { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fef08a" },
-    ban_circle:{ bg: "#be123c", dark: "#881337", hi: "#fda4af", a: "#fde68a" },
-    edit:      { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#38bdf8" },
-    calendar:  { bg: "#0284c7", dark: "#0c4a6e", hi: "#bae6fd", a: "#fbbf24" },
-    logout:    { bg: "#b91c1c", dark: "#7f1d1d", hi: "#fca5a5", a: "#fde047" },
-    bolt:      { bg: "#d97706", dark: "#92400e", hi: "#fef08a", a: "#38bdf8" },
-    volume:    { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#34d399" },
-    volume_mute: { bg: "#be123c", dark: "#881337", hi: "#fda4af", a: "#fbbf24" },
-    scroll_down: { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fde047" },
-    cube_3d:   { bg: "#6d28d9", dark: "#312e81", hi: "#ddd6fe", a: "#22d3ee" },
-    fullscreen:{ bg: "#0f766e", dark: "#134e4a", hi: "#99f6e4", a: "#fde047" },
-    window_vista: { bg: "#0284c7", dark: "#0c4a6e", hi: "#bae6fd", a: "#fde047" },
-    lamp:      { bg: "#d97706", dark: "#92400e", hi: "#fef08a", a: "#ffffff" },
-    pet:       { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fbbf24" },
-    coffee:    { bg: "#b45309", dark: "#78350f", hi: "#fcd34d", a: "#e0f2fe" },
-    mic:       { bg: "#db2777", dark: "#831843", hi: "#fbcfe8", a: "#38bdf8" },
-    cursor:    { bg: "#4338ca", dark: "#312e81", hi: "#a5b4fc", a: "#fde047" },
-    pen:       { bg: "#2563eb", dark: "#1e40af", hi: "#93c5fd", a: "#fbbf24" },
-    highlighter: { bg: "#ca8a04", dark: "#713f12", hi: "#fef08a", a: "#f472b6" },
-    eraser:    { bg: "#db2777", dark: "#831843", hi: "#fbcfe8", a: "#e2e8f0" },
-    undo:      { bg: "#0891b2", dark: "#155e75", hi: "#a5f3fc", a: "#fde047" },
-    chev_first:{ bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#22d3ee" },
-    chev_prev: { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#fde047" },
-    chev_next: { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#fde047" },
-    chev_last: { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#22d3ee" }
-  };
-
-  const ICON_PAL = {
-    home:      ["#3b82f6", "#1d4ed8", "#fbbf24"],
-    folder:    ["#fbbf24", "#b45309", "#38bdf8"],
-    layers:    ["#a855f7", "#4f46e5", "#34d399"],
-    chart:     ["#06b6d4", "#1d4ed8", "#fbbf24"],
-    shield:    ["#10b981", "#047857", "#fde047"],
-    settings:  ["#94a3b8", "#6366f1", "#fb7185"],
-    search:    ["#38bdf8", "#0369a1", "#fde047"],
-    play:      ["#ec4899", "#7e22ce", "#fde047"],
-    cloud:     ["#38bdf8", "#0284c7", "#34d399"],
-    cpu:       ["#84cc16", "#15803d", "#38bdf8"],
-    lock:      ["#f59e0b", "#1e3a8a", "#fde047"],
-    palette:   ["#f43f5e", "#7c3aed", "#fde047"],
-    torrent:   ["#00d4ff", "#2563eb", "#10b981"],
-    reader:    ["#10b981", "#0284c7", "#fbbf24"],
-    launcher:  ["#38bdf8", "#6d28d9", "#f97316"],
-    music:     ["#ec4899", "#9333ea", "#22d3ee"],
-    tags:      ["#fbbf24", "#ea580c", "#fde047"],
-    remote:    ["#38bdf8", "#1d4ed8", "#34d399"],
-    archive:   ["#f59e0b", "#c2410c", "#fde047"],
-    installer: ["#818cf8", "#4338ca", "#34d399"],
-    emulator:  ["#a855f7", "#334155", "#38bdf8"],
-    vpn:       ["#3b82f6", "#06b6d4", "#10b981"],
-    minerva:   ["#8b5cf6", "#06b6d4", "#facc15"],
-    keys:      ["#fde047", "#b45309", "#38bdf8"],
-    terminal:  ["#10b981", "#0e7490", "#fde047"],
-    database:  ["#38bdf8", "#1e40af", "#34d399"],
-    legal:     ["#fbbf24", "#065f46", "#fde047"],
-    bell:      ["#fbbf24", "#ea580c", "#ef4444"],
-    trash:     ["#fb7185", "#475569", "#dc2626"],
-    sync:      ["#34d399", "#0284c7", "#6366f1"],
-    download:  ["#22d3ee", "#059669", "#38bdf8"],
-    sparkles:  ["#f472b6", "#6366f1", "#fde047"],
-    books:     ["#6366f1", "#2563eb", "#38bdf8"],
-    star:      ["#fbbf24", "#d97706", "#fef08a"],
-    bookmark:  ["#38bdf8", "#4f46e5", "#fde047"],
-    clock:     ["#fb923c", "#b45309", "#fde047"],
-    author:    ["#a78bfa", "#6d28d9", "#38bdf8"],
-    quote:     ["#2dd4bf", "#0f766e", "#38bdf8"],
-    bookshelf: ["#818cf8", "#312e81", "#fbbf24"],
-    guide:     ["#38bdf8", "#1d4ed8", "#34d399"],
-    sidebar:   ["#60a5fa", "#1e3a8a", "#22d3ee"],
-    plus:      ["#34d399", "#059669", "#22d3ee"],
-    menu:      ["#818cf8", "#4338ca", "#38bdf8"],
-    sliders:   ["#38bdf8", "#0284c7", "#fbbf24"],
-    info:      ["#38bdf8", "#0369a1", "#fde047"],
-    languages: ["#a78bfa", "#6d28d9", "#38bdf8"],
-    zoom_in:   ["#2dd4bf", "#0f766e", "#fde047"],
-    monitor:   ["#818cf8", "#312e81", "#22d3ee"],
-    moon_star: ["#fbbf24", "#4f46e5", "#fde047"],
-    droplet:   ["#f472b6", "#db2777", "#22d3ee"],
-    type_font: ["#fb923c", "#c2410c", "#fde047"],
-    activity:  ["#34d399", "#059669", "#38bdf8"],
-    upload:    ["#22d3ee", "#0284c7", "#34d399"],
-    server:    ["#818cf8", "#1e3a8a", "#34d399"],
-    heart:     ["#fb7185", "#e11d48", "#fde047"],
-    globe:     ["#2dd4bf", "#0284c7", "#34d399"],
-    external_link: ["#60a5fa", "#1d4ed8", "#22d3ee"],
-    wrench:    ["#2dd4bf", "#0f766e", "#fbbf24"],
-    target:    ["#fb923c", "#ea580c", "#fde047"],
-    copy:      ["#38bdf8", "#2563eb", "#34d399"],
-    link:      ["#2dd4bf", "#0f766e", "#38bdf8"],
-    file_doc:  ["#818cf8", "#4338ca", "#38bdf8"],
-    view_grid: ["#a855f7", "#3b82f6", "#10b981"],
-    view_table:["#22d3ee", "#0284c7", "#fde047"],
-    view_compact: ["#60a5fa", "#2563eb", "#22d3ee"],
-    arrow_left:["#38bdf8", "#2563eb", "#fde047"],
-    arrow_right:["#34d399", "#059669", "#fde047"],
-    close:     ["#fb7185", "#dc2626", "#fbbf24"],
-    check_circle: ["#34d399", "#059669", "#fef08a"],
-    ban_circle:["#fb7185", "#be123c", "#fde68a"],
-    edit:      ["#fbbf24", "#d97706", "#38bdf8"],
-    calendar:  ["#38bdf8", "#0284c7", "#fbbf24"],
-    logout:    ["#fb7185", "#b91c1c", "#fde047"],
-    bolt:      ["#fde047", "#ea580c", "#38bdf8"],
-    volume:    ["#38bdf8", "#0284c7", "#34d399"],
-    volume_mute: ["#fb7185", "#be123c", "#fbbf24"],
-    scroll_down: ["#34d399", "#059669", "#fde047"],
-    cube_3d:   ["#a855f7", "#2563eb", "#22d3ee"],
-    fullscreen:["#2dd4bf", "#0f766e", "#38bdf8"],
-    window_vista: ["#38bdf8", "#0369a1", "#fde047"],
-    lamp:      ["#fde047", "#f59e0b", "#fb923c"],
-    pet:       ["#34d399", "#059669", "#fbbf24"],
-    coffee:    ["#fbbf24", "#b45309", "#e0f2fe"],
-    mic:       ["#f472b6", "#db2777", "#38bdf8"],
-    cursor:    ["#818cf8", "#4338ca", "#fde047"],
-    pen:       ["#60a5fa", "#2563eb", "#fbbf24"],
-    highlighter: ["#fde047", "#eab308", "#f472b6"],
-    eraser:    ["#f472b6", "#db2777", "#cbd5e1"],
-    undo:      ["#22d3ee", "#0284c7", "#fde047"],
-    chev_first:["#818cf8", "#4f46e5", "#22d3ee"],
-    chev_prev: ["#38bdf8", "#0284c7", "#fde047"],
-    chev_next: ["#38bdf8", "#0284c7", "#fde047"],
-    chev_last: ["#818cf8", "#4f46e5", "#22d3ee"]
-  };
-
-  /* 5 RESTORED STORM MONOLITH PACKS (studio_3d default; prism_* / sovereign_3d normalized to studio_3d) */
   const APPROVED_PACK_IDS = [
-    "minimal",
-    "studio_3d",
-    "neo_enamel",
-    "vector_ink",
-    "duotone_pro"
+    "sculpted_toy_hd",
+    "ultra_gloss_3d",
+    "jewel_enamel_chrome",
+    "hyper_vector_25d",
+    "studio_cel_vivid",
+    "anodized_neon_precision",
+    "crisp_optical_glass",
+    "vivid_porcelain_3d",
+    "premium_ink_vivid",
+    "luxe_electro_3d"
   ];
 
   function normalizePackId(packId) {
-    const raw = String(packId || "studio_3d");
-    return APPROVED_PACK_IDS.indexOf(raw) >= 0 ? raw : "studio_3d";
+    const raw = String(packId || "sculpted_toy_hd");
+    return APPROVED_PACK_IDS.indexOf(raw) >= 0 ? raw : "sculpted_toy_hd";
   }
 
-  function coreStudio3D(key) {
-    const m = {
-    home: `<g class="si-flap"><path d="M4.5 11.2 12 5l7.5 6.2V20a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20v-8.8Z" fill="#2563eb"/><path d="M12 5l7.5 6.2V20a1.5 1.5 0 0 1-1.5 1.5H12V5Z" fill="#1d4ed8"/><path d="M16 4.5h2.6v4.4L16 6.8V4.5Z" fill="#f97316"/><path d="M2.2 11.4 12 3.2l9.8 8.2-1.5 1.8L12 6.3 3.7 13.2l-1.5-1.8Z" fill="#f59e0b"/><path d="M12 3.2l9.8 8.2-1.5 1.8L12 6.3V3.2Z" fill="#ea580c"/><path d="M9.3 14.5a2.7 2.7 0 0 1 5.4 0v7H9.3v-7Z" fill="#fbbf24"/><path d="M12 11.8a2.7 2.7 0 0 1 2.7 2.7v7H12v-9.7Z" fill="#d97706"/><circle cx="12" cy="9.4" r="1.7" fill="#bae6fd" stroke="#ffffff" stroke-width="0.9"/><circle cx="13.4" cy="17.6" r="0.7" fill="#ffffff"/></g>`,
-    folder: `<g class="si-flap"><path d="M2.5 6.5A2 2 0 0 1 4.5 4.5h4.8l2.2 2.2h8a2 2 0 0 1 2 2v9.8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-12Z" fill="#d97706"/><rect x="5" y="7.5" width="14" height="5.5" rx="1.2" fill="#f8fafc"/><path d="M7.2 9.2h6.8M7.2 11h4.6" stroke="#38bdf8" stroke-width="1.2" stroke-linecap="round"/><path d="M2.5 10.2h19v8.3a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-8.3Z" fill="#f59e0b"/><path d="M2.5 10.2h19v2.2h-19v-2.2Z" fill="#fde68a" fill-opacity="0.55"/><rect x="8.8" y="13.8" width="6.4" height="2.4" rx="1.2" fill="#2563eb"/><rect x="9.6" y="14.4" width="4.8" height="0.9" rx="0.45" fill="#93c5fd"/></g>`,
-    layers: `<g class="si-flap"><path d="m12 13.8 9.2-4.6v2.2L12 16l-9.2-4.6V9.2l9.2 4.6Z" fill="#0d9488"/><path d="m12 17.8 9.2-4.6v2.2L12 20l-9.2-4.6v-2.2l9.2 4.6Z" fill="#10b981"/><path d="m12 10.4 9.2-4.5L12 1.8 2.8 5.9 12 10.4Z" fill="#8b5cf6"/><path d="m12 10.4 9.2-4.5L12 1.8v8.6Z" fill="#6d28d9"/><path d="m12 14.4 9.2-4.5-2.6-1.3L12 11.9 5.4 8.6 2.8 9.9 12 14.4Z" fill="#38bdf8"/><path d="m12 14.4 9.2-4.5-2.6-1.3L12 11.9v2.5Z" fill="#0284c7"/><path d="m7.2 5.9 4.8-2.2 4.8 2.2-4.8 2.2-4.8-2.2Z" fill="#ddd6fe" fill-opacity="0.55"/></g>`,
-    chart: `<g class="si-sheen"><rect x="2.5" y="3.5" width="19" height="17" rx="3.2" fill="#1e293b"/><rect x="3.5" y="4.5" width="17" height="15" rx="2.4" fill="#0f172a"/><path d="M5 16.5h14M5 12h14M5 7.5h14" stroke="#334155" stroke-width="0.9"/><rect x="5.5" y="12.5" width="2.8" height="5.5" rx="0.9" fill="#38bdf8"/><rect x="9.6" y="9.2" width="2.8" height="8.8" rx="0.9" fill="#f59e0b"/><rect x="13.7" y="10.8" width="2.8" height="7.2" rx="0.9" fill="#a855f7"/><rect x="17.2" y="6.8" width="2.2" height="11.2" rx="0.9" fill="#10b981"/><path d="M5.5 11.8 10.4 7.8l4 2.4 4.2-4.2" stroke="#fb7185" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18.6" cy="6" r="1.8" fill="#fbbf24" stroke="#ffffff" stroke-width="0.9"/></g>`,
-    shield: `<g class="si-sheen"><path d="M12 2.4 4.2 5.6v5.8c0 5.1 3.3 9.2 7.8 10.6 4.5-1.4 7.8-5.5 7.8-10.6V5.6L12 2.4Z" fill="#059669"/><path d="M12 2.4v19.6c4.5-1.4 7.8-5.5 7.8-10.6V5.6L12 2.4Z" fill="#047857"/><path d="M12 4.1 5.8 6.6v4.6c0 4 2.5 7.3 6.2 8.6 3.7-1.3 6.2-4.6 6.2-8.6V6.6L12 4.1Z" fill="#10b981"/><path d="M12 4.1v15.7c3.7-1.3 6.2-4.6 6.2-8.6V6.6L12 4.1Z" fill="#0d9488"/><path d="M12 2.4 4.2 5.6v1.6L12 4.1l7.8 3.1V5.6L12 2.4Z" fill="#fbbf24"/><path d="m8.4 12.1 2.5 2.5 5-5.2" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    settings: `<g class="si-spin"><path d="M 10.35 5.40 L 10.45 2.73 L 13.55 2.73 L 13.65 5.40 L 15.50 6.17 L 17.46 4.35 L 19.65 6.54 L 17.83 8.50 L 18.60 10.35 L 21.27 10.45 L 21.27 13.55 L 18.60 13.65 L 17.83 15.50 L 19.65 17.46 L 17.46 19.65 L 15.50 17.83 L 13.65 18.60 L 13.55 21.27 L 10.45 21.27 L 10.35 18.60 L 8.50 17.83 L 6.54 19.65 L 4.35 17.46 L 6.17 15.50 L 5.40 13.65 L 2.73 13.55 L 2.73 10.45 L 5.40 10.35 L 6.17 8.50 L 4.35 6.54 L 6.54 4.35 L 8.50 6.17 Z" fill="#4f46e5"/><circle cx="12" cy="12" r="5.6" fill="#818cf8"/><circle cx="12" cy="12" r="3.8" fill="#f59e0b"/><circle cx="12" cy="12" r="2.1" fill="#ffffff"/><circle cx="12" cy="12" r="1" fill="#ef4444"/></g>`,
-    search: `<g class="si-zoom"><path d="m14.8 14.8 6.4 6.4-2.2 2.2-6.4-6.4 2.2-2.2Z" fill="#ea580c"/><path d="m16.6 16.6 4.6 4.6-1.1 1.1-4.6-4.6 1.1-1.1Z" fill="#fbbf24"/><circle cx="10.4" cy="10.4" r="7.4" fill="#2563eb"/><circle cx="10.4" cy="10.4" r="5.4" fill="#38bdf8"/><circle cx="10.4" cy="10.4" r="4.2" fill="#e0f2fe"/><path d="M7.6 8.2a3.6 3.6 0 0 1 4.6-1.1" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/></g>`,
-    play: `<g class="si-nudge"><rect x="2.5" y="3.5" width="19" height="17" rx="4.5" fill="#db2777"/><path d="M12 3.5h5A4.5 4.5 0 0 1 21.5 8v8a4.5 4.5 0 0 1-4.5 4.5h-5v-17Z" fill="#be185d"/><path d="M4.5 7.5A2.5 2.5 0 0 1 7 5h10a2.5 2.5 0 0 1 2.5 2.5v2H4.5v-2Z" fill="#fbcfe8" fill-opacity="0.32"/><path d="M9.4 7.8 17.2 12 9.4 16.2V7.8Z" fill="#fde047"/><path d="M9.4 7.8 17.2 12H9.4V7.8Z" fill="#ffffff" fill-opacity="0.72"/></g>`,
-    cloud: `<g class="si-dip"><path d="M6.8 17.5H5.8a4.3 4.3 0 0 1-.4-8.6 5.8 5.8 0 0 1 11.4-1.2 4 4 0 0 1 1.8 7.8H17" fill="#0284c7"/><path d="M6.8 16.3H6a3.6 3.6 0 0 1-.3-7.2 5 5 0 0 1 9.9-1 3.3 3.3 0 0 1 1.5 6.4" fill="#38bdf8"/><circle cx="12" cy="16.2" r="5" fill="#10b981" stroke="#ffffff" stroke-width="1.1"/><path d="M12 13.4v5.2m0 0-2.1-2.1M12 18.6l2.1-2.1" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    cpu: `<g class="si-pulse"><path d="M8.5 2.5v3.2M12 2.5v3.2M15.5 2.5v3.2M8.5 18.3v3.2M12 18.3v3.2M15.5 18.3v3.2M2.5 8.5h3.2M2.5 12h3.2M2.5 15.5h3.2M18.3 8.5h3.2M18.3 12h3.2M18.3 15.5h3.2" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"/><rect x="5.4" y="5.4" width="13.2" height="13.2" rx="2.6" fill="#1e293b" stroke="#38bdf8" stroke-width="1.3"/><rect x="7.8" y="7.8" width="8.4" height="8.4" rx="1.6" fill="#84cc16"/><rect x="9.6" y="9.6" width="4.8" height="4.8" rx="0.9" fill="#0ea5e9"/><circle cx="12" cy="12" r="1.2" fill="#fde047"/></g>`,
-    lock: `<g class="si-shackle"><path d="M7.8 10.5V7.8a4.2 4.2 0 1 1 8.4 0v2.7" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round"/><rect x="4.5" y="10" width="15" height="11.2" rx="2.8" fill="#2563eb"/><path d="M12 10h4.7a2.8 2.8 0 0 1 2.8 2.8v5.6a2.8 2.8 0 0 1-2.8 2.8H12V10Z" fill="#1d4ed8"/><rect x="4.5" y="10" width="15" height="2.4" rx="1.2" fill="#93c5fd" fill-opacity="0.45"/><circle cx="12" cy="14.8" r="1.8" fill="#fde047"/><path d="M12 16v2.4" stroke="#fde047" stroke-width="1.8" stroke-linecap="round"/></g>`,
-    palette: `<g class="si-sheen"><path d="M12 2.8a9.2 9.2 0 1 0 0 18.4h1.6a2.2 2.2 0 0 0 0-4.4h-.8a1.7 1.7 0 0 1 0-3.4h2.5a5.8 5.8 0 0 0 5.9-5.8A4.8 4.8 0 0 0 12 2.8Z" fill="#f59e0b"/><path d="M12 2.8a9.2 9.2 0 0 0-8.6 6h17.5a5.4 5.4 0 0 0-8.9-6Z" fill="#fde68a" fill-opacity="0.42"/><circle cx="7.6" cy="11.2" r="1.8" fill="#ef4444" stroke="#ffffff" stroke-width="0.7"/><circle cx="10.4" cy="7.2" r="1.8" fill="#3b82f6" stroke="#ffffff" stroke-width="0.7"/><circle cx="15.2" cy="7.6" r="1.8" fill="#10b981" stroke="#ffffff" stroke-width="0.7"/><circle cx="8.2" cy="15.6" r="1.6" fill="#a855f7" stroke="#ffffff" stroke-width="0.7"/></g>`,
-    books: `<g class="si-pages"><rect x="3.5" y="5.0" width="4.6" height="13.2" rx="1.1" fill="#3b82f6"/><rect x="4.4" y="7.2" width="2.8" height="1.1" rx="0.5" fill="#e0f2fe"/><rect x="9.7" y="3.4" width="4.6" height="14.8" rx="1.1" fill="#8b5cf6"/><rect x="10.6" y="5.8" width="2.8" height="1.1" rx="0.5" fill="#fef08a"/><rect x="15.9" y="6.2" width="4.6" height="12.0" rx="1.1" fill="#10b981"/><rect x="16.8" y="8.4" width="2.8" height="1.1" rx="0.5" fill="#d1fae5"/><rect x="2.8" y="18.6" width="18.4" height="2.0" rx="1.0" fill="#cbd5e1"/></g>`,
-    star: `<g class="si-twinkle"><polygon points="12.0,2.8 14.9,8.7 21.4,9.6 16.7,14.2 17.8,20.7 12.0,17.6 6.2,20.7 7.3,14.2 2.6,9.6 9.1,8.7" fill="#f59e0b" stroke="#fde68a" stroke-width="0.9" stroke-linejoin="round"/><polygon points="12.0,4.8 14.1,9.1 18.8,9.8 12.0,12.8" fill="#fef08a" fill-opacity="0.70"/></g>`,
-    bookmark: `<g class="si-dip"><path d="M5.6 4.4A2.0 2.0 0 0 1 7.6 2.4h8.8a2.0 2.0 0 0 1 2.0 2.0v17.2L12 17.2l-6.4 4.4V4.4Z" fill="#2563eb"/><path d="M12 2.4h4.4a2.0 2.0 0 0 1 2.0 2.0v17.2L12 17.2V2.4Z" fill="#4f46e5"/><path d="M12 7.2v6.0M9.0 10.2h6.0" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/></g>`,
-    clock: `<g class="si-spin"><circle cx="12" cy="12" r="9.4" fill="#ea580c"/><circle cx="12" cy="12" r="7.4" fill="#fbbf24"/><circle cx="12" cy="12" r="6.0" fill="#0f172a"/><path d="M12 7.4v4.6l3.4 2.2" stroke="#fde047" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="1.3" fill="#ffffff"/></g>`,
-    author: `<g class="si-sheen"><circle cx="12" cy="7.6" r="4.2" fill="#f59e0b"/><circle cx="12" cy="7.6" r="3.4" fill="#fbbf24"/><path d="M4.0 20.0c0-4.2 3.5-7.0 8.0-7.0s8.0 2.8 8.0 7.0v1.0H4.0v-1.0Z" fill="#7c3aed"/><path d="M12 13.0c4.5 0 8.0 2.8 8.0 7.0v1.0H12V13.0Z" fill="#4f46e5"/></g>`,
-    quote: `<g class="si-pages"><rect x="3.2" y="3.6" width="17.6" height="16.8" rx="3.2" fill="#0d9488"/><rect x="4.6" y="5.0" width="14.8" height="14.0" rx="2.2" fill="#14b8a6"/><path d="M7.6 9.0h8.8M7.6 12.2h8.8M7.6 15.4h5.6" stroke="#f0fdfa" stroke-width="2.0" stroke-linecap="round"/></g>`,
-    bookshelf: `<g class="si-flap"><rect x="2.8" y="2.8" width="18.4" height="18.4" rx="2.6" fill="#312e81" stroke="#f59e0b" stroke-width="1.4"/><rect x="3.4" y="11.2" width="17.2" height="1.6" fill="#fbbf24"/><rect x="5.0" y="4.6" width="3.0" height="6.6" rx="0.6" fill="#c084fc"/><rect x="9.0" y="5.4" width="3.0" height="5.8" rx="0.6" fill="#38bdf8"/><rect x="13.0" y="4.4" width="3.0" height="6.8" rx="0.6" fill="#34d399"/><rect x="16.8" y="5.8" width="2.4" height="5.4" rx="0.6" fill="#fbbf24"/><rect x="5.0" y="13.6" width="3.2" height="6.0" rx="0.6" fill="#fb7185"/><rect x="9.2" y="14.4" width="3.0" height="5.2" rx="0.6" fill="#60a5fa"/><rect x="13.2" y="13.4" width="3.2" height="6.2" rx="0.6" fill="#fde047"/></g>`,
-    guide: `<g class="si-pulse"><circle cx="12" cy="12" r="9.4" fill="#0284c7"/><circle cx="12" cy="12" r="7.8" fill="#38bdf8"/><circle cx="12" cy="7.2" r="1.5" fill="#fef08a"/><rect x="10.6" y="10.2" width="2.8" height="7.4" rx="1.4" fill="#ffffff"/></g>`,
-    sidebar: `<g class="si-nudge"><rect x="2.6" y="4.0" width="18.8" height="16.0" rx="2.6" fill="#1e293b" stroke="#38bdf8" stroke-width="1.4"/><rect x="3.6" y="5.0" width="6.2" height="14.0" rx="1.5" fill="#3b82f6"/><path d="M12.2 8.8h6.4M12.2 12.2h6.4M12.2 15.6h4.4" stroke="#bae6fd" stroke-width="1.7" stroke-linecap="round"/></g>`,
-    plus: `<g class="si-zoom"><path d="M12 4.0v16.0M4.0 12h16.0" stroke="#10b981" stroke-width="4.2" stroke-linecap="round"/><path d="M12 4.0v16.0M4.0 12h16.0" stroke="#6ee7b7" stroke-width="2.0" stroke-linecap="round"/></g>`,
-    menu: `<g class="si-sheen"><rect x="3.6" y="5.0" width="16.8" height="3.0" rx="1.5" fill="#f59e0b"/><rect x="3.6" y="10.5" width="16.8" height="3.0" rx="1.5" fill="#a855f7"/><rect x="3.6" y="16.0" width="16.8" height="3.0" rx="1.5" fill="#38bdf8"/></g>`,
-    sliders: `<g class="si-hover-lift"><rect x="3.2" y="5.2" width="17.6" height="2.4" rx="1.2" fill="#334155"/><rect x="3.2" y="5.2" width="10.8" height="2.4" rx="1.2" fill="#38bdf8"/><circle cx="14.2" cy="6.4" r="2.7" fill="#0284c7"/><circle cx="14.2" cy="6.4" r="1.4" fill="#e0f2fe"/><rect x="3.2" y="10.8" width="17.6" height="2.4" rx="1.2" fill="#334155"/><rect x="3.2" y="10.8" width="6.2" height="2.4" rx="1.2" fill="#f59e0b"/><circle cx="9.4" cy="12.0" r="2.7" fill="#ea580c"/><circle cx="9.4" cy="12.0" r="1.4" fill="#fef08a"/><rect x="3.2" y="16.4" width="17.6" height="2.4" rx="1.2" fill="#334155"/><rect x="3.2" y="16.4" width="12.6" height="2.4" rx="1.2" fill="#10b981"/><circle cx="15.8" cy="17.6" r="2.7" fill="#059669"/><circle cx="15.8" cy="17.6" r="1.4" fill="#d1fae5"/></g>`,
-    info: `<g class="si-pulse"><circle cx="12" cy="12" r="9.4" fill="#1d4ed8"/><circle cx="12" cy="12" r="7.8" fill="#0ea5e9"/><path d="M5.4 9.0a7.6 7.6 0 0 1 13.2 0" fill="#bae6fd" fill-opacity="0.32"/><circle cx="12" cy="7.4" r="1.6" fill="#fde047"/><rect x="10.5" y="10.4" width="3.0" height="7.4" rx="1.5" fill="#ffffff"/></g>`,
-    languages: `<g class="si-sheen"><rect x="2.6" y="3.4" width="12.2" height="10.8" rx="2.6" fill="#0284c7"/><rect x="3.6" y="4.4" width="10.2" height="8.8" rx="1.8" fill="#38bdf8"/><path d="M5.6 7.2h6.2M8.7 5.8v1.4M6.6 11.4c1.6-.8 3.2-2.4 3.8-4.2M6.8 8.2c1.2 1.2 2.4 2.3 3.6 3.0" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/><rect x="9.2" y="9.8" width="12.2" height="10.8" rx="2.6" fill="#6d28d9"/><rect x="10.2" y="10.8" width="10.2" height="8.8" rx="1.8" fill="#8b5cf6"/><path d="m12.8 18.0 2.5-5.6 2.5 5.6M13.8 16.0h3.0" stroke="#fef08a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    zoom_in: `<g class="si-zoom"><path d="m14.8 14.8 6.0 6.0-2.1 2.1-6.0-6.0 2.1-2.1Z" fill="#0f766e"/><path d="m16.4 16.4 4.4 4.4-1.0 1.0-4.4-4.4 1.0-1.0Z" fill="#fbbf24"/><circle cx="10.4" cy="10.4" r="7.4" fill="#0d9488"/><circle cx="10.4" cy="10.4" r="5.6" fill="#2dd4bf"/><circle cx="10.4" cy="10.4" r="4.4" fill="#ccfbf1"/><path d="M10.4 7.8v5.2M7.8 10.4h5.2" stroke="#0f766e" stroke-width="2.0" stroke-linecap="round"/></g>`,
-    monitor: `<g class="si-sheen"><rect x="7.4" y="18.6" width="9.2" height="2.2" rx="1.1" fill="#64748b"/><rect x="10.4" y="15.8" width="3.2" height="3.2" fill="#94a3b8"/><rect x="2.6" y="3.4" width="18.8" height="13.2" rx="2.6" fill="#312e81"/><rect x="3.8" y="4.6" width="16.4" height="10.8" rx="1.6" fill="#0f172a"/><rect x="5.2" y="6.0" width="13.6" height="8.0" rx="1.0" fill="#2563eb"/><path d="M5.2 6.0h13.6L5.2 14.0V6.0Z" fill="#38bdf8" fill-opacity="0.52"/><circle cx="12" cy="15.5" r="0.7" fill="#34d399"/></g>`,
-    moon_star: `<g class="si-twinkle"><path d="M13.2 2.8a9.2 9.2 0 1 0 7.6 13.6 7.4 7.4 0 1 1-7.6-13.6Z" fill="#4f46e5"/><path d="M12.6 3.2a8.6 8.6 0 1 0 7.8 12.6 7.2 7.2 0 0 1-7.8-12.6Z" fill="#fbbf24"/><path d="M12.6 3.2a7.6 7.6 0 0 0-6.2 10.6 8.0 8.0 0 0 1 6.2-10.6Z" fill="#fef08a" fill-opacity="0.65"/><polygon points="18.2,4.4 19.0,6.6 21.2,7.4 19.0,8.2 18.2,10.4 17.4,8.2 15.2,7.4 17.4,6.6" fill="#fde047"/></g>`,
-    droplet: `<g class="si-dip"><path d="M12 2.6c3.8 4.4 7.4 8.0 7.4 11.8a7.4 7.4 0 1 1-14.8 0c0-3.8 3.6-7.4 7.4-11.8Z" fill="#db2777"/><path d="M12 2.6v19.2a7.4 7.4 0 0 0 7.4-7.4c0-3.8-3.6-7.4-7.4-11.8Z" fill="#be185d"/><path d="M8.6 13.6a3.4 3.4 0 0 0 3.0 4.0" stroke="#fbcfe8" stroke-width="1.9" stroke-linecap="round"/><circle cx="14.8" cy="11.2" r="1.4" fill="#fde047" fill-opacity="0.72"/></g>`,
-    type_font: `<g class="si-sheen"><rect x="3.0" y="3.0" width="18.0" height="4.0" rx="1.6" fill="#ea580c"/><rect x="3.0" y="3.0" width="18.0" height="2.0" rx="1.0" fill="#fb923c"/><rect x="9.6" y="4.2" width="4.8" height="15.8" rx="1.4" fill="#f59e0b"/><rect x="12.0" y="4.2" width="2.4" height="15.8" rx="0.8" fill="#d97706"/><rect x="7.0" y="18.2" width="10.0" height="3.0" rx="1.5" fill="#fb7185"/><circle cx="12" cy="11.8" r="1.1" fill="#fef08a"/></g>`,
-    activity: `<g class="si-pulse"><rect x="2.6" y="3.4" width="18.8" height="17.2" rx="3.4" fill="#065f46"/><rect x="3.8" y="4.6" width="16.4" height="14.8" rx="2.4" fill="#0f172a"/><path d="M4.8 12.2h3.0l2.1-5.2 3.2 10.0 2.4-6.2 1.4 1.4h2.3" stroke="#34d399" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17.0" cy="12.2" r="1.4" fill="#fde047"/></g>`,
-    upload: `<g class="si-hover-lift"><path d="M4.6 15.8v2.6a2.0 2.0 0 0 0 2.0 2.0h10.8a2.0 2.0 0 0 0 2.0-2.0v-2.6" stroke="#0284c7" stroke-width="2.8" stroke-linecap="round"/><path d="M4.6 15.8v2.6a2.0 2.0 0 0 0 2.0 2.0h10.8a2.0 2.0 0 0 0 2.0-2.0v-2.6" stroke="#38bdf8" stroke-width="1.3" stroke-linecap="round"/><path d="M12 15.2V4.6m0 0L7.4 9.2M12 4.6l4.6 4.6" stroke="#10b981" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 15.2V4.6m0 0L7.4 9.2M12 4.6l4.6 4.6" stroke="#d1fae5" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    server: `<g class="si-pulse"><rect x="2.8" y="3.2" width="18.4" height="7.6" rx="2.2" fill="#4338ca"/><rect x="3.8" y="4.2" width="16.4" height="2.6" rx="1.0" fill="#818cf8" fill-opacity="0.48"/><circle cx="6.8" cy="7.0" r="1.4" fill="#34d399"/><rect x="10.0" y="6.2" width="8.6" height="1.6" rx="0.8" fill="#c7d2fe"/><rect x="2.8" y="13.2" width="18.4" height="7.6" rx="2.2" fill="#0284c7"/><rect x="3.8" y="14.2" width="16.4" height="2.6" rx="1.0" fill="#7dd3fc" fill-opacity="0.48"/><circle cx="6.8" cy="17.0" r="1.4" fill="#fbbf24"/><rect x="10.0" y="16.2" width="8.6" height="1.6" rx="0.8" fill="#e0f2fe"/></g>`,
-    heart: `<g class="si-pulse"><path d="M12 20.6S3.2 15.0 3.2 8.8A4.8 4.8 0 0 1 12 6.0a4.8 4.8 0 0 1 8.8 2.8c0 6.2-8.8 11.8-8.8 11.8Z" fill="#e11d48"/><path d="M12 6.0a4.8 4.8 0 0 1 8.8 2.8c0 6.2-8.8 11.8-8.8 11.8V6.0Z" fill="#be123c"/><circle cx="8.4" cy="8.4" r="2.0" fill="#fda4af" fill-opacity="0.72"/></g>`,
-    globe: `<g class="si-orbit"><circle cx="12" cy="12" r="9.2" fill="#0284c7"/><circle cx="12" cy="12" r="7.8" fill="#0d9488"/><path d="M3.2 12h17.6M12 3.0c2.8 2.6 2.8 15.4 0 18.0M12 3.0c-2.8 2.6-2.8 15.4 0 18.0" stroke="#bae6fd" stroke-width="1.3"/><path d="M5.4 7.4c4.0 1.4 9.2 1.4 13.2 0M5.4 16.6c4.0-1.4 9.2-1.4 13.2 0" stroke="#99f6e4" stroke-width="1.2"/></g>`,
-    external_link: `<g class="si-nudge"><rect x="3.2" y="5.6" width="15.2" height="15.2" rx="3.0" fill="#1e3a8a" stroke="#38bdf8" stroke-width="1.3"/><rect x="4.6" y="7.0" width="12.4" height="12.4" rx="2.0" fill="#1e293b"/><path d="M13.6 3.6h6.8v6.8" stroke="#34d399" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M20.2 3.8 10.6 13.4" stroke="#22d3ee" stroke-width="2.6" stroke-linecap="round"/></g>`,
-    wrench: `<g class="si-spin"><path d="M15.4 3.4a5.4 5.4 0 0 0-5.1 7.1l-6.4 6.4a2.2 2.2 0 0 0 3.1 3.1l6.4-6.4a5.4 5.4 0 0 0 7.1-5.1l-2.9 2.9-2.8-.6-.6-2.8 2.9-2.9a5.4 5.4 0 0 0-1.7-1.7Z" fill="#0d9488"/><path d="M15.4 3.4a5.4 5.4 0 0 0-5.1 7.1l-6.4 6.4 1.5 1.5 7.4-7.4 2.8-2.8 1.5-3.1a5.4 5.4 0 0 0-1.7-1.7Z" fill="#2dd4bf" fill-opacity="0.55"/><circle cx="6.2" cy="17.8" r="1.3" fill="#fde047"/></g>`,
-    target: `<g class="si-zoom"><circle cx="12" cy="12" r="9.4" fill="#ea580c"/><circle cx="12" cy="12" r="7.0" fill="#f8fafc"/><circle cx="12" cy="12" r="4.8" fill="#ef4444"/><circle cx="12" cy="12" r="2.6" fill="#fef08a"/><circle cx="12" cy="12" r="1.2" fill="#dc2626"/></g>`,
-    copy: `<g class="si-nudge"><rect x="3.2" y="3.2" width="12.2" height="14.2" rx="2.4" fill="#4f46e5"/><rect x="4.6" y="4.6" width="9.4" height="11.4" rx="1.4" fill="#818cf8" fill-opacity="0.45"/><rect x="8.6" y="6.6" width="12.2" height="14.2" rx="2.4" fill="#0284c7" stroke="#e0f2fe" stroke-width="0.8"/><path d="M11.2 10.6h7.0M11.2 13.8h7.0M11.2 17.0h4.6" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/></g>`,
-    link: `<g class="si-sheen"><rect x="2.8" y="8.6" width="11.4" height="6.8" rx="3.4" transform="rotate(-35 8.5 12)" fill="none" stroke="#38bdf8" stroke-width="2.8"/><rect x="9.8" y="8.6" width="11.4" height="6.8" rx="3.4" transform="rotate(-35 15.5 12)" fill="none" stroke="#2dd4bf" stroke-width="2.8"/><path d="M9.4 13.8 14.6 10.2" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/></g>`,
-    file_doc: `<g class="si-pages"><path d="M5.2 3.2A2.0 2.0 0 0 1 7.2 1.8h6.8l5.2 5.2v13.2a2.0 2.0 0 0 1-2.0 2.0H7.2a2.0 2.0 0 0 1-2.0-2.0V3.2Z" fill="#4f46e5"/><path d="M14.0 1.8l5.2 5.2h-3.6a1.6 1.6 0 0 1-1.6-1.6V1.8Z" fill="#38bdf8"/><rect x="7.8" y="10.4" width="8.4" height="1.8" rx="0.9" fill="#e0f2fe"/><rect x="7.8" y="13.8" width="8.4" height="1.8" rx="0.9" fill="#c7d2fe"/><rect x="7.8" y="17.2" width="5.4" height="1.8" rx="0.9" fill="#fde047"/></g>`,
-    view_grid: `<g class="si-hover-lift"><rect x="3.2" y="3.2" width="7.8" height="7.8" rx="2.0" fill="#8b5cf6"/><rect x="4.4" y="4.4" width="5.4" height="2.4" rx="1.0" fill="#ddd6fe" fill-opacity="0.60"/><rect x="13.0" y="3.2" width="7.8" height="7.8" rx="2.0" fill="#38bdf8"/><rect x="14.2" y="4.4" width="5.4" height="2.4" rx="1.0" fill="#e0f2fe" fill-opacity="0.60"/><rect x="3.2" y="13.0" width="7.8" height="7.8" rx="2.0" fill="#10b981"/><rect x="4.4" y="14.2" width="5.4" height="2.4" rx="1.0" fill="#d1fae5" fill-opacity="0.60"/><rect x="13.0" y="13.0" width="7.8" height="7.8" rx="2.0" fill="#f59e0b"/><rect x="14.2" y="14.2" width="5.4" height="2.4" rx="1.0" fill="#fef08a" fill-opacity="0.60"/></g>`,
-    view_table: `<g class="si-sheen"><rect x="2.8" y="3.6" width="18.4" height="16.8" rx="2.6" fill="#1e293b" stroke="#38bdf8" stroke-width="1.3"/><rect x="3.6" y="4.4" width="16.8" height="4.2" rx="1.6" fill="#0284c7"/><line x1="3.4" y1="12.6" x2="20.6" y2="12.6" stroke="#38bdf8" stroke-width="1.2"/><line x1="3.4" y1="16.4" x2="20.6" y2="16.4" stroke="#22d3ee" stroke-width="1.2"/><line x1="9.6" y1="8.6" x2="9.6" y2="19.8" stroke="#38bdf8" stroke-width="1.2"/><circle cx="6.6" cy="6.5" r="0.9" fill="#fde047"/><circle cx="15.0" cy="6.5" r="0.9" fill="#34d399"/></g>`,
-    view_compact: `<g class="si-nudge"><circle cx="4.8" cy="6.4" r="2.0" fill="#f59e0b"/><rect x="8.8" y="4.8" width="12.2" height="3.2" rx="1.6" fill="#38bdf8"/><circle cx="4.8" cy="12.0" r="2.0" fill="#a855f7"/><rect x="8.8" y="10.4" width="12.2" height="3.2" rx="1.6" fill="#818cf8"/><circle cx="4.8" cy="17.6" r="2.0" fill="#10b981"/><rect x="8.8" y="16.0" width="12.2" height="3.2" rx="1.6" fill="#2dd4bf"/></g>`,
-    arrow_left: `<g class="si-nudge"><circle cx="12" cy="12" r="9.4" fill="#1d4ed8"/><circle cx="12" cy="12" r="7.8" fill="#0ea5e9"/><path d="M16.4 12H7.8m0 0 3.8-3.8M7.8 12l3.8 3.8" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    arrow_right: `<g class="si-nudge"><circle cx="12" cy="12" r="9.4" fill="#047857"/><circle cx="12" cy="12" r="7.8" fill="#10b981"/><path d="M7.6 12h8.6m0 0-3.8-3.8M16.2 12l-3.8 3.8" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    close: `<g class="si-zoom"><circle cx="12" cy="12" r="9.4" fill="#b91c1c"/><circle cx="12" cy="12" r="7.8" fill="#ef4444"/><path d="M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/></g>`,
-    check_circle: `<g class="si-pulse"><circle cx="12" cy="12" r="9.4" fill="#047857"/><circle cx="12" cy="12" r="7.8" fill="#10b981"/><path d="M5.4 9.0a7.6 7.6 0 0 1 13.2 0" fill="#a7f3d0" fill-opacity="0.34"/><path d="m7.8 12.2 2.9 2.9 5.6-5.8" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    ban_circle: `<g class="si-sheen"><circle cx="12" cy="12" r="9.4" fill="#9f1239"/><circle cx="12" cy="12" r="6.8" fill="#1e293b" stroke="#fb7185" stroke-width="2.2"/><path d="M7.2 7.2l9.6 9.6" stroke="#f43f5e" stroke-width="2.8" stroke-linecap="round"/></g>`,
-    edit: `<g class="si-nudge"><path d="M16.2 3.2a2.6 2.6 0 0 1 3.7 3.7L9.4 17.4 4.0 19.2l1.8-5.4L16.2 3.2Z" fill="#f59e0b"/><path d="M14.4 5.0l3.7 3.7 1.8-1.8a2.6 2.6 0 0 0-3.7-3.7L14.4 5.0Z" fill="#fb7185"/><path d="M5.8 13.8l3.6 3.6-5.4 1.8 1.8-5.4Z" fill="#fde68a"/><path d="M4.0 19.2l2.1-.7-1.4-1.4-.7 2.1Z" fill="#1e293b"/></g>`,
-    calendar: `<g class="si-sheen"><rect x="2.8" y="4.6" width="18.4" height="16.4" rx="2.8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/><path d="M2.8 7.4a2.8 2.8 0 0 1 2.8-2.8h12.8a2.8 2.8 0 0 1 2.8 2.8v2.8H2.8V7.4Z" fill="#0284c7"/><rect x="7.0" y="2.4" width="2.4" height="4.4" rx="1.2" fill="#fbbf24"/><rect x="14.6" y="2.4" width="2.4" height="4.4" rx="1.2" fill="#fbbf24"/><rect x="5.8" y="12.6" width="3.2" height="2.6" rx="0.7" fill="#34d399"/><rect x="10.4" y="12.6" width="3.2" height="2.6" rx="0.7" fill="#38bdf8"/><rect x="15.0" y="12.6" width="3.2" height="2.6" rx="0.7" fill="#c084fc"/><rect x="5.8" y="16.4" width="3.2" height="2.6" rx="0.7" fill="#fbbf24"/><rect x="10.4" y="16.4" width="3.2" height="2.6" rx="0.7" fill="#fb7185"/></g>`,
-    logout: `<g class="si-nudge"><rect x="3.2" y="3.2" width="10.6" height="17.6" rx="2.6" fill="#334155" stroke="#fb7185" stroke-width="1.3"/><rect x="4.6" y="4.6" width="7.8" height="14.8" rx="1.6" fill="#0f172a"/><path d="M9.8 12h10.2m0 0-3.4-3.4M20.0 12l-3.4 3.4" stroke="#ef4444" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.8 12h10.2m0 0-3.4-3.4M20.0 12l-3.4 3.4" stroke="#fecaca" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    bolt: `<g class="si-twinkle"><polygon points="13.8,2.2 4.4,13.4 11.4,13.4 10.2,21.8 19.6,10.6 12.6,10.6" fill="#f59e0b" stroke="#fde68a" stroke-width="0.9" stroke-linejoin="round"/><polygon points="13.8,2.2 4.4,13.4 11.4,13.4 12.6,10.6" fill="#fef08a" fill-opacity="0.78"/></g>`,
-    volume: `<g class="si-pulse"><path d="M3.6 9.0h3.8l4.8-4.2v14.4L7.4 15.0H3.6a1.4 1.4 0 0 1-1.4-1.4v-3.2a1.4 1.4 0 0 1 1.4-1.4Z" fill="#2563eb"/><path d="M7.4 9.0 12.2 4.8v14.4L7.4 15.0V9.0Z" fill="#38bdf8"/><path d="M15.4 8.6a4.8 4.8 0 0 1 0 6.8" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/><path d="M18.6 5.6a9.0 9.0 0 0 1 0 12.8" stroke="#22d3ee" stroke-width="2.1" stroke-linecap="round"/></g>`,
-    volume_mute: `<g class="si-sheen"><path d="M3.6 9.0h3.8l4.8-4.2v14.4L7.4 15.0H3.6a1.4 1.4 0 0 1-1.4-1.4v-3.2a1.4 1.4 0 0 1 1.4-1.4Z" fill="#64748b"/><path d="M7.4 9.0 12.2 4.8v14.4L7.4 15.0V9.0Z" fill="#94a3b8"/><path d="M16.0 9.0l5.4 6.0M21.4 9.0l-5.4 6.0" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/></g>`,
-    scroll_down: `<g class="si-dip"><rect x="6.4" y="2.6" width="11.2" height="18.8" rx="5.6" fill="#065f46" stroke="#34d399" stroke-width="1.4"/><rect x="8.0" y="4.2" width="8.0" height="15.6" rx="4.0" fill="#0f172a"/><path d="M12 7.2v9.4m0 0-3.2-3.2M12 16.6l3.2-3.2" stroke="#34d399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    cube_3d: `<g class="si-orbit"><polygon points="12.0,2.4 20.6,7.2 12.0,12.0 3.4,7.2" fill="#a855f7"/><polygon points="3.4,7.2 12.0,12.0 12.0,21.6 3.4,16.8" fill="#2563eb"/><polygon points="20.6,7.2 12.0,12.0 12.0,21.6 20.6,16.8" fill="#06b6d4"/><path d="M12.0 2.4 20.6 7.2 12.0 12.0 3.4 7.2Z" stroke="#ede9fe" stroke-opacity="0.55" stroke-width="0.9"/></g>`,
-    fullscreen: `<g class="si-zoom"><rect x="6.8" y="6.8" width="10.4" height="10.4" rx="2.0" fill="#0f172a" fill-opacity="0.35" stroke="#a855f7" stroke-width="1.3"/><path d="M3.4 9.0V4.6a1.2 1.2 0 0 1 1.2-1.2H9.0M20.6 9.0V4.6a1.2 1.2 0 0 0-1.2-1.2H15.0M3.4 15.0v4.4a1.2 1.2 0 0 0 1.2 1.2H9.0M20.6 15.0v4.4a1.2 1.2 0 0 1-1.2 1.2H15.0" stroke="#22d3ee" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    window_vista: `<g class="si-sheen"><rect x="2.8" y="2.8" width="18.4" height="18.4" rx="2.6" fill="#0369a1"/><rect x="4.4" y="4.4" width="6.8" height="6.8" rx="1.2" fill="#7dd3fc"/><rect x="12.8" y="4.4" width="6.8" height="6.8" rx="1.2" fill="#fde68a"/><rect x="4.4" y="12.8" width="6.8" height="6.8" rx="1.2" fill="#38bdf8"/><rect x="12.8" y="12.8" width="6.8" height="6.8" rx="1.2" fill="#34d399"/><circle cx="16.2" cy="7.6" r="1.8" fill="#f59e0b"/></g>`,
-    lamp: `<g class="si-twinkle"><path d="M7.2 20.6h9.6M12 16.0v4.6" stroke="#94a3b8" stroke-width="2.3" stroke-linecap="round"/><path d="M5.4 14.0 8.2 4.6h7.6l2.8 9.4H5.4Z" fill="#f59e0b"/><path d="M8.2 4.6h7.6l1.4 4.7H6.8l1.4-4.7Z" fill="#fef08a" fill-opacity="0.72"/><rect x="10.2" y="14.0" width="3.6" height="2.4" rx="1.0" fill="#fbbf24"/></g>`,
-    pet: `<g class="si-pulse"><circle cx="6.2" cy="9.6" r="2.3" fill="#f59e0b"/><circle cx="9.8" cy="5.6" r="2.3" fill="#fbbf24"/><circle cx="14.2" cy="5.6" r="2.3" fill="#fbbf24"/><circle cx="17.8" cy="9.6" r="2.3" fill="#f59e0b"/><path d="M12.0 10.6c3.8 0 6.4 3.0 6.4 5.8 0 2.2-1.8 3.8-4.0 3.4-.9-.2-1.6-.6-2.4-.6s-1.5.4-2.4.6c-2.2.4-4.0-1.2-4.0-3.4 0-2.8 2.6-5.8 6.4-5.8Z" fill="#10b981"/><path d="M12.0 10.6c3.8 0 6.4 3.0 6.4 5.8 0 2.2-1.8 3.8-4.0 3.4-.9-.2-1.6-.6-2.4-.6v-8.6Z" fill="#059669"/></g>`,
-    coffee: `<g class="si-hover-lift"><path d="M17.2 10.0h1.6a3.0 3.0 0 0 1 0 6.0h-1.6" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round"/><path d="M4.0 8.6h13.2v6.6a5.4 5.4 0 0 1-5.4 5.4H9.4a5.4 5.4 0 0 1-5.4-5.4V8.6Z" fill="#d97706"/><path d="M4.0 8.6h13.2v2.4H4.0V8.6Z" fill="#fde68a" fill-opacity="0.58"/><path d="M7.6 3.6c-.8 1.2.8 2.0 0 3.2M10.8 2.8c-.8 1.2.8 2.0 0 3.2M14.0 3.6c-.8 1.2.8 2.0 0 3.2" stroke="#bae6fd" stroke-width="1.5" stroke-linecap="round"/></g>`,
-    mic: `<g class="si-pulse"><rect x="8.2" y="2.8" width="7.6" height="11.4" rx="3.8" fill="#ec4899"/><rect x="9.6" y="4.2" width="4.8" height="4.8" rx="2.4" fill="#fbcfe8" fill-opacity="0.55"/><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/><path d="M12 17.8v3.4M8.4 21.2h7.2" stroke="#94a3b8" stroke-width="2.2" stroke-linecap="round"/></g>`,
-    cursor: `<g class="si-nudge"><path d="M5.4 3.2 19.2 10.6l-6.0 1.8-2.0 6.8L5.4 3.2Z" fill="#6366f1" stroke="#e0e7ff" stroke-width="1.0" stroke-linejoin="round"/><path d="M13.2 12.4l5.4 5.4-1.8 1.8-5.4-5.4 1.8-1.8Z" fill="#fbbf24"/></g>`,
-    pen: `<g class="si-nudge"><path d="M16.8 2.8a2.8 2.8 0 0 1 4.0 4.0L12.6 15.0 7.6 16.4l1.4-5.0L16.8 2.8Z" fill="#3b82f6"/><path d="M4.2 19.8 10.6 13.4" stroke="#93c5fd" stroke-width="1.8" stroke-linecap="round"/><path d="M4.2 19.8l4.4-1.2-3.2-3.2-1.2 4.4Z" fill="#fbbf24"/></g>`,
-    highlighter: `<g class="si-sheen"><path d="M15.4 3.0 21.0 8.6l-8.8 8.8-5.6-5.6L15.4 3.0Z" fill="#eab308"/><path d="M14.2 4.2l5.6 5.6-2.2 2.2-5.6-5.6 2.2-2.2Z" fill="#f472b6"/><path d="M6.6 11.8l5.6 5.6-4.0 2.6-4.2-1.2 2.6-7.0Z" fill="#fef08a"/><rect x="3.2" y="19.6" width="17.6" height="2.0" rx="1.0" fill="#fde047"/></g>`,
-    eraser: `<g class="si-nudge"><path d="m14.8 3.6 5.6 5.6a2.0 2.0 0 0 1 0 2.8L12.0 20.4H6.2l-2.6-2.6a2.0 2.0 0 0 1 0-2.8L12.0 3.6a2.0 2.0 0 0 1 2.8 0Z" fill="#ec4899"/><path d="m9.2 9.2 5.6 5.6-2.8 2.8-5.6-5.6 2.8-2.8Z" fill="#f8fafc"/><path d="M12.0 20.4h8.6" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/></g>`,
-    undo: `<g class="si-orbit"><path d="M4.2 6.8v5.4h5.4" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.4 11.6A7.6 7.6 0 1 1 8.8 19.2" stroke="#06b6d4" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="12" r="2.0" fill="#fde047"/></g>`,
-    chev_first: `<g class="si-nudge"><rect x="4.8" y="5.0" width="2.8" height="14.0" rx="1.4" fill="#818cf8"/><path d="M18.2 5.4 11.2 12l7.0 6.6" stroke="#38bdf8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    chev_prev: `<g class="si-nudge"><path d="M15.6 5.0 8.4 12l7.2 7.0" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.6 5.0 8.4 12l7.2 7.0" stroke="#e0f2fe" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    chev_next: `<g class="si-nudge"><path d="M8.4 5.0 15.6 12l-7.2 7.0" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.4 5.0 15.6 12l-7.2 7.0" stroke="#e0f2fe" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    chev_last: `<g class="si-nudge"><path d="M5.8 5.4 12.8 12l-7.0 6.6" stroke="#38bdf8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="16.4" y="5.0" width="2.8" height="14.0" rx="1.4" fill="#818cf8"/></g>`
-    };
-    return m[key] || "";
-  }
+  // [c1_top, c2_mid, c3_deep, acc1, acc2, ink]
+  const PAL = {
+    home:      ["#5ec5ff", "#2563eb", "#1d4ed8", "#ffbe2e", "#ff4d6d", "#0b1942"],
+    folder:    ["#ffe066", "#ff9f1c", "#d97706", "#38d9ff", "#fff6c2", "#472104"],
+    layers:    ["#c77dff", "#7b2cbf", "#3c096c", "#00f5d4", "#ffbe0b", "#1c0436"],
+    chart:     ["#5ce1e6", "#00a6fb", "#00509d", "#ff4d6d", "#64ff9e", "#042240"],
+    shield:    ["#64ff9e", "#00d66c", "#009148", "#ffe600", "#38f9ff", "#04331b"],
+    settings:  ["#b892ff", "#7209b7", "#480ca8", "#00f5d4", "#ffd166", "#1e0542"],
+    search:    ["#67f3ff", "#00b4d8", "#0077b6", "#ff5c8a", "#ffd166", "#062c43"],
+    play:      ["#ff70a6", "#ff006e", "#b5179e", "#ffd166", "#00f5d4", "#3d0220"],
+    cloud:     ["#90e0ef", "#0096c7", "#023e8a", "#ffd166", "#ff5c8a", "#031e42"],
+    cpu:       ["#a7f34d", "#55b800", "#2f6f00", "#38f9ff", "#ffd166", "#163300"],
+    lock:      ["#ffe169", "#ff9f1c", "#cc5803", "#38f9ff", "#e2e8f0", "#3d1d02"],
+    palette:   ["#ff8fab", "#ff0054", "#9b2226", "#ffd166", "#00f5d4", "#3b0316"],
+    torrent:   ["#5ce1e6", "#00a6fb", "#1e40af", "#ff4d94", "#ffd166", "#062040"],
+    reader:    ["#64ff9e", "#00b86b", "#046c4e", "#ffe066", "#38bdf8", "#042c1d"],
+    launcher:  ["#a78bfa", "#6366f1", "#3730a3", "#ff9f1c", "#38f9ff", "#1a154d"],
+    music:     ["#ff70a6", "#e11d74", "#831843", "#00f5d4", "#ffd166", "#3b0520"],
+    tags:      ["#ffd166", "#f97316", "#b45309", "#ff4d6d", "#38bdf8", "#421a03"],
+    remote:    ["#60a5fa", "#2563eb", "#1e3a8a", "#34d399", "#fbbf24", "#091b42"],
+    archive:   ["#fde047", "#f59e0b", "#b45309", "#38bdf8", "#f8fafc", "#3e1d02"],
+    installer: ["#818cf8", "#4f46e5", "#312e81", "#34d399", "#ffd166", "#19154a"],
+    emulator:  ["#c084fc", "#7c3aed", "#4c1d95", "#38f9ff", "#ffbe0b", "#20084a"],
+    vpn:       ["#38f9ff", "#0284c7", "#075985", "#4dff88", "#ffd166", "#042840"],
+    minerva:   ["#c77dff", "#6d28d9", "#2e1065", "#ffe066", "#38f9ff", "#19063b"],
+    keys:      ["#fef08a", "#eab308", "#a16207", "#38f9ff", "#ff70a6", "#3a2302"],
+    terminal:  ["#64ff9e", "#059669", "#064e3b", "#ffe066", "#38f9ff", "#03261b"],
+    database:  ["#7dd3fc", "#0284c7", "#1e3a8a", "#34d399", "#ffd166", "#061d40"],
+    legal:     ["#6ee7b7", "#059669", "#065f46", "#ffd166", "#38bdf8", "#032a1f"],
+    bell:      ["#fde047", "#f97316", "#c2410c", "#ff4d6d", "#ffffff", "#421602"],
+    trash:     ["#ff8fa3", "#ef4444", "#991b1b", "#ffd166", "#cbd5e1", "#3c0707"],
+    sync:      ["#5eead4", "#0d9488", "#115e59", "#38bdf8", "#ffd166", "#042a28"],
+    download:  ["#56f0d1", "#00c2a8", "#00877a", "#ffd166", "#38bdf8", "#03302b"],
+    sparkles:  ["#f0abfc", "#c026d3", "#701a75", "#fde047", "#38f9ff", "#2e0632"],
+    books:         ["#818cf8", "#4f46e5", "#312e81", "#fbbf24", "#34d399", "#18144a"],
+    star:          ["#fef08a", "#fbbf24", "#d97706", "#ff70a6", "#ffffff", "#422006"],
+    bookmark:      ["#ff8fab", "#f43f5e", "#be123c", "#fde047", "#38bdf8", "#3d0614"],
+    clock:         ["#67e8f9", "#0ea5e9", "#0369a1", "#fbbf24", "#f8fafc", "#082f49"],
+    author:        ["#c084fc", "#7c3aed", "#4c1d95", "#38bdf8", "#fde047", "#1e0842"],
+    quote:         ["#5eead4", "#0d9488", "#115e59", "#fde047", "#38bdf8", "#042f2e"],
+    bookshelf:     ["#fdba74", "#d97706", "#78350f", "#38bdf8", "#c084fc", "#381804"],
+    guide:         ["#93c5fd", "#2563eb", "#1e3a8a", "#fde047", "#34d399", "#0b1a42"],
+    sidebar:       ["#7dd3fc", "#0284c7", "#075985", "#a78bfa", "#34d399", "#06213d"],
+    plus:          ["#6ee7b7", "#10b981", "#047857", "#fde047", "#38f9ff", "#022c22"],
+    menu:          ["#c4b5fd", "#6366f1", "#3730a3", "#38bdf8", "#34d399", "#16144a"],
+    sliders:       ["#a5b4fc", "#6366f1", "#3730a3", "#f43f5e", "#34d399", "#16154a"],
+    info:          ["#7dd3fc", "#0ea5e9", "#0369a1", "#fde047", "#ffffff", "#082a45"],
+    languages:     ["#67e8f9", "#0891b2", "#155e75", "#fbbf24", "#f472b6", "#062c3a"],
+    zoom_in:       ["#5eead4", "#14b8a6", "#0f766e", "#fde047", "#38bdf8", "#042c28"],
+    monitor:       ["#60a5fa", "#2563eb", "#1e3a8a", "#38f9ff", "#a78bfa", "#081b40"],
+    moon_star:     ["#c4b5fd", "#7c3aed", "#3b0764", "#fde047", "#38f9ff", "#1c0540"],
+    droplet:       ["#f9a8d4", "#ec4899", "#9d174d", "#38f9ff", "#fde047", "#3b0522"],
+    type_font:     ["#fcd34d", "#f59e0b", "#b45309", "#38bdf8", "#c084fc", "#401d03"],
+    activity:      ["#6ee7b7", "#10b981", "#065f46", "#38f9ff", "#fbbf24", "#022d20"],
+    upload:        ["#7dd3fc", "#0284c7", "#075985", "#34d399", "#fde047", "#05223d"],
+    server:        ["#93c5fd", "#3b82f6", "#1d4ed8", "#34d399", "#fbbf24", "#0a1c42"],
+    heart:         ["#fda4af", "#f43f5e", "#be123c", "#fde047", "#ffffff", "#3f0614"],
+    globe:         ["#5eead4", "#0284c7", "#1e3a8a", "#4ade80", "#fde047", "#05203b"],
+    external_link: ["#7dd3fc", "#3b82f6", "#1d4ed8", "#fde047", "#34d399", "#0a1d42"],
+    wrench:        ["#cbd5e1", "#64748b", "#334155", "#fbbf24", "#38bdf8", "#0f172a"],
+    target:        ["#fda4af", "#ef4444", "#b91c1c", "#ffffff", "#fbbf24", "#3c0707"],
+    copy:          ["#a5b4fc", "#6366f1", "#3730a3", "#38bdf8", "#fde047", "#17144a"],
+    link:          ["#67e8f9", "#06b6d4", "#0e7490", "#a78bfa", "#fde047", "#062c3b"],
+    file_doc:      ["#93c5fd", "#3b82f6", "#1e40af", "#fde047", "#34d399", "#0a1a42"],
+    view_grid:     ["#c4b5fd", "#8b5cf6", "#5b21b6", "#38bdf8", "#34d399", "#1f094a"],
+    view_table:    ["#7dd3fc", "#0ea5e9", "#0369a1", "#34d399", "#fbbf24", "#072842"],
+    view_compact:  ["#5eead4", "#14b8a6", "#0f766e", "#a78bfa", "#fbbf24", "#042c28"],
+    arrow_left:    ["#7dd3fc", "#2563eb", "#1e3a8a", "#38f9ff", "#fde047", "#091b42"],
+    arrow_right:   ["#6ee7b7", "#10b981", "#047857", "#38f9ff", "#fde047", "#042d20"],
+    close:         ["#fda4af", "#f43f5e", "#be123c", "#ffffff", "#fde047", "#3f0614"],
+    check_circle:  ["#6ee7b7", "#10b981", "#047857", "#fde047", "#ffffff", "#022c22"],
+    ban_circle:    ["#fda4af", "#ef4444", "#991b1b", "#fde047", "#ffffff", "#3c0707"],
+    edit:          ["#fde047", "#f59e0b", "#b45309", "#f43f5e", "#38bdf8", "#421e03"],
+    calendar:      ["#fda4af", "#e11d48", "#9f1239", "#38bdf8", "#fde047", "#3c0615"],
+    logout:        ["#fdba74", "#f97316", "#c2410c", "#fb7185", "#fde047", "#401603"],
+    bolt:          ["#fef08a", "#fbbf24", "#d97706", "#38f9ff", "#ffffff", "#422006"],
+    volume:        ["#7dd3fc", "#0ea5e9", "#0369a1", "#34d399", "#fde047", "#072642"],
+    volume_mute:   ["#cbd5e1", "#64748b", "#334155", "#f43f5e", "#fbbf24", "#0f172a"],
+    scroll_down:   ["#6ee7b7", "#0d9488", "#115e59", "#38f9ff", "#fde047", "#042c2a"],
+    cube_3d:       ["#c4b5fd", "#7c3aed", "#4c1d95", "#38f9ff", "#fbbf24", "#1d0747"],
+    fullscreen:    ["#67e8f9", "#06b6d4", "#0e7490", "#fbbf24", "#a78bfa", "#062a3a"],
+    window_vista:  ["#7dd3fc", "#0284c7", "#075985", "#fde047", "#34d399", "#06223d"],
+    lamp:          ["#fef08a", "#f59e0b", "#b45309", "#ffffff", "#fdba74", "#422006"],
+    pet:           ["#fdba74", "#ea580c", "#9a3412", "#fde047", "#f472b6", "#3c1504"],
+    coffee:        ["#d6a374", "#a16207", "#713f12", "#fde047", "#f8fafc", "#351a05"],
+    mic:           ["#c4b5fd", "#8b5cf6", "#5b21b6", "#f43f5e", "#38f9ff", "#1f084a"],
+    cursor:        ["#93c5fd", "#3b82f6", "#1d4ed8", "#fde047", "#ffffff", "#0b1a42"],
+    pen:           ["#c084fc", "#7c3aed", "#4c1d95", "#fbbf24", "#38f9ff", "#1f0745"],
+    highlighter:   ["#fef08a", "#eab308", "#a16207", "#f472b6", "#34d399", "#3d2602"],
+    eraser:        ["#f9a8d4", "#ec4899", "#be185d", "#38bdf8", "#f8fafc", "#3b0520"],
+    undo:          ["#7dd3fc", "#0ea5e9", "#0369a1", "#fbbf24", "#c084fc", "#062842"],
+    chev_first:    ["#7dd3fc", "#2563eb", "#1e3a8a", "#38f9ff", "#fde047", "#091c42"],
+    chev_prev:     ["#93c5fd", "#3b82f6", "#1e40af", "#38f9ff", "#fde047", "#0a1c42"],
+    chev_next:     ["#6ee7b7", "#10b981", "#047857", "#38f9ff", "#fde047", "#042d20"],
+    chev_last:     ["#5eead4", "#0d9488", "#115e59", "#38f9ff", "#fde047", "#042b29"]
+  };
 
-  function coreNeoEnamel(key, pal) {
-    const m = {
-    home: `<path d="M6 12.2 12 7l6 5.2v6.3h-4.2v-4h-3.6v4H6v-6.3Z" fill="#ffffff"/><path d="M5 12.2 12 6.2l7 6" stroke="${pal.a}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
-    folder: `<path d="M5.5 8.5A1.5 1.5 0 0 1 7 7h3.5l1.5 1.6H17a1.5 1.5 0 0 1 1.5 1.5v6.4A1.5 1.5 0 0 1 17 18H7a1.5 1.5 0 0 1-1.5-1.5v-8Z" fill="#ffffff"/><rect x="8" y="12.2" width="8" height="2" rx="1" fill="${pal.a}"/>`,
-    layers: `<path d="m12 6.2 6.8 3.4L12 13 5.2 9.6 12 6.2Z" fill="#ffffff"/><path d="m5.6 12.8 6.4 3.2 6.4-3.2M5.6 15.8 12 19l6.4-3.2" stroke="${pal.a}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chart: `<rect x="6" y="12.8" width="2.6" height="5.2" rx="0.9" fill="#ffffff"/><rect x="10.7" y="9.2" width="2.6" height="8.8" rx="0.9" fill="${pal.a}"/><rect x="15.4" y="6.8" width="2.6" height="11.2" rx="0.9" fill="#ffffff"/>`,
-    shield: `<path d="M12 5.6 6.8 7.8v4.2c0 3.4 2.2 6.1 5.2 7.1 3-1 5.2-3.7 5.2-7.1V7.8L12 5.6Z" fill="#ffffff"/><path d="m9.4 12.1 1.8 1.8 3.6-3.7" stroke="${pal.dark}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
-    settings: `<circle cx="12" cy="12" r="4.8" stroke="#ffffff" stroke-width="2.4" stroke-dasharray="3.2 2"/><circle cx="12" cy="12" r="2.2" fill="${pal.a}"/>`,
-    search: `<circle cx="10.8" cy="10.8" r="4.6" fill="#ffffff" fill-opacity="0.25" stroke="#ffffff" stroke-width="2.1"/><path d="m14.5 14.5 3.6 3.6" stroke="${pal.a}" stroke-width="2.4" stroke-linecap="round"/>`,
-    play: `<path d="M9 7.2 17.5 12 9 16.8V7.2Z" fill="#ffffff"/><circle cx="16.5" cy="7.2" r="1.4" fill="${pal.a}"/>`,
-    cloud: `<path d="M8 15.5H7.2a3 3 0 0 1-.3-6 4.2 4.2 0 0 1 8.2-.9 2.9 2.9 0 0 1 1.3 5.6" fill="#ffffff"/><path d="M12 11.8v6m0 0-2-2m2 2 2-2" stroke="${pal.a}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    cpu: `<rect x="7.5" y="7.5" width="9" height="9" rx="1.8" fill="#ffffff"/><rect x="10" y="10" width="4" height="4" rx="0.8" fill="${pal.a}"/><path d="M10 5v2.2M14 5v2.2M10 16.8V19M14 16.8V19M5 10h2.2M5 14h2.2M16.8 10H19M16.8 14H19" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>`,
-    lock: `<path d="M9 11V8.8a3 3 0 1 1 6 0V11" stroke="${pal.a}" stroke-width="2.1" stroke-linecap="round"/><rect x="6.8" y="10.8" width="10.4" height="7.6" rx="2" fill="#ffffff"/><circle cx="12" cy="14.5" r="1.3" fill="${pal.dark}"/>`,
-    palette: `<path d="M12 6a6 6 0 1 0 0 12h1a1.5 1.5 0 0 0 0-3h-.5a1.2 1.2 0 0 1 0-2.4H14a4 4 0 0 0 4-4A3.4 3.4 0 0 0 12 6Z" fill="#ffffff"/><circle cx="9.2" cy="11.2" r="1.1" fill="${pal.bg}"/><circle cx="11.4" cy="8.6" r="1.1" fill="${pal.a}"/><circle cx="14.5" cy="9.2" r="1.1" fill="#10b981"/>`,
-    books: `<rect x="6.0" y="7.0" width="3.0" height="9.4" rx="0.7" fill="#ffffff"/><rect x="10.5" y="5.8" width="3.0" height="10.6" rx="0.7" fill="${pal.a}"/><rect x="15.0" y="7.8" width="3.0" height="8.6" rx="0.7" fill="#ffffff"/><rect x="5.4" y="17.0" width="13.2" height="1.4" rx="0.7" fill="#ffffff"/>`,
-    star: `<polygon points="12.0,5.6 13.8,9.4 18.0,10.0 15.0,12.9 15.7,17.0 12.0,15.0 8.3,17.0 9.0,12.9 6.0,10.0 10.2,9.4" fill="#ffffff"/>`,
-    bookmark: `<path d="M7.6 5.6A1.4 1.4 0 0 1 9.0 4.2h6.0a1.4 1.4 0 0 1 1.4 1.4v14.2L12 16.6l-4.4 3.2V5.6Z" fill="#ffffff"/><path d="M12 8.0v4.4M9.8 10.2h4.4" stroke="${pal.dark}" stroke-width="1.9" stroke-linecap="round"/>`,
-    clock: `<circle cx="12" cy="12" r="6.2" fill="#ffffff"/><path d="M12 8.6v3.6l2.4 1.6" stroke="${pal.dark}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
-    author: `<circle cx="12" cy="8.8" r="2.8" fill="#ffffff"/><path d="M6.4 18.2c0-2.9 2.4-5.0 5.6-5.0s5.6 2.1 5.6 5.0H6.4Z" fill="#ffffff"/>`,
-    quote: `<rect x="6.2" y="6.2" width="11.6" height="11.6" rx="2.2" fill="#ffffff"/><path d="M8.6 9.6h6.8M8.6 12.2h6.8M8.6 14.8h4.2" stroke="${pal.dark}" stroke-width="1.6" stroke-linecap="round"/>`,
-    bookshelf: `<rect x="5.6" y="5.6" width="12.8" height="12.8" rx="1.6" fill="none" stroke="#ffffff" stroke-width="1.6"/><line x1="6" y1="12" x2="18" y2="12" stroke="${pal.a}" stroke-width="1.5"/><rect x="7.4" y="7.2" width="2.0" height="4.8" fill="#ffffff"/><rect x="10.4" y="7.8" width="2.0" height="4.2" fill="${pal.a}"/><rect x="7.4" y="13.4" width="2.2" height="4.4" fill="${pal.a}"/><rect x="10.6" y="14.0" width="2.0" height="3.8" fill="#ffffff"/>`,
-    guide: `<circle cx="12" cy="12" r="6.4" fill="#ffffff"/><circle cx="12" cy="8.6" r="1.0" fill="${pal.dark}"/><rect x="11.0" y="10.8" width="2.0" height="5.0" rx="1.0" fill="${pal.dark}"/>`,
-    sidebar: `<rect x="5.4" y="6.4" width="13.2" height="11.2" rx="1.8" fill="none" stroke="#ffffff" stroke-width="1.6"/><rect x="6.2" y="7.2" width="4.4" height="9.6" rx="1.0" fill="${pal.a}"/>`,
-    plus: `<path d="M12 6.8v10.4M6.8 12h10.4" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>`,
-    menu: `<path d="M7.0 8.2h10.0M7.0 12h10.0M7.0 15.8h10.0" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>`,
-    sliders: `<path d="M6.4 8.0h11.2M6.4 12.0h11.2M6.4 16.0h11.2" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/><circle cx="14.0" cy="8.0" r="1.8" fill="${pal.a}"/><circle cx="9.6" cy="12.0" r="1.8" fill="${pal.a}"/><circle cx="14.4" cy="16.0" r="1.8" fill="${pal.a}"/>`,
-    info: `<circle cx="12" cy="12" r="6.2" fill="#ffffff"/><circle cx="12" cy="8.6" r="1.0" fill="${pal.dark}"/><rect x="11.0" y="10.8" width="2.0" height="4.8" rx="1.0" fill="${pal.dark}"/>`,
-    languages: `<path d="M6.6 8.2h6.8M10.0 6.6v1.6M7.6 12.8c1.4-.6 2.8-2.0 3.6-4.0M13.2 17.4l2.4-5.4 2.4 5.4M14.1 15.6h3.0" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
-    zoom_in: `<circle cx="10.8" cy="10.8" r="4.6" fill="none" stroke="#ffffff" stroke-width="2.0"/><path d="M10.8 8.6v4.4M8.6 10.8h4.4" stroke="${pal.a}" stroke-width="1.8" stroke-linecap="round"/><path d="m14.4 14.4 3.4 3.4" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round"/>`,
-    monitor: `<rect x="5.6" y="6.2" width="12.8" height="8.8" rx="1.6" fill="#ffffff"/><path d="M9.0 17.6h6.0M12 15.0v2.6" stroke="${pal.a}" stroke-width="2.0" stroke-linecap="round"/>`,
-    moon_star: `<path d="M13.2 6.0a6.0 6.0 0 1 0 4.6 9.0 4.8 4.8 0 1 1-4.6-9.0Z" fill="#ffffff"/><circle cx="16.8" cy="7.4" r="1.3" fill="${pal.a}"/>`,
-    droplet: `<path d="M12 5.6c2.8 3.2 5.2 5.6 5.2 8.2a5.2 5.2 0 1 1-10.4 0c0-2.6 2.4-5.0 5.2-8.2Z" fill="#ffffff"/><circle cx="10.6" cy="14.2" r="1.1" fill="${pal.a}"/>`,
-    type_font: `<path d="M6.8 7.2h10.4M12 7.2v9.8M9.0 17.0h6.0" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round"/>`,
-    activity: `<path d="M5.6 12.2h2.8l1.8-4.2 2.8 8.4 2.0-5.2 1.2 1.0h2.2" stroke="#ffffff" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
-    upload: `<path d="M12 15.2V7.2m0 0-3.0 3.0M12 7.2l3.0 3.0" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.0 17.2h10.0" stroke="${pal.a}" stroke-width="2.1" stroke-linecap="round"/>`,
-    server: `<rect x="6.0" y="6.6" width="12.0" height="4.4" rx="1.2" fill="#ffffff"/><rect x="6.0" y="13.0" width="12.0" height="4.4" rx="1.2" fill="#ffffff"/><circle cx="8.6" cy="8.8" r="1.0" fill="${pal.a}"/><circle cx="8.6" cy="15.2" r="1.0" fill="${pal.dark}"/>`,
-    heart: `<path d="M12 18.0S6.2 14.2 6.2 10.2a3.1 3.1 0 0 1 5.8-1.6 3.1 3.1 0 0 1 5.8 1.6c0 4.0-5.8 7.8-5.8 7.8Z" fill="#ffffff"/>`,
-    globe: `<circle cx="12" cy="12" r="5.8" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M6.4 12h11.2M12 6.2c2.0 1.8 2.0 9.8 0 11.6M12 6.2c-2.0 1.8-2.0 9.8 0 11.6" stroke="${pal.a}" stroke-width="1.3"/>`,
-    external_link: `<path d="M10.4 7.2H7.0v9.8h9.8v-3.4" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.2 6.6h4.2v4.2M17.2 6.8l-5.6 5.6" stroke="${pal.a}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
-    wrench: `<path d="M14.4 6.4a3.6 3.6 0 0 0-3.4 4.8l-4.2 4.2a1.5 1.5 0 0 0 2.1 2.1l4.2-4.2a3.6 3.6 0 0 0 4.8-3.4l-2.0 2.0-2.0-2.0 2.0-2.0a3.6 3.6 0 0 0-1.5-1.5Z" fill="#ffffff"/>`,
-    target: `<circle cx="12" cy="12" r="6.0" fill="none" stroke="#ffffff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="${pal.a}" stroke-width="1.6"/><circle cx="12" cy="12" r="1.2" fill="#ffffff"/>`,
-    copy: `<rect x="6.6" y="6.6" width="7.2" height="8.4" rx="1.2" fill="none" stroke="${pal.a}" stroke-width="1.6"/><rect x="10.0" y="9.0" width="7.4" height="8.4" rx="1.2" fill="#ffffff"/>`,
-    link: `<path d="M10.0 13.8a3.0 3.0 0 0 0 4.2 0l2.2-2.2a3.0 3.0 0 0 0-4.2-4.2l-1.0 1.0M14.0 10.2a3.0 3.0 0 0 0-4.2 0l-2.2 2.2a3.0 3.0 0 0 0 4.2 4.2l1.0-1.0" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round"/>`,
-    file_doc: `<path d="M7.6 5.6h5.8l3.2 3.2v9.6H7.6V5.6Z" fill="#ffffff"/><path d="M9.6 11.4h4.8M9.6 14.2h4.8" stroke="${pal.dark}" stroke-width="1.6" stroke-linecap="round"/>`,
-    view_grid: `<rect x="6.2" y="6.2" width="4.8" height="4.8" rx="1.1" fill="#ffffff"/><rect x="13.0" y="6.2" width="4.8" height="4.8" rx="1.1" fill="${pal.a}"/><rect x="6.2" y="13.0" width="4.8" height="4.8" rx="1.1" fill="${pal.a}"/><rect x="13.0" y="13.0" width="4.8" height="4.8" rx="1.1" fill="#ffffff"/>`,
-    view_table: `<rect x="5.8" y="6.4" width="12.4" height="11.2" rx="1.4" fill="none" stroke="#ffffff" stroke-width="1.6"/><path d="M6.0 10.2h12.0M6.0 14.0h12.0M10.2 10.2v7.2" stroke="${pal.a}" stroke-width="1.5"/>`,
-    view_compact: `<circle cx="7.4" cy="8.2" r="1.2" fill="${pal.a}"/><path d="M10.2 8.2h6.8M10.2 12.0h6.8M10.2 15.8h6.8" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round"/><circle cx="7.4" cy="12.0" r="1.2" fill="${pal.a}"/><circle cx="7.4" cy="15.8" r="1.2" fill="${pal.a}"/>`,
-    arrow_left: `<path d="M16.2 12H8.0m0 0 3.6-3.6M8.0 12l3.6 3.6" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
-    arrow_right: `<path d="M7.8 12h8.2m0 0-3.6-3.6M16.0 12l-3.6 3.6" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
-    close: `<path d="M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>`,
-    check_circle: `<circle cx="12" cy="12" r="6.2" fill="#ffffff"/><path d="m9.2 12.2 2.0 2.0 3.8-4.0" stroke="${pal.dark}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
-    ban_circle: `<circle cx="12" cy="12" r="5.8" fill="none" stroke="#ffffff" stroke-width="2.0"/><path d="M8.0 8.0l8.0 8.0" stroke="${pal.a}" stroke-width="2.2" stroke-linecap="round"/>`,
-    edit: `<path d="M14.8 6.4a1.8 1.8 0 0 1 2.6 2.6L10.0 16.4l-3.4 1.0 1.0-3.4 7.2-7.6Z" fill="#ffffff"/>`,
-    calendar: `<rect x="6.0" y="7.2" width="12.0" height="10.8" rx="1.6" fill="#ffffff"/><path d="M6.0 10.6h12.0" stroke="${pal.dark}" stroke-width="1.6"/><path d="M9.0 5.6v2.8M15.0 5.6v2.8" stroke="${pal.a}" stroke-width="1.8" stroke-linecap="round"/>`,
-    logout: `<path d="M10.8 6.6H7.0v10.8h3.8" stroke="#ffffff" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.8 12h6.8m0 0-2.8-2.8M17.6 12l-2.8 2.8" stroke="${pal.a}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
-    bolt: `<polygon points="13.4,5.4 7.2,12.8 11.6,12.8 10.6,18.6 16.8,11.2 12.4,11.2" fill="#ffffff"/>`,
-    volume: `<path d="M6.6 10.0h2.6l3.4-3.0v10.0L9.2 14.0H6.6v-4.0Z" fill="#ffffff"/><path d="M15.0 9.4a3.4 3.4 0 0 1 0 5.2M17.2 7.2a6.4 6.4 0 0 1 0 9.6" stroke="${pal.a}" stroke-width="1.7" stroke-linecap="round"/>`,
-    volume_mute: `<path d="M6.4 10.0h2.4l3.2-2.8v9.6L8.8 14.0H6.4v-4.0Z" fill="#ffffff"/><path d="M14.4 9.8l4.0 4.4M18.4 9.8l-4.0 4.4" stroke="${pal.a}" stroke-width="2.0" stroke-linecap="round"/>`,
-    scroll_down: `<rect x="8.2" y="5.6" width="7.6" height="12.8" rx="3.8" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M12 8.6v6.2m0 0-2.2-2.2M12 14.8l2.2-2.2" stroke="${pal.a}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
-    cube_3d: `<polygon points="12.0,5.6 17.6,8.8 12.0,12.0 6.4,8.8" fill="#ffffff"/><polygon points="6.4,8.8 12.0,12.0 12.0,18.4 6.4,15.2" fill="${pal.a}" fill-opacity="0.82"/><polygon points="17.6,8.8 12.0,12.0 12.0,18.4 17.6,15.2" fill="#ffffff" fill-opacity="0.68"/>`,
-    fullscreen: `<path d="M6.4 10.0V6.8h3.2M17.6 10.0V6.8h-3.2M6.4 14.0v3.2h3.2M17.6 14.0v3.2h-3.2" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
-    window_vista: `<rect x="6.0" y="6.0" width="12.0" height="12.0" rx="1.6" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M12 6.0v12.0M6.0 12h12.0" stroke="${pal.a}" stroke-width="1.7"/>`,
-    lamp: `<path d="M8.6 17.8h6.8M12 14.2v3.6" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round"/><path d="M7.6 13.6 9.6 6.8h4.8l2.0 6.8H7.6Z" fill="#ffffff"/>`,
-    pet: `<circle cx="8.2" cy="10.2" r="1.5" fill="${pal.a}"/><circle cx="10.8" cy="7.4" r="1.5" fill="#ffffff"/><circle cx="13.2" cy="7.4" r="1.5" fill="#ffffff"/><circle cx="15.8" cy="10.2" r="1.5" fill="${pal.a}"/><ellipse cx="12" cy="14.6" rx="4.0" ry="3.2" fill="#ffffff"/>`,
-    coffee: `<path d="M6.4 9.0h8.8v4.8a3.8 3.8 0 0 1-3.8 3.8h-1.2a3.8 3.8 0 0 1-3.8-3.8V9.0Z" fill="#ffffff"/><path d="M15.2 10.0h1.2a2.0 2.0 0 0 1 0 4.0h-1.2" stroke="${pal.a}" stroke-width="1.8" stroke-linecap="round"/>`,
-    mic: `<rect x="9.6" y="5.8" width="4.8" height="7.6" rx="2.4" fill="#ffffff"/><path d="M7.6 11.4a4.4 4.4 0 0 0 8.8 0M12 15.8v2.6M9.6 18.4h4.8" stroke="${pal.a}" stroke-width="1.8" stroke-linecap="round"/>`,
-    cursor: `<path d="M7.4 5.8 16.8 11.0l-4.0 1.2-1.4 4.8L7.4 5.8Z" fill="#ffffff"/>`,
-    pen: `<path d="M15.2 6.0a2.0 2.0 0 0 1 2.8 2.8L11.6 15.2l-4.4 1.2 1.2-4.4 6.8-6.0Z" fill="#ffffff"/><path d="M6.6 17.4l2.8-.8-2.0-2.0-.8 2.8Z" fill="${pal.a}"/>`,
-    highlighter: `<path d="M14.4 6.2l3.8 3.8-6.2 6.2-3.8-3.8 6.2-6.2Z" fill="#ffffff"/><path d="M6.2 17.8h11.6" stroke="${pal.a}" stroke-width="2.0" stroke-linecap="round"/>`,
-    eraser: `<path d="m14.0 6.4 3.8 3.8-6.2 6.2H7.6l-1.4-1.4 7.8-8.6Z" fill="#ffffff"/><path d="M10.4 16.4h7.4" stroke="${pal.a}" stroke-width="2.0" stroke-linecap="round"/>`,
-    undo: `<path d="M6.8 8.2v3.8h3.8" stroke="${pal.a}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.6 11.6a5.2 5.2 0 1 1 2.0 5.4" stroke="#ffffff" stroke-width="2.0" stroke-linecap="round"/>`,
-    chev_first: `<path d="M7.4 7.6v8.8" stroke="${pal.a}" stroke-width="2.2" stroke-linecap="round"/><path d="M16.2 7.8 11.0 12l5.2 4.2" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_prev: `<path d="M14.4 7.4 9.4 12l5.0 4.6" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_next: `<path d="M9.6 7.4 14.6 12l-5.0 4.6" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_last: `<path d="M7.8 7.8 13.0 12l-5.2 4.2" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.6 7.6v8.8" stroke="${pal.a}" stroke-width="2.2" stroke-linecap="round"/>`
-    };
-    return m[key] || "";
-  }
-
-  function coreVectorInk(key) {
-    const ink = "#0f172a";
-    const m = {
-    home: `<path d="M4.5 11 12 4.5 19.5 11v9.5h-15V11Z" fill="#60a5fa" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><path d="M2.5 11.5 12 3.2l9.5 8.3" stroke="#f97316" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 11.5 12 3.2l9.5 8.3" stroke="${ink}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="9.5" y="13.5" width="5" height="7" rx="1" fill="#fbbf24" stroke="${ink}" stroke-width="1.4"/><circle cx="12" cy="9.5" r="1.8" fill="#fef08a" stroke="${ink}" stroke-width="1.2"/>`,
-    folder: `<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-12Z" fill="#fbbf24" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><rect x="6" y="7.8" width="12" height="4.2" rx="1" fill="#ffffff" stroke="${ink}" stroke-width="1.2"/><path d="M3 10.5h18v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-8Z" fill="#fb923c" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="15" r="1.4" fill="#38bdf8" stroke="${ink}" stroke-width="1.1"/><path d="M11.5 15h6" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>`,
-    layers: `<path d="m12 14.5 9-4.5-9-4.5-9 4.5 9 4.5Z" fill="#34d399" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><path d="m12 19 9-4.5-9-4.5-9 4.5 9 4.5Z" fill="#38bdf8" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><path d="m12 11 9-4.5L12 2 3 6.5 12 11Z" fill="#c084fc" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="6.5" r="1.5" fill="#fde047" stroke="${ink}" stroke-width="1"/>`,
-    chart: `<rect x="3" y="4" width="18" height="16" rx="2.6" fill="#f8fafc" stroke="${ink}" stroke-width="1.5"/><rect x="5.5" y="12.5" width="3" height="5.5" fill="#38bdf8" stroke="${ink}" stroke-width="1.2"/><rect x="10.5" y="9" width="3" height="9" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><rect x="15.5" y="6.5" width="3" height="11.5" fill="#34d399" stroke="${ink}" stroke-width="1.2"/><path d="M5.5 10.5 11.5 6.5l5.5 2" stroke="#f43f5e" stroke-width="1.8" stroke-linecap="round"/>`,
-    shield: `<path d="M12 2.8 4.5 6v5.5c0 4.8 3.2 8.7 7.5 10 4.3-1.3 7.5-5.2 7.5-10V6L12 2.8Z" fill="#34d399" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 2.8v18.7c4.3-1.3 7.5-5.2 7.5-10V6L12 2.8Z" fill="#10b981" stroke="${ink}" stroke-width="1.2" stroke-linejoin="round"/><path d="m8.5 12 2.4 2.4 4.8-5" stroke="#fde047" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-    settings: `<circle cx="12" cy="12" r="8.2" fill="#818cf8" stroke="${ink}" stroke-width="1.5"/><circle cx="12" cy="12" r="4.6" fill="#fbbf24" stroke="${ink}" stroke-width="1.4"/><circle cx="12" cy="12" r="1.8" fill="#ffffff" stroke="${ink}" stroke-width="1.2"/><circle cx="12" cy="5.5" r="1.2" fill="#34d399"/><circle cx="18.5" cy="12" r="1.2" fill="#f43f5e"/><circle cx="12" cy="18.5" r="1.2" fill="#38bdf8"/><circle cx="5.5" cy="12" r="1.2" fill="#fde047"/>`,
-    search: `<path d="m15 15 5.8 5.8-2 2-5.8-5.8 2-2Z" fill="#fb923c" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><circle cx="10.5" cy="10.5" r="7" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><circle cx="10.5" cy="10.5" r="4.5" fill="#e0f2fe" stroke="${ink}" stroke-width="1.2"/><circle cx="8.8" cy="8.8" r="1.2" fill="#ffffff"/>`,
-    play: `<circle cx="12" cy="12" r="9" fill="#f472b6" stroke="${ink}" stroke-width="1.5"/><path d="M9.5 7.5 17 12l-7.5 4.5v-9Z" fill="#fde047" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/>`,
-    cloud: `<path d="M6.8 16.5H5.8a4 4 0 0 1-.4-8 5.4 5.4 0 0 1 10.6-1.1 3.7 3.7 0 0 1 1.7 7.1H17" fill="#38bdf8" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="16.2" r="4.5" fill="#34d399" stroke="${ink}" stroke-width="1.4"/><path d="M12 13.8v4.6m0 0-1.9-1.9M12 18.4l1.9-1.9" stroke="${ink}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`,
-    cpu: `<path d="M9 2.5v3M15 2.5v3M9 18.5v3M15 18.5v3M2.5 9h3M2.5 15h3M18.5 9h3M18.5 15h3" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/><rect x="5.5" y="5.5" width="13" height="13" rx="2.2" fill="#a3e635" stroke="${ink}" stroke-width="1.5"/><rect x="8.8" y="8.8" width="6.4" height="6.4" rx="1" fill="#38bdf8" stroke="${ink}" stroke-width="1.3"/><circle cx="12" cy="12" r="1.3" fill="#fde047"/>`,
-    lock: `<path d="M8 10.5V7.8a4 4 0 1 1 8 0v2.7" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round"/><rect x="4.5" y="10" width="15" height="11" rx="2.5" fill="#fbbf24" stroke="${ink}" stroke-width="1.5"/><rect x="7" y="12.5" width="10" height="6" rx="1.2" fill="#38bdf8" stroke="${ink}" stroke-width="1.2"/><circle cx="12" cy="15.5" r="1.4" fill="${ink}"/>`,
-    palette: `<path d="M12 3a9 9 0 1 0 0 18h1.5a2.1 2.1 0 0 0 0-4.2h-.7a1.6 1.6 0 0 1 0-3.2H15a5.6 5.6 0 0 0 5.6-5.6A4.5 4.5 0 0 0 12 3Z" fill="#fde68a" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="7.8" cy="11" r="1.7" fill="#ef4444" stroke="${ink}" stroke-width="1.1"/><circle cx="10.8" cy="7.2" r="1.7" fill="#3b82f6" stroke="${ink}" stroke-width="1.1"/><circle cx="15.2" cy="7.8" r="1.7" fill="#10b981" stroke="${ink}" stroke-width="1.1"/><circle cx="8.5" cy="15.4" r="1.5" fill="#a855f7" stroke="${ink}" stroke-width="1.1"/>`,
-    books: `<rect x="3.5" y="5.2" width="4.6" height="12.6" rx="1" fill="#60a5fa" stroke="${ink}" stroke-width="1.4"/><rect x="9.7" y="3.8" width="4.6" height="14.0" rx="1" fill="#c084fc" stroke="${ink}" stroke-width="1.4"/><rect x="15.9" y="6.4" width="4.6" height="11.4" rx="1" fill="#34d399" stroke="${ink}" stroke-width="1.4"/><rect x="2.8" y="18.2" width="18.4" height="2.2" rx="1" fill="#fbbf24" stroke="${ink}" stroke-width="1.3"/>`,
-    star: `<polygon points="12.0,3.2 14.8,8.9 21.0,9.8 16.5,14.2 17.6,20.4 12.0,17.4 6.4,20.4 7.5,14.2 3.0,9.8 9.2,8.9" fill="#fde047" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`,
-    bookmark: `<path d="M5.8 4.4A1.8 1.8 0 0 1 7.6 2.6h8.8a1.8 1.8 0 0 1 1.8 1.8v16.8L12 16.8l-6.2 4.4V4.4Z" fill="#38bdf8" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 7.2v5.6M9.2 10.0h5.6" stroke="#fde047" stroke-width="2.1" stroke-linecap="round"/>`,
-    clock: `<circle cx="12" cy="12" r="9.0" fill="#fbbf24" stroke="${ink}" stroke-width="1.5"/><circle cx="12" cy="12" r="6.4" fill="#fef9c3" stroke="${ink}" stroke-width="1.3"/><path d="M12 7.6v4.4l3.2 2.2" stroke="${ink}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
-    author: `<circle cx="12" cy="7.6" r="4.0" fill="#fde047" stroke="${ink}" stroke-width="1.5"/><path d="M4.2 20.0c0-4.0 3.4-6.8 7.8-6.8s7.8 2.8 7.8 6.8v.8H4.2v-.8Z" fill="#c084fc" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`,
-    quote: `<rect x="3.5" y="3.8" width="17.0" height="16.4" rx="2.8" fill="#2dd4bf" stroke="${ink}" stroke-width="1.5"/><path d="M7.6 9.0h8.8M7.6 12.2h8.8M7.6 15.4h5.6" stroke="#ffffff" stroke-width="2.0" stroke-linecap="round"/>`,
-    bookshelf: `<rect x="3.0" y="3.0" width="18.0" height="18.0" rx="2.4" fill="#fef3c7" stroke="${ink}" stroke-width="1.5"/><line x1="3.4" y1="12" x2="20.6" y2="12" stroke="${ink}" stroke-width="1.8"/><rect x="5.2" y="4.8" width="3.0" height="6.8" fill="#c084fc" stroke="${ink}" stroke-width="1.2"/><rect x="9.4" y="5.6" width="3.0" height="6.0" fill="#38bdf8" stroke="${ink}" stroke-width="1.2"/><rect x="13.6" y="4.6" width="3.0" height="7.0" fill="#34d399" stroke="${ink}" stroke-width="1.2"/><rect x="5.2" y="13.4" width="3.4" height="6.2" fill="#fb7185" stroke="${ink}" stroke-width="1.2"/><rect x="9.8" y="14.2" width="3.0" height="5.4" fill="#60a5fa" stroke="${ink}" stroke-width="1.2"/>`,
-    guide: `<circle cx="12" cy="12" r="9.0" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><circle cx="12" cy="7.5" r="1.4" fill="#fde047" stroke="${ink}" stroke-width="1.0"/><rect x="10.6" y="10.4" width="2.8" height="7.0" rx="1.2" fill="#ffffff" stroke="${ink}" stroke-width="1.1"/>`,
-    sidebar: `<rect x="2.8" y="4.2" width="18.4" height="15.6" rx="2.4" fill="#e0f2fe" stroke="${ink}" stroke-width="1.5"/><rect x="3.2" y="4.6" width="6.2" height="14.8" rx="1.8" fill="#60a5fa" stroke="${ink}" stroke-width="1.4"/><path d="M12.2 9.0h6.0M12.2 12.2h6.0M12.2 15.4h4.0" stroke="${ink}" stroke-width="1.6" stroke-linecap="round"/>`,
-    plus: `<path d="M12 4.6v14.8M4.6 12h14.8" stroke="${ink}" stroke-width="4.8" stroke-linecap="round"/><path d="M12 4.6v14.8M4.6 12h14.8" stroke="#34d399" stroke-width="2.8" stroke-linecap="round"/>`,
-    menu: `<rect x="3.8" y="5.0" width="16.4" height="2.8" rx="1.4" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><rect x="3.8" y="10.6" width="16.4" height="2.8" rx="1.4" fill="#c084fc" stroke="${ink}" stroke-width="1.2"/><rect x="3.8" y="16.2" width="16.4" height="2.8" rx="1.4" fill="#38bdf8" stroke="${ink}" stroke-width="1.2"/>`,
-    sliders: `<path d="M4 6.5h16M4 12h16M4 17.5h16" stroke="${ink}" stroke-width="3.6" stroke-linecap="round"/><path d="M4 6.5h16M4 12h16M4 17.5h16" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"/><circle cx="14.5" cy="6.5" r="2.6" fill="#38bdf8" stroke="${ink}" stroke-width="1.4"/><circle cx="9.2" cy="12" r="2.6" fill="#fbbf24" stroke="${ink}" stroke-width="1.4"/><circle cx="15.4" cy="17.5" r="2.6" fill="#34d399" stroke="${ink}" stroke-width="1.4"/>`,
-    info: `<circle cx="12" cy="12" r="9.0" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><circle cx="12" cy="7.5" r="1.4" fill="#fde047" stroke="${ink}" stroke-width="1.0"/><rect x="10.6" y="10.4" width="2.8" height="7.0" rx="1.2" fill="#ffffff" stroke="${ink}" stroke-width="1.1"/>`,
-    languages: `<rect x="2.8" y="3.8" width="11.8" height="10.2" rx="2.4" fill="#38bdf8" stroke="${ink}" stroke-width="1.4"/><path d="M5.6 7.4h6.2M8.7 6.0v1.4M6.6 11.4c1.4-.8 2.8-2.2 3.6-4.0" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/><rect x="9.4" y="10.0" width="11.8" height="10.2" rx="2.4" fill="#c084fc" stroke="${ink}" stroke-width="1.4"/><path d="m12.8 18.0 2.5-5.4 2.5 5.4M13.8 16.0h3.0" stroke="#fef08a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
-    zoom_in: `<path d="m15 15 5.6 5.6-2 2-5.6-5.6 2-2Z" fill="#fbbf24" stroke="${ink}" stroke-width="1.3"/><circle cx="10.5" cy="10.5" r="7.0" fill="#2dd4bf" stroke="${ink}" stroke-width="1.5"/><path d="M10.5 7.8v5.4M7.8 10.5h5.4" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>`,
-    monitor: `<rect x="3.0" y="3.8" width="18.0" height="12.6" rx="2.4" fill="#818cf8" stroke="${ink}" stroke-width="1.5"/><rect x="5.0" y="5.8" width="14.0" height="8.6" rx="1.2" fill="#38bdf8" stroke="${ink}" stroke-width="1.1"/><path d="M8.4 19.8h7.2M12 16.4v3.4" stroke="${ink}" stroke-width="3.4" stroke-linecap="round"/><path d="M8.4 19.8h7.2M12 16.4v3.4" stroke="#cbd5e1" stroke-width="1.5" stroke-linecap="round"/>`,
-    moon_star: `<path d="M13.2 3.0a9.0 9.0 0 1 0 7.4 13.2 7.2 7.2 0 1 1-7.4-13.2Z" fill="#fbbf24" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><polygon points="18.2,4.4 19.0,6.6 21.2,7.4 19.0,8.2 18.2,10.4 17.4,8.2 15.2,7.4 17.4,6.6" fill="#fde047" stroke="${ink}" stroke-width="1.0"/>`,
-    droplet: `<path d="M12 3.0c3.6 4.2 7.0 7.6 7.0 11.4a7.0 7.0 0 1 1-14.0 0c0-3.8 3.4-7.2 7.0-11.4Z" fill="#f472b6" stroke="${ink}" stroke-width="1.5"/><path d="M8.8 13.8a3.2 3.2 0 0 0 2.8 3.6" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>`,
-    type_font: `<path d="M4.2 4.2h15.6v3.4H14.2v12.2H9.8V7.6H4.2V4.2Z" fill="#fb923c" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><rect x="7.4" y="18.4" width="9.2" height="2.4" rx="1.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/>`,
-    activity: `<rect x="3.0" y="3.8" width="18.0" height="16.4" rx="3.0" fill="#a7f3d0" stroke="${ink}" stroke-width="1.5"/><path d="M5.0 12.2h3.0l2.0-5.0 3.0 9.6 2.4-6.0 1.2 1.4h2.4" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    upload: `<path d="M4.8 16.0v2.4a1.8 1.8 0 0 0 1.8 1.8h10.8a1.8 1.8 0 0 0 1.8-1.8V16.0" stroke="${ink}" stroke-width="3.8" stroke-linecap="round"/><path d="M4.8 16.0v2.4a1.8 1.8 0 0 0 1.8 1.8h10.8a1.8 1.8 0 0 0 1.8-1.8V16.0" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"/><path d="M12 15.0V4.8m0 0L7.6 9.2M12 4.8l4.4 4.4" stroke="${ink}" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 15.0V4.8m0 0L7.6 9.2M12 4.8l4.4 4.4" stroke="#34d399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-    server: `<rect x="3.0" y="3.6" width="18.0" height="7.2" rx="2.0" fill="#818cf8" stroke="${ink}" stroke-width="1.5"/><circle cx="7.0" cy="7.2" r="1.4" fill="#34d399" stroke="${ink}" stroke-width="0.9"/><rect x="3.0" y="13.2" width="18.0" height="7.2" rx="2.0" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><circle cx="7.0" cy="16.8" r="1.4" fill="#fbbf24" stroke="${ink}" stroke-width="0.9"/>`,
-    heart: `<path d="M12 20.4S3.6 15.0 3.6 9.0A4.6 4.6 0 0 1 12 6.2a4.6 4.6 0 0 1 8.4 2.8c0 6.0-8.4 11.4-8.4 11.4Z" fill="#fb7185" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8.6" cy="8.6" r="1.6" fill="#ffffff" fill-opacity="0.72"/>`,
-    globe: `<circle cx="12" cy="12" r="8.8" fill="#2dd4bf" stroke="${ink}" stroke-width="1.5"/><path d="M3.4 12h17.2M12 3.2c2.6 2.4 2.6 15.2 0 17.6M12 3.2c-2.6 2.4-2.6 15.2 0 17.6" stroke="${ink}" stroke-width="1.3"/>`,
-    external_link: `<rect x="3.4" y="5.8" width="14.6" height="14.6" rx="2.6" fill="#e0f2fe" stroke="${ink}" stroke-width="1.5"/><path d="M13.6 3.8h6.6v6.6M20.0 4.0l-9.2 9.2" stroke="${ink}" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.6 3.8h6.6v6.6M20.0 4.0l-9.2 9.2" stroke="#34d399" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
-    wrench: `<path d="M15.4 3.6a5.2 5.2 0 0 0-4.9 6.8l-6.2 6.2a2.1 2.1 0 0 0 3.0 3.0l6.2-6.2a5.2 5.2 0 0 0 6.8-4.9l-2.8 2.8-2.6-.6-.6-2.6 2.8-2.8a5.2 5.2 0 0 0-1.7-1.7Z" fill="#2dd4bf" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`,
-    target: `<circle cx="12" cy="12" r="9.0" fill="#fb923c" stroke="${ink}" stroke-width="1.5"/><circle cx="12" cy="12" r="5.6" fill="#f8fafc" stroke="${ink}" stroke-width="1.4"/><circle cx="12" cy="12" r="2.4" fill="#ef4444" stroke="${ink}" stroke-width="1.2"/>`,
-    copy: `<rect x="3.4" y="3.4" width="11.8" height="13.8" rx="2.2" fill="#c084fc" stroke="${ink}" stroke-width="1.4"/><rect x="8.8" y="6.8" width="11.8" height="13.8" rx="2.2" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><path d="M11.6 11.4h6.2M11.6 15.0h6.2" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>`,
-    link: `<rect x="2.8" y="8.8" width="11.0" height="6.4" rx="3.2" transform="rotate(-35 8.5 12)" fill="none" stroke="${ink}" stroke-width="4.0"/><rect x="2.8" y="8.8" width="11.0" height="6.4" rx="3.2" transform="rotate(-35 8.5 12)" fill="none" stroke="#38bdf8" stroke-width="2.2"/><rect x="10.2" y="8.8" width="11.0" height="6.4" rx="3.2" transform="rotate(-35 15.5 12)" fill="none" stroke="${ink}" stroke-width="4.0"/><rect x="10.2" y="8.8" width="11.0" height="6.4" rx="3.2" transform="rotate(-35 15.5 12)" fill="none" stroke="#2dd4bf" stroke-width="2.2"/>`,
-    file_doc: `<path d="M5.4 3.4A1.8 1.8 0 0 1 7.2 2.0h6.8l4.8 4.8v13.4a1.8 1.8 0 0 1-1.8 1.8H7.2a1.8 1.8 0 0 1-1.8-1.8V3.4Z" fill="#e0e7ff" stroke="${ink}" stroke-width="1.5"/><path d="M14.0 2.0l4.8 4.8H14.0V2.0Z" fill="#818cf8" stroke="${ink}" stroke-width="1.3"/><path d="M8.4 11.2h7.2M8.4 14.8h7.2M8.4 18.2h4.6" stroke="${ink}" stroke-width="1.7" stroke-linecap="round"/>`,
-    view_grid: `<rect x="3.4" y="3.4" width="7.4" height="7.4" rx="1.8" fill="#c084fc" stroke="${ink}" stroke-width="1.4"/><rect x="13.2" y="3.4" width="7.4" height="7.4" rx="1.8" fill="#38bdf8" stroke="${ink}" stroke-width="1.4"/><rect x="3.4" y="13.2" width="7.4" height="7.4" rx="1.8" fill="#34d399" stroke="${ink}" stroke-width="1.4"/><rect x="13.2" y="13.2" width="7.4" height="7.4" rx="1.8" fill="#fbbf24" stroke="${ink}" stroke-width="1.4"/>`,
-    view_table: `<rect x="3.0" y="3.8" width="18.0" height="16.4" rx="2.4" fill="#f8fafc" stroke="${ink}" stroke-width="1.5"/><rect x="3.4" y="4.2" width="17.2" height="4.4" rx="1.8" fill="#38bdf8" stroke="${ink}" stroke-width="1.2"/><path d="M3.4 12.6h17.2M3.4 16.4h17.2M9.8 8.6v11.2" stroke="${ink}" stroke-width="1.4"/>`,
-    view_compact: `<circle cx="5.0" cy="6.6" r="2.0" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><rect x="9.0" y="5.0" width="11.6" height="3.2" rx="1.6" fill="#38bdf8" stroke="${ink}" stroke-width="1.2"/><circle cx="5.0" cy="12.0" r="2.0" fill="#c084fc" stroke="${ink}" stroke-width="1.2"/><rect x="9.0" y="10.4" width="11.6" height="3.2" rx="1.6" fill="#818cf8" stroke="${ink}" stroke-width="1.2"/><circle cx="5.0" cy="17.4" r="2.0" fill="#34d399" stroke="${ink}" stroke-width="1.2"/><rect x="9.0" y="15.8" width="11.6" height="3.2" rx="1.6" fill="#2dd4bf" stroke="${ink}" stroke-width="1.2"/>`,
-    arrow_left: `<circle cx="12" cy="12" r="9.0" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><path d="M16.2 12H8.0m0 0 3.6-3.6M8.0 12l3.6 3.6" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
-    arrow_right: `<circle cx="12" cy="12" r="9.0" fill="#34d399" stroke="${ink}" stroke-width="1.5"/><path d="M7.8 12h8.2m0 0-3.6-3.6M16.0 12l-3.6 3.6" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
-    close: `<circle cx="12" cy="12" r="9.0" fill="#fb7185" stroke="${ink}" stroke-width="1.5"/><path d="M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>`,
-    check_circle: `<circle cx="12" cy="12" r="9.0" fill="#34d399" stroke="${ink}" stroke-width="1.5"/><path d="m8.0 12.2 2.8 2.8 5.2-5.4" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
-    ban_circle: `<circle cx="12" cy="12" r="9.0" fill="#fb7185" stroke="${ink}" stroke-width="1.5"/><circle cx="12" cy="12" r="5.6" fill="#f8fafc" stroke="${ink}" stroke-width="1.3"/><path d="M8.0 8.0l8.0 8.0" stroke="#e11d48" stroke-width="2.6" stroke-linecap="round"/>`,
-    edit: `<path d="M16.2 3.4a2.4 2.4 0 0 1 3.4 3.4L9.4 17.0 4.2 18.8l1.8-5.2L16.2 3.4Z" fill="#fbbf24" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><path d="M14.2 5.4l3.4 3.4" stroke="#fb7185" stroke-width="2.4"/>`,
-    calendar: `<rect x="3.0" y="4.8" width="18.0" height="16.0" rx="2.6" fill="#f8fafc" stroke="${ink}" stroke-width="1.5"/><path d="M3.0 7.4a2.6 2.6 0 0 1 2.6-2.6h12.8a2.6 2.6 0 0 1 2.6 2.6v3.0H3.0V7.4Z" fill="#38bdf8" stroke="${ink}" stroke-width="1.3"/><rect x="7.0" y="2.6" width="2.4" height="4.2" rx="1.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.1"/><rect x="14.6" y="2.6" width="2.4" height="4.2" rx="1.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.1"/><rect x="6.4" y="13.0" width="3.0" height="2.4" fill="#34d399"/><rect x="10.5" y="13.0" width="3.0" height="2.4" fill="#c084fc"/><rect x="14.6" y="13.0" width="3.0" height="2.4" fill="#fb7185"/>`,
-    logout: `<rect x="3.4" y="3.6" width="10.2" height="16.8" rx="2.4" fill="#cbd5e1" stroke="${ink}" stroke-width="1.5"/><path d="M9.6 12h10.2m0 0-3.4-3.4M19.8 12l-3.4 3.4" stroke="${ink}" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.6 12h10.2m0 0-3.4-3.4M19.8 12l-3.4 3.4" stroke="#fb7185" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    bolt: `<polygon points="13.8,2.6 4.8,13.2 11.4,13.2 10.2,21.4 19.2,10.8 12.6,10.8" fill="#fde047" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`,
-    volume: `<path d="M3.8 9.0h3.6l4.8-4.0v14.0L7.4 15.0H3.8a1.2 1.2 0 0 1-1.2-1.2v-3.6a1.2 1.2 0 0 1 1.2-1.2Z" fill="#38bdf8" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><path d="M15.4 8.6a4.8 4.8 0 0 1 0 6.8M18.6 5.6a9.0 9.0 0 0 1 0 12.8" stroke="#10b981" stroke-width="2.2" stroke-linecap="round"/>`,
-    volume_mute: `<path d="M3.8 9.0h3.6l4.8-4.0v14.0L7.4 15.0H3.8a1.2 1.2 0 0 1-1.2-1.2v-3.6a1.2 1.2 0 0 1 1.2-1.2Z" fill="#94a3b8" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><path d="M16.0 9.0l5.0 6.0M21.0 9.0l-5.0 6.0" stroke="#e11d48" stroke-width="2.5" stroke-linecap="round"/>`,
-    scroll_down: `<rect x="6.4" y="2.8" width="11.2" height="18.4" rx="5.6" fill="#a7f3d0" stroke="${ink}" stroke-width="1.5"/><path d="M12 7.2v9.4m0 0-3.2-3.2M12 16.6l3.2-3.2" stroke="${ink}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
-    cube_3d: `<polygon points="12.0,2.8 20.2,7.4 12.0,12.0 3.8,7.4" fill="#c084fc" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><polygon points="3.8,7.4 12.0,12.0 12.0,21.2 3.8,16.6" fill="#60a5fa" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><polygon points="20.2,7.4 12.0,12.0 12.0,21.2 20.2,16.6" fill="#22d3ee" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/>`,
-    fullscreen: `<rect x="7.0" y="7.0" width="10.0" height="10.0" rx="1.8" fill="#c4b5fd" stroke="${ink}" stroke-width="1.3"/><path d="M3.6 9.0V4.6a1.0 1.0 0 0 1 1.0-1.0H9.0M20.4 9.0V4.6a1.0 1.0 0 0 0-1.0-1.0H15.0M3.6 15.0v4.4a1.0 1.0 0 0 0 1.0 1.0H9.0M20.4 15.0v4.4a1.0 1.0 0 0 1-1.0 1.0H15.0" stroke="${ink}" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.6 9.0V4.6a1.0 1.0 0 0 1 1.0-1.0H9.0M20.4 9.0V4.6a1.0 1.0 0 0 0-1.0-1.0H15.0M3.6 15.0v4.4a1.0 1.0 0 0 0 1.0 1.0H9.0M20.4 15.0v4.4a1.0 1.0 0 0 1-1.0 1.0H15.0" stroke="#22d3ee" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
-    window_vista: `<rect x="3.0" y="3.0" width="18.0" height="18.0" rx="2.4" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><rect x="12.0" y="3.0" width="9.0" height="9.0" fill="#fde68a" stroke="${ink}" stroke-width="1.3"/><rect x="12.0" y="12.0" width="9.0" height="9.0" fill="#34d399" stroke="${ink}" stroke-width="1.3"/><path d="M12 3.0v18.0M3.0 12h18.0" stroke="${ink}" stroke-width="1.5"/>`,
-    lamp: `<path d="M7.2 20.4h9.6M12 15.8v4.6" stroke="${ink}" stroke-width="3.6" stroke-linecap="round"/><path d="M7.2 20.4h9.6M12 15.8v4.6" stroke="#cbd5e1" stroke-width="1.7" stroke-linecap="round"/><path d="M5.6 14.0 8.2 4.6h7.6l2.6 9.4H5.6Z" fill="#fde047" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`,
-    pet: `<circle cx="6.2" cy="9.6" r="2.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><circle cx="9.8" cy="5.6" r="2.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><circle cx="14.2" cy="5.6" r="2.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><circle cx="17.8" cy="9.6" r="2.2" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><ellipse cx="12" cy="15.2" rx="6.0" ry="4.6" fill="#34d399" stroke="${ink}" stroke-width="1.5"/>`,
-    coffee: `<path d="M17.0 10.0h1.6a2.8 2.8 0 0 1 0 5.6h-1.6" stroke="${ink}" stroke-width="3.6" stroke-linecap="round"/><path d="M17.0 10.0h1.6a2.8 2.8 0 0 1 0 5.6h-1.6" stroke="#fbbf24" stroke-width="1.7" stroke-linecap="round"/><path d="M4.2 8.6h12.8v6.4a5.2 5.2 0 0 1-5.2 5.2H9.4a5.2 5.2 0 0 1-5.2-5.2V8.6Z" fill="#fbbf24" stroke="${ink}" stroke-width="1.5"/><path d="M8.0 3.6c-.8 1.2.8 2.0 0 3.2M12.0 3.0c-.8 1.2.8 2.0 0 3.2" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round"/>`,
-    mic: `<rect x="8.2" y="3.0" width="7.6" height="11.2" rx="3.8" fill="#f472b6" stroke="${ink}" stroke-width="1.5"/><path d="M5.6 11.2a6.4 6.4 0 0 0 12.8 0M12 17.6v3.4M8.6 21.0h6.8" stroke="${ink}" stroke-width="3.6" stroke-linecap="round"/><path d="M5.6 11.2a6.4 6.4 0 0 0 12.8 0M12 17.6v3.4M8.6 21.0h6.8" stroke="#38bdf8" stroke-width="1.7" stroke-linecap="round"/>`,
-    cursor: `<path d="M5.6 3.6 19.0 10.8l-5.8 1.8-2.0 6.4L5.6 3.6Z" fill="#818cf8" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`,
-    pen: `<path d="M16.8 3.0a2.6 2.6 0 0 1 3.7 3.7L12.6 14.6 7.8 16.0l1.4-4.8L16.8 3.0Z" fill="#60a5fa" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><path d="M4.4 19.6l4.4-1.2-3.2-3.2-1.2 4.4Z" fill="#fbbf24" stroke="${ink}" stroke-width="1.3"/>`,
-    highlighter: `<path d="M15.4 3.2 20.8 8.6l-8.6 8.6-5.4-5.4L15.4 3.2Z" fill="#fde047" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><rect x="3.4" y="19.4" width="17.2" height="2.2" rx="1.1" fill="#f472b6" stroke="${ink}" stroke-width="1.2"/>`,
-    eraser: `<path d="m14.8 3.8 5.4 5.4a1.8 1.8 0 0 1 0 2.6L12.0 20.0H6.4l-2.6-2.6a1.8 1.8 0 0 1 0-2.6L12.2 3.8a1.8 1.8 0 0 1 2.6 0Z" fill="#f472b6" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><path d="M11.6 20.0h8.6" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/>`,
-    undo: `<path d="M4.6 6.8v5.2h5.2" stroke="${ink}" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.6 6.8v5.2h5.2" stroke="#38bdf8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.6 11.4A7.4 7.4 0 1 1 8.8 18.8" stroke="#22d3ee" stroke-width="2.6" stroke-linecap="round"/>`,
-    chev_first: `<rect x="5.0" y="5.2" width="2.8" height="13.6" rx="1.4" fill="#818cf8" stroke="${ink}" stroke-width="1.2"/><path d="M18.0 5.4 11.2 12l6.8 6.6" stroke="${ink}" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.0 5.4 11.2 12l6.8 6.6" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_prev: `<path d="M15.6 5.2 8.6 12l7.0 6.8" stroke="${ink}" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.6 5.2 8.6 12l7.0 6.8" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_next: `<path d="M8.4 5.2 15.4 12l-7.0 6.8" stroke="${ink}" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.4 5.2 15.4 12l-7.0 6.8" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_last: `<path d="M6.0 5.4 12.8 12l-6.8 6.6" stroke="${ink}" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.0 5.4 12.8 12l-6.8 6.6" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="16.2" y="5.2" width="2.8" height="13.6" rx="1.4" fill="#818cf8" stroke="${ink}" stroke-width="1.2"/>`
-    };
-    return m[key] || "";
-  }
-
-  function progMinimal(key, col) {
-    const m = {
-    home: `<path d="M4 11 12 4.5 20 11v8.5h-5.5v-5h-5v5H4V11Z" fill="${col}"/>`,
-    folder: `<path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.5l2 2H19A1.5 1.5 0 0 1 20.5 9v9A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18V7Z" fill="${col}"/>`,
-    layers: `<path d="m12 3.5 9 4.8-9 4.8-9-4.8 9-4.8Z" fill="${col}"/><path d="m3 12.6 9 4.8 9-4.8M3 16.4l9 4.8 9-4.8" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`,
-    chart: `<rect x="3" y="4.5" width="18" height="15" rx="3" fill="${col}"/><path d="M6.5 14h2.5l2-5 2.5 7 1.8-3.6H17.5" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
-    shield: `<path d="M12 3 5 6v5.5c0 4.6 3 8.2 7 9.5 4-1.3 7-4.9 7-9.5V6l-7-3Z" fill="${col}"/><path d="m9 12 2.2 2.2 4.2-4.4" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    settings: `<path d="M4 7.5h16M4 12h16M4 16.5h16" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/><circle cx="9" cy="7.5" r="2.4" fill="${col}"/><circle cx="15.5" cy="12" r="2.4" fill="${col}"/><circle cx="10.5" cy="16.5" r="2.4" fill="${col}"/>`,
-    search: `<circle cx="10.5" cy="10.5" r="6.5" fill="${col}"/><path d="m15.5 15.5 4.5 4.5" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
-    play: `<path d="M7 5.2 19 12 7 18.8V5.2Z" fill="${col}"/>`,
-    cloud: `<path d="M7 16.5H6a4 4 0 0 1-.4-8 5.4 5.4 0 0 1 10.6-1.1A3.7 3.7 0 0 1 17.5 16H16" fill="${col}"/><path d="M12 11v8.5m0 0-3-3m3 3 3-3" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    cpu: `<rect x="6" y="6" width="12" height="12" rx="2.4" fill="${col}"/><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="#ffffff"/>`,
-    lock: `<path d="M8 10.5V7.8a4 4 0 1 1 8 0v2.7" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><rect x="5" y="10" width="14" height="10.5" rx="2.5" fill="${col}"/>`,
-    palette: `<path d="M12 3.5a8.5 8.5 0 1 0 0 17h1.4a2.1 2.1 0 0 0 0-4.2h-.7a1.6 1.6 0 0 1 0-3.2H15a5.5 5.5 0 0 0 5.5-5.5A4.1 4.1 0 0 0 12 3.5Z" fill="${col}"/>`,
-    torrent: `<path d="M12 4a8 8 0 1 1-6.9 4" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><path d="M5 4.8v3.6h3.6" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7.5v7.5m0 0-3-3m3 3 3-3" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    reader: `<path d="M4 7c2.8-1 5.6-.6 8 .8v11c-2.4-1.4-5.2-1.8-8-.8V7Zm16 0c-2.8-1-5.6-.6-8 .8v11c2.4-1.4 5.2-1.8 8-.8V7Z" fill="${col}"/>`,
-    launcher: `<path d="M15 4c3 0 5 1 5 5-1.5 3-4 5.5-7 7L8 11c1.5-3 4-5.5 7-7Z" fill="${col}"/><path d="M7.5 16.5c-2 .4-2.8 1.4-3 3.2 1.8-.2 2.8-1 3.2-3l-.2-.2Z" fill="${col}"/>`,
-    music: `<path d="M5 13.5V11a7 7 0 0 1 14 0v2.5" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><rect x="4" y="12.5" width="3.5" height="6.5" rx="1.4" fill="${col}"/><rect x="16.5" y="12.5" width="3.5" height="6.5" rx="1.4" fill="${col}"/><rect x="9.5" y="12" width="1.8" height="6" rx="0.9" fill="${col}"/><rect x="12.7" y="10" width="1.8" height="8" rx="0.9" fill="${col}"/>`,
-    tags: `<path d="M4.5 11.4 11.4 4.5H19v7.6l-6.9 6.9a1.5 1.5 0 0 1-2.1 0l-5.5-5.5a1.5 1.5 0 0 1 0-2.1Z" fill="${col}"/><circle cx="15.3" cy="8.7" r="1.5" fill="#ffffff"/>`,
-    remote: `<rect x="3.5" y="5.5" width="13.5" height="9.5" rx="1.8" fill="${col}"/><rect x="14.2" y="10" width="6.2" height="9" rx="1.2" fill="${col}" stroke="#0f172a" stroke-width="1"/>`,
-    archive: `<rect x="4" y="8.5" width="16" height="11" rx="2" fill="${col}"/><rect x="3" y="4.5" width="18" height="4" rx="1.2" fill="${col}"/><rect x="10.5" y="5" width="3" height="14" fill="#ffffff" fill-opacity="0.6"/>`,
-    installer: `<path d="M12 3.5 19.5 7.8v8.4L12 20.5 4.5 16.2V7.8L12 3.5Z" fill="${col}"/><path d="M12 8.2v6.6m0 0-2.6-2.6m2.6 2.6 2.6-2.6" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    emulator: `<rect x="3" y="7.5" width="18" height="10" rx="4.5" fill="${col}"/><path d="M7.8 10.6v3.8M5.9 12.5h3.8" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/><circle cx="15.4" cy="11.2" r="1" fill="#ffffff"/><circle cx="17.2" cy="13.6" r="1" fill="#ffffff"/>`,
-    vpn: `<circle cx="12" cy="12" r="7.5" fill="${col}"/><path d="M5 12h14M12 4.5c2.2 2 2.2 13 0 15M12 4.5c-2.2 2-2.2 13 0 15" stroke="#ffffff" stroke-width="1.4"/>`,
-    minerva: `<path d="M12 3.2 4.8 6.2v5.4c0 4.6 3.1 8.3 7.2 9.6 4.1-1.3 7.2-5 7.2-9.6V6.2L12 3.2Z" fill="${col}"/><path d="M13 6.8 8.6 13h3.2l-1 4.6L15.4 11h-3.2l.8-4.2Z" fill="#ffffff"/>`,
-    keys: `<circle cx="8" cy="12" r="4" fill="${col}"/><circle cx="8" cy="12" r="1.4" fill="#ffffff"/><path d="M12 12h8.2M16.5 12v3M19 12v2.2" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
-    terminal: `<rect x="3" y="4.8" width="18" height="14.4" rx="2.4" fill="${col}"/><path d="m7 9.4 3 2.6-3 2.6M12.2 14.6h4.8" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    database: `<ellipse cx="12" cy="7" rx="7" ry="2.8" fill="${col}"/><path d="M5 7v10c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8V7" fill="${col}"/><path d="M5 12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8" stroke="#ffffff" stroke-width="1.3"/>`,
-    legal: `<path d="M12 4.5v14.2M8 19h8M5.2 8h13.6" stroke="${col}" stroke-width="2" stroke-linecap="round"/><path d="M6 8 4 13h4L6 8Zm12 0-2 5h4l-2-5Z" fill="${col}"/>`,
-    bell: `<path d="M12 4a5 5 0 0 0-5 5v3.6L5 15.8h14l-2-3.2V9a5 5 0 0 0-5-5Z" fill="${col}"/><circle cx="12" cy="18.2" r="1.9" fill="${col}"/>`,
-    trash: `<path d="M5.5 7h13M9.2 7V5h5.6v2" stroke="${col}" stroke-width="2" stroke-linecap="round"/><path d="M7 8.4h10l-.9 10.8a1.5 1.5 0 0 1-1.5 1.3H9.4a1.5 1.5 0 0 1-1.5-1.3L7 8.4Z" fill="${col}"/>`,
-    sync: `<path d="M6.8 9.6A5.6 5.6 0 0 1 16.8 9M14 9h3V6M17.2 14.4A5.6 5.6 0 0 1 7.2 15M10 15H7v3" stroke="${col}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
-    download: `<path d="M12 4.5v10m0 0-3.6-3.6M12 14.5l3.6-3.6" stroke="${col}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 16.8v2a1.4 1.4 0 0 0 1.4 1.4h11.2a1.4 1.4 0 0 0 1.4-1.4v-2" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`,
-    sparkles: `<path d="M12 3.8 13.8 9 19 10.8 13.8 12.6 12 17.8 10.2 12.6 5 10.8 10.2 9 12 3.8Z" fill="${col}"/><path d="M18.2 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" fill="${col}"/>`,
-    books: `<rect x="4" y="5.5" width="4.2" height="12.5" rx="1" fill="${col}"/><rect x="9.9" y="3.8" width="4.2" height="14.2" rx="1" fill="${col}"/><rect x="15.8" y="6.8" width="4.2" height="11.2" rx="1" fill="${col}"/><rect x="3" y="19" width="18" height="1.8" rx="0.9" fill="${col}"/>`,
-    star: `<polygon points="12.0,3.4 14.7,8.9 20.8,9.8 16.4,14.1 17.4,20.2 12.0,17.3 6.6,20.2 7.6,14.1 3.2,9.8 9.3,8.9" fill="${col}"/>`,
-    bookmark: `<path d="M6.2 4.6A1.6 1.6 0 0 1 7.8 3.0h8.4a1.6 1.6 0 0 1 1.6 1.6v16.4L12 17.0l-5.8 4.0V4.6Z" fill="${col}"/><path d="M12 7.6v5.2M9.4 10.2h5.2" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>`,
-    clock: `<circle cx="12" cy="12" r="8.8" fill="${col}"/><path d="M12 7.6v4.6l3.2 2.0" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    author: `<circle cx="12" cy="7.8" r="3.8" fill="${col}"/><path d="M4.5 19.6c0-3.8 3.4-6.4 7.5-6.4s7.5 2.6 7.5 6.4v.8H4.5v-.8Z" fill="${col}"/>`,
-    quote: `<rect x="4" y="4.2" width="16" height="15.6" rx="2.6" fill="${col}"/><path d="M7.6 9.2h8.8M7.6 12.2h8.8M7.6 15.2h5.4" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round"/>`,
-    bookshelf: `<rect x="3.5" y="3.5" width="17" height="17" rx="2.2" fill="none" stroke="${col}" stroke-width="2"/><line x1="4" y1="12" x2="20" y2="12" stroke="${col}" stroke-width="1.9"/><rect x="6" y="5.8" width="2.6" height="6" fill="${col}"/><rect x="10" y="6.6" width="2.6" height="5.2" fill="${col}"/><rect x="6" y="13.8" width="2.8" height="4.8" fill="${col}"/><rect x="10.2" y="14.4" width="2.6" height="4.2" fill="${col}"/>`,
-    guide: `<circle cx="12" cy="12" r="8.8" fill="${col}"/><circle cx="12" cy="7.6" r="1.3" fill="#ffffff"/><rect x="10.8" y="10.4" width="2.4" height="6.8" rx="1.2" fill="#ffffff"/>`,
-    sidebar: `<rect x="3.2" y="4.5" width="17.6" height="15" rx="2.2" fill="none" stroke="${col}" stroke-width="2"/><rect x="4" y="5.4" width="5.4" height="13.2" rx="1.2" fill="${col}"/>`,
-    plus: `<path d="M12 5.0v14.0M5.0 12h14.0" stroke="${col}" stroke-width="2.6" stroke-linecap="round"/>`,
-    menu: `<path d="M4.5 7.0h15.0M4.5 12h15.0M4.5 17.0h15.0" stroke="${col}" stroke-width="2.3" stroke-linecap="round"/>`,
-    sliders: `<path d="M4 7.0h16M4 12h16M4 17.0h16" stroke="${col}" stroke-width="2.0" stroke-linecap="round"/><circle cx="14.5" cy="7.0" r="2.2" fill="${col}"/><circle cx="9.2" cy="12" r="2.2" fill="${col}"/><circle cx="15.0" cy="17.0" r="2.2" fill="${col}"/>`,
-    info: `<circle cx="12" cy="12" r="8.8" fill="${col}"/><circle cx="12" cy="7.6" r="1.3" fill="#ffffff"/><rect x="10.8" y="10.4" width="2.4" height="6.8" rx="1.2" fill="#ffffff"/>`,
-    languages: `<path d="M4 7.0h9.0M8.5 4.8v2.2M5.4 13.8c2.2-1.2 4.2-3.2 5.4-6.8M13.2 19.2l3.4-8.0 3.4 8.0M14.4 16.4h4.4" stroke="${col}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
-    zoom_in: `<circle cx="10.5" cy="10.5" r="6.6" fill="none" stroke="${col}" stroke-width="2.2"/><path d="M10.5 7.6v5.8M7.6 10.5h5.8M15.4 15.4l4.6 4.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
-    monitor: `<rect x="3.2" y="4.0" width="17.6" height="12.2" rx="2.2" fill="${col}"/><path d="M8.4 19.6h7.2M12 16.2v3.4" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
-    moon_star: `<path d="M13.4 3.4a8.6 8.6 0 1 0 7.0 12.6 6.8 6.8 0 1 1-7.0-12.6Z" fill="${col}"/><circle cx="18.2" cy="7.0" r="1.6" fill="${col}"/>`,
-    droplet: `<path d="M12 3.2c3.5 4.0 6.8 7.4 6.8 11.2a6.8 6.8 0 1 1-13.6 0c0-3.8 3.3-7.2 6.8-11.2Z" fill="${col}"/>`,
-    type_font: `<path d="M4.8 4.8h14.4M12 4.8v14.4M8.0 19.2h8.0" stroke="${col}" stroke-width="2.6" stroke-linecap="round"/>`,
-    activity: `<path d="M3.4 12.2h3.8l2.2-6.0 3.6 11.6 2.8-7.4 1.6 1.8h3.2" stroke="${col}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
-    upload: `<path d="M12 15.4V4.8m0 0-3.6 3.6M12 4.8l3.6 3.6M4.8 16.8v2.0a1.4 1.4 0 0 0 1.4 1.4h11.6a1.4 1.4 0 0 0 1.4-1.4v-2.0" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    server: `<rect x="3.4" y="4.0" width="17.2" height="6.8" rx="1.8" fill="${col}"/><rect x="3.4" y="13.2" width="17.2" height="6.8" rx="1.8" fill="${col}"/><circle cx="7.4" cy="7.4" r="1.3" fill="#ffffff"/><circle cx="7.4" cy="16.6" r="1.3" fill="#ffffff"/>`,
-    heart: `<path d="M12 20.2S3.8 14.8 3.8 9.0a4.5 4.5 0 0 1 8.2-2.6 4.5 4.5 0 0 1 8.2 2.6c0 5.8-8.2 11.2-8.2 11.2Z" fill="${col}"/>`,
-    globe: `<circle cx="12" cy="12" r="8.6" fill="none" stroke="${col}" stroke-width="2.0"/><path d="M3.6 12h16.8M12 3.4c2.6 2.4 2.6 14.8 0 17.2M12 3.4c-2.6 2.4-2.6 14.8 0 17.2" stroke="${col}" stroke-width="1.6"/>`,
-    external_link: `<path d="M10.4 6.2H5.6a1.6 1.6 0 0 0-1.6 1.6v10.6a1.6 1.6 0 0 0 1.6 1.6h10.6a1.6 1.6 0 0 0 1.6-1.6v-4.8M14.2 4.4h5.4v5.4M19.4 4.6l-8.4 8.4" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    wrench: `<path d="M15.4 3.6a5.2 5.2 0 0 0-4.9 6.8l-6.2 6.2a2.1 2.1 0 0 0 3.0 3.0l6.2-6.2a5.2 5.2 0 0 0 6.8-4.9l-2.8 2.8-2.6-.6-.6-2.6 2.8-2.8a5.2 5.2 0 0 0-1.7-1.7Z" fill="${col}"/>`,
-    target: `<circle cx="12" cy="12" r="8.6" fill="none" stroke="${col}" stroke-width="2.1"/><circle cx="12" cy="12" r="5.0" fill="none" stroke="${col}" stroke-width="1.9"/><circle cx="12" cy="12" r="2.0" fill="${col}"/>`,
-    copy: `<rect x="3.8" y="3.8" width="11.2" height="13.2" rx="2.0" fill="none" stroke="${col}" stroke-width="2.0"/><rect x="9.0" y="7.2" width="11.2" height="13.0" rx="2.0" fill="${col}"/>`,
-    link: `<path d="M9.8 14.2a3.8 3.8 0 0 0 5.4 0l2.6-2.6a3.8 3.8 0 0 0-5.4-5.4l-1.4 1.4M14.2 9.8a3.8 3.8 0 0 0-5.4 0l-2.6 2.6a3.8 3.8 0 0 0 5.4 5.4l1.4-1.4" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
-    file_doc: `<path d="M5.6 3.2h8.2l4.8 4.8v12.8H5.6V3.2Z" fill="${col}"/><path d="M8.6 11.8h6.8M8.6 15.6h5.0" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round"/>`,
-    view_grid: `<rect x="3.6" y="3.6" width="7.2" height="7.2" rx="1.6" fill="${col}"/><rect x="13.2" y="3.6" width="7.2" height="7.2" rx="1.6" fill="${col}"/><rect x="3.6" y="13.2" width="7.2" height="7.2" rx="1.6" fill="${col}"/><rect x="13.2" y="13.2" width="7.2" height="7.2" rx="1.6" fill="${col}"/>`,
-    view_table: `<rect x="3.4" y="4.2" width="17.2" height="15.6" rx="2.2" fill="none" stroke="${col}" stroke-width="2.1"/><path d="M3.6 9.6h16.8M3.6 14.6h16.8M9.8 9.6v10.0" stroke="${col}" stroke-width="1.9"/>`,
-    view_compact: `<circle cx="5.2" cy="6.8" r="1.6" fill="${col}"/><path d="M9.4 6.8h10.8M9.4 12h10.8M9.4 17.2h10.8" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><circle cx="5.2" cy="12.0" r="1.6" fill="${col}"/><circle cx="5.2" cy="17.2" r="1.6" fill="${col}"/>`,
-    arrow_left: `<path d="M18.6 12H5.6m0 0 5.4-5.4M5.6 12l5.4 5.4" stroke="${col}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
-    arrow_right: `<path d="M5.4 12h13.0m0 0-5.4-5.4M18.4 12l-5.4 5.4" stroke="${col}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
-    close: `<path d="M6.4 6.4l11.2 11.2M17.6 6.4L6.4 17.6" stroke="${col}" stroke-width="2.6" stroke-linecap="round"/>`,
-    check_circle: `<circle cx="12" cy="12" r="8.8" fill="${col}"/><path d="m8.0 12.2 2.8 2.8 5.2-5.4" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-    ban_circle: `<circle cx="12" cy="12" r="8.6" fill="none" stroke="${col}" stroke-width="2.3"/><path d="M6.2 6.2l11.6 11.6" stroke="${col}" stroke-width="2.3" stroke-linecap="round"/>`,
-    edit: `<path d="M16.2 3.4a2.4 2.4 0 0 1 3.4 3.4L9.4 17.0 4.2 18.8l1.8-5.2L16.2 3.4Z" fill="${col}"/>`,
-    calendar: `<rect x="3.4" y="5.0" width="17.2" height="15.4" rx="2.4" fill="none" stroke="${col}" stroke-width="2.1"/><path d="M3.6 9.8h16.8M7.8 3.2v3.6M16.2 3.2v3.6" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`,
-    logout: `<path d="M10.4 4.2H5.6a1.4 1.4 0 0 0-1.4 1.4v12.8a1.4 1.4 0 0 0 1.4 1.4h4.8M9.8 12h10.0m0 0-3.4-3.4M19.8 12l-3.4 3.4" stroke="${col}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
-    bolt: `<polygon points="13.8,2.6 4.8,13.2 11.4,13.2 10.2,21.4 19.2,10.8 12.6,10.8" fill="${col}"/>`,
-    volume: `<path d="M3.8 9.0h3.6l4.8-4.0v14.0L7.4 15.0H3.8v-6.0Z" fill="${col}"/><path d="M15.4 8.6a4.8 4.8 0 0 1 0 6.8M18.6 5.6a9.0 9.0 0 0 1 0 12.8" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`,
-    volume_mute: `<path d="M3.8 9.0h3.6l4.8-4.0v14.0L7.4 15.0H3.8v-6.0Z" fill="${col}"/><path d="M16.0 9.0l5.0 6.0M21.0 9.0l-5.0 6.0" stroke="${col}" stroke-width="2.3" stroke-linecap="round"/>`,
-    scroll_down: `<rect x="6.8" y="3.0" width="10.4" height="18.0" rx="5.2" fill="none" stroke="${col}" stroke-width="2.1"/><path d="M12 7.4v9.0m0 0-3.0-3.0M12 16.4l3.0-3.0" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    cube_3d: `<polygon points="12.0,3.2 19.8,7.6 12.0,12.0 4.2,7.6" fill="${col}"/><path d="M4.2 7.6v8.8l7.8 4.4 7.8-4.4V7.6M12 12v8.8" fill="none" stroke="${col}" stroke-width="2.0" stroke-linejoin="round"/>`,
-    fullscreen: `<path d="M4.2 9.4V4.8a.6.6 0 0 1 .6-.6h4.6M19.8 9.4V4.8a.6.6 0 0 0-.6-.6h-4.6M4.2 14.6v4.6a.6.6 0 0 0 .6.6h4.6M19.8 14.6v4.6a.6.6 0 0 1-.6.6h-4.6" stroke="${col}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-    window_vista: `<rect x="3.4" y="3.4" width="17.2" height="17.2" rx="2.2" fill="none" stroke="${col}" stroke-width="2.1"/><path d="M12 3.6v16.8M3.6 12h16.8" stroke="${col}" stroke-width="2.0"/>`,
-    lamp: `<path d="M7.2 20.2h9.6M12 15.6v4.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><path d="M5.8 14.0 8.4 4.6h7.2l2.6 9.4H5.8Z" fill="${col}"/>`,
-    pet: `<circle cx="6.2" cy="9.6" r="2.1" fill="${col}"/><circle cx="9.8" cy="5.6" r="2.1" fill="${col}"/><circle cx="14.2" cy="5.6" r="2.1" fill="${col}"/><circle cx="17.8" cy="9.6" r="2.1" fill="${col}"/><ellipse cx="12" cy="15.2" rx="5.8" ry="4.4" fill="${col}"/>`,
-    coffee: `<path d="M4.4 8.6h12.6v6.4a5.0 5.0 0 0 1-5.0 5.0H9.4a5.0 5.0 0 0 1-5.0-5.0V8.6Z" fill="${col}"/><path d="M17.0 10.0h1.6a2.6 2.6 0 0 1 0 5.2h-1.6" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`,
-    mic: `<rect x="8.4" y="3.2" width="7.2" height="10.8" rx="3.6" fill="${col}"/><path d="M5.8 11.4a6.2 6.2 0 0 0 12.4 0M12 17.6v3.2M8.6 20.8h6.8" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`,
-    cursor: `<path d="M5.6 3.6 19.0 10.8l-5.8 1.8-2.0 6.4L5.6 3.6Z" fill="${col}"/>`,
-    pen: `<path d="M16.8 3.2a2.6 2.6 0 0 1 3.7 3.7L12.6 14.8 7.8 16.2l1.4-4.8L16.8 3.2Z" fill="${col}"/><path d="M4.4 19.6l4.2-1.2-3.0-3.0-1.2 4.2Z" fill="${col}"/>`,
-    highlighter: `<path d="M15.4 3.2 20.8 8.6l-8.6 8.6-5.4-5.4L15.4 3.2Z" fill="${col}"/><path d="M3.8 20.0h16.4" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
-    eraser: `<path d="m14.8 3.8 5.4 5.4-8.4 10.8H6.4l-2.6-2.6 8.4-13.6h2.6Z" fill="${col}"/><path d="M11.6 20.0h8.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
-    undo: `<path d="M4.6 6.8v5.2h5.2M5.6 11.4A7.4 7.4 0 1 1 8.8 18.8" stroke="${col}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_first: `<path d="M6.4 5.4v13.2M17.6 5.6 11.0 12l6.6 6.4" stroke="${col}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_prev: `<path d="M15.4 5.4 8.6 12l6.8 6.6" stroke="${col}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_next: `<path d="M8.6 5.4 15.4 12l-6.8 6.6" stroke="${col}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_last: `<path d="M6.4 5.6 13.0 12l-6.6 6.4M17.6 5.4v13.2" stroke="${col}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`
-    };
-    return m[key] || m.home;
-  }
-
-  function progDuotone(key, col, acc) {
-    const m = {
-    home: `<path d="M4 10.5 12 4l8 6.5V19.5H4v-9Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M9.5 19.5v-5.5h5v5.5" stroke="${acc}" stroke-width="1.75" stroke-linecap="round"/>`,
-    folder: `<path d="M3.5 6.5h6l2 2h9v11h-17v-13Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    layers: `<path d="M12 4 3.5 8.5 12 13l8.5-4.5L12 4Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M3.5 13 12 17.5 20.5 13M3.5 17 12 21.5 20.5 17" stroke="${acc}" stroke-width="1.75" stroke-linecap="round"/>`,
-    chart: `<path d="M4 19.5h16M6.5 16v-4M12 16V7.5M17.5 16v-7" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.6" fill="${acc}"/>`,
-    shield: `<path d="M12 3.5 5 6.2v5.3c0 4.4 2.9 8 7 9.3 4.1-1.3 7-4.9 7-9.3V6.2L12 3.5Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="m9.2 12 2 2 3.8-4" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    settings: `<circle cx="12" cy="12" r="3" fill="${acc}" fill-opacity="0.22" stroke="${acc}" stroke-width="1.75"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/>`,
-    search: `<circle cx="10.8" cy="10.8" r="6.5" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="m15.8 15.8 4.4 4.4" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    play: `<path d="M7 5.5 18.5 12 7 18.5v-13Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    cloud: `<path d="M7 16.5H6a4 4 0 0 1-.4-8 5.4 5.4 0 0 1 10.6-1.1 3.7 3.7 0 0 1 1.7 7.1" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><path d="M12 11.5v7.5m0 0-2.5-2.5M12 19l2.5-2.5" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    cpu: `<rect x="6" y="6" width="12" height="12" rx="2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><rect x="9.5" y="9.5" width="5" height="5" fill="${acc}"/>`,
-    lock: `<path d="M8 10.5V7.8a4 4 0 1 1 8 0v2.7" stroke="${acc}" stroke-width="1.75"/><rect x="5" y="10.5" width="14" height="10" rx="2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/>`,
-    palette: `<path d="M12 3.5a8.5 8.5 0 1 0 0 17h1.4a2.1 2.1 0 0 0 0-4.2h-.7a1.6 1.6 0 0 1 0-3.2H15a5.5 5.5 0 0 0 5.5-5.5A4.1 4.1 0 0 0 12 3.5Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/>`,
-    torrent: `<path d="M12 4a8 8 0 1 1-6.9 4" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><path d="M5 4.8v3.6h3.6" stroke="${acc}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7.5v7.5m0 0-3-3m3 3 3-3" stroke="${acc}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
-    reader: `<path d="M4 7c2.8-1 5.6-.6 8 .8v11c-2.4-1.4-5.2-1.8-8-.8V7Zm16 0c-2.8-1-5.6-.6-8 .8v11c2.4-1.4 5.2-1.8 8-.8V7Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    launcher: `<path d="M15 4c3 0 5 1 5 5-1.5 3-4 5.5-7 7L8 11c1.5-3 4-5.5 7-7Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M7.5 16.5c-2 .4-2.8 1.4-3 3.2 1.8-.2 2.8-1 3.2-3" stroke="${acc}" stroke-width="1.75" stroke-linecap="round"/>`,
-    music: `<path d="M5 13.5V11a7 7 0 0 1 14 0v2.5" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><rect x="4" y="12.5" width="3.5" height="6.5" rx="1.4" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><rect x="16.5" y="12.5" width="3.5" height="6.5" rx="1.4" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M10.4 13v5M13.6 10.5v7.5" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    tags: `<path d="M4.5 11.4 11.4 4.5H19v7.6l-6.9 6.9a1.5 1.5 0 0 1-2.1 0l-5.5-5.5a1.5 1.5 0 0 1 0-2.1Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><circle cx="15.3" cy="8.7" r="1.4" fill="${acc}"/>`,
-    remote: `<rect x="3.5" y="5.5" width="13.5" height="9.5" rx="1.8" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><rect x="14.2" y="10" width="6.2" height="9" rx="1.2" fill="${acc}" fill-opacity="0.22" stroke="${acc}" stroke-width="1.75"/>`,
-    archive: `<rect x="4" y="8.5" width="16" height="11" rx="2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><rect x="3" y="4.5" width="18" height="4" rx="1.2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M12 5v14" stroke="${acc}" stroke-width="1.8"/>`,
-    installer: `<path d="M12 3.5 19.5 7.8v8.4L12 20.5 4.5 16.2V7.8L12 3.5Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M12 8.2v6.6m0 0-2.6-2.6m2.6 2.6 2.6-2.6" stroke="${acc}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
-    emulator: `<rect x="3" y="7.5" width="18" height="10" rx="4.5" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M7.8 10.6v3.8M5.9 12.5h3.8" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><circle cx="15.4" cy="11.2" r="1.1" fill="${acc}"/><circle cx="17.2" cy="13.6" r="1.1" fill="${acc}"/>`,
-    vpn: `<circle cx="12" cy="12" r="7.5" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M5 12h14M12 4.5c2.2 2 2.2 13 0 15M12 4.5c-2.2 2-2.2 13 0 15" stroke="${acc}" stroke-width="1.5"/>`,
-    minerva: `<path d="M12 3.2 4.8 6.2v5.4c0 4.6 3.1 8.3 7.2 9.6 4.1-1.3 7.2-5 7.2-9.6V6.2L12 3.2Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M13 6.8 8.6 13h3.2l-1 4.6L15.4 11h-3.2l.8-4.2Z" stroke="${acc}" stroke-width="1.6" stroke-linejoin="round"/>`,
-    keys: `<circle cx="8" cy="12" r="4" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M12 12h8.2M16.5 12v3M19 12v2.2" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    terminal: `<rect x="3" y="4.8" width="18" height="14.4" rx="2.4" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="m7 9.4 3 2.6-3 2.6" stroke="${col}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.2 14.6h4.8" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    database: `<ellipse cx="12" cy="7" rx="7" ry="2.8" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M5 7v10c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8V7" stroke="${col}" stroke-width="1.75"/><path d="M5 12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8" stroke="${acc}" stroke-width="1.75"/>`,
-    legal: `<path d="M12 4.5v14.2M8 19h8M5.2 8h13.6" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><path d="M6 8 4 13h4L6 8Zm12 0-2 5h4l-2-5Z" fill="${acc}" fill-opacity="0.22" stroke="${acc}" stroke-width="1.5" stroke-linejoin="round"/>`,
-    bell: `<path d="M12 4a5 5 0 0 0-5 5v3.6L5 15.8h14l-2-3.2V9a5 5 0 0 0-5-5Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><circle cx="12" cy="18.2" r="1.6" fill="${acc}"/>`,
-    trash: `<path d="M5.5 7h13M9.2 7V5h5.6v2" stroke="${acc}" stroke-width="1.75" stroke-linecap="round"/><path d="M7 8.4h10l-.9 10.8a1.5 1.5 0 0 1-1.5 1.3H9.4a1.5 1.5 0 0 1-1.5-1.3L7 8.4Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/>`,
-    sync: `<path d="M6.8 9.6A5.6 5.6 0 0 1 16.8 9M14 9h3V6" stroke="${col}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.2 14.4A5.6 5.6 0 0 1 7.2 15M10 15H7v3" stroke="${acc}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>`,
-    download: `<path d="M12 4.5v10m0 0-3.6-3.6M12 14.5l3.6-3.6" stroke="${acc}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 16.8v2a1.4 1.4 0 0 0 1.4 1.4h11.2a1.4 1.4 0 0 0 1.4-1.4v-2" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/>`,
-    sparkles: `<path d="M12 3.8 13.8 9 19 10.8 13.8 12.6 12 17.8 10.2 12.6 5 10.8 10.2 9 12 3.8Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M18.2 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" fill="${acc}"/>`,
-    books: `<rect x="4" y="5.5" width="4.2" height="12.5" rx="0.9" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.7"/><rect x="9.9" y="3.8" width="4.2" height="14.2" rx="0.9" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.7"/><rect x="15.8" y="6.8" width="4.2" height="11.2" rx="0.9" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.7"/><path d="M3 19.6h18" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/>`,
-    star: `<polygon points="12.0,3.4 14.7,8.9 20.8,9.8 16.4,14.1 17.4,20.2 12.0,17.3 6.6,20.2 7.6,14.1 3.2,9.8 9.3,8.9" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    bookmark: `<path d="M6.2 4.6A1.6 1.6 0 0 1 7.8 3.0h8.4a1.6 1.6 0 0 1 1.6 1.6v16.4L12 17.0l-5.8 4.0V4.6Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M12 7.6v5.2M9.4 10.2h5.2" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/>`,
-    clock: `<circle cx="12" cy="12" r="8.6" fill="${acc}" fill-opacity="0.20" stroke="${col}" stroke-width="1.75"/><path d="M12 7.6v4.6l3.2 2.0" stroke="${acc}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
-    author: `<circle cx="12" cy="7.8" r="3.6" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75"/><path d="M4.6 19.8c0-3.8 3.4-6.4 7.4-6.4s7.4 2.6 7.4 6.4" fill="${acc}" fill-opacity="0.18" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/>`,
-    quote: `<rect x="4" y="4.2" width="16" height="15.6" rx="2.6" fill="${acc}" fill-opacity="0.20" stroke="${col}" stroke-width="1.75"/><path d="M7.6 9.2h8.8M7.6 12.2h8.8M7.6 15.2h5.4" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    bookshelf: `<rect x="3.5" y="3.5" width="17" height="17" rx="2.2" fill="${acc}" fill-opacity="0.16" stroke="${col}" stroke-width="1.75"/><path d="M3.8 12h16.4" stroke="${acc}" stroke-width="1.8"/><rect x="6" y="5.8" width="2.6" height="6" fill="${acc}" fill-opacity="0.35" stroke="${col}" stroke-width="1.3"/><rect x="10.2" y="6.6" width="2.6" height="5.2" fill="${acc}" fill-opacity="0.35" stroke="${col}" stroke-width="1.3"/><rect x="6" y="13.8" width="2.8" height="4.8" fill="${acc}" fill-opacity="0.35" stroke="${col}" stroke-width="1.3"/>`,
-    guide: `<circle cx="12" cy="12" r="8.6" fill="${acc}" fill-opacity="0.20" stroke="${col}" stroke-width="1.75"/><path d="M12 10.8v5.4" stroke="${acc}" stroke-width="2.0" stroke-linecap="round"/><circle cx="12" cy="7.6" r="1.2" fill="${acc}"/>`,
-    sidebar: `<rect x="3.2" y="4.5" width="17.6" height="15" rx="2.2" fill="none" stroke="${col}" stroke-width="1.75"/><rect x="4.0" y="5.3" width="5.4" height="13.4" rx="1.2" fill="${acc}" fill-opacity="0.32" stroke="${acc}" stroke-width="1.3"/>`,
-    plus: `<path d="M12 5.2v13.6M5.2 12h13.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
-    menu: `<path d="M4.8 7.0h14.4" stroke="${col}" stroke-width="2.0" stroke-linecap="round"/><path d="M4.8 12h14.4" stroke="${acc}" stroke-width="2.0" stroke-linecap="round"/><path d="M4.8 17.0h14.4" stroke="${col}" stroke-width="2.0" stroke-linecap="round"/>`,
-    sliders: `<path d="M4 7.0h16M4 12h16M4 17.0h16" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><circle cx="14.5" cy="7.0" r="2.2" fill="${acc}" fill-opacity="0.32" stroke="${acc}" stroke-width="1.6"/><circle cx="9.2" cy="12" r="2.2" fill="${acc}" fill-opacity="0.32" stroke="${acc}" stroke-width="1.6"/><circle cx="15.0" cy="17.0" r="2.2" fill="${acc}" fill-opacity="0.32" stroke="${acc}" stroke-width="1.6"/>`,
-    info: `<circle cx="12" cy="12" r="8.6" fill="${acc}" fill-opacity="0.20" stroke="${col}" stroke-width="1.75"/><path d="M12 10.8v5.4" stroke="${acc}" stroke-width="2.0" stroke-linecap="round"/><circle cx="12" cy="7.6" r="1.2" fill="${acc}"/>`,
-    languages: `<path d="M4 7.0h9.0M8.5 4.8v2.2M5.4 13.8c2.2-1.2 4.2-3.2 5.4-6.8" stroke="${col}" stroke-width="1.8" stroke-linecap="round"/><path d="M13.2 19.2l3.4-8.0 3.4 8.0M14.4 16.4h4.4" stroke="${acc}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
-    zoom_in: `<circle cx="10.5" cy="10.5" r="6.6" fill="${acc}" fill-opacity="0.20" stroke="${col}" stroke-width="1.75"/><path d="M10.5 7.8v5.4M7.8 10.5h5.4" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/><path d="M15.4 15.4l4.6 4.6" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`,
-    monitor: `<rect x="3.2" y="4.0" width="17.6" height="12.2" rx="2.2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M8.4 19.6h7.2M12 16.2v3.4" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/>`,
-    moon_star: `<path d="M13.4 3.4a8.6 8.6 0 1 0 7.0 12.6 6.8 6.8 0 1 1-7.0-12.6Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><circle cx="18.2" cy="7.0" r="1.5" fill="${acc}"/>`,
-    droplet: `<path d="M12 3.2c3.5 4.0 6.8 7.4 6.8 11.2a6.8 6.8 0 1 1-13.6 0c0-3.8 3.3-7.2 6.8-11.2Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75"/>`,
-    type_font: `<path d="M4.8 4.8h14.4" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/><path d="M12 4.8v14.4" stroke="${acc}" stroke-width="2.2" stroke-linecap="round"/><path d="M8.0 19.2h8.0" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`,
-    activity: `<rect x="3.0" y="4.0" width="18.0" height="16.0" rx="2.8" fill="${acc}" fill-opacity="0.16" stroke="${col}" stroke-width="1.7"/><path d="M5.2 12.2h2.8l2.0-5.0 3.0 9.6 2.4-6.0 1.2 1.4h2.2" stroke="${acc}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
-    upload: `<path d="M12 15.4V4.8m0 0-3.6 3.6M12 4.8l3.6 3.6" stroke="${acc}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.8 16.8v2.0a1.4 1.4 0 0 0 1.4 1.4h11.6a1.4 1.4 0 0 0 1.4-1.4v-2.0" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/>`,
-    server: `<rect x="3.4" y="4.0" width="17.2" height="6.8" rx="1.8" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><rect x="3.4" y="13.2" width="17.2" height="6.8" rx="1.8" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><circle cx="7.4" cy="7.4" r="1.2" fill="${acc}"/><circle cx="7.4" cy="16.6" r="1.2" fill="${acc}"/>`,
-    heart: `<path d="M12 20.2S3.8 14.8 3.8 9.0a4.5 4.5 0 0 1 8.2-2.6 4.5 4.5 0 0 1 8.2 2.6c0 5.8-8.2 11.2-8.2 11.2Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    globe: `<circle cx="12" cy="12" r="8.6" fill="${acc}" fill-opacity="0.18" stroke="${col}" stroke-width="1.75"/><path d="M3.6 12h16.8M12 3.4c2.6 2.4 2.6 14.8 0 17.2M12 3.4c-2.6 2.4-2.6 14.8 0 17.2" stroke="${acc}" stroke-width="1.5"/>`,
-    external_link: `<path d="M10.4 6.2H5.6a1.6 1.6 0 0 0-1.6 1.6v10.6a1.6 1.6 0 0 0 1.6 1.6h10.6a1.6 1.6 0 0 0 1.6-1.6v-4.8" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><path d="M14.2 4.4h5.4v5.4M19.4 4.6l-8.4 8.4" stroke="${acc}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
-    wrench: `<path d="M15.4 3.6a5.2 5.2 0 0 0-4.9 6.8l-6.2 6.2a2.1 2.1 0 0 0 3.0 3.0l6.2-6.2a5.2 5.2 0 0 0 6.8-4.9l-2.8 2.8-2.6-.6-.6-2.6 2.8-2.8a5.2 5.2 0 0 0-1.7-1.7Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    target: `<circle cx="12" cy="12" r="8.6" fill="${acc}" fill-opacity="0.16" stroke="${col}" stroke-width="1.75"/><circle cx="12" cy="12" r="5.0" fill="none" stroke="${acc}" stroke-width="1.7"/><circle cx="12" cy="12" r="1.8" fill="${acc}"/>`,
-    copy: `<rect x="3.8" y="3.8" width="11.2" height="13.2" rx="2.0" fill="none" stroke="${col}" stroke-width="1.75"/><rect x="9.0" y="7.2" width="11.2" height="13.0" rx="2.0" fill="${acc}" fill-opacity="0.24" stroke="${acc}" stroke-width="1.75"/>`,
-    link: `<path d="M9.8 14.2a3.8 3.8 0 0 0 5.4 0l2.6-2.6a3.8 3.8 0 0 0-5.4-5.4l-1.4 1.4" stroke="${col}" stroke-width="1.9" stroke-linecap="round"/><path d="M14.2 9.8a3.8 3.8 0 0 0-5.4 0l-2.6 2.6a3.8 3.8 0 0 0 5.4 5.4l1.4-1.4" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/>`,
-    file_doc: `<path d="M5.6 3.2h8.2l4.8 4.8v12.8H5.6V3.2Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M8.6 11.8h6.8M8.6 15.6h5.0" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    view_grid: `<rect x="3.6" y="3.6" width="7.2" height="7.2" rx="1.6" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.7"/><rect x="13.2" y="3.6" width="7.2" height="7.2" rx="1.6" fill="${acc}" fill-opacity="0.26" stroke="${acc}" stroke-width="1.7"/><rect x="3.6" y="13.2" width="7.2" height="7.2" rx="1.6" fill="${acc}" fill-opacity="0.26" stroke="${acc}" stroke-width="1.7"/><rect x="13.2" y="13.2" width="7.2" height="7.2" rx="1.6" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.7"/>`,
-    view_table: `<rect x="3.4" y="4.2" width="17.2" height="15.6" rx="2.2" fill="${acc}" fill-opacity="0.16" stroke="${col}" stroke-width="1.75"/><path d="M3.6 9.6h16.8M3.6 14.6h16.8M9.8 9.6v10.0" stroke="${acc}" stroke-width="1.7"/>`,
-    view_compact: `<circle cx="5.2" cy="6.8" r="1.5" fill="${acc}"/><path d="M9.4 6.8h10.8M9.4 12h10.8M9.4 17.2h10.8" stroke="${col}" stroke-width="1.9" stroke-linecap="round"/><circle cx="5.2" cy="12.0" r="1.5" fill="${acc}"/><circle cx="5.2" cy="17.2" r="1.5" fill="${acc}"/>`,
-    arrow_left: `<path d="M18.6 12H5.6" stroke="${acc}" stroke-width="2.1" stroke-linecap="round"/><path d="M11.0 6.6 5.6 12l5.4 5.4" stroke="${col}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
-    arrow_right: `<path d="M5.4 12h13.0" stroke="${acc}" stroke-width="2.1" stroke-linecap="round"/><path d="M13.0 6.6 18.4 12l-5.4 5.4" stroke="${col}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
-    close: `<path d="M6.4 6.4l11.2 11.2" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><path d="M17.6 6.4L6.4 17.6" stroke="${acc}" stroke-width="2.2" stroke-linecap="round"/>`,
-    check_circle: `<circle cx="12" cy="12" r="8.6" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="m8.0 12.2 2.8 2.8 5.2-5.4" stroke="${acc}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    ban_circle: `<circle cx="12" cy="12" r="8.6" fill="${acc}" fill-opacity="0.16" stroke="${col}" stroke-width="1.75"/><path d="M6.2 6.2l11.6 11.6" stroke="${acc}" stroke-width="2.1" stroke-linecap="round"/>`,
-    edit: `<path d="M16.2 3.4a2.4 2.4 0 0 1 3.4 3.4L9.4 17.0 4.2 18.8l1.8-5.2L16.2 3.4Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    calendar: `<rect x="3.4" y="5.0" width="17.2" height="15.4" rx="2.4" fill="${acc}" fill-opacity="0.18" stroke="${col}" stroke-width="1.75"/><path d="M3.6 9.8h16.8M7.8 3.2v3.6M16.2 3.2v3.6" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/>`,
-    logout: `<path d="M10.4 4.2H5.6a1.4 1.4 0 0 0-1.4 1.4v12.8a1.4 1.4 0 0 0 1.4 1.4h4.8" stroke="${col}" stroke-width="1.9" stroke-linecap="round"/><path d="M9.8 12h10.0m0 0-3.4-3.4M19.8 12l-3.4 3.4" stroke="${acc}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
-    bolt: `<polygon points="13.8,2.6 4.8,13.2 11.4,13.2 10.2,21.4 19.2,10.8 12.6,10.8" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    volume: `<path d="M3.8 9.0h3.6l4.8-4.0v14.0L7.4 15.0H3.8v-6.0Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M15.4 8.6a4.8 4.8 0 0 1 0 6.8M18.6 5.6a9.0 9.0 0 0 1 0 12.8" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/>`,
-    volume_mute: `<path d="M3.8 9.0h3.6l4.8-4.0v14.0L7.4 15.0H3.8v-6.0Z" fill="${acc}" fill-opacity="0.18" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M16.0 9.0l5.0 6.0M21.0 9.0l-5.0 6.0" stroke="${acc}" stroke-width="2.1" stroke-linecap="round"/>`,
-    scroll_down: `<rect x="6.8" y="3.0" width="10.4" height="18.0" rx="5.2" fill="${acc}" fill-opacity="0.18" stroke="${col}" stroke-width="1.75"/><path d="M12 7.4v9.0m0 0-3.0-3.0M12 16.4l3.0-3.0" stroke="${acc}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
-    cube_3d: `<polygon points="12.0,3.2 19.8,7.6 12.0,12.0 4.2,7.6" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.7" stroke-linejoin="round"/><path d="M4.2 7.6v8.8l7.8 4.4 7.8-4.4V7.6" fill="none" stroke="${col}" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 12v8.8" stroke="${acc}" stroke-width="1.8"/>`,
-    fullscreen: `<rect x="7.4" y="7.4" width="9.2" height="9.2" rx="1.6" fill="${acc}" fill-opacity="0.20" stroke="${acc}" stroke-width="1.4"/><path d="M4.2 9.4V4.8a.6.6 0 0 1 .6-.6h4.6M19.8 9.4V4.8a.6.6 0 0 0-.6-.6h-4.6M4.2 14.6v4.6a.6.6 0 0 0 .6.6h4.6M19.8 14.6v4.6a.6.6 0 0 1-.6.6h-4.6" stroke="${col}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>`,
-    window_vista: `<rect x="3.4" y="3.4" width="17.2" height="17.2" rx="2.2" fill="${acc}" fill-opacity="0.18" stroke="${col}" stroke-width="1.75"/><path d="M12 3.6v16.8M3.6 12h16.8" stroke="${acc}" stroke-width="1.8"/>`,
-    lamp: `<path d="M7.2 20.2h9.6M12 15.6v4.6" stroke="${col}" stroke-width="1.9" stroke-linecap="round"/><path d="M5.8 14.0 8.4 4.6h7.2l2.6 9.4H5.8Z" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    pet: `<circle cx="6.2" cy="9.6" r="2.0" fill="${acc}" fill-opacity="0.34" stroke="${acc}" stroke-width="1.3"/><circle cx="9.8" cy="5.6" r="2.0" fill="${acc}" fill-opacity="0.34" stroke="${acc}" stroke-width="1.3"/><circle cx="14.2" cy="5.6" r="2.0" fill="${acc}" fill-opacity="0.34" stroke="${acc}" stroke-width="1.3"/><circle cx="17.8" cy="9.6" r="2.0" fill="${acc}" fill-opacity="0.34" stroke="${acc}" stroke-width="1.3"/><ellipse cx="12" cy="15.2" rx="5.8" ry="4.4" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75"/>`,
-    coffee: `<path d="M4.4 8.6h12.6v6.4a5.0 5.0 0 0 1-5.0 5.0H9.4a5.0 5.0 0 0 1-5.0-5.0V8.6Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75"/><path d="M17.0 10.0h1.6a2.6 2.6 0 0 1 0 5.2h-1.6" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    mic: `<rect x="8.4" y="3.2" width="7.2" height="10.8" rx="3.6" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.75"/><path d="M5.8 11.4a6.2 6.2 0 0 0 12.4 0M12 17.6v3.2M8.6 20.8h6.8" stroke="${acc}" stroke-width="1.9" stroke-linecap="round"/>`,
-    cursor: `<path d="M5.6 3.6 19.0 10.8l-5.8 1.8-2.0 6.4L5.6 3.6Z" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    pen: `<path d="M16.8 3.2a2.6 2.6 0 0 1 3.7 3.7L12.6 14.8 7.8 16.2l1.4-4.8L16.8 3.2Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M4.4 19.6l4.2-1.2-3.0-3.0-1.2 4.2Z" fill="${acc}"/>`,
-    highlighter: `<path d="M15.4 3.2 20.8 8.6l-8.6 8.6-5.4-5.4L15.4 3.2Z" fill="${acc}" fill-opacity="0.26" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M3.8 20.0h16.4" stroke="${acc}" stroke-width="2.1" stroke-linecap="round"/>`,
-    eraser: `<path d="m14.8 3.8 5.4 5.4-8.4 10.8H6.4l-2.6-2.6 8.4-13.6h2.6Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M11.6 20.0h8.6" stroke="${acc}" stroke-width="2.0" stroke-linecap="round"/>`,
-    undo: `<path d="M4.6 6.8v5.2h5.2" stroke="${acc}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.6 11.4A7.4 7.4 0 1 1 8.8 18.8" stroke="${col}" stroke-width="2.0" stroke-linecap="round"/>`,
-    chev_first: `<path d="M6.4 5.4v13.2" stroke="${acc}" stroke-width="2.2" stroke-linecap="round"/><path d="M17.6 5.6 11.0 12l6.6 6.4" stroke="${col}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_prev: `<path d="M15.4 5.4 8.6 12l6.8 6.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_next: `<path d="M8.6 5.4 15.4 12l-6.8 6.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chev_last: `<path d="M6.4 5.6 13.0 12l-6.6 6.4" stroke="${col}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 5.4v13.2" stroke="${acc}" stroke-width="2.2" stroke-linecap="round"/>`
-    };
-    return m[key] || m.home;
-  }
-
-  function renderPackShell(pack, p, key, c1, c2, c3, glyphInner, extraDefs, onAccent) {
-    const defs = extraDefs ? `<defs>${extraDefs}</defs>` : "";
-    if (pack === "minimal") {
-      const col = onAccent ? "currentColor" : (MINIMAL_COLORS[key] || c1 || "#3b82f6");
-      return progMinimal(key, col);
+  function lg(id, stops, x1, y1, x2, y2) {
+    let s = "";
+    for (let i = 0; i < stops.length; i++) {
+      s += `<stop offset="${stops[i][0]}" stop-color="${stops[i][1]}"/>`;
     }
-    if (pack === "duotone_pro") {
-      const col = "currentColor";
-      const acc = onAccent ? "currentColor" : "var(--t-accent, " + (c1 || "#8b5cf6") + ")";
-      return progDuotone(key, col, acc);
-    }
-    if (pack === "neo_enamel") {
-      const pal = ENAMEL_PAL[key] || ENAMEL_PAL.home;
-      const coreEnamel = coreNeoEnamel(key, pal);
-      const inner = coreEnamel
-        ? coreEnamel
-        : `<g transform="translate(12,12) scale(0.76) translate(-12,-12)">${glyphInner}</g>`;
-      return (
-        `${defs}` +
-        `<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="${pal.bg}"/>` +
-        `<path d="M1.5 15.5h21v1a6 6 0 0 1-6 6h-9a6 6 0 0 1-6-6v-1Z" fill="${pal.dark}" fill-opacity="0.45"/>` +
-        `<path d="M3 7a4.5 4.5 0 0 1 4.5-4.5h9A4.5 4.5 0 0 1 21 7v4.2C17.5 12.6 6.5 12.6 3 11.2V7Z" fill="#ffffff" fill-opacity="0.24" class="si-sheen"/>` +
-        `<rect x="2" y="2" width="20" height="20" rx="5.6" stroke="${pal.hi}" stroke-opacity="0.58" stroke-width="1"/>` +
-        inner
-      );
-    }
-    if (pack === "vector_ink") {
-      const coreVec = coreVectorInk(key);
-      if (coreVec) return `<g class="si-sheen">${coreVec}</g>`;
-      return (
-        `${defs}` +
-        `<circle cx="12" cy="12" r="9.4" fill="${c1}" fill-opacity="0.18" stroke="#0f172a" stroke-width="1.35"/>` +
-        `<g transform="translate(12,12) scale(0.92) translate(-12,-12)" stroke="#0f172a" stroke-width="0.35" stroke-linejoin="round">${glyphInner}</g>`
-      );
-    }
-    // Default: studio_3d (STORM MONOLITH full-color volumetric vector, unboxed)
-    const core3d = coreStudio3D(key);
-    if (core3d) return core3d;
-    return `${defs}${glyphInner}`;
+    const _t = "linearGradient"; return `<${_t} id="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${s}</${_t}>`;
   }
 
-  function buildVolumetric(key, uid, packId, onAccent) {
-    const pk = normalizePackId(packId);
-    const p = "sg-" + pk + "-" + key + "-" + uid;
-    const pal = ICON_PAL[key] || ICON_PAL.home;
-    switch (key) {
-      case "home": return renderPackShell(pk, p, "home", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "folder": return renderPackShell(pk, p, "folder", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "layers": return renderPackShell(pk, p, "layers", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "chart": return renderPackShell(pk, p, "chart", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "shield": return renderPackShell(pk, p, "shield", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "settings": return renderPackShell(pk, p, "settings", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "search": return renderPackShell(pk, p, "search", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "play": return renderPackShell(pk, p, "play", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "cloud": return renderPackShell(pk, p, "cloud", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "cpu": return renderPackShell(pk, p, "cpu", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "lock": return renderPackShell(pk, p, "lock", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "palette": return renderPackShell(pk, p, "palette", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "torrent": return renderPackShell(pk, p, "torrent", pal[0], pal[1], pal[2], `<g class="si-orbit"><path d="M12 4.2a7.8 7.8 0 1 1-6.8 4" stroke="url(#${p}r)" stroke-width="2.2" stroke-linecap="round"/><path d="M5.2 4.8v3.6h3.6" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g><g class="si-dip"><path d="M12 7.2v7.6m0 0-3-3m3 3 3-3" stroke="url(#${p}a)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>`, `${lg(p+"b","#1e1b4b","#090d16")}${lg(p+"r","#22d3ee","#8b5cf6")}${lg(p+"a","#34d399","#059669")}`, onAccent);
-      case "reader": return renderPackShell(pk, p, "reader", pal[0], pal[1], pal[2], `<g class="si-pages"><path d="M4.2 7.4C6.8 6.4 9.6 6.8 12 8.2V18.8C9.6 17.4 6.8 17 4.2 18V7.4Z" fill="url(#${p}p)" stroke="url(#${p}c)" stroke-width="0.9"/><path d="M19.8 7.4c-2.6-1-5.4-.6-7.8.8v10.6c2.4-1.4 5.2-1.8 7.8-.8V7.4Z" fill="#f1f5f9" stroke="url(#${p}c)" stroke-width="0.9"/><path d="M12 8.2v10.6" stroke="#f59e0b" stroke-width="1.4"/><path d="M6.4 10.6h3.8M6.4 13.2h3.4M13.8 10.6h3.8M13.8 13.2h3.2" stroke="#0284c7" stroke-width="1" stroke-linecap="round"/></g>`, `${lg(p+"b","#064e3b","#0f172a")}${lg(p+"c","#34d399","#0284c7")}${lg(p+"p","#ffffff","#dbeafe")}`, onAccent);
-      case "launcher": return renderPackShell(pk, p, "launcher", pal[0], pal[1], pal[2], `<g class="si-rocket"><path d="M14.8 4.4c2.8-.2 4.8.6 4.8 4.8-1.4 2.8-3.8 5.2-6.6 6.6L8.2 11c1.4-2.8 3.8-5.2 6.6-6.6Z" fill="url(#${p}r)" stroke="#2563eb" stroke-width="0.7"/><circle cx="14.2" cy="9.8" r="1.7" fill="#6366f1" stroke="#ffffff" stroke-width="0.7"/><path d="M8.2 11 5.2 11.4l2.4 2.4L8.2 11Zm4.8 4.8-.4 3-2.4-2.4 2.8-.6Z" fill="#f97316"/><path d="M7.6 16.4c-1.8.4-2.6 1.4-2.8 3.2 1.8-.2 2.8-1 3.2-2.8l-.4-.4Z" fill="url(#${p}f)"/></g>`, `${lg(p+"b","#172554","#1e1b4b")}${lg(p+"r","#e0f2fe","#38bdf8")}${lg(p+"f","#fde047","#ef4444")}`, onAccent);
-      case "music": return renderPackShell(pk, p, "music", pal[0], pal[1], pal[2], `<path d="M5.4 13.4V11a6.6 6.6 0 0 1 13.2 0v2.4" stroke="url(#${p}h)" stroke-width="2" stroke-linecap="round"/><rect x="4.4" y="12.6" width="3.2" height="6.2" rx="1.2" fill="#ec4899"/><rect x="16.4" y="12.6" width="3.2" height="6.2" rx="1.2" fill="#8b5cf6"/><rect class="si-bar-1" x="9.2" y="12.8" width="1.6" height="5.4" rx="0.8" fill="url(#${p}e)"/><rect class="si-bar-2" x="11.2" y="10.2" width="1.6" height="8" rx="0.8" fill="#38bdf8"/><rect class="si-bar-3" x="13.2" y="12" width="1.6" height="6.2" rx="0.8" fill="#34d399"/>`, `${lg(p+"b","#500724","#1e1b4b")}${lg(p+"h","#f472b6","#7c3aed")}${lg(p+"e","#fde047","#fb923c")}`, onAccent);
-      case "tags": return renderPackShell(pk, p, "tags", pal[0], pal[1], pal[2], `<g class="si-swing"><path d="M4.8 11.4 11.6 4.6h6.8v6.8l-6.8 6.8a1.4 1.4 0 0 1-2 0l-4.8-4.8a1.4 1.4 0 0 1 0-2Z" fill="url(#${p}t)" stroke="#fff7ed" stroke-width="0.7"/><circle cx="15.2" cy="8.6" r="1.6" fill="#1e1b4b"/><path d="M8.6 12.2 12 15.6" stroke="#7c2d12" stroke-width="1.3" stroke-linecap="round"/></g>`, `${lg(p+"b","#451a03","#3b0764")}${lg(p+"t","#fde047","#ea580c")}`, onAccent);
-      case "remote": return renderPackShell(pk, p, "remote", pal[0], pal[1], pal[2], `<rect x="4.2" y="5.8" width="12.6" height="9" rx="1.6" fill="#1e293b" stroke="url(#${p}s)" stroke-width="1.2"/><rect x="5.6" y="7.2" width="9.8" height="6.2" rx="0.9" fill="url(#${p}s)" fill-opacity="0.35"/><path d="M8.4 17.6h4.2" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"/><g class="si-pulse"><rect x="14.4" y="10.4" width="5.4" height="8.4" rx="1.1" fill="#0f172a" stroke="url(#${p}w)" stroke-width="1.1"/><circle cx="17.1" cy="17.1" r="0.6" fill="#34d399"/></g>`, `${lg(p+"b","#0f172a","#082f49")}${lg(p+"s","#38bdf8","#2563eb")}${lg(p+"w","#34d399","#06b6d4")}`, onAccent);
-      case "archive": return renderPackShell(pk, p, "archive", pal[0], pal[1], pal[2], `<rect x="4.8" y="8.2" width="14.4" height="11" rx="1.8" fill="url(#${p}c)"/><g class="si-flap"><rect x="3.8" y="5.2" width="16.4" height="4" rx="1.2" fill="#fde68a"/></g><rect x="10.4" y="5.2" width="3.2" height="14" fill="url(#${p}z)"/><rect x="11" y="11" width="2" height="3.2" rx="0.6" fill="#1e293b"/>`, `${lg(p+"b","#422006","#0f172a")}${lg(p+"c","#f59e0b","#b45309")}${lg(p+"z","#e2e8f0","#94a3b8")}`, onAccent);
-      case "installer": return renderPackShell(pk, p, "installer", pal[0], pal[1], pal[2], `<path d="M12 4 19 8v8l-7 4-7-4V8l7-4Z" fill="url(#${p}c)"/><path d="M12 4 19 8l-7 4-7-4 7-4Z" fill="#c7d2fe" fill-opacity="0.55"/><g class="si-dip"><path d="M12 8.2v6.6m0 0-2.6-2.6m2.6 2.6 2.6-2.6" stroke="url(#${p}a)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></g>`, `${lg(p+"b","#1e1b4b","#0a091c")}${lg(p+"c","#818cf8","#4f46e5")}${lg(p+"a","#34d399","#059669")}`, onAccent);
-      case "emulator": return renderPackShell(pk, p, "emulator", pal[0], pal[1], pal[2], `<g class="si-nudge"><rect x="3.4" y="8" width="17.2" height="9.2" rx="4.2" fill="url(#${p}g)" stroke="#a78bfa" stroke-width="0.9"/><path d="M7.8 10.6v4M5.8 12.6h4" stroke="#f8fafc" stroke-width="1.6" stroke-linecap="round"/><circle cx="15.2" cy="11.4" r="1" fill="#ef4444"/><circle cx="17.2" cy="12.6" r="1" fill="#38bdf8"/><circle cx="15.2" cy="13.8" r="1" fill="#10b981"/><circle cx="13.2" cy="12.6" r="1" fill="#fbbf24"/></g>`, `${lg(p+"b","#2e1065","#0f172a")}${lg(p+"g","#475569","#1e293b")}`, onAccent);
-      case "vpn": return renderPackShell(pk, p, "vpn", pal[0], pal[1], pal[2], `<circle cx="12" cy="12" r="5.6" fill="url(#${p}g)"/><path d="M7 12h10M12 6.4c1.8 1.6 1.8 9.6 0 11.2M12 6.4c-1.8 1.6-1.8 9.6 0 11.2" stroke="#e0f2fe" stroke-width="0.9"/><g class="si-orbit"><ellipse cx="12" cy="12" rx="8.4" ry="3.2" transform="rotate(-24 12 12)" stroke="url(#${p}r)" stroke-width="1.4"/></g>`, `${lg(p+"b","#082f49","#1e1b4b")}${lg(p+"g","#38bdf8","#1d4ed8")}${lg(p+"r","#34d399","#10b981")}`, onAccent);
-      case "minerva": return renderPackShell(pk, p, "minerva", pal[0], pal[1], pal[2], `<path d="M12 3.8 5.2 6.6v5c0 4.4 2.9 7.9 6.8 9.2 3.9-1.3 6.8-4.8 6.8-9.2v-5L12 3.8Z" fill="#0f172a" stroke="url(#${p}s)" stroke-width="1.5"/><path class="si-sheen" d="M13 6.8 8.6 13h3.2l-1 4.8L15.4 11h-3.2l.8-4.2Z" fill="url(#${p}z)"/>`, `${lg(p+"b","#1e1b4b","#0c0a24")}${lg(p+"s","#a855f7","#06b6d4")}${lg(p+"z","#38bdf8","#34d399")}`, onAccent);
-      case "keys": return renderPackShell(pk, p, "keys", pal[0], pal[1], pal[2], `<g class="si-nudge"><circle cx="8.4" cy="12" r="3.6" stroke="url(#${p}k)" stroke-width="2"/><circle cx="8.4" cy="12" r="1.2" fill="#38bdf8"/><path d="M12 12h7.6M16.2 12v2.8M18.6 12v2" stroke="url(#${p}k)" stroke-width="2" stroke-linecap="round"/></g>`, `${lg(p+"b","#451a03","#0f172a")}${lg(p+"k","#fde047","#d97706")}`, onAccent);
-      case "terminal": return renderPackShell(pk, p, "terminal", pal[0], pal[1], pal[2], `<rect x="3.8" y="5.4" width="16.4" height="13.2" rx="1.8" fill="#020617" stroke="#475569" stroke-width="1"/><path d="m7.2 9.4 3 2.6-3 2.6" stroke="url(#${p}t)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect class="si-cursor" x="11.8" y="13.8" width="5" height="1.8" rx="0.6" fill="#34d399"/>`, `${lg(p+"b","#020617","#0f172a")}${lg(p+"t","#34d399","#06b6d4")}`, onAccent);
-      case "database": return renderPackShell(pk, p, "database", pal[0], pal[1], pal[2], `<path d="M5.4 7.4v9.2c0 1.6 3 2.8 6.6 2.8s6.6-1.2 6.6-2.8V7.4" fill="url(#${p}d)"/><ellipse cx="12" cy="7.4" rx="6.6" ry="2.6" fill="#bae6fd"/><path d="M5.4 12c0 1.6 3 2.8 6.6 2.8s6.6-1.2 6.6-2.8" stroke="#e0f2fe" stroke-width="0.9"/><g class="si-pulse"><circle cx="15.8" cy="10.4" r="0.9" fill="#34d399"/><circle cx="15.8" cy="15" r="0.9" fill="#fde047"/></g>`, `${lg(p+"b","#0c4a6e","#0f172a")}${lg(p+"d","#38bdf8","#1d4ed8")}`, onAccent);
-      case "legal": return renderPackShell(pk, p, "legal", pal[0], pal[1], pal[2], `<path d="M12 5v13.2M8.4 18.6h7.2" stroke="url(#${p}g)" stroke-width="1.8" stroke-linecap="round"/><g class="si-swing"><path d="M5.8 7.8h12.4" stroke="url(#${p}g)" stroke-width="1.5" stroke-linecap="round"/><path d="M6.4 7.8 4.4 12.6h4L6.4 7.8Zm11.2 0-2 4.8h4l-2-4.8Z" fill="#fde68a" fill-opacity="0.82"/></g>`, `${lg(p+"b","#064e3b","#1e1b4b")}${lg(p+"g","#fde047","#b45309")}`, onAccent);
-      case "bell": return renderPackShell(pk, p, "bell", pal[0], pal[1], pal[2], `<g class="si-swing"><path d="M12 4.6a4.8 4.8 0 0 0-4.8 4.8v3.4L5.6 15.6h12.8l-1.6-2.8V9.4A4.8 4.8 0 0 0 12 4.6Z" fill="url(#${p}g)"/><circle cx="12" cy="17.8" r="1.7" fill="#fef08a"/><circle cx="16.8" cy="6.6" r="2.2" fill="#ef4444" stroke="#ffffff" stroke-width="0.7"/></g>`, `${lg(p+"b","#451a03","#1e1b4b")}${lg(p+"g","#fde047","#ea580c")}`, onAccent);
-      case "trash": return renderPackShell(pk, p, "trash", pal[0], pal[1], pal[2], `<g class="si-lid"><path d="M5.8 7.2h12.4M9.4 7.2V5.4h5.2v1.8" stroke="url(#${p}l)" stroke-width="1.8" stroke-linecap="round"/></g><path d="M7.2 8.4h9.6l-.8 10.6a1.4 1.4 0 0 1-1.4 1.3H9.4A1.4 1.4 0 0 1 8 19L7.2 8.4Z" fill="url(#${p}c)"/><path d="M10.2 11v6.2M13.8 11v6.2" stroke="#0f172a" stroke-opacity="0.55" stroke-width="1.3" stroke-linecap="round"/>`, `${lg(p+"b","#3b0764","#0f172a")}${lg(p+"c","#94a3b8","#475569")}${lg(p+"l","#fb7185","#dc2626")}`, onAccent);
-      case "sync": return renderPackShell(pk, p, "sync", pal[0], pal[1], pal[2], `<g class="si-orbit"><path d="M6.4 11A5.8 5.8 0 0 1 16.8 7.8" stroke="url(#${p}1)" stroke-width="2.2" stroke-linecap="round"/><path d="M14.4 7.8h2.9V4.9" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 13A5.8 5.8 0 0 1 7.2 16.2" stroke="url(#${p}2)" stroke-width="2.2" stroke-linecap="round"/><path d="M9.6 16.2H6.7v2.9" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>`, `${lg(p+"b","#064e3b","#082f49")}${lg(p+"1","#34d399","#06b6d4")}${lg(p+"2","#38bdf8","#6366f1")}`, onAccent);
-      case "download": return renderPackShell(pk, p, "download", pal[0], pal[1], pal[2], `<g class="si-dip"><path d="M12 5.2v9m0 0-3.4-3.4M12 14.2l3.4-3.4" stroke="url(#${p}a)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M5.6 16.4v1.8a1.4 1.4 0 0 0 1.4 1.4h10a1.4 1.4 0 0 0 1.4-1.4v-1.8" stroke="#e0f2fe" stroke-width="1.8" stroke-linecap="round"/>`, `${lg(p+"b","#082f49","#064e3b")}${lg(p+"a","#34d399","#22d3ee")}`, onAccent);
-      case "sparkles": return renderPackShell(pk, p, "sparkles", pal[0], pal[1], pal[2], `<g class="si-twinkle"><path d="M12 4.2l1.6 4.8L18.4 10.6l-4.8 1.6L12 17l-1.6-4.8-4.8-1.6 4.8-1.6L12 4.2Z" fill="url(#${p}s)"/><path d="M17.8 14.2l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" fill="url(#${p}c)"/></g>`, `${lg(p+"b","#3b0764","#1e1b4b")}${lg(p+"s","#fde047","#f472b6")}${lg(p+"c","#38bdf8","#818cf8")}`, onAccent);
-      case "books": return renderPackShell(pk, p, "books", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "star": return renderPackShell(pk, p, "star", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "bookmark": return renderPackShell(pk, p, "bookmark", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "clock": return renderPackShell(pk, p, "clock", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "author": return renderPackShell(pk, p, "author", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "quote": return renderPackShell(pk, p, "quote", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "bookshelf": return renderPackShell(pk, p, "bookshelf", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "guide": return renderPackShell(pk, p, "guide", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "sidebar": return renderPackShell(pk, p, "sidebar", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "plus": return renderPackShell(pk, p, "plus", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "menu": return renderPackShell(pk, p, "menu", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "sliders": return renderPackShell(pk, p, "sliders", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "info": return renderPackShell(pk, p, "info", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "languages": return renderPackShell(pk, p, "languages", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "zoom_in": return renderPackShell(pk, p, "zoom_in", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "monitor": return renderPackShell(pk, p, "monitor", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "moon_star": return renderPackShell(pk, p, "moon_star", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "droplet": return renderPackShell(pk, p, "droplet", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "type_font": return renderPackShell(pk, p, "type_font", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "activity": return renderPackShell(pk, p, "activity", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "upload": return renderPackShell(pk, p, "upload", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "server": return renderPackShell(pk, p, "server", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "heart": return renderPackShell(pk, p, "heart", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "globe": return renderPackShell(pk, p, "globe", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "external_link": return renderPackShell(pk, p, "external_link", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "wrench": return renderPackShell(pk, p, "wrench", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "target": return renderPackShell(pk, p, "target", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "copy": return renderPackShell(pk, p, "copy", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "link": return renderPackShell(pk, p, "link", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "file_doc": return renderPackShell(pk, p, "file_doc", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "view_grid": return renderPackShell(pk, p, "view_grid", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "view_table": return renderPackShell(pk, p, "view_table", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "view_compact": return renderPackShell(pk, p, "view_compact", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "arrow_left": return renderPackShell(pk, p, "arrow_left", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "arrow_right": return renderPackShell(pk, p, "arrow_right", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "close": return renderPackShell(pk, p, "close", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "check_circle": return renderPackShell(pk, p, "check_circle", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "ban_circle": return renderPackShell(pk, p, "ban_circle", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "edit": return renderPackShell(pk, p, "edit", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "calendar": return renderPackShell(pk, p, "calendar", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "logout": return renderPackShell(pk, p, "logout", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "bolt": return renderPackShell(pk, p, "bolt", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "volume": return renderPackShell(pk, p, "volume", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "volume_mute": return renderPackShell(pk, p, "volume_mute", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "scroll_down": return renderPackShell(pk, p, "scroll_down", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "cube_3d": return renderPackShell(pk, p, "cube_3d", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "fullscreen": return renderPackShell(pk, p, "fullscreen", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "window_vista": return renderPackShell(pk, p, "window_vista", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "lamp": return renderPackShell(pk, p, "lamp", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "pet": return renderPackShell(pk, p, "pet", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "coffee": return renderPackShell(pk, p, "coffee", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "mic": return renderPackShell(pk, p, "mic", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "cursor": return renderPackShell(pk, p, "cursor", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "pen": return renderPackShell(pk, p, "pen", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "highlighter": return renderPackShell(pk, p, "highlighter", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "eraser": return renderPackShell(pk, p, "eraser", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "undo": return renderPackShell(pk, p, "undo", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "chev_first": return renderPackShell(pk, p, "chev_first", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "chev_prev": return renderPackShell(pk, p, "chev_prev", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "chev_next": return renderPackShell(pk, p, "chev_next", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "chev_last": return renderPackShell(pk, p, "chev_last", pal[0], pal[1], pal[2], "", "", onAccent);
-      default: return buildVolumetric("home", uid, pk, onAccent);
+  function rg(id, stops, cx, cy, r) {
+    let s = "";
+    for (let i = 0; i < stops.length; i++) {
+      s += `<stop offset="${stops[i][0]}" stop-color="${stops[i][1]}"/>`;
     }
+    return `<radialGradient id="${id}" cx="${cx}" cy="${cy}" r="${r}">${s}</radialGradient>`;
+  }
+
+  function buildStyleDefs(pk, k, uid, p) {
+    const c1 = p[0], c2 = p[1], c3 = p[2], a1 = p[3], a2 = p[4], ink = p[5];
+    const g1 = `sg-${pk}-${k}-${uid}-1`;
+    const g2 = `sg-${pk}-${k}-${uid}-2`;
+    const g3 = `sg-${pk}-${k}-${uid}-3`;
+    const gc = `sg-${pk}-${k}-${uid}-c`;
+    const gg = `sg-${pk}-${k}-${uid}-g`;
+
+    let defs = "";
+    let stroke = `stroke="${ink}" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"`;
+    let useSlash = false, useGlint = true, useBevel = true, useNeon = false, useChrome = false, useCel = false;
+
+    if (pk === "sculpted_toy_hd") {
+      defs = lg(g1, [["0%", c1], ["58%", c2], ["100%", c3]], 0.2, 0, 0.8, 1)
+           + lg(g2, [["0%", "#fff394"], ["55%", a1], ["100%", "#e85d04"]], 0, 0, 1, 1)
+           + lg(g3, [["0%", "#80ffdb"], ["100%", a2]], 0, 0, 1, 1);
+      stroke = `stroke="${ink}" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"`;
+    } else if (pk === "ultra_gloss_3d") {
+      defs = lg(g1, [["0%", c1], ["46%", c2], ["100%", c3]], 0.1, 0, 0.9, 1)
+           + lg(g2, [["0%", "#ffffff"], ["32%", a1], ["100%", c3]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a2], ["100%", c2]], 0, 0, 1, 1);
+      stroke = `stroke="${ink}" stroke-width="0.95" stroke-linejoin="round" stroke-linecap="round"`;
+      useBevel = false;
+    } else if (pk === "jewel_enamel_chrome") {
+      defs = lg(g1, [["0%", c2], ["55%", c3], ["100%", ink]], 0, 0, 1, 1)
+           + lg(g2, [["0%", a1], ["100%", c2]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a2], ["100%", c3]], 0, 0, 1, 1)
+           + lg(gc, [["0%", "#ffffff"], ["28%", "#cbd5e1"], ["55%", "#64748b"], ["82%", "#f8fafc"], ["100%", "#475569"]], 0, 0, 1, 1);
+      stroke = `stroke="url(#${gc})" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"`;
+      useBevel = false; useChrome = true;
+    } else if (pk === "hyper_vector_25d") {
+      defs = lg(g1, [["0%", c1], ["100%", c2]], 0, 0, 1, 1)
+           + lg(g2, [["0%", a1], ["100%", c3]], 0, 0, 1, 1)
+           + lg(g3, [["0%", c3], ["100%", ink]], 0, 0, 1, 1);
+      stroke = `stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.65" stroke-linejoin="round" stroke-linecap="round"`;
+      useGlint = false; useBevel = true;
+    } else if (pk === "studio_cel_vivid") {
+      defs = lg(g1, [["0%", c1], ["52%", c1], ["52.5%", c2], ["100%", c2]], 0, 0, 1, 1)
+           + lg(g2, [["0%", a1], ["50%", a1], ["50.5%", c3], ["100%", c3]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a2], ["50%", a2], ["50.5%", c2], ["100%", c2]], 0, 0, 1, 1);
+      stroke = `stroke="#070914" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"`;
+      useSlash = true; useGlint = false; useBevel = false; useCel = true;
+    } else if (pk === "anodized_neon_precision") {
+      defs = lg(g1, [["0%", "#2b3550"], ["46%", "#1b2238"], ["100%", "#111626"]], 0, 0, 1, 1)
+           + lg(g2, [["0%", c1], ["100%", a2]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a1], ["100%", c2]], 0, 0, 1, 1);
+      stroke = `stroke="${c1}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"`;
+      useGlint = false; useBevel = false; useNeon = true;
+    } else if (pk === "crisp_optical_glass") {
+      defs = lg(g1, [["0%", c1], ["42%", c2], ["100%", a2]], 0, 0, 1, 1)
+           + lg(g2, [["0%", "#ffffff"], ["50%", c1], ["100%", a1]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a1], ["50%", c2], ["100%", "#ff3df0"]], 0, 1, 1, 0)
+           + lg(gc, [["0%", "#ff5c8a"], ["35%", "#ffd166"], ["70%", "#38f9ff"], ["100%", "#a855f7"]], 0, 0, 1, 1);
+      stroke = `stroke="url(#${gc})" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"`;
+      useSlash = true; useBevel = false;
+    } else if (pk === "vivid_porcelain_3d") {
+      defs = rg(g1, [["0%", "#ffffff"], ["18%", c1], ["68%", c2], ["100%", c3]], 0.30, 0.22, 0.85)
+           + rg(g2, [["0%", "#ffffff"], ["24%", a1], ["85%", c3]], 0.32, 0.22, 0.82)
+           + lg(g3, [["0%", a2], ["100%", c2]], 0, 0, 1, 1);
+      stroke = `stroke="${c3}" stroke-width="0.95" stroke-linejoin="round" stroke-linecap="round"`;
+      useBevel = false;
+    } else if (pk === "premium_ink_vivid") {
+      defs = lg(g1, [["0%", c1], ["55%", c2], ["100%", c3]], 0, 0, 0.6, 1)
+           + lg(g2, [["0%", "#fff6a8"], ["45%", a1], ["100%", "#e06d00"]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a2], ["100%", c2]], 0, 0, 1, 1);
+      stroke = `stroke="${ink}" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"`;
+      useBevel = true;
+    } else { // luxe_electro_3d
+      defs = lg(gg, [["0%", "#fff6b8"], ["28%", "#ffd166"], ["56%", "#f59e0b"], ["82%", "#b45309"], ["100%", "#fde68a"]], 0, 0, 1, 1)
+           + lg(g1, [["0%", c1], ["55%", c2], ["100%", c3]], 0, 0, 1, 1)
+           + lg(g2, [["0%", "#38f9ff"], ["100%", "#ff3df0"]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a2], ["100%", c1]], 0, 0, 1, 1);
+      stroke = `stroke="url(#${gg})" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"`;
+      useBevel = false; useNeon = true;
+    }
+
+    return {
+      defs: defs,
+      f1: `url(#${g1})`,
+      f2: `url(#${g2})`,
+      f3: `url(#${g3})`,
+      a1: a1, a2: a2, ink: ink,
+      st: stroke,
+      useSlash: useSlash,
+      useGlint: useGlint,
+      useBevel: useBevel,
+      useNeon: useNeon,
+      useChrome: useChrome,
+      useCel: useCel
+    };
+  }
+
+  function buildBody(k, s) {
+    const f1 = s.f1, f2 = s.f2, f3 = s.f3, st = s.st, ink = s.ink, a1 = s.a1, a2 = s.a2;
+    let b = "";
+    switch (k) {
+      case "home":
+        if (s.useBevel) b += `<path d="M6.5 14.5L17 6l10.5 8.5v12.2a1.5 1.5 0 0 1-1.5 1.5H8a1.5 1.5 0 0 1-1.5-1.5z" fill="${ink}" opacity="0.4"/>`;
+        b += `<path d="M5.5 14L16 4.8 26.5 14v12a2 2 0 0 1-2 2h-17a2 2 0 0 1-2-2V14z" fill="${f1}" ${st}/>`;
+        b += `<path d="M3 15L16 3.5 29 15l-2.1 2.3L16 7.8 5.1 17.3z" fill="${f2}" ${st}/>`;
+        b += `<rect x="13" y="18.2" width="6" height="9.8" rx="1.6" fill="${f3}" ${st}/>`;
+        b += `<circle cx="17.1" cy="23.2" r="0.9" fill="#ffffff"/>`;
+        b += `<circle cx="16" cy="12.6" r="2.1" fill="#ffffff" fill-opacity="0.92" stroke="${ink}" stroke-width="0.6"/>`;
+        break;
+      case "folder":
+        if (s.useBevel) b += `<path d="M4.5 9.2h9l2.4 2.8h12.6a1.8 1.8 0 0 1 1.8 1.8v12a2 2 0 0 1-2 2h-22a2 2 0 0 1-2-2V11z" fill="${ink}" opacity="0.4"/>`;
+        b += `<path d="M3.5 8.2a2 2 0 0 1 2-2h6.8l2.5 3h11.7a2 2 0 0 1 2 2v13.6a2 2 0 0 1-2 2h-21a2 2 0 0 1-2-2V8.2z" fill="${f3}" ${st}/>`;
+        b += `<rect x="7" y="10.2" width="18" height="4.4" rx="1.1" fill="#ffffff" fill-opacity="0.92" stroke="${ink}" stroke-width="0.65"/>`;
+        b += `<path d="M3 13.8a1.8 1.8 0 0 1 1.8-1.8h22.4a1.8 1.8 0 0 1 1.8 1.8l-1.4 11.4a2 2 0 0 1-2 1.8H6.4a2 2 0 0 1-2-1.8L3 13.8z" fill="${f1}" ${st}/>`;
+        b += `<rect x="11.5" y="18.2" width="9" height="2.6" rx="1.3" fill="${f2}" ${st}/>`;
+        break;
+      case "layers":
+        b += `<path d="M4 22l12 6.2 12-6.2-2.6-1.4L16 25.4l-9.4-4.8L4 22z" fill="${f3}" ${st}/>`;
+        b += `<path d="M4 16.2l12 6.2 12-6.2-2.6-1.4L16 19.6l-9.4-4.8L4 16.2z" fill="${f2}" ${st}/>`;
+        b += `<path d="M16 4.2l12 6.2-12 6.2-12-6.2L16 4.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 7.3l5.9 3.1-5.9 3.1-5.9-3.1z" fill="#ffffff" fill-opacity="0.34"/>`;
+        break;
+      case "chart":
+        if (s.useBevel) b += `<rect x="4" y="25.5" width="25" height="3.2" rx="1.4" fill="${ink}" opacity="0.4"/>`;
+        b += `<rect x="5" y="15.5" width="5.6" height="10.2" rx="1.6" fill="${f3}" ${st}/>`;
+        b += `<rect x="13.2" y="10.2" width="5.6" height="15.5" rx="1.6" fill="${f1}" ${st}/>`;
+        b += `<rect x="21.4" y="5.2" width="5.6" height="20.5" rx="1.6" fill="${f2}" ${st}/>`;
+        b += `<path d="M6.5 11.4l9.5-5.6 9.2-1.8" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<circle cx="7.8" cy="11.2" r="1.8" fill="${a2}" stroke="#ffffff" stroke-width="0.8"/>`;
+        b += `<circle cx="16" cy="5.8" r="1.8" fill="${a1}" stroke="#ffffff" stroke-width="0.8"/>`;
+        b += `<rect x="3.4" y="25.2" width="25.2" height="3.4" rx="1.5" fill="${f1}" ${st}/>`;
+        break;
+      case "shield":
+        if (s.useBevel) b += `<path d="M17 4.4L6.5 8.6v8.2c0 6.8 4.4 11.4 10.5 13.6 6.1-2.2 10.5-6.8 10.5-13.6V8.6L17 4.4z" fill="${ink}" opacity="0.4"/>`;
+        b += `<path d="M16 3.2L5.5 7.4v8.2c0 6.8 4.4 11.4 10.5 13.6 6.1-2.2 10.5-6.8 10.5-13.6V7.4L16 3.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 6.4l-7.6 3v6.2c0 4.9 3.1 8.5 7.6 10.2 4.5-1.7 7.6-5.3 7.6-10.2V9.4L16 6.4z" fill="${f3}" fill-opacity="0.42" stroke="#ffffff" stroke-width="0.7" stroke-opacity="0.75"/>`;
+        b += `<path d="M11.2 16.2l3.4 3.5 6.4-6.9" stroke="${f2}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<path d="M11.2 16.2l3.4 3.5 6.4-6.9" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`;
+        break;
+      case "settings":
+        b += `<g class="si-gear"><path d="M13.6 3.2h4.8l.9 3.1a9.8 9.8 0 0 1 2.4 1l2.8-1.5 3.4 3.4-1.5 2.8c.4.8.8 1.6 1 2.4l3.1.9v4.8l-3.1.9a9.8 9.8 0 0 1-1 2.4l1.5 2.8-3.4 3.4-2.8-1.5a9.8 9.8 0 0 1-2.4 1l-.9 3.1h-4.8l-.9-3.1a9.8 9.8 0 0 1-2.4-1l-2.8 1.5-3.4-3.4 1.5-2.8a9.8 9.8 0 0 1-1-2.4l-3.1-.9v-4.8l3.1-.9a9.8 9.8 0 0 1 1-2.4l-1.5-2.8 3.4-3.4 2.8 1.5a9.8 9.8 0 0 1 2.4-1l.9-3.1z" transform="translate(1.5 1.5) scale(0.90)" fill="${f1}" ${st}/>`;
+        b += `<circle cx="16" cy="16" r="6.8" fill="${f2}" ${st}/><circle cx="16" cy="16" r="3.4" fill="#0d1324" stroke="#ffffff" stroke-width="1.1"/></g>`;
+        break;
+      case "search":
+        b += `<path d="M20.2 20.2L27.4 27.4" stroke="${f2}" stroke-width="5.2" stroke-linecap="round"/>`;
+        b += `<circle cx="13.8" cy="13.8" r="9.3" fill="${f1}" ${st}/>`;
+        b += `<circle cx="13.8" cy="13.8" r="6.3" fill="#0d172e" fill-opacity="0.52" stroke="#ffffff" stroke-width="0.9"/>`;
+        b += `<circle cx="13.8" cy="13.8" r="4.6" fill="${f3}" fill-opacity="0.72"/>`;
+        b += `<path d="M9.6 11.4a4.8 4.8 0 0 1 6.2-1.6" stroke="#ffffff" stroke-width="1.65" stroke-linecap="round"/>`;
+        break;
+      case "play":
+        if (s.useBevel) b += `<path d="M8.4 6.2a2.2 2.2 0 0 1 3.3-1.9l16.2 9.8a2.2 2.2 0 0 1 0 3.8l-16.2 9.8a2.2 2.2 0 0 1-3.3-1.9z" fill="${ink}" opacity="0.4"/>`;
+        b += `<path d="M6.8 6a2.3 2.3 0 0 1 3.5-2l16.5 10a2.3 2.3 0 0 1 0 4l-16.5 10a2.3 2.3 0 0 1-3.5-2V6z" fill="${f1}" ${st}/>`;
+        b += `<path d="M10.4 9.5L22.2 16l-11.8 6.5V9.5z" fill="${f2}" stroke="#ffffff" stroke-width="0.85" stroke-linejoin="round"/>`;
+        b += `<path d="M14.2 13l-1.4 3.4h2.2l-1.2 3.2 3.6-4.2h-2.1l1.2-2.4z" fill="${f3}" stroke="${ink}" stroke-width="0.45" stroke-linejoin="round"/>`;
+        break;
+      case "cloud":
+        if (s.useBevel) b += `<path d="M10.5 26h13.8a5.4 5.4 0 0 0 .9-10.7 7.4 7.4 0 0 0-14.2-2.1 5.6 5.6 0 0 0-.5 12.8z" fill="${ink}" opacity="0.4"/>`;
+        b += `<path d="M9.5 24.8h13.8a5.4 5.4 0 0 0 .9-10.7 7.4 7.4 0 0 0-14.2-2.1 5.6 5.6 0 0 0-.5 12.8z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 12.5l4.2 4.6h-2.5v4.6h-3.4v-4.6h-2.5z" fill="${f2}" ${st}/>`;
+        break;
+      case "cpu":
+        b += `<path d="M10 3v4M16 3v4M22 3v4M10 25v4M16 25v4M22 25v4M3 10h4M3 16h4M3 22h4M25 10h4M25 16h4M25 22h4" stroke="${f2}" stroke-width="2.4" stroke-linecap="round"/>`;
+        b += `<rect x="6.5" y="6.5" width="19" height="19" rx="3.4" fill="${f1}" ${st}/>`;
+        b += `<rect x="10.8" y="10.8" width="10.4" height="10.4" rx="2" fill="${f3}" ${st}/>`;
+        b += `<circle cx="16" cy="16" r="2.6" fill="${f2}" stroke="#ffffff" stroke-width="0.9"/>`;
+        break;
+      case "lock":
+        b += `<path d="M10.2 13.8V10a5.8 5.8 0 0 1 11.6 0v3.8" fill="none" stroke="${f3}" stroke-width="3.6" stroke-linecap="round"/>`;
+        b += `<rect x="5.8" y="13.2" width="20.4" height="14.8" rx="3.2" fill="${f1}" ${st}/>`;
+        b += `<circle cx="16" cy="19.8" r="2.7" fill="${ink}" stroke="#ffffff" stroke-width="0.8"/>`;
+        b += `<path d="M14.7 21.8h2.6l.6 3.6h-3.8z" fill="${ink}"/>`;
+        b += `<circle cx="16" cy="19.8" r="1.2" fill="${a1}"/>`;
+        break;
+      case "palette":
+        b += `<path d="M16 3.5C9.1 3.5 3.5 8.8 3.5 15.6c0 5.4 3.5 9.9 8.7 11.4 1.9.5 3.5-.8 3.5-2.6 0-1.1-.8-1.9-.8-3 0-1.5 1.2-2.6 2.7-2.6h3.2c4.4 0 7.7-3.1 7.7-7.2 0-4.6-5.5-8.1-12.5-8.1z" fill="${f1}" ${st}/>`;
+        b += `<circle cx="10.2" cy="14.2" r="2.4" fill="#ffbe0b" stroke="${ink}" stroke-width="0.7"/>`;
+        b += `<circle cx="14.4" cy="9.4" r="2.4" fill="#00f5d4" stroke="${ink}" stroke-width="0.7"/>`;
+        b += `<circle cx="20.6" cy="9.8" r="2.4" fill="#3a86ff" stroke="${ink}" stroke-width="0.7"/>`;
+        b += `<circle cx="23.4" cy="14.8" r="2.2" fill="#8338ec" stroke="${ink}" stroke-width="0.7"/>`;
+        b += `<circle cx="10.6" cy="20.4" r="2.2" fill="#ff006e" stroke="${ink}" stroke-width="0.7"/>`;
+        break;
+      case "torrent":
+        b += `<polygon points="16,4.5 26,10.2 26,21.8 16,27.5 6,21.8 6,10.2" fill="none" stroke="${f1}" stroke-width="3.2" stroke-linejoin="round"/>`;
+        b += `<circle cx="16" cy="4.5" r="2.7" fill="#ff4d6d" ${st}/><circle cx="26" cy="10.2" r="2.7" fill="#ffd166" ${st}/>`;
+        b += `<circle cx="26" cy="21.8" r="2.7" fill="#34d399" ${st}/><circle cx="16" cy="27.5" r="2.7" fill="#38bdf8" ${st}/>`;
+        b += `<circle cx="6" cy="21.8" r="2.7" fill="#c084fc" ${st}/><circle cx="6" cy="10.2" r="2.7" fill="#22d3ee" ${st}/>`;
+        b += `<path d="M17.2 8.8L11.5 17h4.2l-1.4 6.2L20.5 15h-4.2z" fill="${f2}" stroke="#ffffff" stroke-width="0.7" stroke-linejoin="round"/>`;
+        break;
+      case "reader":
+        b += `<path d="M4.2 6.8C9 6.2 13 7.6 16 9.8V26c-3-2-7-3.2-11.8-2.6V6.8z" fill="${f1}" ${st}/>`;
+        b += `<path d="M27.8 6.8C23 6.2 19 7.6 16 9.8V26c3-2 7-3.2 11.8-2.6V6.8z" fill="${f3}" ${st}/>`;
+        b += `<path d="M7.5 11.8h5.2M7.5 15.8h5.2M19.3 11.8h5.2M19.3 15.8h5.2" stroke="#ffffff" stroke-width="1.35" stroke-linecap="round"/>`;
+        b += `<path d="M22.2 6.4v6.2l1.8-1.4 1.8 1.4V6.4z" fill="${f2}" ${st}/>`;
+        break;
+      case "launcher":
+        b += `<path d="M16 3.5c4.8 3.2 7.5 8.8 7.5 14.5l-7.5 3.6-7.5-3.6c0-5.7 2.7-11.3 7.5-14.5z" fill="${f1}" ${st}/>`;
+        b += `<path d="M8.5 18l-4 5.2 4.8-1.2zM23.5 18l4 5.2-4.8-1.2z" fill="${f2}" ${st}/>`;
+        b += `<circle cx="16" cy="12.8" r="3" fill="${f3}" stroke="#ffffff" stroke-width="1.1"/>`;
+        b += `<path d="M12.8 22.6L16 29l3.2-6.4z" fill="#ffd166" stroke="#ff4d6d" stroke-width="0.9" stroke-linejoin="round"/>`;
+        break;
+      case "music":
+        b += `<path d="M5.5 18v-3a10.5 10.5 0 0 1 21 0v3" fill="none" stroke="${f1}" stroke-width="3.2" stroke-linecap="round"/>`;
+        b += `<rect x="4" y="15.5" width="5.8" height="10.8" rx="2.6" fill="${f2}" ${st}/>`;
+        b += `<rect x="22.2" y="15.5" width="5.8" height="10.8" rx="2.6" fill="${f3}" ${st}/>`;
+        b += `<path d="M12.5 24v-5M16 24v-8M19.5 24v-4" stroke="${a1}" stroke-width="2.1" stroke-linecap="round"/>`;
+        break;
+      case "tags":
+        b += `<path d="M4.2 5.2h11.2l12.4 12.4-10.2 10.2L5.2 15.4 4.2 5.2z" fill="${f1}" ${st}/>`;
+        b += `<circle cx="10.6" cy="11.2" r="2.5" fill="#0d1324" stroke="#ffffff" stroke-width="1.1"/>`;
+        b += `<path d="M13.8 18.8l5.6-5.6M16.8 21.8l5.6-5.6" stroke="${f2}" stroke-width="1.9" stroke-linecap="round"/>`;
+        break;
+      case "remote":
+        b += `<rect x="3.5" y="5.2" width="20.5" height="14.5" rx="2.6" fill="${f1}" ${st}/>`;
+        b += `<path d="M9.5 24.8h8.5M13.7 19.8v5" stroke="${f3}" stroke-width="2.4" stroke-linecap="round"/>`;
+        b += `<rect x="17.8" y="11.8" width="10.6" height="15.8" rx="2.2" fill="${f2}" ${st}/>`;
+        b += `<circle cx="23.1" cy="24.2" r="1.1" fill="#ffffff"/>`;
+        break;
+      case "archive":
+        b += `<rect x="5" y="5.5" width="22" height="21" rx="3" fill="${f1}" ${st}/>`;
+        b += `<path d="M13.5 5.5h5v10h-5z" fill="${f3}" stroke="${ink}" stroke-width="0.9"/>`;
+        b += `<path d="M14.2 8h3.6M14.2 11h3.6M14.2 14h3.6" stroke="${ink}" stroke-width="1.1" stroke-linecap="round"/>`;
+        b += `<rect x="13" y="16.2" width="6" height="6.8" rx="1.6" fill="${f2}" ${st}/>`;
+        b += `<circle cx="16" cy="19.6" r="1.2" fill="#0d1324"/>`;
+        break;
+      case "installer":
+        b += `<path d="M16 3.8l11.6 6.2v12L16 28.2 4.4 22V10L16 3.8z" fill="${f1}" ${st}/>`;
+        b += `<path d="M4.4 10L16 16.2 27.6 10" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.8"/>`;
+        b += `<path d="M16 10.2v11.2M12 17.8l4 4 4-4" stroke="${f2}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+        break;
+      case "emulator":
+        b += `<path d="M8.5 8.5h15a6.5 6.5 0 0 1 6.2 8.2l-1.5 5.4a4.2 4.2 0 0 1-7.2 1.8L18.5 21h-5L11 23.9a4.2 4.2 0 0 1-7.2-1.8l-1.5-5.4a6.5 6.5 0 0 1 6.2-8.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M9.8 12.6v5.2M7.2 15.2h5.2" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>`;
+        b += `<circle cx="21.5" cy="13.2" r="1.4" fill="#ffbe0b"/><circle cx="24.2" cy="15.4" r="1.4" fill="#ff4d6d"/>`;
+        b += `<circle cx="21.5" cy="17.6" r="1.4" fill="#34d399"/><circle cx="18.8" cy="15.4" r="1.4" fill="#38bdf8"/>`;
+        break;
+      case "vpn":
+        b += `<circle cx="16" cy="16" r="11.8" fill="${f1}" ${st}/>`;
+        b += `<ellipse cx="16" cy="16" rx="5.5" ry="11.6" fill="none" stroke="#ffffff" stroke-width="1.15" stroke-opacity="0.8"/>`;
+        b += `<path d="M4.5 16h23M6.5 10.2h19M6.5 21.8h19" stroke="${f3}" stroke-width="1.15" stroke-opacity="0.85"/>`;
+        b += `<circle cx="22.8" cy="9.2" r="3.4" fill="${f2}" stroke="#ffffff" stroke-width="0.9"/>`;
+        break;
+      case "minerva":
+        b += `<path d="M16 3.2L4.8 9.2v8.2c0 6.2 4.5 10 11.2 11.8 6.7-1.8 11.2-5.6 11.2-11.8V9.2L16 3.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M17.4 8.2l-5.8 8.6h4.2l-1.4 6.8 6-9.2h-4.2z" fill="${f2}" stroke="#ffffff" stroke-width="0.7" stroke-linejoin="round"/>`;
+        break;
+      case "keys":
+        b += `<circle cx="11.2" cy="16" r="6.8" fill="${f1}" ${st}/>`;
+        b += `<circle cx="11.2" cy="16" r="2.8" fill="#0d1324" stroke="#ffffff" stroke-width="0.9"/>`;
+        b += `<path d="M17.8 16h10.5M23.2 16v4.6M26.8 16v3.4" stroke="${f2}" stroke-width="3.2" stroke-linecap="round"/>`;
+        break;
+      case "terminal":
+        b += `<rect x="3.5" y="5.5" width="25" height="21" rx="3.4" fill="${f1}" ${st}/>`;
+        b += `<rect x="6" y="8" width="20" height="16" rx="2" fill="#0b1320" stroke="#ffffff" stroke-width="0.6" stroke-opacity="0.45"/>`;
+        b += `<path d="M9.5 12.2l4.2 3.8-4.2 3.8" stroke="${f2}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<line x1="15.8" y1="19.8" x2="22.2" y2="19.8" stroke="${a1}" stroke-width="2.3" stroke-linecap="round"/>`;
+        break;
+      case "database":
+        b += `<path d="M5.5 9.5v13c0 2.8 4.7 5 10.5 5s10.5-2.2 10.5-5v-13" fill="${f1}" ${st}/>`;
+        b += `<ellipse cx="16" cy="9.5" rx="10.5" ry="4.6" fill="${f2}" ${st}/>`;
+        b += `<path d="M5.5 16c0 2.6 4.7 4.6 10.5 4.6S26.5 18.6 26.5 16" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-opacity="0.8"/>`;
+        break;
+      case "legal":
+        b += `<path d="M16 4.5v22M9.5 26.5h13M6.5 9.2h19" stroke="${f2}" stroke-width="2.4" stroke-linecap="round"/>`;
+        b += `<path d="M7.5 9.2l-3.5 7.4h7zM24.5 9.2L21 16.6h7z" fill="${f1}" ${st}/>`;
+        b += `<circle cx="16" cy="5.5" r="2" fill="${a1}" stroke="${ink}" stroke-width="0.6"/>`;
+        break;
+      case "bell":
+        b += `<path d="M16 4.2a2.2 2.2 0 0 1 2.2 2.2v1.1c4.1.9 6.6 4.3 6.6 9.3v4.4l2.2 2.6H5l2.2-2.6v-4.4c0-5 2.5-8.4 6.6-9.3V6.4A2.2 2.2 0 0 1 16 4.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M12.8 25.2a3.3 3.3 0 0 0 6.4 0z" fill="${f2}" ${st}/>`;
+        b += `<circle cx="22.8" cy="8.8" r="2.8" fill="#ff4d6d" stroke="#ffffff" stroke-width="0.9"/>`;
+        break;
+      case "trash":
+        b += `<path d="M5.5 8.8h21M12.2 5h7.6l1 3.8h-9.6z" fill="${f2}" ${st}/>`;
+        b += `<path d="M8 9.2h16l-1.4 17.2a2.4 2.4 0 0 1-2.4 2.2h-8.4a2.4 2.4 0 0 1-2.4-2.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M13 13.8v10M16 13.8v10M19 13.8v10" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.85"/>`;
+        break;
+      case "sync":
+        b += `<path d="M6.8 14.5A9.6 9.6 0 0 1 23.4 9.2l2.1-2.1v7h-7l2.5-2.5a6.6 6.6 0 0 0-11 4.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M25.2 17.5a9.6 9.6 0 0 1-16.6 5.3l-2.1 2.1v-7h7l-2.5 2.5a6.6 6.6 0 0 0 11-4.2z" fill="${f2}" ${st}/>`;
+        break;
+      case "download":
+        if (s.useBevel) b += `<rect x="5" y="23" width="23" height="6" rx="2" fill="${ink}" opacity="0.4"/>`;
+        b += `<path d="M4.2 21.8h4.2l1.6 3.2h12l1.6-3.2h4.2a1.6 1.6 0 0 1 1.6 1.6v3.2a2 2 0 0 1-2 2H4.6a2 2 0 0 1-2-2v-3.2a1.6 1.6 0 0 1 1.6-1.6z" fill="${f3}" ${st}/>`;
+        b += `<path d="M12.6 4.2h6.8a1.2 1.2 0 0 1 1.2 1.2v8.4h4.2c1.1 0 1.6 1.3.9 2.1l-8.8 8.6a1.3 1.3 0 0 1-1.8 0L6.3 15.9c-.7-.8-.2-2.1.9-2.1h4.2V5.4a1.2 1.2 0 0 1 1.2-1.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M14.2 6.8h3.6v7.4h-3.6z" fill="${f2}" fill-opacity="0.9"/>`;
+        break;
+      case "sparkles":
+        b += `<path d="M14 3.5l2.7 7.6 7.6 2.7-7.6 2.7L14 24.1l-2.7-7.6-7.6-2.7 7.6-2.7z" fill="${f1}" ${st}/>`;
+        b += `<path d="M23.5 18.2l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z" fill="${f2}" ${st}/>`;
+        b += `<circle cx="24" cy="7.5" r="2.2" fill="${a1}" stroke="#ffffff" stroke-width="0.7"/>`;
+        break;
+      case "books":
+        if (s.useBevel) b += `<rect x="4" y="25.5" width="24" height="3" rx="1.4" fill="${ink}" opacity="0.4"/>`;
+        b += `<rect x="4.5" y="6.2" width="6.8" height="20" rx="1.6" fill="${f1}" ${st}/>`;
+        b += `<rect x="12.2" y="4.5" width="6.8" height="21.7" rx="1.6" fill="${f2}" ${st}/>`;
+        b += `<path d="M20.2 7.2l5.8-1.2 3.2 19-5.8 1.2z" fill="${f3}" ${st}/>`;
+        b += `<path d="M6.2 11h3.4M13.9 9.5h3.4M22.2 11.4l2.8-.6" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>`;
+        break;
+      case "star":
+        if (s.useBevel) b += `<path d="M16.8 4.4l3.6 7.4 8.1 1.2-5.9 5.7 1.4 8.1-7.2-3.8-7.2 3.8 1.4-8.1-5.9-5.7 8.1-1.2z" fill="${ink}" opacity="0.38"/>`;
+        b += `<path d="M16 3.2l3.7 7.6 8.3 1.2-6 5.8 1.4 8.2L16 22.1 8.6 26l1.4-8.2-6-5.8 8.3-1.2L16 3.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 7.2l2.1 4.4 4.8.7-3.5 3.4.8 4.8-4.2-2.2-4.2 2.2.8-4.8-3.5-3.4 4.8-.7z" fill="${f2}" opacity="0.65"/>`;
+        break;
+      case "bookmark":
+        if (s.useBevel) b += `<path d="M8.5 5.2h16v23.6l-8-5-8 5z" fill="${ink}" opacity="0.38"/>`;
+        b += `<path d="M7.5 4.2a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v24.4l-8.5-5.6-8.5 5.6V4.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 7.8l1.6 3.3 3.6.5-2.6 2.5.6 3.6L16 16l-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z" fill="${f2}" stroke="#ffffff" stroke-width="0.6"/>`;
+        break;
+      case "clock":
+        if (s.useBevel) b += `<circle cx="16.8" cy="17" r="11.5" fill="${ink}" opacity="0.36"/>`;
+        b += `<circle cx="16" cy="16" r="11.8" fill="${f1}" ${st}/>`;
+        b += `<circle cx="16" cy="16" r="8.8" fill="#0d172e" fill-opacity="0.45" stroke="#ffffff" stroke-width="0.9"/>`;
+        b += `<path d="M16 9.5V16l4.6 3.2" stroke="${f2}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<circle cx="16" cy="16" r="1.8" fill="#ffffff"/>`;
+        break;
+      case "author":
+        b += `<circle cx="16" cy="10.2" r="5.6" fill="${f2}" ${st}/>`;
+        b += `<path d="M6.2 26.8c0-5.4 4.4-9.2 9.8-9.2s9.8 3.8 9.8 9.2a1.8 1.8 0 0 1-1.8 1.8H8a1.8 1.8 0 0 1-1.8-1.8z" fill="${f1}" ${st}/>`;
+        b += `<path d="M13 19l3 3.6 3-3.6" fill="${f3}" stroke="#ffffff" stroke-width="0.8"/>`;
+        break;
+      case "quote":
+        b += `<rect x="3.5" y="5" width="25" height="19" rx="3.4" fill="${f1}" ${st}/>`;
+        b += `<path d="M9.5 24l-2 4.6L14 24z" fill="${f1}" ${st}/>`;
+        b += `<path d="M8.5 11.2h15M8.5 15.8h11M8.5 19.6h7" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>`;
+        break;
+      case "bookshelf":
+        b += `<rect x="4" y="3.5" width="24" height="25" rx="2.6" fill="${f1}" ${st}/>`;
+        b += `<line x1="4" y1="16" x2="28" y2="16" stroke="${ink}" stroke-width="2.2"/>`;
+        b += `<rect x="7" y="6.2" width="4" height="9.2" rx="0.8" fill="${f2}" ${st}/>`;
+        b += `<rect x="12" y="7.5" width="4" height="7.9" rx="0.8" fill="${f3}" ${st}/>`;
+        b += `<path d="M18.2 6.8l3.6-1 2 9.2-3.6 1z" fill="${a1}" ${st}/>`;
+        b += `<rect x="7" y="18.2" width="4.4" height="7.8" rx="0.8" fill="${f3}" ${st}/>`;
+        b += `<rect x="12.6" y="19.2" width="4.4" height="6.8" rx="0.8" fill="${a2}" ${st}/>`;
+        b += `<circle cx="22.4" cy="22.4" r="2.8" fill="${f2}" stroke="#ffffff" stroke-width="0.8"/>`;
+        break;
+      case "guide":
+        b += `<circle cx="16" cy="16" r="11.8" fill="${f1}" ${st}/>`;
+        b += `<path d="M12.2 12.2a3.9 3.9 0 0 1 7.6 1.2c0 2.4-3.8 2.8-3.8 5.4" stroke="${f2}" stroke-width="2.8" stroke-linecap="round" fill="none"/>`;
+        b += `<path d="M12.2 12.2a3.9 3.9 0 0 1 7.6 1.2c0 2.4-3.8 2.8-3.8 5.4" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" fill="none"/>`;
+        b += `<circle cx="16" cy="23.2" r="1.9" fill="${f2}" stroke="#ffffff" stroke-width="0.8"/>`;
+        break;
+      case "sidebar":
+        b += `<rect x="3.5" y="5" width="25" height="22" rx="3.2" fill="${f1}" ${st}/>`;
+        b += `<path d="M3.5 8.2a3.2 3.2 0 0 1 3.2-3.2h6.8v22H6.7a3.2 3.2 0 0 1-3.2-3.2z" fill="${f2}" ${st}/>`;
+        b += `<path d="M6.5 11.2h4M6.5 15.6h4M6.5 20h4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>`;
+        break;
+      case "plus":
+        b += `<circle cx="16" cy="16" r="11.6" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 9.5v13M9.5 16h13" stroke="${f2}" stroke-width="4.4" stroke-linecap="round"/>`;
+        b += `<path d="M16 9.5v13M9.5 16h13" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>`;
+        break;
+      case "menu":
+        b += `<rect x="4.5" y="6.8" width="23" height="4.2" rx="2.1" fill="${f1}" ${st}/>`;
+        b += `<rect x="4.5" y="13.9" width="23" height="4.2" rx="2.1" fill="${f2}" ${st}/>`;
+        b += `<rect x="4.5" y="21" width="23" height="4.2" rx="2.1" fill="${f3}" ${st}/>`;
+        break;
+      case "sliders":
+        b += `<path d="M4.5 9.2h23M4.5 16h23M4.5 22.8h23" stroke="${f1}" stroke-width="3.2" stroke-linecap="round"/>`;
+        b += `<circle cx="11.5" cy="9.2" r="3.4" fill="${f2}" ${st}/>`;
+        b += `<circle cx="20.5" cy="16" r="3.4" fill="${f3}" ${st}/>`;
+        b += `<circle cx="12.5" cy="22.8" r="3.4" fill="${a1}" ${st}/>`;
+        break;
+      case "info":
+        b += `<circle cx="16" cy="16" r="11.8" fill="${f1}" ${st}/>`;
+        b += `<circle cx="16" cy="10.2" r="2.1" fill="${f2}" stroke="#ffffff" stroke-width="0.8"/>`;
+        b += `<rect x="13.9" y="14.2" width="4.2" height="9.8" rx="1.9" fill="${f2}" stroke="#ffffff" stroke-width="0.8"/>`;
+        break;
+      case "languages":
+        b += `<rect x="4" y="4.5" width="16" height="16" rx="2.8" fill="${f1}" ${st}/>`;
+        b += `<rect x="12" y="11.5" width="16" height="16" rx="2.8" fill="${f2}" ${st}/>`;
+        b += `<path d="M8.5 15.8l3.5-8 3.5 8M9.8 13.5h4.4" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<path d="M16.2 17h7.6M20 15.2v1.8M17.2 23.2c2.2-1.8 4.2-4 5.2-6.2" stroke="${ink}" stroke-width="1.5" stroke-linecap="round"/>`;
+        break;
+      case "zoom_in":
+        b += `<path d="M20.2 20.2l7 7" stroke="${f2}" stroke-width="5.2" stroke-linecap="round"/>`;
+        b += `<circle cx="13.8" cy="13.8" r="9.2" fill="${f1}" ${st}/>`;
+        b += `<path d="M13.8 9.2v9.2M9.2 13.8h9.2" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>`;
+        break;
+      case "monitor":
+        b += `<rect x="3.5" y="5" width="25" height="17" rx="3" fill="${f1}" ${st}/>`;
+        b += `<rect x="6.5" y="8" width="19" height="11" rx="1.5" fill="#0d172e" fill-opacity="0.58" stroke="#ffffff" stroke-width="0.7" stroke-opacity="0.55"/>`;
+        b += `<path d="M13.5 22v4.5h5V22M10.2 26.8h11.6" stroke="${f2}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+        break;
+      case "moon_star":
+        b += `<path d="M21.4 20.4A9.8 9.8 0 0 1 11.6 5.2a9.8 9.8 0 1 0 14.4 13.2 9.4 9.4 0 0 1-4.6 2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M22.5 5.2l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2z" fill="${f2}" stroke="#ffffff" stroke-width="0.6"/>`;
+        break;
+      case "droplet":
+        b += `<path d="M16 3.5S6.2 13.4 6.2 19.6a9.8 9.8 0 0 0 19.6 0C25.8 13.4 16 3.5 16 3.5z" fill="${f1}" ${st}/>`;
+        b += `<path d="M11.6 18.8a4.6 4.6 0 0 0 4 4.8" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" fill="none" opacity="0.85"/>`;
+        break;
+      case "type_font":
+        b += `<rect x="4" y="4.5" width="24" height="23" rx="3.4" fill="${f1}" ${st}/>`;
+        b += `<path d="M9.5 10.5V8.8h13v1.7M16 8.8v14M12.5 22.8h7" stroke="#ffffff" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>`;
+        break;
+      case "activity":
+        b += `<rect x="3.5" y="5" width="25" height="22" rx="3.4" fill="${f3}" ${st}/>`;
+        b += `<path d="M6.2 16.8h4.2l2.8-7.4 4.2 13 3.2-7.8 2.2 2.2h3" stroke="${f1}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        b += `<path d="M6.2 16.8h4.2l2.8-7.4 4.2 13 3.2-7.8 2.2 2.2h3" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        break;
+      case "upload":
+        b += `<path d="M4.2 21.8h4.2l1.6 3.2h12l1.6-3.2h4.2a1.6 1.6 0 0 1 1.6 1.6v3.2a2 2 0 0 1-2 2H4.6a2 2 0 0 1-2-2v-3.2a1.6 1.6 0 0 1 1.6-1.6z" fill="${f3}" ${st}/>`;
+        b += `<path d="M16 4l8.4 8.2h-4.8v9h-7.2v-9H7.6L16 4z" fill="${f1}" ${st}/>`;
+        b += `<path d="M14.2 10.2h3.6v9h-3.6z" fill="${f2}" opacity="0.88"/>`;
+        break;
+      case "server":
+        b += `<rect x="4" y="4.8" width="24" height="9.6" rx="2.6" fill="${f1}" ${st}/>`;
+        b += `<rect x="4" y="17.6" width="24" height="9.6" rx="2.6" fill="${f3}" ${st}/>`;
+        b += `<circle cx="9.2" cy="9.6" r="1.9" fill="${a1}"/><circle cx="9.2" cy="22.4" r="1.9" fill="${a2}"/>`;
+        b += `<path d="M14.2 9.6h9.5M14.2 22.4h9.5" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>`;
+        break;
+      case "heart":
+        b += `<path d="M16 27.6S4.2 20.6 4.2 12.2A6.4 6.4 0 0 1 16 8.6a6.4 6.4 0 0 1 11.8 3.6c0 8.4-11.8 15.4-11.8 15.4z" fill="${f1}" ${st}/>`;
+        b += `<path d="M8.8 12.2a3.2 3.2 0 0 1 3.4-2.8" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" fill="none" opacity="0.86"/>`;
+        break;
+      case "globe":
+        b += `<circle cx="16" cy="16" r="11.8" fill="${f1}" ${st}/>`;
+        b += `<ellipse cx="16" cy="16" rx="5.2" ry="11.5" fill="none" stroke="#ffffff" stroke-width="1.35"/>`;
+        b += `<path d="M4.5 16h23M6.6 10.2h18.8M6.6 21.8h18.8" stroke="${f2}" stroke-width="1.25" opacity="0.9"/>`;
+        break;
+      case "external_link":
+        b += `<rect x="4" y="8" width="19" height="20" rx="3" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 4h12v12l-4.2-4.2-8.2 8.2-3.6-3.6 8.2-8.2L16 4z" fill="${f2}" ${st}/>`;
+        break;
+      case "wrench":
+        b += `<path d="M22.8 4.6a6.8 6.8 0 0 0-8.6 8.4l-8.4 8.4a2.8 2.8 0 0 0 4 4l8.4-8.4a6.8 6.8 0 0 0 8.4-8.6l-3.8 3.8-3.8-3.8 3.8-3.8z" fill="${f1}" ${st}/>`;
+        b += `<circle cx="8.2" cy="23.8" r="1.4" fill="${f2}"/>`;
+        break;
+      case "target":
+        b += `<circle cx="16" cy="16" r="11.8" fill="${f1}" ${st}/>`;
+        b += `<circle cx="16" cy="16" r="7.8" fill="#ffffff" stroke="${ink}" stroke-width="1"/>`;
+        b += `<circle cx="16" cy="16" r="4.2" fill="${f1}" stroke="${ink}" stroke-width="0.9"/>`;
+        b += `<circle cx="16" cy="16" r="1.8" fill="${a2}"/>`;
+        break;
+      case "copy":
+        b += `<rect x="4.5" y="4.5" width="16" height="18" rx="2.6" fill="${f3}" ${st}/>`;
+        b += `<rect x="11.5" y="9.5" width="16" height="18" rx="2.6" fill="${f1}" ${st}/>`;
+        b += `<path d="M15.2 15h8.6M15.2 19h8.6M15.2 23h5.4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>`;
+        break;
+      case "link":
+        b += `<rect x="3.8" y="11" width="14.2" height="10" rx="5" transform="rotate(-38 11 16)" fill="none" stroke="${f1}" stroke-width="3.6"/>`;
+        b += `<rect x="14" y="11" width="14.2" height="10" rx="5" transform="rotate(-38 21 16)" fill="none" stroke="${f2}" stroke-width="3.6"/>`;
+        b += `<path d="M12.2 19.8l7.6-7.6" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity="0.7"/>`;
+        break;
+      case "file_doc":
+        b += `<path d="M7.2 3.8h12.2L25.8 10v18.2a2 2 0 0 1-2 2H7.2a2 2 0 0 1-2-2V5.8a2 2 0 0 1 2-2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M19.4 3.8V10h6.4z" fill="${f2}" ${st}/>`;
+        b += `<path d="M9.6 15.2h11.8M9.6 19.6h11.8M9.6 24h7.4" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>`;
+        break;
+      case "view_grid":
+        b += `<rect x="4" y="4" width="10.6" height="10.6" rx="2.4" fill="${f1}" ${st}/>`;
+        b += `<rect x="17.4" y="4" width="10.6" height="10.6" rx="2.4" fill="${f2}" ${st}/>`;
+        b += `<rect x="4" y="17.4" width="10.6" height="10.6" rx="2.4" fill="${f3}" ${st}/>`;
+        b += `<rect x="17.4" y="17.4" width="10.6" height="10.6" rx="2.4" fill="${f1}" ${st}/>`;
+        break;
+      case "view_table":
+        b += `<rect x="3.8" y="4.8" width="24.4" height="22.4" rx="2.8" fill="${f1}" ${st}/>`;
+        b += `<rect x="3.8" y="4.8" width="24.4" height="6.2" rx="2.4" fill="${f2}" ${st}/>`;
+        b += `<path d="M4.2 16.6h23.6M4.2 21.8h23.6M13.2 11v15.8M21.2 11v15.8" stroke="#ffffff" stroke-width="1.4" stroke-opacity="0.9"/>`;
+        break;
+      case "view_compact":
+        b += `<rect x="4" y="5.5" width="24" height="5.2" rx="2.2" fill="${f1}" ${st}/>`;
+        b += `<rect x="4" y="13.4" width="24" height="5.2" rx="2.2" fill="${f2}" ${st}/>`;
+        b += `<rect x="4" y="21.3" width="24" height="5.2" rx="2.2" fill="${f3}" ${st}/>`;
+        break;
+      case "arrow_left":
+        b += `<path d="M16 5.5L4.8 16 16 26.5v-6.4h11.2v-8.2H16V5.5z" fill="${f1}" ${st}/>`;
+        b += `<path d="M14.5 11L9 16l5.5 5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        break;
+      case "arrow_right":
+        b += `<path d="M16 5.5L27.2 16 16 26.5v-6.4H4.8v-8.2H16V5.5z" fill="${f1}" ${st}/>`;
+        b += `<path d="M17.5 11L23 16l-5.5 5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        break;
+      case "close":
+        b += `<path d="M8.4 5.2L16 12.8l7.6-7.6a2.3 2.3 0 0 1 3.2 3.2L19.2 16l7.6 7.6a2.3 2.3 0 0 1-3.2 3.2L16 19.2l-7.6 7.6a2.3 2.3 0 0 1-3.2-3.2L12.8 16 5.2 8.4a2.3 2.3 0 0 1 3.2-3.2z" fill="${f1}" ${st}/>`;
+        break;
+      case "check_circle":
+        b += `<circle cx="16" cy="16" r="11.8" fill="${f1}" ${st}/>`;
+        b += `<path d="M10.2 16.4l4.1 4.1 7.8-8.6" stroke="${f2}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        b += `<path d="M10.2 16.4l4.1 4.1 7.8-8.6" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        break;
+      case "ban_circle":
+        b += `<circle cx="16" cy="16" r="11.2" fill="none" stroke="${f1}" stroke-width="4.2"/>`;
+        b += `<path d="M8.6 8.6l14.8 14.8" stroke="${f1}" stroke-width="4.2" stroke-linecap="round"/>`;
+        b += `<circle cx="16" cy="16" r="11.2" fill="none" stroke="${ink}" stroke-width="1"/>`;
+        break;
+      case "edit":
+        b += `<path d="M22.2 4.6l5.2 5.2L11.8 25.4 5 27l1.6-6.8L22.2 4.6z" fill="${f1}" ${st}/>`;
+        b += `<path d="M19.4 7.4l5.2 5.2" stroke="#ffffff" stroke-width="1.6"/>`;
+        b += `<path d="M6.6 20.2l5.2 5.2L5 27z" fill="${f2}" ${st}/>`;
+        break;
+      case "calendar":
+        b += `<rect x="4" y="6.8" width="24" height="21" rx="3" fill="${f3}" ${st}/>`;
+        b += `<path d="M4 9.8a3 3 0 0 1 3-3h18a3 3 0 0 1 3 3v4H4z" fill="${f1}" ${st}/>`;
+        b += `<rect x="9.5" y="3.5" width="3.2" height="5.5" rx="1.4" fill="${f2}" ${st}/>`;
+        b += `<rect x="19.3" y="3.5" width="3.2" height="5.5" rx="1.4" fill="${f2}" ${st}/>`;
+        b += `<circle cx="11" cy="19.4" r="1.8" fill="#ffffff"/><circle cx="16" cy="19.4" r="1.8" fill="${a2}"/><circle cx="21" cy="19.4" r="1.8" fill="#ffffff"/>`;
+        break;
+      case "logout":
+        b += `<path d="M5 4.8h10.8a2 2 0 0 1 2 2v4.4h-3.4V8.2H8.4v15.6h6V20.8h3.4v4.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6.8a2 2 0 0 1 2-2z" fill="${f3}" ${st}/>`;
+        b += `<path d="M19.8 10.2l8 5.8-8 5.8v-3.8H12v-4h7.8z" fill="${f1}" ${st}/>`;
+        break;
+      case "bolt":
+        if (s.useBevel) b += `<path d="M19.2 4L7.8 18.2h6.8l-2 10.6 12-15.2h-6.8z" fill="${ink}" opacity="0.38"/>`;
+        b += `<path d="M18.6 3.2L6.8 17.6h7.2l-2.2 11.2 13.4-16h-7.4l.8-9.6z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16.6 8.2L11.4 15h4.2l-.9 5.6 5.2-6.8h-4.2z" fill="${f2}" opacity="0.72"/>`;
+        break;
+      case "volume":
+        b += `<path d="M5 12h5.2l6.8-5.8v19.6L10.2 20H5a1.8 1.8 0 0 1-1.8-1.8v-4.4A1.8 1.8 0 0 1 5 12z" fill="${f1}" ${st}/>`;
+        b += `<path d="M21 12.2a5.5 5.5 0 0 1 0 7.6M24.2 8.8a9.8 9.8 0 0 1 0 14.4" stroke="${f2}" stroke-width="2.6" stroke-linecap="round" fill="none"/>`;
+        break;
+      case "volume_mute":
+        b += `<path d="M5 12h5.2l6.8-5.8v19.6L10.2 20H5a1.8 1.8 0 0 1-1.8-1.8v-4.4A1.8 1.8 0 0 1 5 12z" fill="${f1}" ${st}/>`;
+        b += `<path d="M20.5 12.2l7.2 7.6M27.7 12.2l-7.2 7.6" stroke="${a1}" stroke-width="3" stroke-linecap="round"/>`;
+        break;
+      case "scroll_down":
+        b += `<rect x="8.8" y="3.5" width="14.4" height="25" rx="7.2" fill="${f3}" ${st}/>`;
+        b += `<path d="M16 9.2v12.8M11.6 17.6L16 22l4.4-4.4" stroke="${f1}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        break;
+      case "cube_3d":
+        b += `<path d="M16 3.5L27.4 9.8v12.4L16 28.5 4.6 22.2V9.8z" fill="${f3}" ${st}/>`;
+        b += `<path d="M16 3.5L27.4 9.8 16 16.2 4.6 9.8z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 16.2l11.4-6.4v12.4L16 28.5z" fill="${f2}" ${st}/>`;
+        break;
+      case "fullscreen":
+        b += `<path d="M4.5 12V4.5H12M20 4.5h7.5V12M27.5 20v7.5H20M12 27.5H4.5V20" stroke="${f1}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        b += `<path d="M4.5 12V4.5H12M20 4.5h7.5V12M27.5 20v7.5H20M12 27.5H4.5V20" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        break;
+      case "window_vista":
+        b += `<rect x="4" y="4.5" width="24" height="23" rx="3" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 4.5v23M4 16h24" stroke="${f2}" stroke-width="2.4"/>`;
+        b += `<circle cx="21.8" cy="10.2" r="2.6" fill="${a1}" stroke="#ffffff" stroke-width="0.7"/>`;
+        break;
+      case "lamp":
+        b += `<path d="M9.6 4.5h12.8l4.4 11.2H5.2L9.6 4.5z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 15.7v10.5M10.2 26.8h11.6" stroke="${f2}" stroke-width="3" stroke-linecap="round"/>`;
+        b += `<circle cx="16" cy="18.2" r="2.3" fill="${a1}"/>`;
+        break;
+      case "pet":
+        b += `<circle cx="8.2" cy="11.2" r="3.4" fill="${f1}" ${st}/>`;
+        b += `<circle cx="14.2" cy="7.2" r="3.2" fill="${f2}" ${st}/>`;
+        b += `<circle cx="20.6" cy="7.8" r="3.2" fill="${f2}" ${st}/>`;
+        b += `<circle cx="24.6" cy="13" r="3.1" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 14.4c4.6 0 7.8 3.6 7.8 7.4 0 3.2-2.6 5.2-5 5.2-1.4 0-2-.5-2.8-.5s-1.4.5-2.8.5c-2.4 0-5-2-5-5.2 0-3.8 3.2-7.4 7.8-7.4z" fill="${f1}" ${st}/>`;
+        break;
+      case "coffee":
+        b += `<path d="M5.5 11.5h17v9.2a6.4 6.4 0 0 1-6.4 6.4h-4.2a6.4 6.4 0 0 1-6.4-6.4z" fill="${f1}" ${st}/>`;
+        b += `<path d="M22.5 13.5h2.8a3.2 3.2 0 0 1 0 6.4h-2.8" fill="none" stroke="${f2}" stroke-width="2.8" stroke-linecap="round"/>`;
+        b += `<path d="M10.5 7.5c0-1.6 1.4-2.2 1.4-3.6M15.5 7.5c0-1.6 1.4-2.2 1.4-3.6" stroke="${a2}" stroke-width="1.8" stroke-linecap="round" fill="none"/>`;
+        break;
+      case "mic":
+        b += `<rect x="11" y="3.8" width="10" height="15" rx="5" fill="${f1}" ${st}/>`;
+        b += `<path d="M6.8 14.8a9.2 9.2 0 0 0 18.4 0" fill="none" stroke="${f2}" stroke-width="2.8" stroke-linecap="round"/>`;
+        b += `<path d="M16 24v4M11.2 28h9.6" stroke="${f2}" stroke-width="2.8" stroke-linecap="round"/>`;
+        break;
+      case "cursor":
+        b += `<path d="M7.5 4.2l18.2 11.4-7.6 1.8 4.4 8-3.8 2-4.4-8-5.4 5.6V4.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M10.5 8.8l9.2 5.8-4.4 1.2z" fill="#ffffff" opacity="0.45"/>`;
+        break;
+      case "pen":
+        b += `<path d="M16 3.5l8.8 12.6L19.6 25h-7.2l-5.2-8.9L16 3.5z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 3.5v13.2" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>`;
+        b += `<circle cx="16" cy="17.2" r="2.2" fill="${f2}" stroke="#ffffff" stroke-width="0.8"/>`;
+        b += `<rect x="10.4" y="24.4" width="11.2" height="4" rx="1.6" fill="${f2}" ${st}/>`;
+        break;
+      case "highlighter":
+        b += `<path d="M19.8 4.2l8 8-12.4 12.4-8-8L19.8 4.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M7.4 16.6l8 8L7 27.6z" fill="${f2}" ${st}/>`;
+        b += `<path d="M12.5 27.6h14" stroke="${a1}" stroke-width="2.6" stroke-linecap="round"/>`;
+        break;
+      case "eraser":
+        b += `<path d="M19.2 4.8l8 8L14 26H7.2l-2.6-2.6a3.2 3.2 0 0 1 0-4.5L19.2 4.8z" fill="${f1}" ${st}/>`;
+        b += `<path d="M12 12l8 8-6 6H7.2l-2.6-2.6a3.2 3.2 0 0 1 0-4.5z" fill="${f2}" ${st}/>`;
+        b += `<path d="M14 26h13.2" stroke="${a1}" stroke-width="2.4" stroke-linecap="round"/>`;
+        break;
+      case "undo":
+        b += `<path d="M10.8 11.4H19a8.4 8.4 0 0 1 0 16.8h-5.2" fill="none" stroke="${f1}" stroke-width="4.2" stroke-linecap="round"/>`;
+        b += `<path d="M11.6 5.2L4.2 11.4l7.4 6.2z" fill="${f2}" ${st}/>`;
+        break;
+      case "chev_first":
+        b += `<rect x="5.8" y="6.8" width="4.2" height="18.4" rx="2" fill="${f2}" ${st}/>`;
+        b += `<path d="M24.2 6.8L12.8 16l11.4 9.2" stroke="${f1}" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        break;
+      case "chev_prev":
+        b += `<path d="M21 6.2L9.8 16 21 25.8" stroke="${f1}" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        b += `<path d="M21 6.2L9.8 16 21 25.8" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        break;
+      case "chev_next":
+        b += `<path d="M11 6.2L22.2 16 11 25.8" stroke="${f1}" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        b += `<path d="M11 6.2L22.2 16 11 25.8" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        break;
+      case "chev_last":
+        b += `<rect x="22" y="6.8" width="4.2" height="18.4" rx="2" fill="${f2}" ${st}/>`;
+        b += `<path d="M7.8 6.8L19.2 16 7.8 25.2" stroke="${f1}" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+        break;
+      default:
+        b += `<circle cx="16" cy="16" r="10.5" fill="${f1}" ${st}/>`;
+    }
+
+    if (s.useGlint) b += `<path d="M9.5 8.5l4-2.5" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" opacity="0.88"/>`;
+    if (s.useSlash) b += `<path d="M8.5 23.5L15 10" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" opacity="0.58"/>`;
+    if (s.useNeon) b += `<circle cx="16" cy="16" r="12.6" fill="none" stroke="${a1}" stroke-width="0.9" stroke-dasharray="3.5 4" opacity="0.85"/>`;
+    if (s.useChrome) b += `<circle cx="23.5" cy="8.5" r="1.15" fill="#ffffff"/>`;
+    if (s.useCel) b += `<circle cx="24.5" cy="7.5" r="1.1" fill="#ffffff"/>`;
+    return b;
   }
 
   function render(key, size = 20, packId = null, onAccent = false, extraClass = "") {
-    const resolvedPack = packId || ((typeof document !== "undefined" && document.body && document.body.dataset && document.body.dataset.iconPack) ? document.body.dataset.iconPack : "studio_3d");
+    const resolvedPack = packId || ((typeof document !== "undefined" && document.body && document.body.dataset && document.body.dataset.iconPack) || "sculpted_toy_hd");
     const pk = normalizePackId(resolvedPack);
-    const k = PROGRAM_ICON_CATALOG.some(function (x) { return x.key === key; }) ? key : "home";
-    const uid = nextUid(pk);
+    const k = PAL[key] ? key : "home";
     const px = Number(size) || 20;
-    const ext = extraClass ? (" " + String(extraClass).trim()) : "";
     const onAccFlag = onAccent ? "1" : "0";
-    return `<svg class="storm-ico si-pack-${pk}${ext}" data-storm-icon="${k}" data-storm-pack="${pk}" data-storm-size="${px}" data-storm-on-accent="${onAccFlag}" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" style="flex-shrink:0;display:block" aria-hidden="true">${buildVolumetric(k, uid, pk, !!onAccent)}</svg>`;
+    const ext = extraClass ? (" " + String(extraClass).trim()) : "";
+    const uid = nextUid(pk);
+    const s = buildStyleDefs(pk, k, uid, PAL[k]);
+    const body = buildBody(k, s);
+    return `<svg class="storm-ico si-pack-${pk}${ext}" data-storm-icon="${k}" data-storm-pack="${pk}" data-storm-size="${px}" data-storm-on-accent="${onAccFlag}" width="${px}" height="${px}" viewBox="0 0 32 32" fill="none" shape-rendering="geometricPrecision" style="flex-shrink:0;display:inline-block" aria-hidden="true"><defs>${s.defs}</defs>${body}</svg>`;
   }
 
   function getProgramIconKey(appName) {
@@ -4531,7 +4489,7 @@ const StormPrismIcons = (function () {
   }
 
   return { CATALOG: PROGRAM_ICON_CATALOG, APPROVED_PACKS: APPROVED_PACK_IDS, normalizePackId: normalizePackId, render: render, getProgramIconKey: getProgramIconKey, nextUid: nextUid };
-})();
+})();;
 
 /* =========================================================================
    LAW 87 (DEF-041): StormSafeHtml (Trusted Types + Sanitizer), Integrity,
@@ -4991,11 +4949,16 @@ const StormLivePreview = (function () {
     s5: "Остров"
   };
   const PACK_LABELS = {
-    minimal: "Простой минимал",
-    studio_3d: "Цветной объем (Деталь 3D)",
-    neo_enamel: "Цветной бейдж (Стекло)",
-    vector_ink: "Цветной вектор (Контур)",
-    duotone_pro: "Архитектурный дуотон"
+    sculpted_toy_hd: "Точеная 3D-Миниатюра HD",
+    ultra_gloss_3d: "Ультра-четкий Нео-3D Глянец",
+    jewel_enamel_chrome: "Ювелирная Эмаль и Хром",
+    hyper_vector_25d: "Кристальный Гипер-Вектор 2.5D",
+    studio_cel_vivid: "Нео-Поп Цел-Шейдинг 3D",
+    anodized_neon_precision: "Анодированный Титан и Неон",
+    crisp_optical_glass: "Оптический Кристалл",
+    vivid_porcelain_3d: "Глазурованная 3D-Керамика HD",
+    premium_ink_vivid: "Премиум Иллюстрация (Ink & Vivid)",
+    luxe_electro_3d: "Кибер-Золото и Электро"
   };
 
   function getThemeMeta(idOrKey) {
@@ -5026,75 +4989,75 @@ const StormLivePreview = (function () {
 
   function renderStructWireframe(structId) {
     const id = String(structId || "s1");
-    const frame = '<rect x="1" y="1" width="34" height="22" rx="3" fill="none" stroke="var(--ico-sky)" stroke-opacity="0.55" stroke-width="1.2"/>';
+    const frame = '<rect x="1" y="1" width="34" height="22" rx="3" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2"/>';
     if (id === "s2") {
       return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="3" y="3" width="30" height="4" rx="1" fill="var(--ico-violet)"/>' +
-        '<rect x="3" y="9" width="30" height="12" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.22"/></svg>';
+        '<rect x="3" y="3" width="30" height="4" rx="1" fill="var(--t-accent,var(--ico-violet))"/>' +
+        '<rect x="3" y="9" width="30" height="12" rx="1.5" fill="currentColor" fill-opacity="0.16"/></svg>';
     }
     if (id === "s3") {
       return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="3" y="3" width="30" height="13" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.22"/>' +
-        '<rect x="9" y="17.5" width="18" height="3.5" rx="1.5" fill="var(--ico-violet)"/></svg>';
+        '<rect x="3" y="3" width="30" height="13" rx="1.5" fill="currentColor" fill-opacity="0.16"/>' +
+        '<rect x="9" y="17.5" width="18" height="3.5" rx="1.5" fill="var(--t-accent,var(--ico-violet))"/></svg>';
     }
     if (id === "s4") {
       return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="3" y="3" width="6" height="18" rx="1" fill="var(--ico-violet)"/>' +
-        '<rect x="11" y="3" width="22" height="4" rx="1" fill="var(--ico-indigo)" fill-opacity="0.72"/>' +
-        '<rect x="11" y="9" width="22" height="12" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.22"/></svg>';
+        '<rect x="3" y="3" width="6" height="18" rx="1" fill="var(--t-accent,var(--ico-violet))"/>' +
+        '<rect x="11" y="3" width="22" height="4" rx="1" fill="var(--t-accent,var(--ico-violet))" fill-opacity="0.68"/>' +
+        '<rect x="11" y="9" width="22" height="12" rx="1.5" fill="currentColor" fill-opacity="0.16"/></svg>';
     }
     if (id === "s5") {
       return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="5" y="4" width="26" height="16" rx="2" fill="var(--ico-cyan)" fill-opacity="0.18" stroke="var(--ico-violet)" stroke-width="1"/>' +
-        '<rect x="11" y="16" width="14" height="2.8" rx="1" fill="var(--ico-emerald)"/></svg>';
+        '<rect x="5" y="4" width="26" height="16" rx="2" fill="currentColor" fill-opacity="0.14" stroke="var(--t-accent,var(--ico-violet))" stroke-width="1"/>' +
+        '<rect x="11" y="16" width="14" height="2.8" rx="1" fill="var(--t-accent,var(--ico-violet))"/></svg>';
     }
     return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-      '<rect x="3" y="3" width="8" height="18" rx="1" fill="var(--ico-violet)"/>' +
-      '<rect x="13" y="3" width="20" height="18" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.22"/></svg>';
+      '<rect x="3" y="3" width="8" height="18" rx="1" fill="var(--t-accent,var(--ico-violet))"/>' +
+      '<rect x="13" y="3" width="20" height="18" rx="1.5" fill="currentColor" fill-opacity="0.16"/></svg>';
   }
 
   function renderViewWireframe(viewId) {
     const id = String(viewId || "flagship");
-    const frame = '<rect x="1" y="1" width="34" height="22" rx="3" fill="none" stroke="var(--ico-sky)" stroke-opacity="0.50" stroke-width="1.1"/>';
+    const frame = '<rect x="1" y="1" width="34" height="22" rx="3" fill="none" stroke="currentColor" stroke-opacity="0.4" stroke-width="1.1"/>';
     if (id === "compact" || id === "grid-4") {
       return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="3" y="4" width="6.5" height="7" rx="1" fill="var(--ico-violet)" fill-opacity="0.85"/>' +
-        '<rect x="10.8" y="4" width="6.5" height="7" rx="1" fill="var(--ico-cyan)" fill-opacity="0.35"/>' +
-        '<rect x="18.6" y="4" width="6.5" height="7" rx="1" fill="var(--ico-sky)" fill-opacity="0.35"/>' +
-        '<rect x="26.4" y="4" width="6.5" height="7" rx="1" fill="var(--ico-indigo)" fill-opacity="0.35"/>' +
-        '<rect x="3" y="13" width="6.5" height="7" rx="1" fill="var(--ico-emerald)" fill-opacity="0.28"/>' +
-        '<rect x="10.8" y="13" width="6.5" height="7" rx="1" fill="var(--ico-cyan)" fill-opacity="0.28"/>' +
-        '<rect x="18.6" y="13" width="6.5" height="7" rx="1" fill="var(--ico-sky)" fill-opacity="0.28"/>' +
-        '<rect x="26.4" y="13" width="6.5" height="7" rx="1" fill="var(--ico-violet)" fill-opacity="0.28"/></svg>';
+        '<rect x="3" y="4" width="6.5" height="7" rx="1" fill="var(--t-accent,var(--ico-violet))" fill-opacity="0.8"/>' +
+        '<rect x="10.8" y="4" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.28"/>' +
+        '<rect x="18.6" y="4" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.28"/>' +
+        '<rect x="26.4" y="4" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.28"/>' +
+        '<rect x="3" y="13" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.22"/>' +
+        '<rect x="10.8" y="13" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.22"/>' +
+        '<rect x="18.6" y="13" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.22"/>' +
+        '<rect x="26.4" y="13" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.22"/></svg>';
     }
     if (id === "minimal" || id === "compact-list") {
       return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="4" y="5" width="28" height="3" rx="1" fill="var(--ico-violet)"/>' +
-        '<rect x="4" y="10.5" width="28" height="3" rx="1" fill="var(--ico-cyan)" fill-opacity="0.38"/>' +
-        '<rect x="4" y="16" width="22" height="3" rx="1" fill="var(--ico-sky)" fill-opacity="0.32"/></svg>';
+        '<rect x="4" y="5" width="28" height="3" rx="1" fill="var(--t-accent,var(--ico-violet))"/>' +
+        '<rect x="4" y="10.5" width="28" height="3" rx="1" fill="currentColor" fill-opacity="0.28"/>' +
+        '<rect x="4" y="16" width="22" height="3" rx="1" fill="currentColor" fill-opacity="0.22"/></svg>';
     }
     if (id === "cybergrid") {
       return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="3" y="4" width="14" height="16" rx="1.2" fill="var(--ico-violet)" fill-opacity="0.45" stroke="var(--ico-cyan)" stroke-width="0.9"/>' +
-        '<rect x="19" y="4" width="14" height="7" rx="1" fill="var(--ico-sky)" fill-opacity="0.32"/>' +
-        '<rect x="19" y="13" width="14" height="7" rx="1" fill="var(--ico-emerald)" fill-opacity="0.32"/></svg>';
+        '<rect x="3" y="4" width="14" height="16" rx="1.2" fill="var(--t-accent,var(--ico-violet))" fill-opacity="0.45" stroke="var(--t-accent,var(--ico-violet))" stroke-width="0.9"/>' +
+        '<rect x="19" y="4" width="14" height="7" rx="1" fill="currentColor" fill-opacity="0.28"/>' +
+        '<rect x="19" y="13" width="14" height="7" rx="1" fill="currentColor" fill-opacity="0.28"/></svg>';
     }
     if (id === "grid-2") {
       return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="4" y="4" width="13" height="16" rx="1.5" fill="var(--ico-violet)" fill-opacity="0.82"/>' +
-        '<rect x="19" y="4" width="13" height="16" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.36"/></svg>';
+        '<rect x="4" y="4" width="13" height="16" rx="1.5" fill="var(--t-accent,var(--ico-violet))" fill-opacity="0.8"/>' +
+        '<rect x="19" y="4" width="13" height="16" rx="1.5" fill="currentColor" fill-opacity="0.28"/></svg>';
     }
     if (id === "grid-1" || id === "detailed-list") {
       return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="4" y="4" width="9" height="16" rx="1.5" fill="var(--ico-violet)"/>' +
-        '<rect x="15" y="5" width="17" height="3.2" rx="1" fill="var(--ico-sky)" fill-opacity="0.48"/>' +
-        '<rect x="15" y="10.5" width="14" height="2.4" rx="1" fill="var(--ico-cyan)" fill-opacity="0.34"/>' +
-        '<rect x="15" y="15" width="10" height="4" rx="1" fill="var(--ico-emerald)" fill-opacity="0.68"/></svg>';
+        '<rect x="4" y="4" width="9" height="16" rx="1.5" fill="var(--t-accent,var(--ico-violet))"/>' +
+        '<rect x="15" y="5" width="17" height="3.2" rx="1" fill="currentColor" fill-opacity="0.42"/>' +
+        '<rect x="15" y="10.5" width="14" height="2.4" rx="1" fill="currentColor" fill-opacity="0.26"/>' +
+        '<rect x="15" y="15" width="10" height="4" rx="1" fill="var(--t-accent,var(--ico-violet))" fill-opacity="0.65"/></svg>';
     }
     return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-      '<rect x="3" y="4" width="9" height="16" rx="1.5" fill="var(--ico-violet)" fill-opacity="0.85"/>' +
-      '<rect x="13.5" y="4" width="9" height="16" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.36"/>' +
-      '<rect x="24" y="4" width="9" height="16" rx="1.5" fill="var(--ico-emerald)" fill-opacity="0.28"/></svg>';
+      '<rect x="3" y="4" width="9" height="16" rx="1.5" fill="var(--t-accent,var(--ico-violet))" fill-opacity="0.85"/>' +
+      '<rect x="13.5" y="4" width="9" height="16" rx="1.5" fill="currentColor" fill-opacity="0.28"/>' +
+      '<rect x="24" y="4" width="9" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22"/></svg>';
   }
 
   function renderPackSwatches(packId, size) {
@@ -5132,7 +5095,7 @@ const StormLivePreview = (function () {
     const visualScale = Math.max(0.84, Math.min(1.22, 0.85 + (scaleNum - 0.75) * 0.28));
     const structId = STRUCT_LABELS[st.structId] ? st.structId : "s1";
     const viewId = VIEW_LABELS[st.viewMode] ? st.viewMode : "flagship";
-    const packId = PACK_LABELS[st.iconPack] ? st.iconPack : "studio_3d";
+    const packId = PACK_LABELS[st.iconPack] ? st.iconPack : "sculpted_toy_hd";
     const badgeLabel = o.isPreview ? ("Предпросмотр: " + (o.previewLabel || "")) : "Активно сейчас";
 
     const stage = document.createElement("div");
@@ -5890,7 +5853,7 @@ const StormCrashShield = (function () {
     DEFAULT_THEME_ID: 't03',
     DEFAULT_THEME_NAME: 'STORM MIDNIGHT',
     DEFAULT_INSTALLER_THEME: 'STORM MIDNIGHT',
-    DEFAULT_ICON_PACK: 'studio_3d',
+    DEFAULT_ICON_PACK: 'sculpted_toy_hd',
     OPTICAL_DOT_GRID_STEP_PX: 22,
     version: '5.0.0',
     preset: 'STORM PRISM',
@@ -5911,8 +5874,8 @@ const StormCrashShield = (function () {
     STRUCTURES: STRUCTURES,
     ICON_PACKS: ICON_PACKS,
     PROGRAM_ICON_CATALOG: PROGRAM_ICON_CATALOG,
-    APP_ICON_STYLE: "studio_sculpture_3d",
-    APP_ICON_STYLE_NAME: "Студийная 3D-скульптура (STORM MONOLITH)",
+    APP_ICON_STYLE: "sculpted_toy_hd",
+    APP_ICON_STYLE_NAME: "Точеная 3D-Миниатюра HD (STORM PRISM)",
     VIEW_MODES: VIEW_MODES,
     SNAP_ZONES: SNAP_ZONES,
     fmt: fmt,
@@ -5989,9 +5952,6 @@ const StormCrashShield = (function () {
   globalScope.StormPrismIcons = StormPrismIcons;
   globalScope.StormSovereignIcons = StormPrismIcons;
   globalScope.StormMonolithIcons = StormPrismIcons;
-  globalScope.stormMonolithIcon = function (key, size, onAccent, extraClass) {
-    return StormPrismIcons.render(key, size || 18, null, !!onAccent, extraClass || "");
-  };
   globalScope.StormTooltip = StormTooltip;
   globalScope.StormCombobox = StormCombobox;
   globalScope.StormDialog = StormDialog;
@@ -6027,6 +5987,10 @@ const StormCrashShield = (function () {
   globalScope.StormOfflineCache = StormOfflineCache;
   globalScope.StormEcoPerf = StormEcoPerf;
   globalScope.StormCrashShield = StormCrashShield;
+  globalScope.STORM_MONOLITH = _stormPrismApi;
+  globalScope.stormMonolithIcon = function (key, size, onAccent, extraClass) {
+    return StormPrismIcons.render(key, size || 20, null, Boolean(onAccent), extraClass || '');
+  };
   globalScope.StormModalStack = StormModalStack;
   globalScope.StormLivePreview = StormLivePreview;
   if (typeof globalScope.registerEscapeHandler !== "function") {

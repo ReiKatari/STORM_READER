@@ -41,15 +41,20 @@
   }
 
   const PRISM_ICON_PACKS = [
-    "minimal",
-    "studio_3d",
-    "neo_enamel",
-    "vector_ink",
-    "duotone_pro",
+    "sculpted_toy_hd",
+    "ultra_gloss_3d",
+    "jewel_enamel_chrome",
+    "hyper_vector_25d",
+    "studio_cel_vivid",
+    "anodized_neon_precision",
+    "crisp_optical_glass",
+    "vivid_porcelain_3d",
+    "premium_ink_vivid",
+    "luxe_electro_3d",
   ];
   function normalizeIconPack(rawPack) {
     const p = String(rawPack || "").trim().toLowerCase();
-    return PRISM_ICON_PACKS.includes(p) ? p : "studio_3d";
+    return PRISM_ICON_PACKS.includes(p) ? p : "sculpted_toy_hd";
   }
 
   function normalizeBookTitle(raw) {
@@ -174,7 +179,7 @@
 
   const APP = {
     state: {
-      version: "1.0.39",
+      version: "1.0.40",
       platform: "windows",
       os_language: "",
       settings: {
@@ -184,7 +189,7 @@
         language: "auto",
         ui_scale: 1.0,
         nav_structure: "s1",
-        icon_pack: "studio_3d",
+        icon_pack: "sculpted_toy_hd",
         layout_view: "flagship",
         icon_only_nav: false,
         sidebar_width: 268,
@@ -203,8 +208,8 @@
         auto_check_updates: true,
         close_to_tray: true,
         always_on_top: false,
-        settings_modal_w: 920,
-        settings_modal_h: 748,
+        settings_modal_w: 0,
+        settings_modal_h: 0,
         skipped_update_version: null,
         sync_ecosystem_profile: true,
         reader: {
@@ -1066,14 +1071,15 @@
       if (stTh) {
         const thId = normalizeThemeId(this.state.settings.theme);
         const thObj = (window.STORM_THEMES || []).find((x) => x.id === thId);
-        stTh.textContent = thObj ? thObj.label : "STORM DAY";
+        stTh.textContent = thObj ? thObj.label : "STORM MIDNIGHT";
       }
       const stVer = document.getElementById("stBarVersion");
       if (stVer) {
-        const cleanVer = String(this.state.version || "1.0.39").replace(/^[vV]/, "");
+        const cleanVer = String(this.state.version || "1.0.40").replace(/^[vV]/, "");
         stVer.textContent = cleanVer;
         stVer.setAttribute("data-app-version", cleanVer);
       }
+      this.syncLegalFooter();
       const stSync = document.getElementById("stBarSync");
       if (stSync) {
         const on = this.state.settings.sync_ecosystem_profile !== false;
@@ -4367,8 +4373,67 @@
       return normalizeIconPack(
         (this.state && this.state.settings && this.state.settings.icon_pack) ||
         (document.body && document.body.dataset && document.body.dataset.iconPack) ||
-        "studio_3d"
+        "sculpted_toy_hd"
       );
+    },
+
+    syncLegalFooter() {
+      const copy = document.getElementById("stormLegalCopy");
+      const cleanVer = String((this.state && this.state.version) || "1.0.40").replace(/^[vV]/, "");
+      const yr = new Date().getFullYear();
+      if (copy) {
+        copy.replaceChildren(
+          document.createTextNode(`STORM READER ${cleanVer} | Разработано STORM TEAM | `)
+        );
+        const cs = document.createElement("span");
+        cs.className = "storm-copyright-sign";
+        cs.setAttribute("data-no-emoji-replace", "1");
+        cs.textContent = "\u00A9";
+        copy.appendChild(cs);
+        copy.appendChild(document.createTextNode(` ${yr} STORM TEAM. Все права защищены.`));
+      }
+      const pBtn = document.getElementById("btnLegalPrivacy");
+      if (pBtn) pBtn.onclick = () => this.openLegalNoticeModal("privacy");
+      const tBtn = document.getElementById("btnLegalTerms");
+      if (tBtn) tBtn.onclick = () => this.openLegalNoticeModal("terms");
+    },
+
+    openLegalNoticeModal(kind) {
+      const isPriv = kind !== "terms";
+      const title = isPriv ? this.t("legal_privacy") : this.t("legal_terms");
+      const yr = new Date().getFullYear();
+      const cleanVer = String((this.state && this.state.version) || "1.0.40").replace(/^[vV]/, "");
+      const bodyHtml = isPriv
+        ? `<p style="line-height:1.6">STORM READER ${this.esc(cleanVer)} работает полностью локально (offline-first). Библиотека книг, заметки, прогресс чтения и настройки хранятся исключительно на устройстве пользователя и защищаются средствами ОС (DPAPI / SHA-256). Телеметрия и скрытая передача личных данных отключены.</p><p style="line-height:1.6">Синхронизация внешнего вида с профилем экосистемы STORM (<code>ecosystem_profile.json</code>) выполняется только по явному действию пользователя и может быть отключена в Настройках.</p>`
+        : `<p style="line-height:1.6">STORM READER ${this.esc(cleanVer)} разработан STORM TEAM (<span class="storm-copyright-sign" data-no-emoji-replace="1">\u00A9</span> ${yr} STORM TEAM. Все права защищены.).</p><p style="line-height:1.6">Приложение распространяется с соблюдением лицензий включенных компонентов с открытым исходным кодом (см. THIRD_PARTY_NOTICES.md). Пользователь самостоятельно несет ответственность за законность импортируемых файлов и книг.</p>`;
+      const prevBack = document.querySelector(".storm-legal-modal-backdrop");
+      if (prevBack) prevBack.remove();
+      const back = document.createElement("div");
+      back.className = "storm-legal-modal-backdrop";
+      back.setAttribute("role", "dialog");
+      back.setAttribute("aria-modal", "true");
+      back.setAttribute("aria-label", title);
+      back.innerHTML = `<div class="storm-legal-modal-box">
+        <div class="modal-head" style="padding:0 0 12px;border-bottom:1px solid var(--border)"><h3>${this.esc(title)}</h3><button class="storm-sq-btn storm-sq-sm storm-sq-close" id="btnCloseLegalModal" type="button" aria-label="${this.esc(this.t("close"))}">${this.ico("close", 14)}</button></div>
+        <div class="modal-body" style="padding:12px 0;flex:1;overflow-y:auto">${bodyHtml}</div>
+        <div class="modal-foot" style="padding:12px 0 0;border-top:1px solid var(--border);margin-top:auto"><button class="btn-3d btn-primary" id="btnCloseLegalFoot" type="button">${this.esc(this.t("close"))}</button></div>
+      </div>`;
+      const close = () => {
+        if (window.STORM_PRISM && window.STORM_PRISM.ModalStack) {
+          window.STORM_PRISM.ModalStack.remove("storm-legal-modal");
+        }
+        back.remove();
+      };
+      back.addEventListener("click", (ev) => { if (ev.target === back) close(); });
+      document.body.appendChild(back);
+      const b1 = back.querySelector("#btnCloseLegalModal");
+      const b2 = back.querySelector("#btnCloseLegalFoot");
+      if (b1) b1.onclick = close;
+      if (b2) b2.onclick = close;
+      if (window.STORM_PRISM && window.STORM_PRISM.ModalStack) {
+        window.STORM_PRISM.ModalStack.push("storm-legal-modal", () => { close(); return true; });
+      }
+      if (b2) b2.focus({ preventScroll: true });
     },
 
     ico(key, size = 18, onAccent = false, extraClass = "") {
@@ -4805,8 +4870,8 @@
       const hv = this._previewHover || {};
       const themes = window.STORM_THEMES || [];
       const fonts = window.STORM_UI_FONTS || [];
-      const themeId = normalizeThemeId(hv.theme || s.theme || "day");
-      const themeObj = themes.find((th) => th.id === themeId) || themes[0];
+      const themeId = normalizeThemeId(hv.theme || s.theme || "midnight");
+      const themeObj = themes.find((th) => th.id === themeId) || themes.find((th) => th.id === "midnight") || themes[0];
       const accentHex = (hv.accent || s.accent || "#8B5CF6").toUpperCase();
       const accObj = (window.STORM_ACCENTS || []).find((a) => a.hex.toUpperCase() === accentHex);
       const rgb = accObj ? accObj.rgb : "139, 92, 246";
@@ -5141,7 +5206,7 @@
             </div>
           </div>
           <div id="aboutSysCard" class="about-sys-grid">
-            <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_design"))}</span><strong class="about-sys-val">STORM MONOLITH</strong></div>
+            <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_design"))}</span><strong class="about-sys-val"><span class="storm-design-badge" data-design-system="STORM PRISM">STORM PRISM</span></strong></div>
             <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_platform"))}</span><strong class="about-sys-val">${this.esc(platLabel)}</strong></div>
             <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_engine"))}</span><strong class="about-sys-val">${this.esc(engineLabel)}</strong></div>
             <div class="about-sys-tile"><span class="about-sys-lbl">${this.esc(this.t("about_sys_mode"))}</span><strong class="about-sys-val">${this.esc(modeLabel)}</strong></div>
@@ -5150,7 +5215,7 @@
           </div>
           <div class="about-ack-card">
             <strong class="about-ack-title">${this.esc(this.t("ack_title"))}</strong>
-            <p class="about-ack-line">Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest (MIT/Apache-2.0), Mozilla PDF.js (Apache-2.0), Three.js (MIT), Piper Voices &amp; ONNX Runtime Web (MIT), DjVu.js (GPL-2.0), SelfPub (ReadEra, Calibre, Foliate, KOReader - UX) - STORM MONOLITH. See THIRD_PARTY_NOTICES.md.</p>
+            <p class="about-ack-line">Rust, tao, wry, axum, tokio, zip, quick-xml, encoding_rs, chardetng, image, reqwest (MIT/Apache-2.0), Mozilla PDF.js (Apache-2.0), Three.js (MIT), Piper Voices &amp; ONNX Runtime Web (MIT), DjVu.js (GPL-2.0), SelfPub (ReadEra, Calibre, Foliate, KOReader - UX) - STORM PRISM. See THIRD_PARTY_NOTICES.md.</p>
           </div>`;
       }
 
@@ -5866,6 +5931,12 @@
           }
           const sp = document.getElementById("stormSelectPortal");
           if (sp) { window.stormCloseSelectMenu && window.stormCloseSelectMenu(); return; }
+          if (window.STORM_PRISM && window.STORM_PRISM.ModalStack && typeof window.STORM_PRISM.ModalStack.peek === "function") {
+            const topEntry = window.STORM_PRISM.ModalStack.peek();
+            if (topEntry && topEntry.id && topEntry.id !== "storm-main-modal") {
+              if (window.STORM_PRISM.ModalStack.popTop && window.STORM_PRISM.ModalStack.popTop()) return;
+            }
+          }
           if (modalOpen) {
             this.closeModal();
             return;
@@ -6216,6 +6287,7 @@
         }
         this.refreshPrismIcons(this.state.settings && this.state.settings.icon_pack);
       }
+      this.syncLegalFooter();
       this._scheduleSanctuaryPrewarm();
     },
   };
@@ -6254,6 +6326,9 @@
     }
     const old = document.getElementById("stormSelectPortal");
     if (old) old.remove();
+    if (window.STORM_PRISM && window.STORM_PRISM.ModalStack && typeof window.STORM_PRISM.ModalStack.remove === "function") {
+      window.STORM_PRISM.ModalStack.remove("storm-select-portal");
+    }
     if (APP && typeof APP.syncSnapMaxRect === "function") APP.syncSnapMaxRect();
     let openTrig = null;
     document.querySelectorAll(".storm-select-trigger.open").forEach((t) => {
@@ -6458,6 +6533,13 @@
       downOnPortal = false;
     });
     document.body.appendChild(portal);
+    if (window.STORM_PRISM && window.STORM_PRISM.ModalStack && typeof window.STORM_PRISM.ModalStack.push === "function") {
+      window.STORM_PRISM.ModalStack.push("storm-select-portal", () => {
+        if (!document.getElementById("stormSelectPortal")) return false;
+        window.stormCloseSelectMenu(true);
+        return true;
+      });
+    }
     if (APP && typeof APP.syncSnapMaxRect === "function") APP.syncSnapMaxRect();
 
     const activeEl = listWrap.querySelector(".ss-item.active");

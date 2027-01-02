@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="storm_hyper_velvet.css"/>
   <link rel="stylesheet" href="styles.css"/>
 </head>
-<body class="theme-midnight" data-struct="s1" data-icon-pack="studio_3d" data-layout-view="flagship">
+<body class="theme-midnight" data-struct="s1" data-icon-pack="sculpted_toy_hd" data-layout-view="flagship">
   <a class="storm-skip-link" href="#mainView" data-i18n="skip_to_content">Перейти к содержимому</a>
   <!-- 8-edge invisible frameless resize grips -->
   <div class="resize-grip rg-n" data-dir="n"></div>
@@ -30,8 +30,8 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12" stroke="var(--ico-teal)"/><line x1="4" y1="18" x2="20" y2="18" stroke="var(--ico-teal)"/></svg>
         </button>
         <img class="title-icon" src="/icon.png" alt="STORM READER"/>
-        <span class="title-text" id="titleText">STORM READER</span>
-        <span class="tabular mono storm-version-badge" id="stBarVersion" data-app-version="1.0.39">1.0.39</span>
+        <span class="title-text storm-brand-title" id="titleText">STORM READER</span>
+        <span class="tabular mono storm-version-badge" id="stBarVersion" data-app-version="1.0.40">1.0.40</span>
         <button class="update-pill hidden" id="btnUpdatePill" type="button"></button>
       </div>
       <div class="titlebar-drag" id="titleDragMid"></div>
@@ -372,9 +372,13 @@
         <span class="hidden" data-settings-panel="1"><span class="tabular storm-design-badge" id="stBarDesign" data-design-system="STORM PRISM">STORM PRISM</span></span>
       </div>
     </footer>
-    <div class="storm-legal-footer" id="stormLegalFooter">
-      <span class="storm-legal-copy" data-i18n="legal_footer_rights">Разработано STORM TEAM | © 2026 STORM TEAM. Все права защищены.</span>
-    </div>
+    <footer class="storm-legal-footer" id="stormLegalFooter" role="contentinfo" aria-label="STORM TEAM">
+      <span class="storm-legal-copy" id="stormLegalCopy">STORM READER 1.0.40 | Разработано STORM TEAM | <span class="storm-copyright-sign" data-no-emoji-replace="1">©</span> 2027 STORM TEAM. Все права защищены.</span>
+      <div class="storm-legal-links">
+        <button class="storm-legal-link" type="button" data-legal-action="privacy" id="btnLegalPrivacy" data-i18n="legal_privacy">Конфиденциальность</button>
+        <button class="storm-legal-link" type="button" data-legal-action="terms" id="btnLegalTerms" data-i18n="legal_terms">Условия</button>
+      </div>
+    </footer>
   </div>
 
   <!-- Dynamic Modal Container -->

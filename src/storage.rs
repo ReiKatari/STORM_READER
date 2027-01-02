@@ -1027,10 +1027,13 @@ pub fn apply_ecosystem_profile_to_settings(s: &mut AppSettings) -> bool {
             s.nav_structure = ns;
             changed = true;
         }
-        let ip = prof.icon_pack.trim();
-        if !ip.is_empty() && s.icon_pack != ip {
-            s.icon_pack = ip.to_string();
-            changed = true;
+        let ip_raw = prof.icon_pack.trim();
+        if !ip_raw.is_empty() {
+            let ip = crate::models::normalize_icon_pack(ip_raw);
+            if s.icon_pack != ip {
+                s.icon_pack = ip;
+                changed = true;
+            }
         }
         let lv = prof.layout_view.trim().to_ascii_lowercase();
         if !lv.is_empty() && s.layout_view != lv {
@@ -1108,8 +1111,8 @@ pub fn save_ecosystem_profile_from_user_action(s: &AppSettings) -> Result<(), St
     obj.insert("glass_blur".to_string(), serde_json::json!(s.glass_blur.min(28)));
     obj.insert("glass_enabled".to_string(), serde_json::json!(s.glass_enabled));
     obj.insert("dot_grid_enabled".to_string(), serde_json::json!(s.dot_grid_enabled));
-    obj.insert("design_system".to_string(), serde_json::json!("STORM MONOLITH"));
-    obj.insert("design_system_version".to_string(), serde_json::json!("4.0.0"));
+    obj.insert("design_system".to_string(), serde_json::json!("STORM PRISM"));
+    obj.insert("design_system_version".to_string(), serde_json::json!("5.0.0"));
     obj.insert("change_source".to_string(), serde_json::json!("user_appearance"));
     obj.insert(
         "appearance_rev".to_string(),
@@ -2384,11 +2387,11 @@ mod tests {
         assert!(!reloaded.glass_enabled);
         assert!(!reloaded.dot_grid_enabled);
 
-        // Explicit appearance sync stamps STORM MONOLITH 4.0.0 and material fields
+        // Explicit appearance sync stamps STORM PRISM 5.0.0 and material fields
         save_ecosystem_profile_from_user_action(&reloaded).unwrap();
         let raw: serde_json::Value = serde_json::from_str(&fs::read_to_string(&ep).unwrap()).unwrap();
-        assert_eq!(raw["design_system"], "STORM MONOLITH");
-        assert_eq!(raw["design_system_version"], "4.0.0");
+        assert_eq!(raw["design_system"], "STORM PRISM");
+        assert_eq!(raw["design_system_version"], "5.0.0");
         assert_eq!(raw["glass_blur"], 28);
         assert_eq!(raw["glass_enabled"], false);
         assert_eq!(raw["dot_grid_enabled"], false);
