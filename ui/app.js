@@ -179,7 +179,7 @@
 
   const APP = {
     state: {
-      version: "1.0.40",
+      version: "1.0.41",
       platform: "windows",
       os_language: "",
       settings: {
@@ -1075,7 +1075,7 @@
       }
       const stVer = document.getElementById("stBarVersion");
       if (stVer) {
-        const cleanVer = String(this.state.version || "1.0.40").replace(/^[vV]/, "");
+        const cleanVer = String(this.state.version || "1.0.41").replace(/^[vV]/, "");
         stVer.textContent = cleanVer;
         stVer.setAttribute("data-app-version", cleanVer);
       }
@@ -4379,7 +4379,7 @@
 
     syncLegalFooter() {
       const copy = document.getElementById("stormLegalCopy");
-      const cleanVer = String((this.state && this.state.version) || "1.0.40").replace(/^[vV]/, "");
+      const cleanVer = String((this.state && this.state.version) || "1.0.41").replace(/^[vV]/, "");
       const yr = new Date().getFullYear();
       if (copy) {
         copy.replaceChildren(
@@ -4402,7 +4402,7 @@
       const isPriv = kind !== "terms";
       const title = isPriv ? this.t("legal_privacy") : this.t("legal_terms");
       const yr = new Date().getFullYear();
-      const cleanVer = String((this.state && this.state.version) || "1.0.40").replace(/^[vV]/, "");
+      const cleanVer = String((this.state && this.state.version) || "1.0.41").replace(/^[vV]/, "");
       const bodyHtml = isPriv
         ? `<p style="line-height:1.6">STORM READER ${this.esc(cleanVer)} работает полностью локально (offline-first). Библиотека книг, заметки, прогресс чтения и настройки хранятся исключительно на устройстве пользователя и защищаются средствами ОС (DPAPI / SHA-256). Телеметрия и скрытая передача личных данных отключены.</p><p style="line-height:1.6">Синхронизация внешнего вида с профилем экосистемы STORM (<code>ecosystem_profile.json</code>) выполняется только по явному действию пользователя и может быть отключена в Настройках.</p>`
         : `<p style="line-height:1.6">STORM READER ${this.esc(cleanVer)} разработан STORM TEAM (<span class="storm-copyright-sign" data-no-emoji-replace="1">\u00A9</span> ${yr} STORM TEAM. Все права защищены.).</p><p style="line-height:1.6">Приложение распространяется с соблюдением лицензий включенных компонентов с открытым исходным кодом (см. THIRD_PARTY_NOTICES.md). Пользователь самостоятельно несет ответственность за законность импортируемых файлов и книг.</p>`;

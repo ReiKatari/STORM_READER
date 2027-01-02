@@ -7,7 +7,7 @@
  */
 import * as THREE from "/vendor/three.module.min.js";
 import { INTERIORS, getInteriorById } from "/sanctuary_interiors.js";
-import { SanctuaryPetRig, PET_BREEDS } from "/sanctuary_pets.js";
+import { SanctuaryPetRig, PET_BREEDS, PET_ACTIONS } from "/sanctuary_pets.js";
 import { buildParrotPerch3D } from "/sanctuary_props_3d.js";
 
 const SPEAKING_PARROT_BREEDS = new Set(["african_grey", "macaw", "cockatoo", "amazon", "budgie"]);
@@ -6896,18 +6896,22 @@ class LivingBookshelfEngine {
               ${breeds.map((b) => `<button type="button" class="sanc-chip ${activeBreed === b.id ? "active" : ""}" data-sanc-breed="${b.id}">${this.esc(this.t(b.nameKey))}</button>`).join("")}
             </div>
           </div>
+          <div class="sanc-section">
+            <div class="sanc-pop-sub"><span>${this.esc(this.t("sanc_pet_actions"))}</span><span class="tabular">${(PET_ACTIONS[petSp] || []).length}</span></div>
+            <div class="sanc-pet-actions-grid">
+              ${(PET_ACTIONS[petSp] || []).map((act) => `<button type="button" class="sanc-chip sanc-pet-act-btn ${act.id === "fly" || act.id === "pet" ? "active" : ""}" ${act.id === "fly" ? 'id="sancBtnParrotFly"' : ""} data-sanc-petact="${act.id}">${window.stormMonolithIcon ? window.stormMonolithIcon(act.icon, 14, false, "sanc-ico-inline") : ""}<span>${this.esc(this.t(act.labelKey))}</span></button>`).join("")}
+            </div>
+          </div>
           ${petSp === "parrot" ? (() => {
             const curBreed = activeBreed || "macaw";
             const isTalker = canParrotBreedTalk(curBreed);
             if (!isTalker) {
               return `<div class="sanc-section" id="sancParrotTalkBox">
                 <div class="sanc-pop-sub"><span>${this.esc(this.tf("sanc_parrot_talk_title", "Говорящий попугай"))}</span><span>${this.esc(this.tf("sanc_parrot_mimic_badge", "Подражатель"))}</span></div>
-                <button type="button" class="sanc-chip active" id="sancBtnParrotFly" style="width:100%">${this.esc(this.t("sanc_act_parrot_fly"))}</button>
                 <button type="button" class="sanc-chip" id="sancBtnParrotRandom" style="width:100%">${this.esc(this.tf("sanc_parrot_random_btn", "Случайная фраза"))}</button>
               </div>`;
             }
             return `<div class="sanc-section sanc-parrot-talk" id="sancParrotTalkBox">
-              <button type="button" class="sanc-chip active" id="sancBtnParrotFly" style="width:100%">${this.esc(this.t("sanc_act_parrot_fly"))}</button>
               <div class="sanc-pop-sub">
                 <span>${this.esc(this.tf("sanc_parrot_quick", "Быстрые фразы"))}</span>
                 <span>${this.esc(this.tf("sanc_parrot_speech_badge", "Речь"))}</span>
@@ -7358,8 +7362,31 @@ class LivingBookshelfEngine {
         this.app && this.app.updateSanctuarySettings({ pet_breed: this.settings.pet_breed }, true);
       };
     });
+    const unlockPetAudio = () => {
+      if (window.STORM_SANCTUARY_AUDIO && typeof window.STORM_SANCTUARY_AUDIO.unlock === "function") {
+        window.STORM_SANCTUARY_AUDIO.unlock({
+          enabled: this.settings.sound_enabled !== false,
+          fire: this.settings.light_fire !== false,
+          windowMode: this.settings.light_window || "warm",
+          weatherIntensity: Number(this.settings.weather_intensity ?? 0.65),
+          volume: Number(this.settings.ambient_volume ?? 0.55),
+        });
+      }
+    };
+    this.hudLayer.querySelectorAll("[data-sanc-petact]").forEach((btn) => {
+      btn.onclick = () => {
+        unlockPetAudio();
+        const actId = btn.dataset.sancPetact;
+        if (this.petRig && typeof this.petRig.performAction === "function") {
+          this.petRig.performAction(actId);
+        } else if (actId === "fly" && this.petRig && typeof this.petRig.flyToNextPerch === "function") {
+          this.petRig.flyToNextPerch();
+        }
+      };
+    });
     const flyBtn = q("#sancBtnParrotFly");
-    if (flyBtn) flyBtn.onclick = () => {
+    if (flyBtn && !flyBtn.dataset.sancPetact) flyBtn.onclick = () => {
+      unlockPetAudio();
       if (this.petRig && typeof this.petRig.flyToNextPerch === "function") {
         this.petRig.flyToNextPerch();
       }

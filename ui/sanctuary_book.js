@@ -9,7 +9,7 @@
  */
 import * as THREE from "/vendor/three.module.min.js";
 import { INTERIORS, getInteriorById } from "/sanctuary_interiors.js";
-import { SanctuaryPetRig, PET_BREEDS } from "/sanctuary_pets.js";
+import { SanctuaryPetRig, PET_BREEDS, PET_ACTIONS } from "/sanctuary_pets.js";
 import { PROP_DEFS, PLANT_SPECIES, MULTI_PLANT_SLOTS, syncMultiPlants, buildAllDeskProps3D, buildParrotPerch3D, updateDeskProps3D, findSupportZone, resetPropLayout, stepPropPhysics, auditPropOverlaps, warmUpBotanicalAssets } from "/sanctuary_props_3d.js";
 
 const IS_MOBILE_SANCTUARY =
@@ -9566,7 +9566,13 @@ class SanctuaryBookEngine {
           </div>
         </div>
         <div class="sanc-section">
-          ${petSp === "parrot" ? `<button type="button" class="sanc-chip active" id="sbBtnParrotFly" style="width:100%">${this.esc(this.t("sanc_act_parrot_fly"))}</button>
+          <div class="sanc-pop-sub"><span>${this.esc(this.t("sanc_pet_actions"))}</span><span class="tabular">${(PET_ACTIONS[petSp] || []).length}</span></div>
+          <div class="sanc-pet-actions-grid">
+            ${(PET_ACTIONS[petSp] || []).map((act) => `<button type="button" class="sanc-chip sanc-pet-act-btn ${act.id === "fly" || act.id === "pet" ? "active" : ""}" ${act.id === "fly" ? 'id="sbBtnParrotFly"' : ""} data-sb-petact="${act.id}">${window.stormMonolithIcon ? window.stormMonolithIcon(act.icon, 14, false, "sanc-ico-inline") : ""}<span>${this.esc(this.t(act.labelKey))}</span></button>`).join("")}
+          </div>
+        </div>
+        <div class="sanc-section">
+          ${petSp === "parrot" ? `
           ${this._canCurrentParrotTalk() ? `<div class="sanc-parrot-talk">
             <div class="sanc-pop-sub">${this.esc(this.tf("sanc_parrot_quick", "Быстрые фразы"))}</div>
             <div class="sanc-parrot-quick-grid" id="sbParrotQuickGrid"></div>
@@ -10154,7 +10160,30 @@ class SanctuaryBookEngine {
         this.app && this.app.updateSanctuarySettings({ pet_breed: this.settings.pet_breed }, true);
       };
     });
-    if (q("#sbBtnParrotFly")) q("#sbBtnParrotFly").onclick = () => {
+    const unlockPetAudio = () => {
+      if (window.STORM_SANCTUARY_AUDIO && typeof window.STORM_SANCTUARY_AUDIO.unlock === "function") {
+        window.STORM_SANCTUARY_AUDIO.unlock({
+          enabled: this.settings.sound_enabled !== false,
+          fire: this.settings.light_fire !== false,
+          windowMode: this.settings.light_window || "warm",
+          weatherIntensity: Number(this.settings.weather_intensity ?? 0.65),
+          volume: Number(this.settings.ambient_volume ?? 0.55),
+        });
+      }
+    };
+    this.hudLayer.querySelectorAll("[data-sb-petact]").forEach((btn) => {
+      btn.onclick = () => {
+        unlockPetAudio();
+        const actId = btn.dataset.sbPetact;
+        if (this.petRig && typeof this.petRig.performAction === "function") {
+          this.petRig.performAction(actId);
+        } else if (actId === "fly" && this.petRig && typeof this.petRig.flyToNextPerch === "function") {
+          this.petRig.flyToNextPerch();
+        }
+      };
+    });
+    if (q("#sbBtnParrotFly") && !q("#sbBtnParrotFly").dataset.sbPetact) q("#sbBtnParrotFly").onclick = () => {
+      unlockPetAudio();
       if (this.petRig && typeof this.petRig.flyToNextPerch === "function") {
         this.petRig.flyToNextPerch();
       }
